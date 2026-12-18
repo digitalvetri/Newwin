@@ -30,3 +30,13 @@ Each line says where it came from.
 - `pnpm deploy --legacy` re-reads registry metadata. Switch to `inject-workspace-packages` once its effect on local development is checked.
 - CI publishes versioned images to the private registry (§34.2) once the registry is chosen.
 - Healthcheck for `/api/v1/system/health` to report backups once the backup service exists (Slice 12).
+
+## Finance engine (from Slice 2)
+
+- Late-payment penalties and any grace period (§18.2, §18.5, Q-41). The engine reports overdue amounts and days overdue, but calculates no penalty and applies no grace yet. The penalty and fee components already have a place in the allocation order.
+- Confirm how allocation spreads over several instalments (Q-40). The engine pays the oldest instalment first and, within an instalment, follows the policy's component order. Paying one component across all dues first (for example all interest, then all principal) gives the same §18.4 Example 4 figures but differs for partial payments that span instalments.
+- When an advance held under `hold_as_advance` is applied to dues (Q-45). The engine records the advance and counts it in the closure quote; the ledger slice decides when it pays an instalment.
+- Rescheduling: a new schedule version with a reason, paid instalments unchanged (§18.7).
+- Waiver and write-off entries (§18.7, Q-47).
+- T-13 to T-15, T-19 and T-20 (reversals, the interest-demand job run twice, two payments at once, payments around midnight IST): they need the ledger and the database, so they belong to the loans and collections slices.
+- Effective rate by actual calendar days (XIRR) if the lawyer's answer on the legal method calls for it (§18.3). The engine uses periods and labels the result `methodConfirmed: false`.

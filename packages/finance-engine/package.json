@@ -1,0 +1,40 @@
+{
+  "name": "@newwin/finance-engine",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Pure repayment schedule engine (§18): flat and reducing schedules, rounding, holidays, allocation, overdue, closure quote and effective annual rate. No database, network or clock.",
+  "type": "module",
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs"
+    }
+  },
+  "scripts": {
+    "build": "tsup src/index.ts --format esm,cjs --dts --clean",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p test",
+    "lint": "tsc --noEmit && node scripts/lint-purity.mjs",
+    "test": "vitest run --coverage",
+    "cases": "tsx scripts/print-cases.ts",
+    "examples": "tsx scripts/print-examples.ts"
+  },
+  "dependencies": {
+    "decimal.js": "^10.6.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@vitest/coverage-v8": "4.1.12",
+    "fast-check": "^4.3.0",
+    "tsup": "^8.5.0",
+    "tsx": "^4.20.0",
+    "typescript": "^5.9.0",
+    "vitest": "4.1.12"
+  },
+  "files": [
+    "dist"
+  ]
+}

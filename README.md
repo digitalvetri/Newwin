@@ -1,7 +1,7 @@
 # New Win Microfinance CRM
 
 Source of truth: [docs/NEW_WIN_MICROFINANCE_CRM.md](docs/NEW_WIN_MICROFINANCE_CRM.md). Working rules: [CLAUDE.md](CLAUDE.md).
-Current slice: **1, Foundation** (Appendix C).
+Current slice: **2, Finance engine** (Appendix C). Slice 1, Foundation, is merged.
 
 ## Layout
 
@@ -11,6 +11,7 @@ Current slice: **1, Foundation** (Appendix C).
 | `apps/web` | React app shell for admin and agent |
 | `apps/worker` | Background worker (heartbeat only in Slice 1) |
 | `packages/contracts` | Zod request and response schemas shared by API and web |
+| `packages/finance-engine` | Pure repayment engine (§18): schedules, rounding, holidays, allocation, overdue, closure quote, effective rate. No database, network or clock |
 | `packages/integrations` | Provider interfaces; mocks are labelled and refused in production |
 | `database` | SQL migrations (0001 is §24.3 verbatim), seed, DUMMY demo data, rule tests |
 | `infra/docker` | Dockerfile, Caddyfile, `compose.yml` (§34.3) and `compose.dev.yml` |
@@ -64,3 +65,12 @@ TEST_PG_URL=postgres://postgres:testpass@127.0.0.1:55432/postgres pnpm build && 
 | Every endpoint, both roles, out of scope is 404 | `apps/api/test/endpoints.test.ts` |
 | Production refuses mocks | `apps/api/test/scope-startup.test.ts`, and CI starts the api image with `APP_ENV=production` and a mock provider and expects exit 1 |
 | Shell at 360 px and 1280 px | `node apps/web/scripts/screenshots.mjs` → `docs/evidence/slice-1` |
+
+## Slice 2 gate
+
+| Item | How it is checked |
+|---|---|
+| T-01 to T-12 and T-16 to T-18, actual against expected | `pnpm --filter @newwin/finance-engine cases` |
+| Both 10-week tables of §18.4 | `pnpm --filter @newwin/finance-engine examples`, and `test/examples.test.ts` line by line |
+| 10,000 random loans add up exactly | T-08 in the cases output (`test/property.ts`, fast-check with a fixed seed and an independent oracle) |
+| 100% branch coverage | `pnpm --filter @newwin/finance-engine test` (thresholds fail the run below 100%) |
