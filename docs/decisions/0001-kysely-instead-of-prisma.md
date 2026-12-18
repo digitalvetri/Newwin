@@ -1,6 +1,6 @@
 # 0001 Change request: Kysely instead of Prisma for queries
 
-Status: **proposed, needs approval** (the spec's §26 row "Queries" is a [T] decision; this is the change request it asks for)
+Status: **approved** by the company on 2026-12-18 (change request to §26 "Queries", a [T] decision)
 Date: 2026-12-18
 Slice: 1
 
@@ -35,7 +35,7 @@ migration, or dropping the partial indexes, which §24.3 needs.
 | Money | `Decimal` | `NUMERIC` returned as string, handled with decimal.js (rule 2) |
 | Styles in the code | Two (Prisma and raw SQL) | One builder; raw SQL only through parameterised templates |
 
-## Asked of the company / reviewer
+## Decision
 
-Approve Kysely, or say which alternative to use. Until then Slice 1 stands as built; moving to
-Prisma later would touch only the service files under `apps/api/src/modules`.
+Approved: Kysely replaces Prisma for queries in every slice. SQL migrations stay the source of
+truth, and raw SQL is used only through parameterised `sql` templates.
