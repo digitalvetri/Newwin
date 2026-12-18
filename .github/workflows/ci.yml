@@ -39,8 +39,11 @@ jobs:
         run: pnpm build
       - name: Typecheck and lint (includes the architecture lint)
         run: pnpm lint && pnpm typecheck
-      - name: Tests (22 schema rule tests, endpoint x role matrix, scope, auth)
+      - name: Tests (22 schema rule tests, endpoint x role matrix, scope, auth, finance engine at 100% coverage)
         run: pnpm test
+
+      - name: Finance engine §33.2 cases and §18.4 examples, actual against expected
+        run: pnpm --filter @newwin/finance-engine cases && pnpm --filter @newwin/finance-engine examples
 
   stack:
     name: Docker Compose stack
