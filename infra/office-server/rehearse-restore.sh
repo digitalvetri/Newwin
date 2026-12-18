@@ -16,6 +16,8 @@ trap 'rm -rf "$WORKDIR"' EXIT
 show() { grep -v stand_in | cut -c1-200 || true; }
 h() { printf '\n===== %s (%s UTC)\n' "$*" "$(date -u +%T)"; }
 DCB="docker compose --env-file dev.env -f compose.yml -f compose.dev.yml --profile backup"
+# Every profile, so a scan or other optional container started earlier is stopped too
+DALL=(docker compose --env-file dev.env -f compose.yml -f compose.dev.yml --profile '*')
 Q() { docker exec newwin-db-1 psql -U postgres -d newwin -Atc "$1"; }
 COUNTS="SELECT 'customers', count(*)::text FROM customers UNION ALL SELECT 'loans', count(*)::text FROM loans
   UNION ALL SELECT 'payments', count(*)::text FROM payments UNION ALL SELECT 'loan_ledger', count(*)::text FROM loan_ledger
@@ -55,7 +57,7 @@ restore() { # key-number
 }
 
 h "R2 destroy the database (compose down -v)"
-$DCB down -v 2>&1 | grep -i volume || true
+"${DALL[@]}" down -v 2>&1 | grep -i volume || true
 h "R3 restore with DUMMY key 2"
 restore 2
 Q "$COUNTS" >"$WORKDIR/after1"
@@ -68,7 +70,7 @@ Q "INSERT INTO audit_logs(action, entity_type, entity_id, reason) SELECT 'rehear
 Q "SELECT pg_switch_wal()" >/dev/null
 docker exec newwin-backup-1 backup-run wal 2>&1 | show
 Q "$COUNTS" >"$WORKDIR/before2"
-$DCB down -v 2>&1 | grep -i volume || true
+"${DALL[@]}" down -v 2>&1 | grep -i volume || true
 docker run --rm -v "$D/.dev/files-disk:/f" alpine sh -c 'rm -rf /f/files/* /f/files/.[!.]*' 2>/dev/null || find .dev/files-disk/files -mindepth 1 -delete
 echo "files on the files disk: $(find .dev/files-disk/files -type f | wc -l)"
 
