@@ -9,7 +9,7 @@ const pw = join(dir, 'pw');
 writeFileSync(pw, 'x'.repeat(24));
 
 beforeEach(() => {
-  Object.assign(process.env, { APP_ENV: 'development', PGHOST: 'db', APP_DB_PASSWORD_FILE: pw, PROVIDER_AADHAAR: 'mock', PROVIDER_PAN: 'off', PROVIDER_CREDIT_BUREAU: 'off', PROVIDER_MESSAGING: 'mock' });
+  Object.assign(process.env, { APP_ENV: 'development', PGHOST: 'db', APP_DB_PASSWORD_FILE: pw, PROVIDER_AADHAAR: 'mock', PROVIDER_PAN: 'off', PROVIDER_CREDIT_BUREAU: 'off', PROVIDER_MESSAGING: 'mock', SCAN_PROVIDER: 'mock' });
 });
 
 describe('worker config', () => {

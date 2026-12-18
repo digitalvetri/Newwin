@@ -22,6 +22,10 @@ export interface AppConfig {
   cookieSecure: boolean;
   trustProxy: boolean;
   argon2: { memoryCost: number; timeCost: number };
+  /** Private file storage (§26.5): a disk path outside any web root, mounted at /files in Compose. */
+  files: { dir: string };
+  /** OCR used for the Aadhaar masking check at upload (Slice 3 decision: Tesseract inside the API image). */
+  ocr: { command: string; timeoutMs: number };
 }
 
 export class ConfigError extends Error {}
@@ -94,6 +98,8 @@ export function loadConfig(): AppConfig {
       memoryCost: Math.max(19456, Number(env('ARGON2_MEMORY_KIB', '19456'))),
       timeCost: Math.max(2, Number(env('ARGON2_ITERATIONS', '2'))),
     },
+    files: { dir: env('FILES_DIR', '/files') },
+    ocr: { command: env('OCR_COMMAND', 'tesseract'), timeoutMs: Number(env('OCR_TIMEOUT_MS', '20000')) },
   };
 }
 

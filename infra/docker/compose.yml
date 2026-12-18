@@ -36,6 +36,8 @@ services:
     <<: *common
     image: clamav/clamav:${CLAMAV_TAG:?set}
     networks: [data, outbound]
+    # The image's own healthcheck runs clamdcheck; the first signature download takes minutes.
+    healthcheck: { test: ["CMD", "clamdcheck.sh"], interval: 30s, timeout: 10s, start_period: 6m, retries: 4 }
   proxy:
     <<: *common
     image: ${REGISTRY}/web:${TAG}

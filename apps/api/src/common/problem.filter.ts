@@ -29,6 +29,7 @@ export class ProblemFilter implements ExceptionFilter {
       headers = exception.options.headers ?? {};
       if (exception.options.errors) extra.errors = exception.options.errors;
       if (exception.options.detail) extra.detail = exception.options.detail;
+      if (exception.options.existingCustomerId) extra.existing_customer_id = exception.options.existingCustomerId;
     } else if (exception instanceof HttpException) {
       status = exception.getStatus();
       // Nest's own errors: unknown route, unreadable JSON, payload too large.
@@ -39,6 +40,11 @@ export class ProblemFilter implements ExceptionFilter {
     } else if ((exception as { type?: string })?.type === 'entity.parse.failed') {
       status = 400;
       code = 'malformed_request';
+    } else if ((exception as { type?: string })?.type === 'entity.too.large') {
+      // Raised by the body parsers: the raw upload parser (10 MB) or the JSON parser (100 KB).
+      status = 413;
+      code = req.path.startsWith('/api/v1/files/upload/') ? 'file_too_large' : 'malformed_request';
+      extra.detail = 'The request is too large';
     }
 
     if (status >= 500) {

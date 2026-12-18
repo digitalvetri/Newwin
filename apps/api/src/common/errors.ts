@@ -5,7 +5,7 @@ export class AppError extends Error {
   constructor(
     readonly status: number,
     readonly code: ErrorCode,
-    readonly options: { errors?: FieldError[]; detail?: string; headers?: Record<string, string> } = {},
+    readonly options: { errors?: FieldError[]; detail?: string; headers?: Record<string, string>; existingCustomerId?: string } = {},
   ) {
     super(options.detail ?? ERROR_TITLES[code]);
   }

@@ -5,6 +5,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
 import { AppShell } from './components/AppShell';
 import { ErrorState, Skeleton } from './components/ui';
 import { AgentsPage, AssignmentsPage } from './pages/agents';
+import { CustomerProfilePage, CustomersPage, CustomerWizardPage } from './pages/customers';
 import { AuditLogPage, ProfilePage, SystemSettingsPage, UsersPage } from './pages/admin';
 import { LoginPage, MfaSetupPage, ResetPasswordPage } from './pages/auth';
 import { MorePage, NotFoundPage, SlicePending } from './pages/common';
@@ -29,7 +30,11 @@ function App() {
       <Route path="/mfa-setup" element={<MfaSetupPage />} />
       <Route path="/reset-password" element={<ResetPasswordPage />} />
       <Route path="/" element={p(<SlicePending navKey="dashboard" />)} />
-      {(['verification', 'customers', 'sales', 'approval', 'disbursement', 'collection', 'overdue', 'reports'] as const).map((k) => (
+      <Route path="/customers" element={p(<CustomersPage />, ['customer.read'])} />
+      <Route path="/customers/new" element={p(<CustomerWizardPage />, ['customer.write'])} />
+      <Route path="/customers/:id/register" element={p(<CustomerWizardPage />, ['customer.write'])} />
+      <Route path="/customers/:id" element={p(<CustomerProfilePage />, ['customer.read'])} />
+      {(['verification', 'sales', 'approval', 'disbursement', 'collection', 'overdue', 'reports'] as const).map((k) => (
         <Route key={k} path={`/${k}/*`} element={p(<SlicePending navKey={k} />)} />
       ))}
       <Route path="/agents" element={p(<AgentsPage />, ['agent.manage'])} />

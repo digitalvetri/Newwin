@@ -1,15 +1,15 @@
 # New Win Microfinance CRM
 
 Source of truth: [docs/NEW_WIN_MICROFINANCE_CRM.md](docs/NEW_WIN_MICROFINANCE_CRM.md). Working rules: [CLAUDE.md](CLAUDE.md).
-Current slice: **2, Finance engine** (Appendix C). Slice 1, Foundation, is merged.
+Current slice: **3, Customers, files and consent** (Appendix C). Slices 1 and 2 are merged.
 
 ## Layout
 
 | Path | What |
 |---|---|
-| `apps/api` | NestJS API (`/api/v1`): auth, admin TOTP, sessions, access guard, scope, audit, organization, agents, settings |
+| `apps/api` | NestJS API (`/api/v1`): auth, admin TOTP, sessions, access guard, scope, audit, organization, agents, settings, customers, files, consents |
 | `apps/web` | React app shell for admin and agent |
-| `apps/worker` | Background worker (heartbeat only in Slice 1) |
+| `apps/worker` | Background worker: heartbeat, and virus scan of uploads (ClamAV; a labelled mock in development) |
 | `packages/contracts` | Zod request and response schemas shared by API and web |
 | `packages/finance-engine` | Pure repayment engine (§18): schedules, rounding, holidays, allocation, overdue, closure quote, effective rate. No database, network or clock |
 | `packages/integrations` | Provider interfaces; mocks are labelled and refused in production |
@@ -18,6 +18,8 @@ Current slice: **2, Finance engine** (Appendix C). Slice 1, Foundation, is merge
 | `docs/decisions` | Decisions and change requests |
 | `docs/later.md` | Ideas kept out of the current slice |
 | `docs/evidence` | Gate screenshots |
+| `tests/e2e` | Browser gate scripts against the running stack (360 px registration) |
+| `tests/security` | Personal-data scan of the database dump and container logs |
 
 ## Run it
 
@@ -74,3 +76,14 @@ TEST_PG_URL=postgres://postgres:testpass@127.0.0.1:55432/postgres pnpm build && 
 | Both 10-week tables of §18.4 | `pnpm --filter @newwin/finance-engine examples`, and `test/examples.test.ts` line by line |
 | 10,000 random loans add up exactly | T-08 in the cases output (`test/property.ts`, fast-check with a fixed seed and an independent oracle) |
 | 100% branch coverage | `pnpm --filter @newwin/finance-engine test` (thresholds fail the run below 100%) |
+
+## Slice 3 gate
+
+| Item | How it is checked |
+|---|---|
+| Duplicate PAN refused, agent message has no personal data | `apps/api/test/customers.test.ts`, describe "gate: duplicate PAN …" |
+| Unmasked Aadhaar image refused by the server | `customers.test.ts`, describe "gate: an unmasked Aadhaar image …" (fixtures in `apps/api/test/fixtures`); CI also runs OCR inside the API image |
+| Expired or altered file link refused, each view audited | `customers.test.ts`, describe "gate: expired or altered links …" |
+| Registration on a 360 px screen, draft closed and resumed | `node tests/e2e/registration-360.mjs http://127.0.0.1:8080 docs/evidence/slice-3` against `pnpm dev:up` |
+| No 12-digit Aadhaar or plain PAN in database or logs | `bash tests/security/pii-scan.sh` against the running stack |
+| Infected upload is caught | CI job `stack` scans EICAR with the real ClamAV image |

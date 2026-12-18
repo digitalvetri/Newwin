@@ -35,6 +35,8 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Tesseract for the Aadhaar masking check tests (the API image installs the same package)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng && tesseract --version
       - name: Build
         run: pnpm build
       - name: Typecheck and lint (includes the architecture lint)
@@ -70,6 +72,21 @@ jobs:
           code=$?
           echo "exit code $code"
           test "$code" -eq 1
+      - name: OCR inside the API image reads the DUMMY test cards (Aadhaar masking check, Slice 3)
+        run: |
+          for f in card-unmasked.png card-masked-x.png; do
+            echo "== $f"; docker run --rm -v "$PWD/apps/api/test/fixtures:/f:ro" newwin-local/api:dev tesseract "/f/$f" stdout --psm 11 2>/dev/null | tr -s '\n' ' '; echo
+          done
+      - name: ClamAV scans uploads (clean bytes pass, the EICAR test string is caught)
+        run: |
+          docker compose --env-file infra/docker/dev.env -f infra/docker/compose.yml -f infra/docker/compose.dev.yml --profile scan up -d --wait --wait-timeout 600 scan
+          docker run --rm --network newwin_data newwin-local/worker:dev node --input-type=module -e "
+            import { ClamdScanner, MockScanner } from '/app/dist/scan.js';
+            const s = new ClamdScanner('scan', 3310, 60000);
+            console.log('clean bytes ->', JSON.stringify(await s.scan(Buffer.from('DUMMY clean file'))));
+            const v = await s.scan(Buffer.from(MockScanner.EICAR));
+            console.log('EICAR test string ->', JSON.stringify(v));
+            if (v.status !== 'infected') process.exit(1);"
       - name: Logs on failure
         if: failure()
         run: docker compose --env-file infra/docker/dev.env -f infra/docker/compose.yml -f infra/docker/compose.dev.yml logs --no-color --tail 200

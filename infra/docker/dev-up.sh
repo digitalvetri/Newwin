@@ -23,5 +23,11 @@ new_secret drive_service_account "echo DUMMY-not-a-service-account"
 new_secret tunnel_token "echo DUMMY-not-a-tunnel-token"
 
 [ -f .env.app ] || cp app.dev.env .env.app
+# An .env.app from an earlier slice may lack newer keys; say which, rather than start half-configured.
+missing=$(grep -oE '^[A-Z_]+=' app.dev.env | while read -r k; do grep -q "^$k" .env.app || echo "${k%=}"; done)
+if [ -n "$missing" ]; then
+  echo "infra/docker/.env.app is missing: $missing (copy them from app.dev.env)" >&2
+  exit 1
+fi
 
 exec docker compose --env-file dev.env -f compose.yml -f compose.dev.yml up --wait "$@"

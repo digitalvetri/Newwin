@@ -1,5 +1,8 @@
 import 'reflect-metadata';
 import { randomBytes } from 'node:crypto';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import pg from 'pg';
 import request from 'supertest';
 import { DEMO, DEMO_PASSWORD, loadDemo, type DemoIds } from '../../../database/demo/demo';
@@ -20,6 +23,8 @@ export function testConfig(overrides: Partial<AppConfig> = {}): Omit<AppConfig, 
     cookieSecure: false,
     trustProxy: false,
     argon2: { memoryCost: 19456, timeCost: 2 },
+    files: { dir: mkdtempSync(join(tmpdir(), 'newwin-files-')) },
+    ocr: { command: process.env.OCR_COMMAND ?? 'tesseract', timeoutMs: 20000 },
     ...overrides,
   };
 }
@@ -107,4 +112,20 @@ export async function ownerQuery<T extends pg.QueryResultRow = any>(h: Harness, 
   } finally {
     await c.end();
   }
+}
+
+/** Two-step upload (§27.11): asks for a link, then PUTs the bytes. Returns both responses. */
+export interface UploadResult {
+  link: { status: number; body: any };
+  put: { status: number; body: any } | null;
+}
+
+export async function uploadFile(s: Session, bytes: Buffer, opts: { name?: string; mime?: string; classification?: string; declaredSize?: number } = {}): Promise<UploadResult> {
+  const link = await s.agent
+    .post('/api/v1/files/upload-url')
+    .set('X-CSRF-Token', s.csrf)
+    .send({ file_name: opts.name ?? 'card.png', mime_type: opts.mime ?? 'image/png', size_bytes: opts.declaredSize ?? bytes.length, classification: opts.classification ?? 'identity' });
+  if (link.status !== 200) return { link, put: null };
+  const put = await s.agent.put(link.body.data.upload_url).set('X-CSRF-Token', s.csrf).set('Content-Type', 'application/octet-stream').send(bytes);
+  return { link, put };
 }

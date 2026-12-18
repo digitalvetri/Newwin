@@ -10,3 +10,4 @@ infra/docker/.dev/
 tests/*/artifacts/
 test-results/
 playwright-report/
+tests/e2e/screenshots/

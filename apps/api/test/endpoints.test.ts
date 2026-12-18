@@ -1,10 +1,12 @@
 /**
- * Slice 1 gate: every endpoint tested against both roles (§29.2, §32.4).
+ * Slices 1 and 3 gate: every endpoint tested against both roles (§29.2, §32.4).
  * The CASES table must list every route in the catalogue; a new route without a case fails here.
  */
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { adminSession, agentSession, ownerQuery, startHarness, type Harness, type Session } from './harness';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { adminSession, agentSession, ownerQuery, startHarness, uploadFile, type Harness, type Session } from './harness';
 
 let h: Harness;
 let admin: Session;
@@ -23,6 +25,7 @@ interface Case {
 }
 
 const reason = 'Slice 1 endpoint test';
+const income = { area_type: 'urban', family_size: 4, earning_members: 2, dependent_members: 2, customer_monthly_income: '9000.00', household_annual_income: '180000.00', existing_loans: [], no_existing_loans: true, existing_monthly_obligations: '0.00' };
 const unique = () => String(Date.now()).slice(-6) + Math.floor(Math.random() * 10);
 
 const CASES: Record<string, Case> = {
@@ -99,6 +102,91 @@ const CASES: Record<string, Case> = {
   'PUT /api/v1/settings/:key': { admin: () => ({ path: '/api/v1/settings/expected_branch_count', body: { value: 3, is_confirmed: false, reason } }), adminStatus: 200, agent: () => ({ path: '/api/v1/settings/expected_branch_count', body: { value: 3, is_confirmed: false, reason } }), agentStatus: 403 },
   'GET /api/v1/system/health': { admin: () => ({ path: '/api/v1/system/health' }), adminStatus: 200, agent: () => ({ path: '/api/v1/system/health' }), agentStatus: 403 },
   'GET /api/v1/audit-logs': { admin: () => ({ path: '/api/v1/audit-logs' }), adminStatus: 200, agent: () => ({ path: '/api/v1/audit-logs' }), agentStatus: 403 },
+  // ----- Slice 3: customers (§27.9), consents (§27.10), files (§27.11). Agent A probes Agent B's customer: 404. -----
+  'GET /api/v1/customers': { admin: () => ({ path: '/api/v1/customers?q=DUMMY' }), adminStatus: 200, agent: () => ({ path: '/api/v1/customers' }), agentStatus: 200 },
+  'POST /api/v1/customers': {
+    admin: () => ({ path: '/api/v1/customers', body: { full_name: 'DUMMY Endpoint Customer', date_of_birth: '1991-02-03', primary_mobile: `8${unique().padEnd(9, '3').slice(0, 9)}`, branch_id: h.ids.branch1, center_id: h.ids.center1 } }),
+    adminStatus: 201,
+    agent: () => ({ path: '/api/v1/customers', body: { full_name: 'DUMMY Other Branch', date_of_birth: '1991-02-03', primary_mobile: '8000000001', branch_id: h.ids.branch2, center_id: h.ids.center3 } }),
+    agentStatus: 422,
+  },
+  'GET /api/v1/customers/:id': { admin: () => ({ path: `/api/v1/customers/${h.ids.customers.agentB}` }), adminStatus: 200, agent: () => ({ path: `/api/v1/customers/${h.ids.customers.agentB}` }), agentStatus: 404 },
+  'PATCH /api/v1/customers/:id': {
+    admin: () => ({ path: `/api/v1/customers/${h.ids.customers.nobody}`, body: { occupation: 'DUMMY Tailoring', version: 1 } }),
+    adminStatus: 200,
+    agent: () => ({ path: `/api/v1/customers/${h.ids.customers.agentB}`, body: { occupation: 'x', version: 1 } }),
+    agentStatus: 404,
+  },
+  'PUT /api/v1/customers/:id/address': {
+    admin: () => ({ path: `/api/v1/customers/${h.ids.customers.nobody}/address`, body: { street: 'DUMMY Street', city: 'Coimbatore', state: 'Tamil Nadu', pin_code: '641001', residence_years: 5, ownership_status: 'rented' } }),
+    adminStatus: 200,
+    agent: () => ({ path: `/api/v1/customers/${h.ids.customers.agentB}/address`, body: { street: 'x', city: 'x', state: 'x', pin_code: '641001', residence_years: 1, ownership_status: 'rented' } }),
+    agentStatus: 404,
+  },
+  'PUT /api/v1/customers/:id/identifiers': {
+    admin: () => ({ path: `/api/v1/customers/${h.ids.customers.nobody}/identifiers`, body: { id_type: 'aadhaar', value: '1234' } }),
+    adminStatus: 200,
+    agent: () => ({ path: `/api/v1/customers/${h.ids.customers.agentB}/identifiers`, body: { id_type: 'aadhaar', value: '1234' } }),
+    agentStatus: 404,
+  },
+  'PUT /api/v1/customers/:id/household': {
+    admin: () => ({ path: `/api/v1/customers/${h.ids.customers.nobody}/household`, body: { family: [{ serial_no: 1, full_name: 'DUMMY Member', age: 40, relationship: 'Husband' }], housing: { pucca_with_slab: true, toilet_available: true }, assets: [{ asset_type: 'fridge' }] } }),
+    adminStatus: 200,
+    agent: () => ({ path: `/api/v1/customers/${h.ids.customers.agentB}/household`, body: { family: [], housing: {}, assets: [] } }),
+    agentStatus: 404,
+  },
+  'POST /api/v1/customers/:id/income-assessments': {
+    admin: () => ({ path: `/api/v1/customers/${h.ids.customers.nobody}/income-assessments`, body: income }),
+    adminStatus: 201,
+    agent: () => ({ path: `/api/v1/customers/${h.ids.customers.agentB}/income-assessments`, body: income }),
+    agentStatus: 404,
+  },
+  'POST /api/v1/customers/:id/nominees': {
+    admin: () => ({ path: `/api/v1/customers/${h.ids.customers.nobody}/nominees`, body: { full_name: 'DUMMY Nominee', relationship: 'Son', age: 20, phone: '9000000012' } }),
+    adminStatus: 201,
+    agent: () => ({ path: `/api/v1/customers/${h.ids.customers.agentB}/nominees`, body: { full_name: 'DUMMY Nominee', relationship: 'Son', age: 20 } }),
+    agentStatus: 404,
+  },
+  'POST /api/v1/customers/:id/guarantors': {
+    admin: () => ({ path: `/api/v1/customers/${h.ids.customers.nobody}/guarantors`, body: { full_name: 'DUMMY Guarantor', relationship: 'husband', date_of_birth: '1985-01-01', phone: '9000000013' } }),
+    adminStatus: 201,
+    agent: () => ({ path: `/api/v1/customers/${h.ids.customers.agentB}/guarantors`, body: { full_name: 'DUMMY Guarantor', relationship: 'husband' } }),
+    agentStatus: 404,
+  },
+  'POST /api/v1/customers/:id/bank-accounts': {
+    admin: () => ({ path: `/api/v1/customers/${h.ids.customers.nobody}/bank-accounts`, body: { account_holder_name: 'DUMMY Customer', account_number: '000000000000', bank_name: 'DUMMY Bank', ifsc: 'ABCD0000000', is_primary: true } }),
+    adminStatus: 201,
+    agent: () => ({ path: `/api/v1/customers/${h.ids.customers.agentB}/bank-accounts`, body: { account_holder_name: 'x', account_number: '000000000000', bank_name: 'x', ifsc: 'ABCD0000000' } }),
+    agentStatus: 404,
+  },
+  'GET /api/v1/customers/:id/history': { admin: () => ({ path: `/api/v1/customers/${h.ids.customers.agentB}/history` }), adminStatus: 200, agent: () => ({ path: `/api/v1/customers/${h.ids.customers.agentB}/history` }), agentStatus: 404 },
+  'GET /api/v1/consents/notices': { admin: () => ({ path: '/api/v1/consents/notices' }), adminStatus: 200, agent: () => ({ path: '/api/v1/consents/notices' }), agentStatus: 200 },
+  'POST /api/v1/consents': {
+    admin: () => ({ path: '/api/v1/consents', body: { customer_id: h.ids.customers.nobody, purpose: 'loan_processing', notice_version: 'DUMMY-v1', language: 'ta', method: 'in_app' } }),
+    adminStatus: 201,
+    agent: () => ({ path: '/api/v1/consents', body: { customer_id: h.ids.customers.agentB, purpose: 'loan_processing', notice_version: 'DUMMY-v1', language: 'ta', method: 'in_app' } }),
+    agentStatus: 404,
+  },
+  'POST /api/v1/consents/:id/withdraw': { admin: () => ({ path: `/api/v1/consents/${made.consent}/withdraw`, body: { reason } }), adminStatus: 200, agent: () => ({ path: `/api/v1/consents/${made.consent}/withdraw`, body: { reason } }), agentStatus: 404 },
+  'POST /api/v1/files/upload-url': {
+    admin: () => ({ path: '/api/v1/files/upload-url', body: { file_name: 'pan.jpg', mime_type: 'image/jpeg', size_bytes: 200000, classification: 'identity' } }),
+    adminStatus: 200,
+    agent: () => ({ path: '/api/v1/files/upload-url', body: { file_name: 'pan.jpg', mime_type: 'image/jpeg', size_bytes: 200000, classification: 'identity' } }),
+    agentStatus: 200,
+  },
+  // A link that was never issued reads as expired, for every caller.
+  'PUT /api/v1/files/upload/:token': { admin: () => ({ path: '/api/v1/files/upload/bogus.token' }), adminStatus: 410, agent: () => ({ path: '/api/v1/files/upload/bogus.token' }), agentStatus: 410 },
+  'POST /api/v1/customers/:id/documents': {
+    admin: () => ({ path: `/api/v1/customers/${h.ids.customers.nobody}/documents`, body: { document_type: 'aadhaar_front', file_id: made.file } }),
+    adminStatus: 201,
+    agent: () => ({ path: `/api/v1/customers/${h.ids.customers.agentB}/documents`, body: { document_type: 'aadhaar_front', file_id: made.file } }),
+    agentStatus: 404,
+  },
+  'GET /api/v1/customers/:id/documents': { admin: () => ({ path: `/api/v1/customers/${h.ids.customers.nobody}/documents` }), adminStatus: 200, agent: () => ({ path: `/api/v1/customers/${h.ids.customers.agentB}/documents` }), agentStatus: 404 },
+  // The admin's file belongs to a customer outside Agent A's scope.
+  'POST /api/v1/files/:id/view-link': { admin: () => ({ path: `/api/v1/files/${made.file}/view-link`, body: { purpose: 'Endpoint test' } }), adminStatus: 200, agent: () => ({ path: `/api/v1/files/${made.file}/view-link`, body: { purpose: 'Endpoint test' } }), agentStatus: 404 },
+  'GET /api/v1/files/content/:token': { admin: () => ({ path: '/api/v1/files/content/bogus.token' }), adminStatus: 410, agent: () => ({ path: '/api/v1/files/content/bogus.token' }), agentStatus: 410 },
+
   // Signing out is checked last for each role so the sessions above stay valid.
   'POST /api/v1/auth/logout': { admin: () => ({ path: '/api/v1/auth/logout', body: {} }), adminStatus: 204, agent: () => ({ path: '/api/v1/auth/logout', body: {} }), agentStatus: 204 },
 };
@@ -117,6 +205,11 @@ beforeAll(async () => {
   agentA = await agentSession(h, 'agentA');
   agentB = await agentSession(h, 'agentB');
   made.adminSessionId = (await ownerQuery(h, 'SELECT id FROM user_sessions WHERE user_id=$1 LIMIT 1', [admin.userId]))[0].id;
+  // A masked DUMMY card uploaded by the admin, marked clean as the scanner would (worker tested separately).
+  const up = await uploadFile(admin, readFileSync(join(__dirname, 'fixtures', 'card-masked-x.png')));
+  if (up.put?.status !== 200) throw new Error(`fixture upload failed: ${JSON.stringify(up.put?.body ?? up.link.body)}`);
+  made.file = up.put.body.data.file_id;
+  await ownerQuery(h, "UPDATE files SET scan_status = 'clean' WHERE id = $1", [made.file]);
 });
 afterAll(async () => h?.close());
 
@@ -156,6 +249,7 @@ describe('admin', () => {
       if (res.status !== c.adminStatus) wrong.push(`${key} ${r.path} -> ${res.status} ${JSON.stringify(res.body).slice(0, 200)}`);
       if (key === 'POST /api/v1/agents' && res.status === 201) made.agentC = res.body.data.id;
       if (key === 'POST /api/v1/users' && res.status === 201) made.user2 = res.body.data.id;
+      if (key === 'POST /api/v1/consents' && res.status === 201) made.consent = res.body.data.id;
     }
     expect(wrong).toEqual([]);
   });
