@@ -198,7 +198,7 @@ export class AgentsService {
   }
 
   /** Assign or reassign up to 200 targets, all or nothing (§21.2, §27.8). */
-  async assign(ctx: RequestContext, input: { agent_id: string; targets: Target[]; move_collections: boolean; reason: string }) {
+  async assign(ctx: RequestContext, input: { agent_id: string; targets: Target[]; move_collections: boolean; from_agent_id?: string; reason: string }) {
     const keys = input.targets.map((t) => `${t.type}:${t.id}`);
     if (new Set(keys).size !== keys.length) throw new AppError(422, 'validation_failed', { errors: [{ field: 'targets', message: 'A target appears twice' }] });
     return this.db.transaction().execute(async (trx) => {
@@ -222,6 +222,9 @@ export class AgentsService {
         if (!exists) throw new AppError(422, 'validation_failed', { errors: [{ field: `targets.${i}.id`, message: `Unknown ${t.type}` }] });
         const col = `${t.type}_id` as 'center_id' | 'group_id' | 'customer_id';
         const current = await trx.selectFrom('agent_assignments').select(['id', 'agent_id']).where(col, '=', t.id).where('effective_to', 'is', null).forUpdate().execute();
+        // A move from another agent ends that agent's assignment, centers included (E8).
+        const leaving = input.from_agent_id && input.from_agent_id !== input.agent_id ? current.filter((c) => c.agent_id === input.from_agent_id) : [];
+        if (t.type === 'center' && leaving.length) await trx.updateTable('agent_assignments').set({ effective_to: now }).where('id', 'in', leaving.map((c) => c.id)).execute();
         if (current.some((c) => c.agent_id === input.agent_id)) continue;
         // Groups and customers have one agent at a time (unique index); centers may be shared, so they are added.
         if (t.type !== 'center' && current.length) {
@@ -246,7 +249,7 @@ export class AgentsService {
           }
         }
       }
-      await this.audit.write(ctx, { action: 'assignment.bulk', entityType: 'agent', entityId: input.agent_id, after: { targets: input.targets, move_collections: input.move_collections, moved, collections_moved: collectionsMoved }, reason: input.reason }, trx);
+      await this.audit.write(ctx, { action: 'assignment.bulk', entityType: 'agent', entityId: input.agent_id, after: { targets: input.targets, move_collections: input.move_collections, from_agent_id: input.from_agent_id ?? null, moved, collections_moved: collectionsMoved }, reason: input.reason }, trx);
       return { moved, collections_moved: collectionsMoved };
     });
   }

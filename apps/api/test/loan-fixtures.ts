@@ -34,7 +34,7 @@ async function consent(h: Harness, customerId: string, purpose: string) {
   return c.id as string;
 }
 
-async function completeCustomer(h: Harness, name: string, prefix: string) {
+export async function completeCustomer(h: Harness, name: string, prefix: string) {
   seq += 1;
   const photo = await cleanFile(h, h.ids.agentA, 'photo');
   const [c] = await ownerQuery(
@@ -64,8 +64,8 @@ export interface ActiveLoan {
 export async function activeGroupLoans(
   h: Harness,
   s: { admin: Session; admin2: Session; agentA: Session },
-  o: { names: string[]; amount: string; weeks: number; firstDueDate: string; disbursedAt: string; groupName: string; prefix: string },
-): Promise<{ groupId: string; loans: ActiveLoan[] }> {
+  o: { names: string[]; amount: string; weeks: number; firstDueDate: string; disbursedAt: string; groupName: string; prefix: string } & Variations,
+): Promise<{ groupId: string; loans: ActiveLoan[]; applicationId: string }> {
   const { admin, admin2, agentA } = s;
   const today = new Date().toISOString().slice(0, 10);
   const people = [];
@@ -85,15 +85,42 @@ export async function activeGroupLoans(
   for (const p of people) expect((await agentA.agent.post('/api/v1/verifications').set(csrf(agentA)).send({ customer_id: p.id, verification_type: 'pan', consent_id: p.panConsent })).status).toBe(202);
   await h.built.app.get(VerificationsService).drain();
   const product = (await ownerQuery(h, "SELECT id FROM loan_products WHERE code = 'DUMMY-GROUP'"))[0].id;
-  const total = (Number(o.amount) * o.names.length).toFixed(2);
+  const amountOf = (i: number) => o.amounts?.[i] ?? o.amount;
+  const total = o.names.reduce((t, _n, i) => t + Number(amountOf(i)), 0).toFixed(2);
   const created = await agentA.agent.post('/api/v1/applications').set(csrf(agentA)).send({ product_id: product, group_id: groupId, requested_total: total, tenure_weeks: o.weeks, purpose: 'DUMMY working capital' });
   expect(created.status, JSON.stringify(created.body)).toBe(201);
   const appId = created.body.data.id as string;
-  expect((await agentA.agent.put(`/api/v1/applications/${appId}/members`).set(csrf(agentA)).send({ members: people.map((p) => ({ customer_id: p.id, requested_amount: o.amount })) })).status).toBe(200);
+  expect((await agentA.agent.put(`/api/v1/applications/${appId}/members`).set(csrf(agentA)).send({ members: people.map((p, i) => ({ customer_id: p.id, requested_amount: amountOf(i) })) })).status).toBe(200);
   let app = (await agentA.agent.get(`/api/v1/applications/${appId}`)).body.data;
   expect((await agentA.agent.post(`/api/v1/applications/${appId}/submit`).set(csrf(agentA)).send({ version: app.version })).body.data?.status).toBe('verification_completed');
   app = (await admin.agent.get(`/api/v1/applications/${appId}`)).body.data;
   expect((await admin.agent.post(`/api/v1/applications/${appId}/start-review`).set(csrf(admin)).send({ version: app.version })).status).toBe(200);
+  const loans = await approveAndDisburse(h, s, appId, o);
+  return { groupId, loans, applicationId: appId };
+}
+
+/** Per-member differences for scenario E1; by default every member gets o.amount and all succeed. */
+interface Variations {
+  /** Requested and sanctioned amount per member, in member order. */
+  amounts?: string[];
+  /** Member indexes the admin rejects, with a reason. */
+  reject?: number[];
+  /** Member indexes whose transfer fails (the loan stays sanctioned). */
+  failTransfer?: number[];
+}
+
+/**
+ * Approves every member of a submitted application under review with DUMMY-FLAT, then disburses
+ * each loan (prepared by Admin, authorised by Admin 2) with the test's first due date.
+ */
+export async function approveAndDisburse(
+  h: Harness,
+  s: { admin: Session; admin2: Session },
+  appId: string,
+  o: { amount: string; weeks: number; firstDueDate: string; disbursedAt: string; prefix: string } & Variations,
+): Promise<ActiveLoan[]> {
+  const amountOf = (i: number) => o.amounts?.[i] ?? o.amount;
+  const { admin, admin2 } = s;
 
   const [policy] = await ownerQuery(h, "SELECT id, status FROM interest_policies WHERE code = 'DUMMY-FLAT' AND version = 1");
   if (policy.status !== 'approved') {
@@ -106,23 +133,72 @@ export async function activeGroupLoans(
   const ap = await admin.agent
     .post(`/api/v1/applications/${appId}/approve`)
     .set(csrf(admin))
-    .send({ interest_policy_id: policy.id, tenure_weeks: o.weeks, members: members.map((id) => ({ application_member_id: id, decision: 'approved', sanctioned_amount: o.amount })), remarks: 'DUMMY fixture approval', version });
+    .send({
+      interest_policy_id: policy.id,
+      tenure_weeks: o.weeks,
+      members: members.map((id, i) => (o.reject?.includes(i) ? { application_member_id: id, decision: 'rejected', reason: 'DUMMY: income does not support the amount' } : { application_member_id: id, decision: 'approved', sanctioned_amount: amountOf(i) })),
+      remarks: 'DUMMY fixture approval',
+      version,
+    });
   expect(ap.status, JSON.stringify(ap.body)).toBe(200);
 
   await ownerQuery(h, "UPDATE settings SET value = '[]'::jsonb WHERE key = 'disbursement_required_signed_documents'");
-  const rows = await ownerQuery(h, 'SELECT l.id, l.loan_no, c.full_name AS name FROM loans l JOIN customers c ON c.id = l.customer_id WHERE l.application_id = $1 ORDER BY c.full_name', [appId]);
+  const rows = await ownerQuery(
+    h,
+    `SELECT l.id, l.loan_no, c.full_name AS name, l.sanctioned_amount::text AS amount, (SELECT count(*)::int FROM application_members x WHERE x.application_id = m.application_id AND x.member_application_no < m.member_application_no) AS idx
+       FROM loans l JOIN customers c ON c.id = l.customer_id JOIN application_members m ON m.id = l.application_member_id
+      WHERE l.application_id = $1 ORDER BY m.member_application_no`,
+    [appId],
+  );
   // One re-check covers the five authorisations (five minutes; re-checks are rate limited).
   await reauth(admin2);
   for (const [k, l] of rows.entries()) {
-    const p = await admin.agent.post('/api/v1/disbursements').set(csrf(admin)).send({ loan_id: l.id, net_amount: o.amount, deductions: [], payment_method: 'cash', beneficiary_name: l.name });
+    const p = await admin.agent.post('/api/v1/disbursements').set(csrf(admin)).send({ loan_id: l.id, net_amount: l.amount, deductions: [], payment_method: 'cash', beneficiary_name: l.name });
     expect(p.status, JSON.stringify(p.body)).toBe(201);
-    expect((await admin2.agent.post(`/api/v1/disbursements/${p.body.data.id}/authorise`).set(csrf(admin2)).send({ confirm_amount: o.amount })).status).toBe(200);
+    expect((await admin2.agent.post(`/api/v1/disbursements/${p.body.data.id}/authorise`).set(csrf(admin2)).send({ confirm_amount: l.amount })).status).toBe(200);
+    const fail = o.failTransfer?.includes(l.idx);
     const r = await admin.agent
       .post(`/api/v1/disbursements/${p.body.data.id}/result`)
       .set(csrf(admin))
       .set('Idempotency-Key', randomUUID())
-      .send({ result: 'successful', transaction_reference: `DUMMY-UTR-${o.prefix}-${k}`, evidence_file_id: await cleanFile(h, admin.userId, 'financial', 'application/pdf'), occurred_at: o.disbursedAt, first_due_date: o.firstDueDate });
-    expect(r.body.data?.loan_status, JSON.stringify(r.body)).toBe('active');
+      .send(
+        fail
+          ? { result: 'failed', failure_reason: 'DUMMY: bank returned the transfer', occurred_at: o.disbursedAt }
+          : { result: 'successful', transaction_reference: `DUMMY-UTR-${o.prefix}-${k}`, evidence_file_id: await cleanFile(h, admin.userId, 'financial', 'application/pdf'), occurred_at: o.disbursedAt, first_due_date: o.firstDueDate },
+      );
+    expect(r.status, JSON.stringify(r.body)).toBeLessThan(300);
+    if (!fail) expect(r.body.data?.loan_status, JSON.stringify(r.body)).toBe('active');
   }
-  return { groupId, loans: rows.map((r) => ({ id: r.id, loan_no: r.loan_no, name: r.name })) };
+  return rows.map((r) => ({ id: r.id, loan_no: r.loan_no, name: r.name }));
+}
+
+/**
+ * An individual DUMMY loan (E2, E3): a complete customer in Agent A's scope (or the given one,
+ * for a repeat loan), submitted, reviewed, approved and disbursed through the API.
+ */
+export async function activeIndividualLoan(
+  h: Harness,
+  s: { admin: Session; admin2: Session; agentA: Session },
+  o: { name: string; amount: string; weeks: number; firstDueDate: string; disbursedAt: string; prefix: string; customerId?: string },
+): Promise<{ applicationId: string; customerId: string; loan: ActiveLoan; submit: Record<string, unknown> }> {
+  const { admin, agentA } = s;
+  let customerId = o.customerId;
+  if (!customerId) {
+    const p = await completeCustomer(h, o.name, o.prefix);
+    customerId = p.id;
+    expect((await agentA.agent.post('/api/v1/verifications').set(csrf(agentA)).send({ customer_id: p.id, verification_type: 'pan', consent_id: p.panConsent })).status).toBe(202);
+    await h.built.app.get(VerificationsService).drain();
+  }
+  const product = (await ownerQuery(h, "SELECT id FROM loan_products WHERE loan_type = 'individual' AND is_active"))[0].id;
+  const created = await agentA.agent.post('/api/v1/applications').set(csrf(agentA)).send({ product_id: product, customer_id: customerId, requested_total: o.amount, tenure_weeks: o.weeks, purpose: 'DUMMY working capital' });
+  expect(created.status, JSON.stringify(created.body)).toBe(201);
+  const appId = created.body.data.id as string;
+  let app = (await agentA.agent.get(`/api/v1/applications/${appId}`)).body.data;
+  const submit = await agentA.agent.post(`/api/v1/applications/${appId}/submit`).set(csrf(agentA)).send({ version: app.version });
+  expect(submit.status, JSON.stringify(submit.body)).toBe(200);
+  if (submit.body.data.status !== 'verification_completed') return { applicationId: appId, customerId, loan: null as unknown as ActiveLoan, submit: submit.body.data };
+  app = (await admin.agent.get(`/api/v1/applications/${appId}`)).body.data;
+  expect((await admin.agent.post(`/api/v1/applications/${appId}/start-review`).set(csrf(admin)).send({ version: app.version })).status).toBe(200);
+  const [loan] = await approveAndDisburse(h, s, appId, o);
+  return { applicationId: appId, customerId, loan: loan!, submit: submit.body.data };
 }

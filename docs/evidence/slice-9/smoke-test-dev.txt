@@ -1,0 +1,11 @@
+[smoke] ok    db healthy
+[smoke] ok    api healthy
+[smoke] ok    worker healthy
+[smoke] ok    pdf healthy
+[smoke] ok    proxy healthy
+[smoke] ok    proxy → API health: {"status":"ok"}
+[smoke] ok    web app page served
+[smoke] ok    PDF renderer answers (200)
+[smoke] ok    reconciliation clean: {"job":"reconciliation","run_id":"7df80ca2-269a-47c5-b887-9810ddb5c612","run_date":"2026-12-18","loans_checked":6,"findings":0}
+[smoke] ok    backup checks pass
+[smoke] PASSED

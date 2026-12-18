@@ -4,7 +4,7 @@ import { loadDemo } from '../demo/demo.js';
 import { seed } from '../seeds/seed.js';
 import { appEnv, ownerConfig, readSecret } from './connection.js';
 import { createAdmin } from './create-admin.js';
-import { migrate, setAppRolePassword } from './migrate.js';
+import { migrate, setAppRolePassword, setBackupRolePassword } from './migrate.js';
 import { loadTemplates } from './templates.js';
 
 async function main(): Promise<void> {
@@ -21,6 +21,13 @@ async function main(): Promise<void> {
           console.log('newwin_app password set from secret');
         } else {
           console.log('APP_DB_PASSWORD_FILE not set: newwin_app password unchanged');
+        }
+        const backupPwFile = process.env.BACKUP_DB_PASSWORD_FILE;
+        if (backupPwFile) {
+          await setBackupRolePassword(client, readSecret(backupPwFile));
+          console.log('newwin_backup password set from secret');
+        } else {
+          console.log('BACKUP_DB_PASSWORD_FILE not set: newwin_backup password unchanged');
         }
         await seed(client);
         break;

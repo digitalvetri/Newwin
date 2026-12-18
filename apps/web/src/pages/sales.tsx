@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { api, ApiError, uploadFile, type FieldError, type List } from '../api';
 import { Button, Card, cx, DataTable, EmptyState, ErrorState, Field, fieldErrors, fmtDateTime, FormError, Input, PageHeader, Select, Skeleton, StatusBadge, useLoad } from '../components/ui';
 import { useSession } from '../session';
+import { EvidenceLink } from './disbursement';
 import type { Center } from './organization';
 
 // ---------- Types (§27.12, §27.15, §27.16) ----------
@@ -909,8 +910,52 @@ function ApplicationView({ app, onChanged }: { app: AppDetail; onChanged: () => 
           )}
         </Card>
       </div>
+      <ApplicationForms app={app} corrections={(history.data?.data ?? []).filter((h) => h.action === 'correction_requested').map((h) => h.acted_at)} />
       {can('approval.decide') && <ReviewActions app={app} onChanged={onChanged} />}
     </>
+  );
+}
+
+interface FormDoc { id: string; document_no: string; status: string; error_message: string | null; file_id: string | null; loan_id: string | null; application_member_id: string | null; generated_at: string; template_code: string }
+
+/**
+ * E5 (§33.4): the application form as submitted, one PDF per borrower and submission (v1, v2…).
+ * Earlier versions stay; a version followed by a return says so.
+ */
+function ApplicationForms({ app, corrections }: { app: AppDetail; corrections: string[] }) {
+  const docs = useLoad(() => api<{ data: FormDoc[] }>('GET', `/documents/generated?application_id=${app.id}`).then((r) => r.data), [app.id, app.status]);
+  useEffect(() => {
+    if (!docs.data?.some((d) => d.status === 'queued')) return;
+    const t = setTimeout(() => void docs.reload(), 2000);
+    return () => clearTimeout(t);
+  }, [docs.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (app.status === 'draft' && !docs.data?.length) return null;
+  const forms = (docs.data ?? []).filter((d) => d.template_code === 'INCOME_GEN_APPLICATION' && !d.loan_id).sort((a, b) => a.generated_at.localeCompare(b.generated_at));
+  const rows = app.members.flatMap((m) => {
+    const mine = forms.filter((f) => f.application_member_id === m.application_member_id);
+    return mine.map((f, i) => {
+      const next = mine[i + 1];
+      const returned = next ? corrections.find((c) => c > f.generated_at && c < next.generated_at) : undefined;
+      return { ...f, member: m, version: i + 1, returned };
+    });
+  });
+  return (
+    <Card className="mt-4">
+      <h2 className="mb-2 font-semibold">Application forms (PDF)</h2>
+      {docs.loading ? <Skeleton rows={2} /> : docs.error ? <ErrorState error={docs.error} onRetry={docs.reload} /> : (
+        <DataTable
+          rows={rows}
+          rowKey={(r) => r.id}
+          empty={<EmptyState title="No forms yet">A form is made for each borrower when the application is submitted. If the template is a draft, an admin activates it under Templates.</EmptyState>}
+          columns={[
+            { key: 'm', label: 'Borrower', render: (r) => <>{r.member.full_name} <span className="font-mono text-xs text-muted">{r.member.member_application_no}</span></> },
+            { key: 'v', label: 'Version', render: (r) => <>v{r.version}{r.returned && <span className="block text-xs text-muted">Returned for correction {fmtDateTime(r.returned)}</span>}</> },
+            { key: 'd', label: 'Made', render: (r) => <>{fmtDateTime(r.generated_at)} <span className="font-mono text-xs text-muted">{r.document_no}</span></> },
+            { key: 'o', label: '', render: (r) => (r.status === 'ready' && r.file_id ? <EvidenceLink fileId={r.file_id} label="Open" purpose="Application form" /> : <><StatusBadge status={r.status} tone={r.status === 'failed' ? 'red' : 'blue'} />{r.error_message && <span className="block text-xs text-danger">{r.error_message}</span>}</>) },
+          ]}
+        />
+      )}
+    </Card>
   );
 }
 

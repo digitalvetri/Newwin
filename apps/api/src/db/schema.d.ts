@@ -516,6 +516,12 @@ export interface GeneratedDocuments {
   payment_id: string | null;
   status: Generated<string>;
   template_id: string;
+  void_reason: string | null;
+  /**
+   * Set when the document stopped being valid (closure certificate after a reopening). Never cleared.
+   */
+  voided_at: Timestamp | null;
+  voided_by: string | null;
 }
 
 export interface Grievances {

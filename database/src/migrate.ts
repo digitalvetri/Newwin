@@ -91,7 +91,16 @@ export async function migrate(
 
 /** Sets the newwin_app password from its secret. Run as the owner after migrating. */
 export async function setAppRolePassword(client: pg.ClientBase, password: string): Promise<void> {
-  if (password.length < 16) throw new Error('app_db_password must be at least 16 characters');
+  await setRolePassword(client, 'newwin_app', 'app_db_password', password);
+}
+
+/** Sets the newwin_backup password (§34.4) from the backup_db_password secret. */
+export async function setBackupRolePassword(client: pg.ClientBase, password: string): Promise<void> {
+  await setRolePassword(client, 'newwin_backup', 'backup_db_password', password);
+}
+
+async function setRolePassword(client: pg.ClientBase, role: 'newwin_app' | 'newwin_backup', secret: string, password: string): Promise<void> {
+  if (password.length < 16) throw new Error(`${secret} must be at least 16 characters`);
   // ALTER ROLE cannot take a bind parameter; escapeLiteral quotes it safely.
-  await client.query(`ALTER ROLE newwin_app WITH LOGIN PASSWORD ${(client as pg.Client).escapeLiteral(password)}`);
+  await client.query(`ALTER ROLE ${role} WITH LOGIN PASSWORD ${(client as pg.Client).escapeLiteral(password)}`);
 }

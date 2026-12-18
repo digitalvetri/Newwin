@@ -1,0 +1,107 @@
+
+ RUN  v4.1.12 /home/user/newwin/apps/api
+
+{"time":"2026-12-18T13:13:42.533Z","level":"info","service":"pdf","msg":"rendered","bytes":91431,"ms":124}
+stdout | test/scenarios.test.ts > E2: individual first-cycle loan to closure > closes the loan when the last payment clears it; balance zero; no-dues certificate
+[gate] E2 final payment 10230.77 → loan_status closed closure_document {"id":null,"status":"not_generated","reason":"No active CLOSURE_CERTIFICATE template; an admin activates one under Templates"}
+
+{"time":"2026-12-18T13:13:42.968Z","level":"info","service":"pdf","msg":"rendered","bytes":54676,"ms":72}
+stdout | test/scenarios.test.ts > E2: individual first-cycle loan to closure > closes the loan when the last payment clears it; balance zero; no-dues certificate
+[gate] E2 reversal after closure: {"id":"dbe40b0f-ac01-4dcb-8c2b-faef082a7480","status":"approved","payment_status":"reversed","principal_outstanding":"10000.00","outstanding":"10230.77","loan_reopened":true}
+
+{"time":"2026-12-18T13:13:43.237Z","level":"info","service":"pdf","msg":"rendered","bytes":46584,"ms":77}
+{"time":"2026-12-18T13:13:43.243Z","level":"info","service":"pdf","msg":"rendered","bytes":54675,"ms":81}
+stdout | test/scenarios.test.ts > E2: individual first-cycle loan to closure > closes the loan when the last payment clears it; balance zero; no-dues certificate
+[gate] E2 loan after closing: {"status":"closed","closure":{"closure_type":"scheduled","closed_at":"2026-12-18T13:13:43.118Z","certificate":{"id":"68f4fd04-16b1-45e2-9f96-bbe1c51d4e9d","document_no":"NWD-2026-000004","status":"ready","file_id":"8db50403-b1a4-4d6c-8893-4ba93ce32b68","error_message":null},"reason":null},"balances":{"principal_outstanding":"0.00","interest_due_unpaid":"0.00","fees_due_unpaid":"0.00","penalty_due_unpaid":"0.00","advance_held":"0.00"}}
+
+stdout | test/scenarios.test.ts > E2: individual first-cycle loan to closure > closes the loan when the last payment clears it; balance zero; no-dues certificate
+[gate] E2 certificate data: {"amount":"10000.00","loan_no":"NWL-2026-000001","closed_on":"2026-12-18","outstanding":"0.00","disbursed_on":"2026-10-02","total_repaid":"10230.77"} pdf bytes 46584
+
+ ✓ test/scenarios.test.ts > E2: individual first-cycle loan to closure > closes the loan when the last payment clears it; balance zero; no-dues certificate 1187ms
+stdout | test/scenarios.test.ts > E2: individual first-cycle loan to closure > voids the certificate when a reversal reopens the loan, and keeps the voided row
+[gate] E2 certificates after reopening: [{"document_no":"NWD-2026-000004","status":"ready","void":true,"void_reason":"Loan reopened: payment NWP-2026-000002 reversed: DUMMY: second test of reopening"}]
+
+{"time":"2026-12-18T13:13:43.670Z","level":"info","service":"pdf","msg":"rendered","bytes":46492,"ms":84}
+{"time":"2026-12-18T13:13:43.686Z","level":"info","service":"pdf","msg":"rendered","bytes":54800,"ms":99}
+ ✓ test/scenarios.test.ts > E2: individual first-cycle loan to closure > voids the certificate when a reversal reopens the loan, and keeps the voided row 387ms
+stdout | test/scenarios.test.ts > E3: the same customer takes a repeat loan > keeps the Customer ID, numbers it cycle 2, and needs the expired check again
+[gate] E3 PAN check from cycle 1: {"id":"fe0ab8dd-c36c-470d-9d78-c40a0449fcef","status":"verified","valid_until":"2027-12-18"}
+
+stdout | test/scenarios.test.ts > E3: the same customer takes a repeat loan > keeps the Customer ID, numbers it cycle 2, and needs the expired check again
+[gate] E3 repeat application member: {"customer_code":"NWC-E20001","cycle_type":"repeat","checks":[{"type":"pan","status":"expired"}]}
+
+{"time":"2026-12-18T13:13:43.981Z","level":"info","service":"pdf","msg":"rendered","bytes":91509,"ms":86}
+stdout | test/scenarios.test.ts > E3: the same customer takes a repeat loan > keeps the Customer ID, numbers it cycle 2, and needs the expired check again
+[gate] E3 cycles of NWC-E20001 [{"cycle_no":1,"loan_no":"NWL-2026-000001","status":"closed","customer_code":"NWC-E20001"},{"cycle_no":2,"loan_no":"NWL-2026-000002","status":"active","customer_code":"NWC-E20001"}]
+
+ ✓ test/scenarios.test.ts > E3: the same customer takes a repeat loan > keeps the Customer ID, numbers it cycle 2, and needs the expired check again 438ms
+stdout | test/scenarios.test.ts > E5: application returned and resubmitted > opens only the flagged fields and keeps both PDF versions
+[gate] E5 editable after return: {"all":false,"application":["requested_total"],"members":{"72fffa22-f5b7-4aef-bdbe-ca7e8b415eed":["requested_amount"]}}
+
+stdout | test/scenarios.test.ts > E5: application returned and resubmitted > opens only the flagged fields and keeps both PDF versions
+[gate] E5 unflagged fields: 409 not_editable 409 not_editable
+
+{"time":"2026-12-18T13:13:44.462Z","level":"info","service":"pdf","msg":"rendered","bytes":91439,"ms":94}
+{"time":"2026-12-18T13:13:44.576Z","level":"info","service":"pdf","msg":"rendered","bytes":91438,"ms":87}
+stdout | test/scenarios.test.ts > E5: application returned and resubmitted > opens only the flagged fields and keeps both PDF versions
+[gate] E5 application PDFs: [{"document_no":"NWD-2026-000008","status":"ready","file_id":"aac88764-cabc-418d-b039-1b346313c156","amount":"20000.00"},{"document_no":"NWD-2026-000009","status":"ready","file_id":"4ced195d-c811-47b2-9445-baf5e3dc05b3","amount":"10000.00"}]
+
+ ✓ test/scenarios.test.ts > E5: application returned and resubmitted > opens only the flagged fields and keeps both PDF versions 526ms
+{"time":"2026-12-18T13:13:45.898Z","level":"info","service":"pdf","msg":"rendered","bytes":91537,"ms":155}
+{"time":"2026-12-18T13:13:45.916Z","level":"info","service":"pdf","msg":"rendered","bytes":91532,"ms":175}
+{"time":"2026-12-18T13:13:46.045Z","level":"info","service":"pdf","msg":"rendered","bytes":91438,"ms":299}
+{"time":"2026-12-18T13:13:46.058Z","level":"info","service":"pdf","msg":"rendered","bytes":91443,"ms":310}
+{"time":"2026-12-18T13:13:46.163Z","level":"info","service":"pdf","msg":"rendered","bytes":91597,"ms":414}
+stdout | test/scenarios.test.ts > E1: group of five > keeps every member’s amount separate: four approved, one rejected, three disbursed, one transfer failed, three weeks collected
+[gate] E1 members after approval and disbursement:
+        NWA-2026-000004-01 requested 10000.00 approved sanctioned 10000.00 loan active transfer successful 10000.00
+        NWA-2026-000004-02 requested 15000.00 approved sanctioned 15000.00 loan active transfer successful 15000.00
+        NWA-2026-000004-03 requested 20000.00 approved sanctioned 20000.00 loan active transfer successful 20000.00
+        NWA-2026-000004-04 requested 25000.00 approved sanctioned 25000.00 loan sanctioned transfer failed 25000.00
+        NWA-2026-000004-05 requested 30000.00 rejected sanctioned null loan null transfer null null
+
+{"time":"2026-12-18T13:13:46.441Z","level":"info","service":"pdf","msg":"rendered","bytes":55335,"ms":94}
+{"time":"2026-12-18T13:13:46.510Z","level":"info","service":"pdf","msg":"rendered","bytes":55306,"ms":100}
+{"time":"2026-12-18T13:13:46.583Z","level":"info","service":"pdf","msg":"rendered","bytes":55775,"ms":103}
+{"time":"2026-12-18T13:13:46.638Z","level":"info","service":"pdf","msg":"rendered","bytes":55335,"ms":76}
+{"time":"2026-12-18T13:13:46.709Z","level":"info","service":"pdf","msg":"rendered","bytes":55426,"ms":80}
+{"time":"2026-12-18T13:13:46.787Z","level":"info","service":"pdf","msg":"rendered","bytes":55859,"ms":99}
+{"time":"2026-12-18T13:13:46.836Z","level":"info","service":"pdf","msg":"rendered","bytes":55315,"ms":76}
+stdout | test/scenarios.test.ts > E1: group of five > keeps every member’s amount separate: four approved, one rejected, three disbursed, one transfer failed, three weeks collected
+[gate] E1 after three weeks: [{"loan_no":"NWL-2026-000003","amount":"10000.00","payments":3,"collected":"3069.00","principal_left":"7000.24"},{"loan_no":"NWL-2026-000004","amount":"15000.00","payments":3,"collected":"4605.00","principal_left":"10498.86"},{"loan_no":"NWL-2026-000005","amount":"20000.00","payments":3,"collected":"6138.00","principal_left":"14000.45"}]
+
+{"time":"2026-12-18T13:13:46.923Z","level":"info","service":"pdf","msg":"rendered","bytes":55258,"ms":93}
+ ✓ test/scenarios.test.ts > E1: group of five > keeps every member’s amount separate: four approved, one rejected, three disbursed, one transfer failed, three weeks collected 2284ms
+{"time":"2026-12-18T13:13:46.964Z","level":"info","service":"pdf","msg":"rendered","bytes":55720,"ms":73}
+stdout | test/scenarios.test.ts > E9: UPI payment not found in the bank > is rejected by the admin and the balance is unchanged
+[gate] E9 balance before/after the rejected UPI: {"principal":"14000.45","interest":"0.00","paid":"1:1999.85+46.15 2:1999.85+46.15 3:1999.85+46.15 4:0.00+0.00 5:0.00+0.00 6:0.00+0.00 7:0.00+0.00 8:0.00+0.00 9:0.00+0.00 10:0.00+0.00"} {"principal":"14000.45","interest":"0.00","paid":"1:1999.85+46.15 2:1999.85+46.15 3:1999.85+46.15 4:0.00+0.00 5:0.00+0.00 6:0.00+0.00 7:0.00+0.00 8:0.00+0.00 9:0.00+0.00 10:0.00+0.00"}
+
+stdout | test/scenarios.test.ts > E7: signal lost while saving > creates one payment when the phone sends again with the same key, and again under a new key
+[gate] E7 three sends: 201 201 201 payment ids all the same
+
+ ✓ test/scenarios.test.ts > E9: UPI payment not found in the bank > is rejected by the admin and the balance is unchanged 98ms
+ ✓ test/scenarios.test.ts > E7: signal lost while saving > creates one payment when the phone sends again with the same key, and again under a new key 115ms
+{"time":"2026-12-18T13:13:47.171Z","level":"info","service":"pdf","msg":"rendered","bytes":55710,"ms":62}
+{"time":"2026-12-18T13:13:47.363Z","level":"info","service":"pdf","msg":"rendered","bytes":55249,"ms":90}
+stdout | test/scenarios.test.ts > E6: agent enters a payment on the wrong loan > is reversed by another person; both loans end correct
+[gate] E6 wrong loan before/after: {"principal":"10498.86","interest":"34.62","paid":"1:1500.38+34.62 2:1500.38+34.62 3:1500.38+34.62 4:0.00+0.00 5:0.00+0.00 6:0.00+0.00 7:0.00+0.00 8:0.00+0.00 9:0.00+0.00 10:0.00+0.00"} {"principal":"10498.86","interest":"34.62","paid":"1:1500.38+34.62 2:1500.38+34.62 3:1500.38+34.62 4:0.00+0.00 5:0.00+0.00 6:0.00+0.00 7:0.00+0.00 8:0.00+0.00 9:0.00+0.00 10:0.00+0.00"} 
+        right loan before/after: {"principal":"7000.24","interest":"23.08","paid":"1:999.92+23.08 2:999.92+23.08 3:999.92+23.08 4:0.00+0.00 5:0.00+0.00 6:0.00+0.00 7:0.00+0.00 8:0.00+0.00 9:0.00+0.00 10:0.00+0.00"} {"principal":"6000.32","interest":"0.00","paid":"1:999.92+23.08 2:999.92+23.08 3:999.92+23.08 4:999.92+23.08 5:0.00+0.00 6:0.00+0.00 7:0.00+0.00 8:0.00+0.00 9:0.00+0.00 10:0.00+0.00"} 
+        requested by agent, decided by admin: {"by_agent":true,"by_admin":true}
+
+ ✓ test/scenarios.test.ts > E6: agent enters a payment on the wrong loan > is reversed by another person; both loans end correct 329ms
+{"time":"2026-12-18T13:13:47.494Z","level":"info","service":"pdf","msg":"rendered","bytes":55234,"ms":87}
+stdout | test/scenarios.test.ts > E8: Agent A leaves the company > moves the accounts to Agent B, ends access and keeps the history
+[gate] E8 deactivate with accounts still assigned: 409 checklist_incomplete [{"field":"no_active_assignments","message":"4 assignments, 1 collection loans open"}]
+
+stdout | test/scenarios.test.ts > E8: Agent A leaves the company > moves the accounts to Agent B, ends access and keeps the history
+[gate] E8 moved: {"moved":5,"collections_moved":5} 
+        old session: 401 | new login: 401 invalid_credentials | Agent B opens the loan: 200 
+        payments by Agent A kept: 16 → 16 | audit rows by Agent A: 92
+
+ ✓ test/scenarios.test.ts > E8: Agent A leaves the company > moves the accounts to Agent B, ends access and keeps the history 181ms
+
+ Test Files  1 passed (1)
+      Tests  9 passed (9)
+   Start at  13:13:39
+   Duration  8.41s (transform 764ms, setup 0ms, import 1.38s, tests 6.94s, environment 0ms)
+

@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Called by NUT's upsmon (setup.sh). Sends "UPS on battery" to the outside monitor (§34.5) and
+# writes the event to the system log. NOTIFYTYPE is set by upsmon.
+set -u
+ENV=${NEWWIN_ENV_FILE:-$(dirname "$(readlink -f "$0")")/../../infra/docker/.env}
+[[ -f $ENV ]] || ENV=$(systemctl show -p WorkingDirectory --value newwin.service)/.env
+url=$(grep -E '^HEARTBEAT_UPS_URL=' "$ENV" 2>/dev/null | tail -1 | cut -d= -f2-)
+msg="UPS ${NOTIFYTYPE:-event}: $*"
+logger -t newwin-ups "$msg"
+[[ -n $url && $url != FILL ]] || { logger -t newwin-ups "HEARTBEAT_UPS_URL not set: alert not sent"; exit 0; }
+case ${NOTIFYTYPE:-} in
+  ONLINE) curl -fsS -m 10 --retry 3 --data-raw "$msg" "$url" >/dev/null ;;
+  *) curl -fsS -m 10 --retry 3 --data-raw "$msg" "$url/fail" >/dev/null ;;
+esac || logger -t newwin-ups "could not reach the outside monitor"

@@ -7,8 +7,16 @@ services:
     <<: *common
     image: postgres:16.${PG_MINOR:?set}
     environment: { POSTGRES_DB: newwin, POSTGRES_PASSWORD_FILE: /run/secrets/db_owner_password }
-    command: ["postgres", "-c", "archive_mode=on", "-c", "archive_timeout=300", "-c", "archive_command=test ! -f /wal/%f && cp %p /wal/%f"]
-    volumes: ["db_data:/var/lib/postgresql/data", "${SECOND_DISK:?set}/wal:/wal"]
+    # The change log is copied to the second disk only while its marker is there: with the disk out,
+    # the copy fails (and is alerted) and PostgreSQL keeps the segments until the disk is back,
+    # instead of writing them to the first disk's empty mount point. The disk's parent folder is
+    # bound with rslave so a disk put back is seen without a restart (Slice 9).
+    command: ["postgres", "-c", "archive_mode=on", "-c", "archive_timeout=300", "-c", "hba_file=/etc/postgresql/pg_hba.conf",
+      "-c", "archive_command=test -f /host-disks/second-disk/.newwin-second-disk && test ! -f /host-disks/second-disk/wal/%f && cp %p /host-disks/second-disk/wal/%f"]
+    volumes:
+      - "db_data:/var/lib/postgresql/data"
+      - { type: bind, source: "${SECOND_DISK:?set}/..", target: /host-disks, bind: { propagation: rslave } }
+      - "./pg_hba.conf:/etc/postgresql/pg_hba.conf:ro"
     secrets: [db_owner_password]
     networks: [data]
     healthcheck: { test: ["CMD-SHELL", "pg_isready -U postgres -d newwin"], interval: 10s, retries: 6 }
@@ -47,15 +55,50 @@ services:
     <<: *common
     image: cloudflare/cloudflared:${CLOUDFLARED_TAG:?set}
     command: ["tunnel", "--no-autoupdate", "run", "--token-file", "/run/secrets/tunnel_token"]
+    # SSH for named administrators goes through this tunnel behind Cloudflare Access (Slice 9):
+    # the host's SSH answers only Docker's own networks, so nothing is open to the internet.
+    extra_hosts: ["host.docker.internal:host-gateway"]
     secrets: [tunnel_token]
     networks: [web, outbound]
   backup:
     <<: *common
     image: ${REGISTRY}/backup:${TAG}
-    environment: { AGE_PUBLIC_KEYS: "${AGE_PUBLIC_KEYS:?set}", HEARTBEAT_URL: "${HEARTBEAT_URL:?set}" }
-    volumes: ["${SECOND_DISK}:/backup", "${FILES_DISK}/files:/files:ro"]
+    # §34.4: every copy is encrypted with the public keys of two named people before it leaves the
+    # office. BACKUP_REMOTE is drive:<folder> in production; a local folder is a labelled rehearsal stand-in.
+    environment:
+      APP_ENV: ${APP_ENV:-production}
+      AGE_PUBLIC_KEYS: ${AGE_PUBLIC_KEYS:?set}
+      BACKUP_REMOTE: ${BACKUP_REMOTE:?set}
+      DRIVE_SHARED_DRIVE_ID: ${DRIVE_SHARED_DRIVE_ID:-}
+      HEARTBEAT_URL: ${HEARTBEAT_URL:?set}
+      HEARTBEAT_WAL_URL: ${HEARTBEAT_WAL_URL:-}
+      HEARTBEAT_NIGHTLY_URL: ${HEARTBEAT_NIGHTLY_URL:-}
+      # The folder that holds the second disk's mount point (SECOND_DISK must end in /second-disk),
+      # bound with rslave: when the disk is unmounted or removed on the computer, the service sees it.
+      BACKUP_DIR: /host-disks/second-disk
+    volumes:
+      - { type: bind, source: "${SECOND_DISK}/..", target: /host-disks, bind: { propagation: rslave } }
+      - "${FILES_DISK}/files:/files:ro"
+      # /config: this folder (Compose files, .env files, secrets), copied encrypted at each release.
+      - "${CONFIG_DIR:-.}:/config:ro"
     secrets: [backup_db_password, drive_service_account]
     networks: [data, outbound]
+  # One-shot, run by infra/office-server/release.sh before the new version starts (§34.2 step 4).
+  migrate:
+    image: ${REGISTRY}/migrate:${TAG}
+    profiles: [release]
+    environment:
+      APP_ENV: production
+      PGHOST: db
+      PGUSER: postgres
+      PGDATABASE: newwin
+      PGPASSWORD_FILE: /run/secrets/db_owner_password
+      APP_DB_PASSWORD_FILE: /run/secrets/app_db_password
+      BACKUP_DB_PASSWORD_FILE: /run/secrets/backup_db_password
+    secrets: [db_owner_password, app_db_password, backup_db_password]
+    networks: [data]
+    depends_on: { db: { condition: service_healthy } }
+    restart: "no"
 networks:
   data: { internal: true }
   web: { internal: true }

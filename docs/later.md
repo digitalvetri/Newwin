@@ -132,3 +132,18 @@ Each line says where it came from.
 - Waived and written-off principal in the principal check stay ₹0.00 until waiver and write-off exist (Q-47).
 - Loans made through the normal flow get no `collection_assignments` row; an agent reaches them through their customers. Assigning a collector at disbursement is a company decision.
 - Live refresh of dashboard figures on committed events (§26.4, data flow 10): the page loads live figures when opened or when a filter changes.
+
+
+## Operations and closure (from Slice 9)
+
+- Early closure and settlement (Q-35), waiver and write-off (Q-47): closure is automatic only when nothing is owed.
+- Tamil undertaking PDF with application versions: waits for approved Tamil text (rule 7).
+- Offline mode for agents (§19.7, Q-44): paper receipt books meanwhile (`runbooks/office-offline.md`).
+- Live copies of receipts and reports to Drive (Slice 13).
+- Scenarios E4, E10, E11, E12 (§33.4): their features come in later slices.
+- Verification validity per check type (Q-54): `verification_validity_days` is `{}` (no expiry) until the company sets it.
+- An admin action "end all sessions" (today a database statement in `runbooks/stolen-computer.md`).
+- Re-encryption job to rotate `field_key` and `index_key`.
+- Drive storage alarm: Shared Drives often report no total in `rclone about`; the check then only reports an unreachable remote. The company's Workspace storage page is checked monthly instead.
+- Disk health (SMART) alert to the outside monitor; today a monthly manual check.
+- Login check in the release smoke test (needs a dedicated test account in production).

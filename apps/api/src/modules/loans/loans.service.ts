@@ -101,6 +101,7 @@ export class LoansService {
         'l.sanctioned_at',
         'l.activated_at',
         'l.closed_at',
+        'l.closure_type',
         'l.application_id',
         'l.application_member_id',
         'l.version',
@@ -144,8 +145,29 @@ export class LoansService {
       .orderBy('i.instalment_no')
       .executeTakeFirst();
     const { principal_outstanding, interest_due_unpaid, fees_due_unpaid, penalty_due_unpaid, advance_held, ...rest } = l;
+    // §18.7: a closed loan shows its no-dues certificate, or why there is none.
+    let closure = null;
+    if (l.status === 'closed') {
+      const cert = await this.db
+        .selectFrom('generated_documents as g')
+        .innerJoin('document_templates as t', 't.id', 'g.template_id')
+        .select(['g.id', 'g.document_no', 'g.status', 'g.file_id', 'g.error_message'])
+        .where('g.loan_id', '=', id)
+        .where('t.code', '=', 'CLOSURE_CERTIFICATE')
+        .where('g.voided_at', 'is', null)
+        .orderBy('g.generated_at', 'desc')
+        .executeTakeFirst();
+      const active = await this.db.selectFrom('document_templates').select('id').where('code', '=', 'CLOSURE_CERTIFICATE').where('status', '=', 'active').executeTakeFirst();
+      closure = {
+        closure_type: l.closure_type,
+        closed_at: l.closed_at,
+        certificate: cert ?? null,
+        reason: cert ? null : active ? 'The certificate was not generated; generate it again from Documents' : 'Certificate template is a draft: activate it in Templates',
+      };
+    }
     return {
       ...rest,
+      closure,
       is_dummy_policy: l.policy_code.startsWith('DUMMY'),
       balances: {
         principal_outstanding: money(principal_outstanding),

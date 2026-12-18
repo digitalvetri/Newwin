@@ -2,7 +2,7 @@
 # - builds the images instead of pulling them from the registry
 # - adds a one-shot "migrate" service that migrates, seeds, loads DUMMY demo data and the template drafts
 # - publishes the proxy on 127.0.0.1 only, through an extra non-internal network
-# - parks services whose images arrive in later slices (tunnel, backup)
+# - parks the tunnel (Slice 12) and starts the backup service only with --profile backup
 # - ClamAV (scan) starts only with --profile scan: it downloads signatures from the internet
 x-build: &build
   context: ../..
@@ -11,6 +11,7 @@ services:
   migrate:
     image: ${REGISTRY:?set}/migrate:${TAG:?set}
     build: { <<: *build, target: migrate }
+    profiles: !reset []
     entrypoint: ["sh", "-c", "node_modules/.bin/tsx src/cli.ts migrate && node_modules/.bin/tsx src/cli.ts demo && node_modules/.bin/tsx src/cli.ts templates"]
     environment:
       APP_ENV: development
@@ -19,7 +20,8 @@ services:
       PGDATABASE: newwin
       PGPASSWORD_FILE: /run/secrets/db_owner_password
       APP_DB_PASSWORD_FILE: /run/secrets/app_db_password
-    secrets: [db_owner_password, app_db_password]
+      BACKUP_DB_PASSWORD_FILE: /run/secrets/backup_db_password
+    secrets: [db_owner_password, app_db_password, backup_db_password]
     networks: [data]
     depends_on: { db: { condition: service_healthy } }
     restart: "no"
@@ -38,6 +40,12 @@ services:
     build: { <<: *build, target: pdf }
   scan: { profiles: [scan] }
   tunnel: { profiles: [later-slices] }
-  backup: { profiles: [later-slices] }
+  # The backup service starts only with --profile backup: it needs age public keys and a remote
+  # (the rehearsal uses DUMMY keys and a local "DRIVE STAND-IN" folder; see docs/runbooks/restore.md).
+  backup:
+    profiles: [backup]
+    build: { <<: *build, target: backup }
+    environment: { APP_ENV: development }
+    volumes: ["./.dev/drive-standin:/drive-standin"]
 networks:
   devnet: {}

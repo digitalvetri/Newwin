@@ -130,12 +130,12 @@ describe('gate 4: the interest demand job posts one demand per instalment, howev
     const tick = makeScheduler(clean.app, (_l, msg) => logs.push(msg));
     await tick(new Date('2027-01-25T18:32:00Z')); // 00:02 IST on 26 Jan: nothing due yet
     expect(logs).toEqual([]);
-    await tick(new Date('2027-01-25T18:36:00Z')); // 00:06 IST: interest only
+    await tick(new Date('2027-01-25T18:36:00Z')); // 00:06 IST: interest, then verification expiry (Slice 9)
     await tick(new Date('2027-01-25T18:40:00Z')); // same day: not again
-    expect(logs).toEqual(['interest demand posted']);
+    expect(logs).toEqual(['interest demand posted', 'verification expiry checked']);
     await tick(new Date('2027-01-25T19:31:00Z')); // 01:01 IST: reconciliation
     await tick(new Date('2027-01-25T19:45:00Z')); // already stored for this date
-    expect(logs).toEqual(['interest demand posted', 'reconciliation clean']);
+    expect(logs).toEqual(['interest demand posted', 'verification expiry checked', 'reconciliation clean']);
   });
 });
 

@@ -1,0 +1,233 @@
+#!/usr/bin/env bash
+# One backup step now: backup-run <wal|files|base|config|retention|missing-files|check|all>
+# The service runs these on a schedule (backup-loop); an administrator may run one by hand with
+#   docker compose exec backup backup-run base
+# Each step refuses to run without the second-disk marker, and says what failed (rule 8).
+# shellcheck source=lib.sh
+source /usr/local/lib/newwin-backup/lib.sh
+
+RECIPIENTS=$(recipients_file)
+check_settings
+pgpass
+
+stamp() { date -u +%Y%m%dT%H%M%SZ; }
+
+# ---------- WAL: every 5 minutes (§34.4) ----------
+step_wal() {
+  disk_ok || return 1
+  touch "$STATE/wal.uploaded"
+  local new=() f name
+  shopt -s nullglob
+  for f in "$BACKUP_DIR"/wal/*; do
+    name=$(basename "$f")
+    [[ $name =~ ^[0-9A-F]{24}(\.[0-9A-F]{8}\.backup|\.partial)?$|^[0-9A-F]{8}\.history$ ]] || continue
+    [[ $name == *.partial ]] && continue
+    if [[ ! -f $ENC/wal/$name.age ]]; then
+      encrypt_to "$ENC/wal/$name.age" <"$f"
+    fi
+    grep -qxF "$name.age" "$STATE/wal.uploaded" || new+=("$name.age")
+  done
+  if [[ ${#new[@]} -gt 0 ]]; then
+    upload wal "${new[@]}" || return 1
+    printf '%s\n' "${new[@]}" >>"$STATE/wal.uploaded"
+    log info "change log copied off-site" "$(jq -cn --argjson n "${#new[@]}" '{wal_files:$n}')"
+  fi
+  touch "$STATE/wal.last-ok"
+}
+
+# ---------- full database: nightly ----------
+step_base() {
+  disk_ok || return 1
+  local s tmp
+  s=$(stamp)
+  tmp="$BACKUP_DIR/tmp/base-$s"
+  rm -rf "$BACKUP_DIR"/tmp/base-*
+  mkdir -p "$tmp"
+  # Tar format with the WAL streamed alongside, so the copy is complete on its own.
+  if ! pg_basebackup -D "$tmp" -Ft -z -X stream -c fast --label "newwin-$s" 2>"$tmp.err"; then
+    log error "full backup failed" "$(jq -cn --arg e "$(tail -c 800 "$tmp.err")" '{error:$e, alert:"base_failed"}')"
+    rm -rf "$tmp" "$tmp.err"
+    return 1
+  fi
+  tar -C "$tmp" -cf - . | encrypt_to "$ENC/base/base-$s.tar.age"
+  local bytes
+  bytes=$(stat -c %s "$ENC/base/base-$s.tar.age")
+  rm -rf "$tmp" "$tmp.err"
+  upload base "base-$s.tar.age" || return 1
+  touch "$STATE/base.last-ok"
+  log info "full backup encrypted and copied off-site" "$(jq -cn --arg f "base-$s.tar.age" --argjson b "$bytes" '{file:$f, bytes:$b}')"
+}
+
+# ---------- uploaded files: hourly, only those added since the last run ----------
+step_files() {
+  disk_ok || return 1
+  local s next list n
+  s=$(stamp)
+  next="$STATE/files.next"
+  list=$(mktemp)
+  touch "$next" # taken before the scan, so a file written during it is caught next time
+  if [[ -f $STATE/files.last ]]; then
+    (cd "$FILES_DIR" && find . -type f -newer "$STATE/files.last" -print0) >"$list"
+  else
+    (cd "$FILES_DIR" && find . -type f -print0) >"$list"
+  fi
+  n=$(tr -cd '\0' <"$list" | wc -c)
+  if [[ $n -gt 0 ]]; then
+    tar -C "$FILES_DIR" --null -T "$list" -cf - | encrypt_to "$ENC/files/files-$s.tar.age"
+    upload files "files-$s.tar.age" || { rm -f "$list"; return 1; }
+    log info "new files encrypted and copied off-site" "$(jq -cn --arg f "files-$s.tar.age" --argjson n "$n" '{file:$f, files:$n}')"
+  fi
+  rm -f "$list"
+  mv "$next" "$STATE/files.last"
+}
+
+# ---------- settings and Compose files: when they change (each release) ----------
+step_config() {
+  disk_ok || return 1
+  [[ -d $CONFIG_DIR ]] || { log error "settings folder $CONFIG_DIR is not mounted" '{"alert":"config_missing"}'; return 1; }
+  local tmp hash
+  tmp=$(mktemp)
+  # Fixed order and times, so the same settings give the same hash. Development folders are left out.
+  tar -C "$CONFIG_DIR" --sort=name --mtime='2000-01-01 00:00Z' --owner=0 --group=0 --numeric-owner \
+    --exclude=./.dev --exclude=./.drive-standin -cf "$tmp" .
+  hash=$(sha256sum "$tmp" | cut -c1-16)
+  if [[ -f $ENC/config/config-$hash.tar.age ]] && grep -qxF "config-$hash.tar.age" "$STATE/config.uploaded" 2>/dev/null; then
+    rm -f "$tmp"
+    return 0
+  fi
+  encrypt_to "$ENC/config/config-$hash.tar.age" <"$tmp"
+  rm -f "$tmp"
+  upload config "config-$hash.tar.age" || return 1
+  echo "config-$hash.tar.age" >>"$STATE/config.uploaded"
+  log info "settings and Compose files encrypted and copied off-site" "$(jq -cn --arg f "config-$hash.tar.age" '{file:$f}')"
+}
+
+# ---------- retention, second disk only (the off-site copy is never deleted from here) ----------
+step_retention() {
+  disk_ok || return 1
+  local removed=0 f
+  # Change logs: 14 days, and only once copied off-site.
+  while IFS= read -r -d '' f; do
+    local name
+    name=$(basename "$f")
+    if grep -qxF "$name.age" "$STATE/wal.uploaded" 2>/dev/null; then rm -f "$f" "$ENC/wal/$name.age"; removed=$((removed + 1)); fi
+  done < <(find "$BACKUP_DIR/wal" -maxdepth 1 -type f -mtime +"$KEEP_WAL_DAYS" -print0)
+  # Nightly: 35 days. Older ones: the first of each month is kept for 12 months.
+  local keep_months
+  keep_months=$(for i in $(seq 0 $((KEEP_MONTHLY - 1))); do date -u -d "$(date -u +%Y-%m-01) -$i month" +%Y%m; done)
+  declare -A first_of_month=()
+  for f in $(ls "$ENC/base" | sort); do
+    local m=${f:5:6}
+    [[ -z ${first_of_month[$m]:-} ]] && first_of_month[$m]=$f
+  done
+  while IFS= read -r -d '' f; do
+    local name m
+    name=$(basename "$f")
+    m=${name:5:6}
+    if [[ ${first_of_month[$m]:-} == "$name" ]] && grep -qx "$m" <<<"$keep_months"; then continue; fi
+    rm -f "$f"
+    removed=$((removed + 1))
+  done < <(find "$ENC/base" -maxdepth 1 -type f -name 'base-*.tar.age' -mtime +"$KEEP_BASE_DAYS" -print0)
+  # Hourly file archives are kept as long as the nightly they follow.
+  find "$ENC/files" -maxdepth 1 -type f -name 'files-*.tar.age' -mtime +"$KEEP_BASE_DAYS" -delete
+  log info "retention applied on the second disk" "$(jq -cn --argjson n "$removed" '{removed:$n}')"
+}
+
+# ---------- records whose file is missing (§34.4) ----------
+step_missing_files() {
+  disk_ok || return 1
+  local missing=0 key total=0 keys
+  # Read first, so a failed query is an error and not "no records" (rule 8).
+  keys=$(psql -XAtq -v ON_ERROR_STOP=1 -c "SELECT storage_key FROM files WHERE deleted_at IS NULL ORDER BY created_at" 2>&1) \
+    || { log error "missing-file check could not read the database" "$(jq -cn --arg e "$keys" '{error:$e}')"; echo "?" >"$STATE/missing-files.count"; return 1; }
+  while IFS= read -r key; do
+    [[ -n $key ]] || continue
+    total=$((total + 1))
+    [[ -f $FILES_DIR/$key ]] || { missing=$((missing + 1)); log warn "file record without its file" "$(jq -cn --arg k "$key" '{storage_key:$k}')"; }
+  done <<<"$keys"
+  log "$([[ $missing -eq 0 ]] && echo info || echo error)" "missing-file check" "$(jq -cn --argjson t "$total" --argjson m "$missing" '{records:$t, missing:$m}')"
+  echo "$missing" >"$STATE/missing-files.count"
+  [[ $missing -eq 0 ]]
+}
+
+# ---------- age checks (§34.4 "Alerts") ----------
+# Prints one line per problem; exits 1 when there is any.
+step_check() {
+  local problems=()
+  if ! disk_present; then
+    problems+=("second disk missing or not writable")
+  else
+    # 1. PostgreSQL's own copy to the second disk (archive_command): a finished segment still waiting
+    #    (its ".ready" file) for 15 minutes or more, or the copy failing. An idle database finishes no
+    #    segment, so it raises no alarm.
+    local row ready fail
+    if row=$(psql -XAtq -F' ' -v ON_ERROR_STOP=1 -c "SELECT coalesce((SELECT floor(extract(epoch FROM now() - min(modification)) / 60)::int FROM pg_ls_archive_statusdir() WHERE name LIKE '%.ready'), -1), (SELECT coalesce(last_failed_time > coalesce(last_archived_time, '-infinity'), false) FROM pg_stat_archiver)" 2>&1); then
+      read -r ready fail <<<"$row"
+      [[ $fail == f ]] || problems+=("database change log copy is failing (archive_command)")
+      [[ $ready -lt $WAL_MAX_MINUTES ]] || problems+=("change log copy is ${ready} minutes behind")
+    else
+      problems+=("cannot check the change log: $(head -c 200 <<<"$row" | tr '\n' ' ')")
+    fi
+    # 2. The encrypted off-site copy of the change log.
+    local stale
+    stale=$(find "$BACKUP_DIR/wal" -maxdepth 1 -type f -mmin +"$WAL_MAX_MINUTES" -printf '%f\n' 2>/dev/null | while read -r n; do grep -qxF "$n.age" "$STATE/wal.uploaded" 2>/dev/null || echo "$n"; done | head -n 3)
+    [[ -z $stale ]] || problems+=("change log not copied off-site for ${WAL_MAX_MINUTES}+ minutes: $(echo "$stale" | tr '\n' ' ')")
+    # 3. Full backup age.
+    local m
+    m=$(minutes_since "$STATE/base.last-ok")
+    [[ $m -le $((BASE_MAX_HOURS * 60)) ]] || problems+=("full backup older than ${BASE_MAX_HOURS} hours")
+    # 4. Space on the second disk.
+    local used
+    used=$(df --output=pcent "$BACKUP_DIR" | tail -1 | tr -dc 0-9)
+    [[ $used -lt $DISK_MAX_USED_PCT ]] || problems+=("second disk ${used}% full")
+    # 5. Records with a missing file (from the nightly check).
+    local mf
+    mf=$(cat "$STATE/missing-files.count" 2>/dev/null || echo 0)
+    if [[ $mf == "?" ]]; then problems+=("missing-file check could not read the database")
+    elif [[ $mf -ne 0 ]]; then problems+=("$mf file records have no file"); fi
+  fi
+  # 6. Space on the off-site copy, checked hourly by the loop (rclone about).
+  if [[ -f $STATE/remote.problem ]]; then problems+=("$(cat "$STATE/remote.problem")"); fi
+  if [[ ${#problems[@]} -gt 0 ]]; then
+    printf '%s\n' "${problems[@]}"
+    return 1
+  fi
+  return 0
+}
+
+step_remote_space() {
+  local about total free
+  disk_ok || return 1
+  rm -f "$STATE/remote.problem"
+  if ! about=$(rclone about "$BACKUP_REMOTE" --json 2>/dev/null); then
+    echo "off-site copy unreachable (rclone about failed)" >"$STATE/remote.problem"
+    return 1
+  fi
+  total=$(jq -r '.total // empty' <<<"$about")
+  free=$(jq -r '.free // empty' <<<"$about")
+  if [[ -n $total && -n $free && $total -gt 0 && $((free * 100 / total)) -lt $REMOTE_MIN_FREE_PCT ]]; then
+    echo "off-site storage nearly full: $((free * 100 / total))% free" >"$STATE/remote.problem"
+    return 1
+  fi
+  return 0
+}
+
+# One step at a time in this container: the schedule and a step run by hand never write the same
+# file together. The age check only reads, so it never waits.
+if [[ ${1:-} != check ]]; then
+  exec 9>/tmp/backup-run.lock
+  flock -w 3600 9 || die "another backup step has held the lock for an hour"
+fi
+
+case "${1:-}" in
+  wal) step_wal ;;
+  base) step_base ;;
+  files) step_files ;;
+  config) step_config ;;
+  retention) step_retention ;;
+  missing-files) step_missing_files ;;
+  remote-space) step_remote_space ;;
+  check) step_check ;;
+  all) step_config && step_base && step_files && step_wal && step_missing_files ;;
+  *) echo "Usage: backup-run <wal|base|files|config|retention|missing-files|remote-space|check|all>" >&2; exit 2 ;;
+esac

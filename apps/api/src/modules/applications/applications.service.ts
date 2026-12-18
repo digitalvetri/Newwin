@@ -22,6 +22,7 @@ import { decodeOffsetCursor, pageResult } from '../../common/pagination';
 import { ScopeService } from '../../common/scope.service';
 import { DATABASE, type Database, type Executor } from '../../db/database';
 import { SettingsService } from '../settings/settings.service';
+import { DocumentsService } from '../documents/documents.service';
 import { DEPENDS, evaluate } from './checks';
 
 /** §15.2: every allowed status change, and nothing else. */
@@ -50,6 +51,7 @@ export class ApplicationsService {
     private readonly scope: ScopeService,
     private readonly audit: AuditService,
     private readonly settings: SettingsService,
+    private readonly documents: DocumentsService,
   ) {}
 
   private assertTransition(from: string, to: ApplicationStatus) {
@@ -432,7 +434,7 @@ export class ApplicationsService {
   // ---------- Submit ----------
 
   async submit(ctx: RequestContext, id: string, version: number) {
-    return this.db.transaction().execute(async (trx) => {
+    const out = await this.db.transaction().execute(async (trx) => {
       const a = await this.locked(ctx.principal!, id, trx);
       if (a.version !== version) throw conflict('version_conflict');
       if (a.status !== 'draft' && a.status !== 'correction_required') throw new AppError(409, 'invalid_transition', { detail: `A ${a.status.replace(/_/g, ' ')} application cannot be submitted` });
@@ -470,8 +472,12 @@ export class ApplicationsService {
         .executeTakeFirstOrThrow();
       await trx.insertInto('approval_history').values({ application_id: id, action: resubmit ? 'resubmitted' : 'submitted', from_status: a.status, to_status: to, actor_id: ctx.principal!.userId }).execute();
       await this.audit.write(ctx, { action: resubmit ? 'application.resubmit' : 'application.submit', entityType: 'application', entityId: id, before: { status: a.status }, after: { status: to, warnings: ev.warnings.map((w) => w.code) } }, trx);
-      return { ...after, warnings: ev.warnings };
+      // E5: the form as submitted, one PDF per borrower, kept for every submission.
+      const forms = await this.documents.queueApplicationForms(trx, ctx, id);
+      return { ...after, warnings: ev.warnings, application_forms: forms };
     });
+    this.documents.renderQueued(out.application_forms.filter((f) => f.id).map((f) => f.id!));
+    return out;
   }
 
   /**

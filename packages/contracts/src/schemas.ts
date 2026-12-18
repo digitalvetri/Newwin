@@ -129,6 +129,8 @@ export const assignmentCreateRequest = z.strictObject({
   agent_id: uuid,
   targets: z.array(assignmentTarget).min(1, 'Choose at least one').max(200, 'Up to 200 at once'),
   move_collections: z.boolean().default(false),
+  /** A move: this agent's own assignments to the targets end (centers are otherwise shared, §21.2, E8). */
+  from_agent_id: uuid.optional(),
   reason,
 });
 

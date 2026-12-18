@@ -207,6 +207,14 @@ export const SETTINGS = [
     requiredAtStartup: false,
   },
   {
+    key: 'verification_validity_days',
+    type: 'json',
+    value: {},
+    questionRef: 'Q-54, §9',
+    description: 'How many days a verified check stays valid, per check type, e.g. {"pan": 365}. Not confirmed: empty, so no check expires. When set, a verified check gets valid_until and the daily job marks it Expired after that date; a repeat loan then needs the check again (E3).',
+    requiredAtStartup: false,
+  },
+  {
     key: 'disbursement_required_signed_documents',
     type: 'json',
     value: ['INCOME_GEN_APPLICATION', 'TERMS_STATEMENT'],

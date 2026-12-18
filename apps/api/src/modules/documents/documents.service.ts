@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } f
 import type { GeneratableTemplate, generatedDocumentListQuery, signedCopyRequest } from '@newwin/contracts';
 import { renderHtml, type FieldSchema, type PageSetup, type TemplateVersion } from '@newwin/documents';
 import Decimal from 'decimal.js';
+import { sql } from 'kysely';
 import { createHash, randomUUID } from 'node:crypto';
 import type { z } from 'zod';
 import type { Principal, RequestContext } from '../../common/access';
@@ -30,8 +31,11 @@ export interface QueuedReceipt {
   reason?: string;
 }
 
+/** Loan documents a person asks for, plus the closure certificate the system queues itself (§18.7). */
+export type LoanDocumentCode = GeneratableTemplate | 'CLOSURE_CERTIFICATE';
+
 export interface QueuedDocument {
-  template_code: GeneratableTemplate;
+  template_code: LoanDocumentCode;
   id: string | null;
   document_no: string | null;
   status: 'queued' | 'not_generated';
@@ -103,7 +107,7 @@ export class DocumentsService implements OnModuleInit, OnModuleDestroy {
    * Takes the snapshot and inserts a queued row. With no active template the document is not
    * generated and the caller reports that (the response says so; nothing is hidden).
    */
-  async queue(trx: Executor, ctx: RequestContext, code: GeneratableTemplate, loanId: string): Promise<QueuedDocument> {
+  async queue(trx: Executor, ctx: RequestContext, code: LoanDocumentCode, loanId: string): Promise<QueuedDocument> {
     const template = await trx.selectFrom('document_templates').select(['id', 'version']).where('code', '=', code).where('status', '=', 'active').executeTakeFirst();
     if (!template) return { template_code: code, id: null, document_no: null, status: 'not_generated', reason: `No active ${code} template; an admin activates one under Templates` };
     const documentNo = await nextYearlyNumber(trx, 'document', 'NWD');
@@ -125,6 +129,54 @@ export class DocumentsService implements OnModuleInit, OnModuleDestroy {
       .executeTakeFirstOrThrow();
     await this.audit.write(ctx, { action: 'document.queue', entityType: 'generated_document', entityId: row.id, after: { template: `${code} v${template.version}`, loan_id: loanId, document_no: documentNo } }, trx);
     return { template_code: code, id: row.id, document_no: row.document_no, status: 'queued' };
+  }
+
+  /**
+   * E5 (§33.4 "both PDF versions kept"): at every submission each borrower's application form is
+   * generated from the data as submitted, with application_id and member set and no loan. Earlier
+   * versions are never replaced; the list numbers them v1, v2… per member.
+   */
+  async queueApplicationForms(trx: Executor, ctx: RequestContext, applicationId: string): Promise<QueuedDocument[]> {
+    const code = 'INCOME_GEN_APPLICATION' as const;
+    const template = await trx.selectFrom('document_templates').select(['id', 'version']).where('code', '=', code).where('status', '=', 'active').executeTakeFirst();
+    const members = await trx.selectFrom('application_members').select(['id', 'customer_id']).where('application_id', '=', applicationId).where('member_status', '!=', 'removed').orderBy('member_application_no').execute();
+    if (!template) {
+      const reason = `No active ${code} template; an admin activates one under Templates`;
+      await this.audit.write(ctx, { action: 'document.not_generated', entityType: 'application', entityId: applicationId, after: { template: code, reason } }, trx);
+      return members.map(() => ({ template_code: code, id: null, document_no: null, status: 'not_generated', reason }));
+    }
+    const out: QueuedDocument[] = [];
+    for (const m of members) {
+      const documentNo = await nextYearlyNumber(trx, 'document', 'NWD');
+      const data = await this.applicationForm(trx, m.id, m.customer_id, { document_no: documentNo, template_label: `${code} v${template.version}` });
+      const row = await trx
+        .insertInto('generated_documents')
+        .values({ document_no: documentNo, template_id: template.id, application_id: applicationId, application_member_id: m.id, data_snapshot: JSON.stringify(data), status: 'queued', generated_by: ctx.principal!.userId })
+        .returning(['id', 'document_no'])
+        .executeTakeFirstOrThrow();
+      await this.audit.write(ctx, { action: 'document.queue', entityType: 'generated_document', entityId: row.id, after: { template: `${code} v${template.version}`, application_id: applicationId, application_member_id: m.id, document_no: documentNo } }, trx);
+      out.push({ template_code: code, id: row.id, document_no: row.document_no, status: 'queued' });
+    }
+    return out;
+  }
+
+  /**
+   * A reversal reopened a closed loan: its closure certificates stop being valid. The rows keep
+   * their numbers and files and are marked void (migration 0008), each with an audit row.
+   */
+  async voidClosureCertificates(trx: Executor, ctx: RequestContext, loanId: string, reason: string): Promise<string[]> {
+    const rows = await trx
+      .updateTable('generated_documents as g')
+      .set({ voided_at: new Date(), voided_by: ctx.principal!.userId, void_reason: reason.slice(0, 500) })
+      .from('document_templates as t')
+      .whereRef('t.id', '=', 'g.template_id')
+      .where('t.code', '=', 'CLOSURE_CERTIFICATE')
+      .where('g.loan_id', '=', loanId)
+      .where('g.voided_at', 'is', null)
+      .returning(['g.id', 'g.document_no'])
+      .execute();
+    for (const r of rows) await this.audit.write(ctx, { action: 'document.void', entityType: 'generated_document', entityId: r.id, after: { document_no: r.document_no, reason: reason.slice(0, 500) } }, trx);
+    return rows.map((r) => r.id);
   }
 
   /**
@@ -315,7 +367,7 @@ export class DocumentsService implements OnModuleInit, OnModuleDestroy {
     return p.code.startsWith('DUMMY') ? `DUMMY ${value}` : value;
   }
 
-  private async snapshot(trx: Executor, code: GeneratableTemplate, loanId: string, document: { document_no: string; template_label: string }) {
+  private async snapshot(trx: Executor, code: LoanDocumentCode, loanId: string, document: { document_no: string; template_label: string }) {
     const l = await trx
       .selectFrom('loans as l')
       .innerJoin('customers as c', 'c.id', 'l.customer_id')
@@ -387,6 +439,27 @@ export class DocumentsService implements OnModuleInit, OnModuleDestroy {
         schedule: rows,
       };
     }
+    if (code === 'CLOSURE_CERTIFICATE') {
+      // §18.7: issued when everything is paid. Figures come from the ledger, not from the cache.
+      const closed = await trx.selectFrom('loans').select(['status', 'closed_at', 'activated_at']).where('id', '=', loanId).executeTakeFirstOrThrow();
+      if (closed.status !== 'closed' || !closed.closed_at) throw new AppError(409, 'invalid_transition', { detail: 'The no-dues certificate is issued only for a closed loan' });
+      const paid = await trx
+        .selectFrom('payment_allocations as a')
+        .innerJoin('payments as p', 'p.id', 'a.payment_id')
+        .select((eb) => eb.fn.coalesce(eb.fn.sum<string>('a.amount'), sql<string>`0`).as('n'))
+        .where('p.loan_id', '=', loanId)
+        .executeTakeFirstOrThrow();
+      const bal = await trx.selectFrom('v_loan_balances').select(['principal_outstanding', 'interest_due_unpaid', 'fees_due_unpaid', 'penalty_due_unpaid']).where('loan_id', '=', loanId).executeTakeFirstOrThrow();
+      const outstanding = new Decimal(String(bal.principal_outstanding)).plus(String(bal.interest_due_unpaid)).plus(String(bal.fees_due_unpaid)).plus(String(bal.penalty_due_unpaid));
+      const closedOn = todayIst(closed.closed_at as Date);
+      return {
+        document,
+        lender: await this.lender(trx),
+        customer,
+        loan: { loan_no: l.loan_no, amount, disbursed_on: closed.activated_at ? todayIst(closed.activated_at as Date) : null, closed_on: closedOn, total_repaid: new Decimal(String(paid.n)).toFixed(2), outstanding: outstanding.toFixed(2) },
+        certificate: { issued_on: todayIst() },
+      };
+    }
     if (code === 'DISBURSEMENT_ACK') {
       const d = await trx
         .selectFrom('disbursements as d')
@@ -406,8 +479,16 @@ export class DocumentsService implements OnModuleInit, OnModuleDestroy {
         disbursement: { amount: new Decimal(d.net_amount).toFixed(2), disbursed_at: (d.occurred_at as Date).toISOString(), mode: d.payment_method, reference: d.transaction_reference, by_name: d.full_name, by_code: null },
       };
     }
-    // INCOME_GEN_APPLICATION: the borrower's application form as captured (§14.2). Identity
-    // numbers are the masked copies only (rule 5); fields not captured print blank.
+    return this.applicationForm(trx, l.application_member_id, l.customer_id, document);
+  }
+
+  /**
+   * INCOME_GEN_APPLICATION: the borrower's application form as captured (§14.2). Identity
+   * numbers are the masked copies only (rule 5); fields not captured print blank.
+   */
+  private async applicationForm(trx: Executor, memberId: string, customerId: string, document: { document_no: string; template_label: string }) {
+    const c0 = await trx.selectFrom('customers').select(['customer_code', 'full_name']).where('id', '=', customerId).executeTakeFirstOrThrow();
+    const customer = { customer_code: c0.customer_code, full_name: c0.full_name };
     const m = await trx
       .selectFrom('application_members as m')
       .innerJoin('loan_applications as a', 'a.id', 'm.application_id')
@@ -439,13 +520,13 @@ export class DocumentsService implements OnModuleInit, OnModuleDestroy {
         'ia.dependent_members',
         'ia.household_annual_income',
       ])
-      .where('m.id', '=', l.application_member_id)
+      .where('m.id', '=', memberId)
       .executeTakeFirstOrThrow();
-    const ids = await trx.selectFrom('customer_identifiers').select(['id_type', 'masked_value']).where('customer_id', '=', l.customer_id).where('superseded_at', 'is', null).execute();
+    const ids = await trx.selectFrom('customer_identifiers').select(['id_type', 'masked_value']).where('customer_id', '=', customerId).where('superseded_at', 'is', null).execute();
     const addr = await trx
       .selectFrom('customer_addresses')
       .select(['door_number', 'street', 'area', 'landmark', 'city', 'village', 'state', 'pin_code', 'residence_years', 'ownership_status'])
-      .where('customer_id', '=', l.customer_id)
+      .where('customer_id', '=', customerId)
       .where('address_type', '=', 'present')
       .where('is_current', '=', true)
       .executeTakeFirst();
@@ -524,7 +605,7 @@ export class DocumentsService implements OnModuleInit, OnModuleDestroy {
     if (q.loan_id) base = base.where('g.loan_id', '=', q.loan_id);
     if (q.application_id) base = base.where('g.application_id', '=', q.application_id);
     const rows = await base
-      .select(['g.id', 'g.document_no', 'g.status', 'g.error_message', 'g.file_id', 'g.loan_id', 'g.application_id', 'g.generated_at', 't.code as template_code', 't.version as template_version'])
+      .select(['g.id', 'g.document_no', 'g.status', 'g.error_message', 'g.file_id', 'g.loan_id', 'g.application_id', 'g.application_member_id', 'g.generated_at', 'g.voided_at', 'g.void_reason', 't.code as template_code', 't.version as template_version'])
       .orderBy('g.generated_at', 'desc')
       .execute();
     const signed = rows.length

@@ -499,3 +499,33 @@ describe('Slice 8 rules (migration 0007): the database refuses each attempt', ()
     await blocked(async () => c.query(`INSERT INTO report_exports (report_code, format, final, filters, requested_by) VALUES ('cash_book','pdf',true,'{}',$1)`, [ids.admin]), /check constraint/);
   });
 });
+
+describe('Slice 9 rules (migration 0008): the database refuses each attempt', () => {
+  const doc = async (n: string) => {
+    const t = await one(`INSERT INTO document_templates (code, version, name, language, html_body, field_schema, page_setup, status, created_by) VALUES ('CLOSURE_CERTIFICATE',$1,'DUMMY','en','<p>DUMMY</p>','{}','{}','draft',$2) RETURNING id`, [100 + Number(n), ids.admin]);
+    return one(`INSERT INTO generated_documents (document_no, template_id, loan_id, data_snapshot, generated_by) VALUES ($1,$2,$3,'{}',$4) RETURNING id`, [`DUMMY-S9-${n}`, t, ids.loan, ids.admin]);
+  };
+
+  it('S9-1. void a document without a reason or a person, or make a voided one valid again', async () => {
+    await blocked(async () => c.query(`UPDATE generated_documents SET voided_at = now() WHERE id = $1`, [await doc('1')]), /ck_gendoc_void/);
+    await blocked(async () => {
+      const d = await doc('2');
+      await c.query(`UPDATE generated_documents SET voided_at = now(), voided_by = $2, void_reason = 'DUMMY reopened' WHERE id = $1`, [d, ids.admin]);
+      await c.query(`UPDATE generated_documents SET voided_at = NULL, voided_by = NULL, void_reason = NULL WHERE id = $1`, [d]);
+    }, /a voided document stays void/);
+    await allowed(async () => c.query(`UPDATE generated_documents SET voided_at = now(), voided_by = $2, void_reason = 'DUMMY reopened' WHERE id = $1`, [await doc('3'), ids.admin]));
+  });
+
+  it('S9-2. the backup user reads no customer data and writes nothing; it may replicate', async () => {
+    const r = await c.query(`SELECT rolreplication, rolsuper,
+        has_table_privilege('newwin_backup', 'customers', 'SELECT') AS customers,
+        has_table_privilege('newwin_backup', 'loan_ledger', 'SELECT') AS ledger,
+        has_table_privilege('newwin_backup', 'files', 'INSERT') AS files_insert,
+        has_column_privilege('newwin_backup', 'files', 'storage_key', 'SELECT') AS storage_key,
+        has_column_privilege('newwin_backup', 'files', 'original_name', 'SELECT') AS original_name,
+        has_function_privilege('newwin_backup', 'pg_ls_archive_statusdir()', 'EXECUTE') AS archive_status,
+        has_function_privilege('newwin_backup', 'pg_ls_dir(text)', 'EXECUTE') AS ls_dir
+      FROM pg_roles WHERE rolname = 'newwin_backup'`);
+    expect(r.rows[0]).toEqual({ rolreplication: true, rolsuper: false, customers: false, ledger: false, files_insert: false, storage_key: true, original_name: false, archive_status: true, ls_dir: false });
+  });
+});
