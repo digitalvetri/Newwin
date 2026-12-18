@@ -9,6 +9,7 @@ import {
   type applicationMembersRequest,
   type applicationPatchRequest,
   type requestCorrectionRequest,
+  type responsibleAgentQuery,
 } from '@newwin/contracts';
 import Decimal from 'decimal.js';
 import { sql } from 'kysely';
@@ -200,6 +201,18 @@ export class ApplicationsService {
 
   // ---------- Draft ----------
 
+  /** The agent a new application for this borrower or group would belong to (decision 0009). */
+  async responsibleAgent(principal: Principal, q: z.infer<typeof responsibleAgentQuery>) {
+    if (q.customer_id ? (await this.scope.customerAccess(principal, q.customer_id)) !== 'full' : !(await this.scope.groupVisible(principal, q.group_id!))) throw notFound();
+    const scope = this.scope.of(principal);
+    // An agent's own applications are always theirs, whoever else serves the borrower.
+    if (scope.kind === 'agent') {
+      const me = await this.db.selectFrom('users').select(['id', 'full_name']).where('id', '=', scope.agentId).executeTakeFirstOrThrow();
+      return me;
+    }
+    return this.scope.responsibleAgent(q.customer_id ? { customerId: q.customer_id } : { groupId: q.group_id! });
+  }
+
   async create(ctx: RequestContext, b: z.infer<typeof applicationCreateRequest>) {
     const principal = ctx.principal!;
     const scope = this.scope.of(principal);
@@ -234,7 +247,7 @@ export class ApplicationsService {
         branchId = g.branch_id;
         centerId = g.center_id;
         groupId = g.id;
-        defaultAgent = (await trx.selectFrom('agent_assignments').select('agent_id').where('group_id', '=', g.id).where('effective_to', 'is', null).executeTakeFirst())?.agent_id ?? null;
+        defaultAgent = (await this.scope.responsibleAgent({ groupId: g.id }, trx))?.id ?? null;
       } else {
         if (b.group_id) throw invalid('group_id', 'An individual application has no group');
         if (!b.customer_id) throw invalid('customer_id', 'Choose the borrower');
@@ -245,7 +258,7 @@ export class ApplicationsService {
         branchId = c.branch_id;
         centerId = c.center_id;
         customerId = c.id;
-        defaultAgent = (await trx.selectFrom('agent_assignments').select('agent_id').where('customer_id', '=', c.id).where('effective_to', 'is', null).executeTakeFirst())?.agent_id ?? null;
+        defaultAgent = (await this.scope.responsibleAgent({ customerId: c.id }, trx))?.id ?? null;
       }
       if (optionErrors.length) throw new AppError(422, 'option_not_allowed', { errors: optionErrors });
       let agentId: string;
@@ -255,8 +268,8 @@ export class ApplicationsService {
       } else {
         const chosen = b.agent_id ?? defaultAgent;
         if (!chosen) throw invalid('agent_id', 'Choose the field agent this application belongs to');
-        const ok = await trx.selectFrom('agent_profiles').select('user_id').where('user_id', '=', chosen).executeTakeFirst();
-        if (!ok) throw invalid('agent_id', 'Choose a field agent');
+        const ok = await trx.selectFrom('agent_profiles as ap').innerJoin('users as u', 'u.id', 'ap.user_id').select('ap.user_id').where('ap.user_id', '=', chosen).where('ap.deactivated_at', 'is', null).where('u.status', '=', 'active').executeTakeFirst();
+        if (!ok) throw invalid('agent_id', 'Choose an active field agent');
         agentId = chosen;
       }
       const applicationNo = await this.nextApplicationNo(trx);

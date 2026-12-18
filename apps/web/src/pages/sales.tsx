@@ -484,6 +484,23 @@ function LoanStep({ ctl, loanType, groupId, customerId, onCreated, onNext }: { c
   const product = products.data?.find((p) => p.loan_type === loanType && p.is_active);
   const opts = app?.options ?? { amounts: product?.options.crm_requested?.amount ?? [], tenure_weeks: product?.options.crm_requested?.tenure_weeks ?? [] };
   const [f, setF] = useState({ requested_total: app?.requested_total ?? '', tenure_weeks: app ? String(app.tenure_weeks) : '', purpose: app?.purpose ?? '' });
+  // Decision 0009: an admin says which field agent a new application belongs to, filled in when one answers for the borrower.
+  const { session } = useSession();
+  const chooseAgent = session?.base_role !== 'FIELD_AGENT' && !app;
+  const targetId = loanType === 'group' ? groupId : customerId;
+  const target = loanType === 'group' ? `group_id=${groupId}` : `customer_id=${customerId}`;
+  const agents = useLoad(
+    () => (chooseAgent ? api<List<{ id: string; full_name: string; agent_code: string; status: string }>>('GET', '/agents?status=active&limit=200').then((r) => r.data) : Promise.resolve([])),
+    [chooseAgent],
+  );
+  const responsible = useLoad(
+    () => (chooseAgent && targetId ? api<{ data: { id: string; full_name: string } | null }>('GET', `/applications/responsible-agent?${target}`).then((r) => r.data) : Promise.resolve(null)),
+    [chooseAgent, target],
+  );
+  const [agentId, setAgentId] = useState('');
+  useEffect(() => {
+    if (responsible.data) setAgentId((cur) => cur || responsible.data!.id);
+  }, [responsible.data]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
   const fe = fieldErrors(error ?? ctl?.saveError ?? null);
@@ -505,6 +522,7 @@ function LoanStep({ ctl, loanType, groupId, customerId, onCreated, onNext }: { c
         requested_total: money(f.requested_total),
         tenure_weeks: Number(f.tenure_weeks),
         purpose: f.purpose,
+        ...(chooseAgent && agentId ? { agent_id: agentId } : {}),
       });
       onCreated(r.data.id);
     } catch (e) {
@@ -513,12 +531,25 @@ function LoanStep({ ctl, loanType, groupId, customerId, onCreated, onNext }: { c
       setBusy(false);
     }
   };
-  if (products.loading) return <Skeleton />;
+  if (products.loading || agents.loading || responsible.loading) return <Skeleton />;
   if (products.error) return <ErrorState error={products.error} onRetry={products.reload} />;
+  if (agents.error) return <ErrorState error={agents.error} onRetry={agents.reload} />;
+  if (responsible.error) return <ErrorState error={responsible.error} onRetry={responsible.reload} />;
   if (!product && !app) return <EmptyState title="No active product">No {loanType} loan product is active yet. An admin must confirm its terms first.</EmptyState>;
   return (
     <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (app) onNext(); else void create(); }}>
       <p className="text-sm text-muted">{app?.product_name ?? product?.name}</p>
+      {chooseAgent && (
+        <Field label="Field agent" required error={fe.agent_id} hint={responsible.data ? `Filled in: ${responsible.data.full_name} serves this ${loanType === 'group' ? 'group' : 'borrower'}` : 'No agent serves this borrower yet. Choose who will look after this loan.'}>
+          <Select value={agentId} onChange={(e) => setAgentId(e.target.value)}>
+            <option value="">Choose…</option>
+            {(agents.data ?? []).map((a) => <option key={a.id} value={a.id}>{a.full_name} · {a.agent_code}</option>)}
+          </Select>
+        </Field>
+      )}
+      {app && session?.base_role !== 'FIELD_AGENT' && (
+        <p className="text-sm"><span className="text-muted">Field agent</span> <span className="font-medium">{app.agent_name}</span></p>
+      )}
       <Locked app={app} field="requested_total">
         <Field label={loanType === 'group' ? 'Group total amount' : 'Loan amount'} required error={fe.requested_total}>
           {loanType === 'group' ? (
