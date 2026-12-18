@@ -1,0 +1,229 @@
+import { useCallback, useEffect, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react';
+import { ApiError, type FieldError } from '../api';
+
+export function cx(...c: (string | false | null | undefined)[]) {
+  return c.filter(Boolean).join(' ');
+}
+
+/** Loads data and keeps error and retry together, so no screen fails silently (§28.3 Error). */
+export function useLoad<T>(load: () => Promise<T>, deps: unknown[] = []) {
+  const [data, setData] = useState<T | null>(null);
+  const [error, setError] = useState<ApiError | null>(null);
+  const [loading, setLoading] = useState(true);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const run = useCallback(load, deps);
+  const reload = useCallback(async () => {
+    setLoading(true);
+    try {
+      setData(await run());
+      setError(null);
+    } catch (e) {
+      setError(e instanceof ApiError ? e : new ApiError({ code: 'client', title: (e as Error).message, status: 0 }));
+    } finally {
+      setLoading(false);
+    }
+  }, [run]);
+  useEffect(() => {
+    void reload();
+  }, [reload]);
+  return { data, error, loading, reload };
+}
+
+export function Button({ variant = 'secondary', busy, children, className, disabled, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'secondary' | 'danger' | 'ghost'; busy?: boolean }) {
+  return (
+    <button
+      {...rest}
+      disabled={disabled || busy}
+      aria-busy={busy || undefined}
+      className={cx(
+        'inline-flex min-h-11 items-center justify-center gap-2 rounded-[8px] px-4 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60',
+        variant === 'primary' && 'bg-primary text-white hover:bg-[#0c5753]',
+        variant === 'secondary' && 'border border-line bg-surface text-ink hover:bg-bg',
+        variant === 'danger' && 'bg-danger text-white hover:bg-[#931f18]',
+        variant === 'ghost' && 'text-primary hover:bg-primary-soft',
+        className,
+      )}
+    >
+      {busy && <span className="size-4 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden />}
+      {children}
+    </button>
+  );
+}
+
+export function Field({ label, error, required, hint, children }: { label: string; error?: string; required?: boolean; hint?: string; children: ReactNode }) {
+  return (
+    <label className="block">
+      <span className="mb-1 block text-sm font-medium text-ink">
+        {label}
+        {required && <span className="text-danger"> *</span>}
+      </span>
+      {children}
+      {hint && !error && <span className="mt-1 block text-xs text-muted">{hint}</span>}
+      {error && <span className="mt-1 block text-xs text-danger" role="alert">{error}</span>}
+    </label>
+  );
+}
+
+const inputCls = 'w-full min-h-11 rounded-[8px] border border-line bg-surface px-3 text-base md:text-sm aria-[invalid=true]:border-danger';
+export const Input = (p: InputHTMLAttributes<HTMLInputElement>) => <input {...p} className={cx(inputCls, p.className)} />;
+export const Select = (p: SelectHTMLAttributes<HTMLSelectElement>) => <select {...p} className={cx(inputCls, p.className)} />;
+
+/** Field errors keyed by field name, plus a summary at the top of the form (§28.3 Forms). */
+export function fieldErrors(e: ApiError | null): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const f of e?.problem.errors ?? ([] as FieldError[])) out[f.field] ??= f.message;
+  return out;
+}
+
+export function FormError({ error }: { error: ApiError | null }) {
+  if (!error) return null;
+  const errs = error.problem.errors ?? [];
+  return (
+    <div role="alert" className="rounded-[8px] border border-danger/30 bg-danger/5 p-3 text-sm text-danger">
+      <p className="font-medium">{error.problem.title}</p>
+      {error.problem.detail && <p>{error.problem.detail}</p>}
+      {errs.length > 0 && (
+        <ul className="mt-1 list-disc pl-5">
+          {errs.map((f) => (
+            <li key={f.field + f.message}>
+              {f.field}: {f.message}
+            </li>
+          ))}
+        </ul>
+      )}
+      {error.problem.request_id && <p className="mt-1 text-xs text-muted">Request ID {error.problem.request_id}</p>}
+    </div>
+  );
+}
+
+export function ErrorState({ error, onRetry }: { error: ApiError; onRetry?: () => void }) {
+  return (
+    <div role="alert" className="rounded-[8px] border border-line bg-surface p-6 text-center">
+      <p className="font-medium text-danger">{error.problem.title}</p>
+      {error.problem.detail && <p className="mt-1 text-sm text-muted">{error.problem.detail}</p>}
+      {error.problem.request_id && <p className="mt-2 text-xs text-muted">Request ID {error.problem.request_id}</p>}
+      {onRetry && (
+        <Button className="mt-4" onClick={onRetry}>
+          Retry
+        </Button>
+      )}
+    </div>
+  );
+}
+
+export function EmptyState({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) {
+  return (
+    <div className="rounded-[8px] border border-dashed border-line bg-surface px-6 py-10 text-center">
+      <p className="text-base font-semibold">{title}</p>
+      {children && <div className="mx-auto mt-2 max-w-md text-sm text-muted">{children}</div>}
+      {action && <div className="mt-4">{action}</div>}
+    </div>
+  );
+}
+
+export function Skeleton({ rows = 5 }: { rows?: number }) {
+  return (
+    <div className="space-y-2" aria-busy="true" aria-label="Loading">
+      {Array.from({ length: rows }, (_, i) => (
+        <div key={i} className="h-11 animate-pulse rounded-[8px] bg-line/60" />
+      ))}
+    </div>
+  );
+}
+
+type Tone = 'grey' | 'blue' | 'green' | 'amber' | 'red';
+const TONE: Record<Tone, string> = {
+  grey: 'bg-[#EEF0F0] text-muted',
+  blue: 'bg-info/10 text-info',
+  green: 'bg-success/10 text-success',
+  amber: 'bg-warning/10 text-warning',
+  red: 'bg-danger/10 text-danger',
+};
+const STATUS_TONE: Record<string, Tone> = { active: 'green', inactive: 'grey', invited: 'blue', locked: 'red', deactivated: 'grey', blocked: 'red' };
+
+/** Status is always text plus colour, never colour alone (§28.1, §28.2). */
+export function StatusBadge({ status, tone }: { status: string; tone?: Tone }) {
+  const t = tone ?? STATUS_TONE[status] ?? 'grey';
+  return <span className={cx('inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium capitalize', TONE[t])}>{status.replace(/_/g, ' ')}</span>;
+}
+
+export function UnconfirmedBadge({ questionRef }: { questionRef?: string | null }) {
+  return <StatusBadge status={questionRef ? `Unconfirmed · ${questionRef}` : 'Unconfirmed'} tone="amber" />;
+}
+
+export function PageHeader({ title, crumbs, actions, children }: { title: string; crumbs?: string[]; actions?: ReactNode; children?: ReactNode }) {
+  return (
+    <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
+      <div>
+        {crumbs && crumbs.length > 0 && (
+          <nav aria-label="Breadcrumb" className="mb-1 text-xs text-muted">
+            {crumbs.join(' / ')}
+          </nav>
+        )}
+        <h1 className="text-[20px] font-semibold md:text-[28px]">{title}</h1>
+        {children && <div className="mt-1 text-sm text-muted">{children}</div>}
+      </div>
+      {actions && <div className="flex gap-2">{actions}</div>}
+    </div>
+  );
+}
+
+export interface Column<T> {
+  key: string;
+  label: string;
+  render: (row: T) => ReactNode;
+  align?: 'left' | 'right';
+}
+
+/** Table on desktop; each row becomes a card on phones (§28.3 Tables). */
+export function DataTable<T>({ rows, columns, rowKey, empty }: { rows: T[]; columns: Column<T>[]; rowKey: (r: T) => string; empty: ReactNode }) {
+  if (rows.length === 0) return <>{empty}</>;
+  return (
+    <>
+      <div className="hidden overflow-auto rounded-[8px] border border-line bg-surface md:block">
+        <table className="w-full text-left text-sm">
+          <thead className="sticky top-0 bg-surface text-xs uppercase tracking-wide text-muted">
+            <tr className="border-b border-line">
+              {columns.map((c) => (
+                <th key={c.key} scope="col" className={cx('px-4 py-3 font-medium', c.align === 'right' && 'text-right')}>
+                  {c.label}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={rowKey(r)} className="border-b border-line last:border-0 hover:bg-primary-soft/40">
+                {columns.map((c) => (
+                  <td key={c.key} className={cx('px-4 py-3', c.align === 'right' && 'text-right tabular')}>
+                    {c.render(r)}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <ul className="space-y-2 md:hidden">
+        {rows.map((r) => (
+          <li key={rowKey(r)} className="rounded-[8px] border border-line bg-surface p-4">
+            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+              {columns.map((c) => (
+                <div key={c.key} className="contents">
+                  <dt className="text-muted">{c.label}</dt>
+                  <dd className={cx(c.align === 'right' && 'tabular')}>{c.render(r)}</dd>
+                </div>
+              ))}
+            </dl>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+export function Card({ children, className }: { children: ReactNode; className?: string }) {
+  return <section className={cx('rounded-[8px] border border-line bg-surface p-4 md:p-6', className)}>{children}</section>;
+}
+
+export const fmtDateTime = (v: string | null | undefined) => (v ? new Date(v).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '—');

@@ -1,0 +1,61 @@
+import './styles.css';
+import { StrictMode, type ReactNode } from 'react';
+import { createRoot } from 'react-dom/client';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
+import { AppShell } from './components/AppShell';
+import { ErrorState, Skeleton } from './components/ui';
+import { AgentsPage, AssignmentsPage } from './pages/agents';
+import { AuditLogPage, ProfilePage, SystemSettingsPage, UsersPage } from './pages/admin';
+import { LoginPage, MfaSetupPage, ResetPasswordPage } from './pages/auth';
+import { MorePage, NotFoundPage, SlicePending } from './pages/common';
+import { BranchesPage, HolidaysPage, OrganizationPage } from './pages/organization';
+import { SessionProvider, useSession } from './session';
+
+/** Signed-in area: redirects to sign-in or MFA setup, and hides pages the user lacks permission for. */
+function Protected({ children, anyOf = [] }: { children: ReactNode; anyOf?: string[] }) {
+  const { session, loading, error, refresh, can } = useSession();
+  if (loading && !session) return <div className="p-6"><Skeleton /></div>;
+  if (error) return <div className="p-6"><ErrorState error={error} onRetry={refresh} /></div>;
+  if (!session) return <Navigate to="/login" replace />;
+  if (session.mfa_setup_required) return <Navigate to="/mfa-setup" replace />;
+  return <AppShell>{can(...anyOf) ? children : <NotFoundPage />}</AppShell>;
+}
+
+function App() {
+  const p = (el: ReactNode, anyOf: string[] = []) => <Protected anyOf={anyOf}>{el}</Protected>;
+  return (
+    <Routes>
+      <Route path="/login" element={<LoginPage />} />
+      <Route path="/mfa-setup" element={<MfaSetupPage />} />
+      <Route path="/reset-password" element={<ResetPasswordPage />} />
+      <Route path="/" element={p(<SlicePending navKey="dashboard" />)} />
+      {(['verification', 'customers', 'sales', 'approval', 'disbursement', 'collection', 'overdue', 'reports'] as const).map((k) => (
+        <Route key={k} path={`/${k}/*`} element={p(<SlicePending navKey={k} />)} />
+      ))}
+      <Route path="/agents" element={p(<AgentsPage />, ['agent.manage'])} />
+      <Route path="/agents/assignments" element={p(<AssignmentsPage />, ['assignment.manage'])} />
+      <Route path="/settings" element={<Navigate to="/settings/branches" replace />} />
+      <Route path="/settings/organization" element={p(<OrganizationPage />, ['settings.manage'])} />
+      <Route path="/settings/branches" element={p(<BranchesPage />, ['branch.manage', 'branch.read'])} />
+      <Route path="/settings/users" element={p(<UsersPage />, ['user.manage'])} />
+      <Route path="/settings/holidays" element={p(<HolidaysPage />, ['settings.manage'])} />
+      <Route path="/settings/system" element={p(<SystemSettingsPage />, ['settings.manage'])} />
+      <Route path="/settings/audit" element={p(<AuditLogPage />, ['audit.read'])} />
+      <Route path="/profile" element={p(<ProfilePage />)} />
+      <Route path="/more" element={p(<MorePage />)} />
+      <Route path="*" element={p(<NotFoundPage />)} />
+    </Routes>
+  );
+}
+
+const root = document.getElementById('root');
+if (!root) throw new Error('#root missing from index.html');
+createRoot(root).render(
+  <StrictMode>
+    <BrowserRouter>
+      <SessionProvider>
+        <App />
+      </SessionProvider>
+    </BrowserRouter>
+  </StrictMode>,
+);

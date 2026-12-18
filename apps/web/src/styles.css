@@ -1,0 +1,29 @@
+@import '@fontsource-variable/inter';
+@import '@fontsource/noto-sans-tamil/400.css';
+@import '@fontsource/noto-sans-tamil/600.css';
+@import 'tailwindcss';
+
+/* §28.1 design tokens [C] */
+@theme {
+  --color-bg: #f7f8f8;
+  --color-surface: #ffffff;
+  --color-line: #dde2e2;
+  --color-ink: #17201f;
+  --color-muted: #586664;
+  --color-primary: #0f6b66;
+  --color-primary-soft: #e5f1f0;
+  --color-success: #1e7a46;
+  --color-warning: #8f5b00;
+  --color-danger: #b3261e;
+  --color-info: #2a5fa5;
+  --font-sans: 'Inter Variable', 'Noto Sans Tamil', system-ui, sans-serif;
+  --radius-card: 8px;
+  --breakpoint-md: 768px;
+  --breakpoint-xl: 1200px;
+}
+
+html { background: var(--color-bg); color: var(--color-ink); }
+body { font-size: 16px; }
+@media (min-width: 768px) { body { font-size: 14px; } }
+.tabular { font-variant-numeric: tabular-nums; }
+:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
