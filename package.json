@@ -1,0 +1,26 @@
+{
+  "name": "new-win-crm",
+  "private": true,
+  "packageManager": "pnpm@10.34.10",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "pnpm -r --filter './packages/**' build && pnpm -r --filter './apps/**' build",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "pnpm -r lint",
+    "test": "pnpm -r test",
+    "db:migrate": "pnpm --filter @newwin/database migrate",
+    "db:seed": "pnpm --filter @newwin/database seed",
+    "db:demo": "pnpm --filter @newwin/database demo",
+    "dev:up": "bash infra/docker/dev-up.sh",
+    "dev:down": "docker compose --env-file infra/docker/dev.env -f infra/docker/compose.yml -f infra/docker/compose.dev.yml down -v"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "argon2",
+      "esbuild",
+      "@swc/core"
+    ]
+  }
+}

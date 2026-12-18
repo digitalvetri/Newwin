@@ -1,0 +1,41 @@
+# Development override for compose.yml (§34.1 "Local"). Start with: infra/docker/dev-up.sh
+# - builds the images instead of pulling them from the registry
+# - adds a one-shot "migrate" service that migrates, seeds and loads DUMMY demo data
+# - publishes the proxy on 127.0.0.1 only, through an extra non-internal network
+# - parks services whose images arrive in later slices (pdf, scan, tunnel, backup)
+x-build: &build
+  context: ../..
+  dockerfile: infra/docker/Dockerfile
+services:
+  migrate:
+    image: ${REGISTRY:?set}/migrate:${TAG:?set}
+    build: { <<: *build, target: migrate }
+    entrypoint: ["sh", "-c", "node_modules/.bin/tsx src/cli.ts migrate && node_modules/.bin/tsx src/cli.ts demo"]
+    environment:
+      APP_ENV: development
+      PGHOST: db
+      PGUSER: postgres
+      PGDATABASE: newwin
+      PGPASSWORD_FILE: /run/secrets/db_owner_password
+      APP_DB_PASSWORD_FILE: /run/secrets/app_db_password
+    secrets: [db_owner_password, app_db_password]
+    networks: [data]
+    depends_on: { db: { condition: service_healthy } }
+    restart: "no"
+  api:
+    build: { <<: *build, target: api }
+    depends_on: { migrate: { condition: service_completed_successfully } }
+  worker:
+    build: { <<: *build, target: worker }
+    depends_on: { migrate: { condition: service_completed_successfully } }
+  proxy:
+    build: { <<: *build, target: web }
+    networks: [web, devnet]
+    ports: ["127.0.0.1:${DEV_PORT:-8080}:80"]
+    depends_on: { api: { condition: service_healthy } }
+  pdf: { profiles: [later-slices] }
+  scan: { profiles: [later-slices] }
+  tunnel: { profiles: [later-slices] }
+  backup: { profiles: [later-slices] }
+networks:
+  devnet: {}

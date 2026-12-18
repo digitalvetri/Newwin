@@ -1,0 +1,48 @@
+import { NestFactory, DiscoveryService, MetadataScanner, Reflector } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import cookieParser from 'cookie-parser';
+import helmet from 'helmet';
+import type { AppRequest } from './common/access';
+import { requestContext } from './common/request-context.middleware';
+import { routeCatalog, type RouteInfo } from './common/route-catalog';
+import type { AppConfig } from './config/config';
+import { runStartupChecks } from './config/startup-checks';
+import { createDatabase, type Database } from './db/database';
+import { AppModule } from './app.module';
+import { SettingsService } from './modules/settings/settings.service';
+
+export interface BuiltApp {
+  app: NestExpressApplication;
+  db: Database;
+  routes: RouteInfo[];
+}
+
+/** Builds the application and runs every start-up check. Used by main.ts and by the tests. */
+export async function buildApp(config: AppConfig, givenDb?: Database): Promise<BuiltApp> {
+  const db = givenDb ?? createDatabase(config.database);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule.forRoot(config, db), { logger: ['error', 'warn'], bodyParser: false });
+  app.set('trust proxy', config.trustProxy ? 1 : false);
+  app.disable('x-powered-by');
+  app.use(requestContext as unknown as (req: AppRequest, res: unknown, next: () => void) => void);
+  app.use(
+    helmet({
+      contentSecurityPolicy: { directives: { defaultSrc: ["'none'"], frameAncestors: ["'none'"] } },
+      hsts: { maxAge: 31536000, includeSubDomains: true },
+    }),
+  );
+  app.useBodyParser('json', { limit: '100kb', strict: true });
+  app.use(cookieParser());
+  app.setGlobalPrefix('api/v1');
+
+  const routes = routeCatalog(app.get(DiscoveryService), app.get(MetadataScanner), app.get(Reflector));
+  try {
+    await runStartupChecks(config, db, routes, () => app.get(SettingsService).unconfirmedStartupKeys());
+    await app.init();
+  } catch (err) {
+    // Release the connections before reporting the refusal; the caller decides how to exit.
+    await app.close();
+    if (!givenDb) await db.destroy();
+    throw err;
+  }
+  return { app, db, routes };
+}

@@ -1,0 +1,163 @@
+/**
+ * Settings catalogue. Every value here is a configuration point for a policy the company has
+ * not confirmed yet (CLAUDE.md rule 1). Seeds write each key with is_confirmed = false.
+ *
+ * - `value` is a starting value for development and staging only, taken from the document where
+ *   the document suggests one (§4.4 [R]). It is null where the document has no value.
+ * - In production, reading an unconfirmed setting throws, and the API refuses to start while any
+ *   setting marked `requiredAtStartup` is unconfirmed (§3.3, rule 2 of "How to read").
+ */
+
+export type SettingType = 'boolean' | 'integer' | 'money' | 'text' | 'json';
+
+export interface SettingDef {
+  readonly key: string;
+  readonly type: SettingType;
+  /** Starting value for non-production use. null = TBD with no suggestion. */
+  readonly value: unknown;
+  /** Question in §35, or the section that proposes the value. */
+  readonly questionRef: string;
+  readonly description: string;
+  /** Production start-up refuses while this setting is unconfirmed. */
+  readonly requiredAtStartup: boolean;
+  /** Integer bounds, where they apply. */
+  readonly min?: number;
+  readonly max?: number;
+}
+
+export const SETTINGS = [
+  {
+    key: 'session_admin_idle_minutes',
+    type: 'integer',
+    value: 30,
+    questionRef: '§4.4 [R]',
+    description: 'Admin session ends after this many idle minutes.',
+    requiredAtStartup: true,
+    min: 5,
+    max: 240,
+  },
+  {
+    key: 'session_admin_absolute_hours',
+    type: 'integer',
+    value: 8,
+    questionRef: '§4.4 [R]',
+    description: 'Admin session ends this many hours after sign-in, whatever the activity.',
+    requiredAtStartup: true,
+    min: 1,
+    max: 24,
+  },
+  {
+    key: 'session_agent_absolute_hours',
+    type: 'integer',
+    value: 12,
+    questionRef: '§4.4 [R]',
+    description: 'Field agent session ends this many hours after sign-in.',
+    requiredAtStartup: true,
+    min: 1,
+    max: 24,
+  },
+  {
+    key: 'agent_mfa_enabled',
+    type: 'boolean',
+    value: false,
+    questionRef: '§4.4 [R]',
+    description: 'Require TOTP for field agents as well as admins.',
+    requiredAtStartup: true,
+  },
+  {
+    key: 'hierarchy_model',
+    type: 'text',
+    value: 'organization > branch > center > group',
+    questionRef: 'Q-06, Q-07',
+    description: 'How branches, centers, groups and agents relate (§7.1, proposed).',
+    requiredAtStartup: true,
+  },
+  {
+    key: 'expected_branch_count',
+    type: 'integer',
+    value: null,
+    questionRef: 'Q-66',
+    description: 'Number of branches now and in two years; sizes the office computer.',
+    requiredAtStartup: false,
+    min: 1,
+    max: 1000,
+  },
+  {
+    key: 'expected_agent_count',
+    type: 'integer',
+    value: null,
+    questionRef: 'Q-67',
+    description: 'Number of field agents now and in two years.',
+    requiredAtStartup: false,
+    min: 1,
+    max: 100000,
+  },
+  {
+    key: 'separate_approver_and_disburser',
+    type: 'boolean',
+    value: null,
+    questionRef: 'Q-64',
+    description: 'Whether sanction and release of money must be done by different people.',
+    requiredAtStartup: false,
+  },
+  {
+    key: 'offline_collection_enabled',
+    type: 'boolean',
+    value: false,
+    questionRef: 'Q-44',
+    description: 'Allow agents to record payments while offline (§19.7).',
+    requiredAtStartup: false,
+  },
+  {
+    key: 'agent_cash_limit',
+    type: 'money',
+    value: null,
+    questionRef: 'Q-46',
+    description: 'Most cash an agent may hold before handover.',
+    requiredAtStartup: false,
+  },
+  {
+    key: 'notification_channels',
+    type: 'json',
+    value: null,
+    questionRef: 'Q-70',
+    description: 'Which of SMS, WhatsApp and in-app messages are used.',
+    requiredAtStartup: false,
+  },
+  {
+    key: 'retention_policy',
+    type: 'json',
+    value: null,
+    questionRef: 'Q-63',
+    description: 'Retention period for each kind of record (§29.4).',
+    requiredAtStartup: false,
+  },
+] as const satisfies readonly SettingDef[];
+
+export type SettingKey = (typeof SETTINGS)[number]['key'];
+
+export const SETTINGS_BY_KEY: ReadonlyMap<string, SettingDef> = new Map(
+  (SETTINGS as readonly SettingDef[]).map((s) => [s.key, s]),
+);
+
+const MONEY_RE = /^(0|[1-9]\d{0,11})\.\d{2}$/;
+
+/** Returns an error message, or null when the value fits the setting's type. null is always allowed (TBD). */
+export function validateSettingValue(def: SettingDef, value: unknown): string | null {
+  if (value === null) return null;
+  switch (def.type) {
+    case 'boolean':
+      return typeof value === 'boolean' ? null : 'Expected true or false';
+    case 'integer':
+      if (typeof value !== 'number' || !Number.isInteger(value)) return 'Expected a whole number';
+      if (def.min !== undefined && value < def.min) return `Must be at least ${def.min}`;
+      if (def.max !== undefined && value > def.max) return `Must be at most ${def.max}`;
+      return null;
+    case 'money':
+      return typeof value === 'string' && MONEY_RE.test(value) ? null : 'Expected an amount such as "1000.00"';
+    case 'text':
+      return typeof value === 'string' && value.trim().length > 0 && value.length <= 500 ? null : 'Expected text';
+    case 'json':
+      return typeof value === 'object' ? null : 'Expected an object or list';
+  }
+}

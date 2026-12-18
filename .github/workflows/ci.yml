@@ -1,0 +1,72 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Typecheck, lint and tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16.6
+        env:
+          POSTGRES_PASSWORD: ci-only-password
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      TEST_PG_URL: postgres://postgres:ci-only-password@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build
+        run: pnpm build
+      - name: Typecheck and lint (includes the architecture lint)
+        run: pnpm lint && pnpm typecheck
+      - name: Tests (22 schema rule tests, endpoint x role matrix, scope, auth)
+        run: pnpm test
+
+  stack:
+    name: Docker Compose stack
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start the stack from a clean clone and wait for every service to be healthy
+        run: bash infra/docker/dev-up.sh --build
+      - name: Show service health
+        run: docker compose --env-file infra/docker/dev.env -f infra/docker/compose.yml -f infra/docker/compose.dev.yml ps
+      - name: Smoke test through the proxy
+        run: |
+          curl -fsS http://127.0.0.1:8080/api/v1/healthz
+          curl -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8080/login
+      - name: Production refuses to start with a mock provider
+        run: |
+          set +e
+          docker run --rm --network newwin_data \
+            -e APP_ENV=production -e PGHOST=db -e PGUSER=newwin_app -e APP_DB_PASSWORD_FILE=/s/app_db_password \
+            -e FIELD_KEY_FILE=/s/field_key -e INDEX_KEY_FILE=/s/index_key -e SESSION_KEY_FILE=/s/session_key \
+            -e PROVIDER_AADHAAR=mock -e PROVIDER_PAN=off -e PROVIDER_CREDIT_BUREAU=off -e PROVIDER_MESSAGING=off \
+            -v "$PWD/infra/docker/secrets:/s:ro" newwin-local/api:dev
+          code=$?
+          echo "exit code $code"
+          test "$code" -eq 1
+      - name: Logs on failure
+        if: failure()
+        run: docker compose --env-file infra/docker/dev.env -f infra/docker/compose.yml -f infra/docker/compose.dev.yml logs --no-color --tail 200
