@@ -7,6 +7,8 @@ import { ErrorState, Skeleton } from './components/ui';
 import { AgentsPage, AssignmentsPage } from './pages/agents';
 import { CustomerProfilePage, CustomersPage, CustomerWizardPage } from './pages/customers';
 import { TemplatesPage } from './pages/templates';
+import { ApplicationPage, GroupPage, GroupsPage, GroupWizard, IndividualWizard, SalesPage } from './pages/sales';
+import { VerificationDetailPage, VerificationPage } from './pages/verification';
 import { AuditLogPage, ProfilePage, SystemSettingsPage, UsersPage } from './pages/admin';
 import { LoginPage, MfaSetupPage, ResetPasswordPage } from './pages/auth';
 import { MorePage, NotFoundPage, SlicePending } from './pages/common';
@@ -35,7 +37,15 @@ function App() {
       <Route path="/customers/new" element={p(<CustomerWizardPage />, ['customer.write'])} />
       <Route path="/customers/:id/register" element={p(<CustomerWizardPage />, ['customer.write'])} />
       <Route path="/customers/:id" element={p(<CustomerProfilePage />, ['customer.read'])} />
-      {(['verification', 'sales', 'approval', 'disbursement', 'collection', 'overdue', 'reports'] as const).map((k) => (
+      <Route path="/sales" element={p(<SalesPage />, ['application.read', 'application.write'])} />
+      <Route path="/sales/new/group" element={p(<GroupWizard />, ['application.write'])} />
+      <Route path="/sales/new/individual" element={p(<IndividualWizard />, ['application.write'])} />
+      <Route path="/sales/applications/:id" element={p(<ApplicationPage />, ['application.read'])} />
+      <Route path="/sales/groups" element={p(<GroupsPage />, ['group.read'])} />
+      <Route path="/sales/groups/:id" element={p(<GroupPage />, ['group.read'])} />
+      <Route path="/verification" element={p(<VerificationPage />, ['verification.read'])} />
+      <Route path="/verification/:id" element={p(<VerificationDetailPage />, ['verification.read'])} />
+      {(['approval', 'disbursement', 'collection', 'overdue', 'reports'] as const).map((k) => (
         <Route key={k} path={`/${k}/*`} element={p(<SlicePending navKey={k} />)} />
       ))}
       <Route path="/agents" element={p(<AgentsPage />, ['agent.manage'])} />

@@ -72,3 +72,18 @@ Each line says where it came from.
 - Recording that a version was previewed before it is activated.
 - The family table running onto an extra page when it is long (§13 G) is handled by normal page flow; a check with a real long family is still to do.
 
+## Sales and verification (from Slice 5)
+
+- `POST /documents/generate` and signed copies (Q-60) for applications: Slice 6. Step 5 of the wizard shows the borrower numbers and says documents come after approval.
+- Approve and reject (§27.18): Slice 6. Slice 5 has start-review and request-correction only (decision 0003).
+- Credit report viewer and the `credit_reports` rows for bureau results (§8.5); Aadhaar offline XML or QR (§8.3): R2. The mock bureau records an attempt only.
+- Which consent purpose Voter ID, bank and business document checks need (new question): `verification_consent_purposes` is unconfirmed and uses `loan_processing` as a DUMMY choice.
+- Per-member amounts (Q-22): the group wizard offers the product's `crm_requested` amounts per member. The DUMMY individual product has its own DUMMY amount list.
+- Group size and membership rules (Q-33): no limit is applied while `group_size_limits` is unset; membership in another group and members of one household are warnings only.
+- Required checks per product (Q-55): the DUMMY products require PAN only; the real products require none until confirmed.
+- Guarantor rule (Q-30): reported as unconfirmed, not enforced, while `guarantor_required` is unset.
+- Daily expiry job for verified checks (Q-54): `expired` is handled when it is set, but nothing sets it yet.
+- Verification runs in the API process. If it restarts while a check is `processing`, the check stays there; a sweep that marks such checks `failed` (outcome `timeout`) belongs with the worker jobs.
+- Tamil screen text for the sales and verification screens (§28.7, rule 7).
+- Leaving the group wizard's member list: a member left unticked on a draft is ticked again on reload, because every active member must be on the application (§15.3 check 8). Removing someone means they leave the group first.
+

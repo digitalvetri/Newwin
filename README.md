@@ -1,14 +1,14 @@
 # New Win Microfinance CRM
 
 Source of truth: [docs/NEW_WIN_MICROFINANCE_CRM.md](docs/NEW_WIN_MICROFINANCE_CRM.md). Working rules: [CLAUDE.md](CLAUDE.md).
-Current slice: **4, Document engine and official forms** (Appendix C). Slices 1 to 3 are merged.
+Current slice: **5, Groups, applications and verification** (Appendix C). Slices 1 to 4 are merged.
 
 ## Layout
 
 | Path | What |
 |---|---|
-| `apps/api` | NestJS API (`/api/v1`): auth, admin TOTP, sessions, access guard, scope, audit, organization, agents, settings, customers, files, consents, document templates |
-| `apps/web` | React app shell for admin and agent |
+| `apps/api` | NestJS API (`/api/v1`): auth, admin TOTP, sessions, access guard, scope, audit, organization, agents, settings, customers, files, consents, document templates, products (read), groups, applications, verification |
+| `apps/web` | React app for admin and agent: customers, sales wizards (group and individual), groups, verification queue, settings |
 | `apps/pdf` | PDF service: HTML to PDF in Chromium with JavaScript off and every outside request blocked; on the internal data network only |
 | `apps/worker` | Background worker: heartbeat, and virus scan of uploads (ClamAV; a labelled mock in development) |
 | `packages/contracts` | Zod request and response schemas shared by API and web |
@@ -20,7 +20,7 @@ Current slice: **4, Document engine and official forms** (Appendix C). Slices 1 
 | `docs/decisions` | Decisions and change requests |
 | `docs/later.md` | Ideas kept out of the current slice |
 | `docs/evidence` | Gate screenshots |
-| `tests/e2e` | Browser gate scripts against the running stack (360 px registration, document templates screen) |
+| `tests/e2e` | Browser gate scripts against the running stack (360 px registration, document templates screen, 360 px group application) |
 | `tests/security` | Personal-data scan of the database dump and container logs |
 
 ## Run it
@@ -115,4 +115,16 @@ docker compose --env-file infra/docker/dev.env -f infra/docker/compose.yml -f in
 ```
 
 Still needs people (docs/later.md): sign-off against the paper form (Q-56), a Tamil reader on the company printer, and the real undertaking text (Q-57).
+
+## Slice 5 gate
+
+| Item | How it is checked | Evidence (`docs/evidence/slice-5`) |
+|---|---|---|
+| Group of five with different amounts saved, resumed after the browser closed at step 3 of 5, submitted at 360 px: five borrower numbers under one application number | `node tests/e2e/group-application-360.mjs http://127.0.0.1:8080 docs/evidence/slice-5/screenshots` against a fresh `pnpm dev:up` | `e2e-group-application-360.txt`, `screenshots/` |
+| Refused for allocation mismatch (difference shown) and missing leader; the database refuses two leaders | `apps/api/test/sales.test.ts` "gate 2" | `api-sales-test.txt` |
+| A check without consent refused by the API (422 consent_required) and the database (missing, wrong purpose, withdrawn) | `sales.test.ts` "gate 3"; `database/tests/rules.test.ts` 16, S5-1 to S5-4 | `api-sales-test.txt`, `db-rules-test.txt` |
+| Returned application: only flagged fields open, unflagged changes 409 not_editable, resubmit works | `sales.test.ts` "gate 4"; e2e screenshots 07 to 09 | `api-sales-test.txt`, `screenshots/` |
+| Agent's verification response holds status only | `sales.test.ts` "gate 5" prints agent and admin JSON side by side | `api-sales-test.txt` |
+
+DUMMY products `DUMMY-GROUP` and `DUMMY-IND` are active in demo data; the real GROUP, INDIVIDUAL and BUSINESS products stay inactive until their terms are confirmed. Verification providers are the labelled mock; the mock scenario is chosen by putting `mock:<scenario>` in a DUMMY customer's name.
 

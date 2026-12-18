@@ -8,6 +8,8 @@ import type pg from 'pg';
  * - Permissions and system-role grants are synchronised to the catalogue in code.
  * - Settings are inserted once, unconfirmed. An existing row is never overwritten, so a value the
  *   company has confirmed survives every later deploy.
+ * - Loan products are inserted inactive with the option sets from §10.2 (§24.3: inactive until the
+ *   company confirms terms). An existing product row is never changed.
  * - One organization row is created with legal details TBD (Q-01, Q-03) if none exists.
  */
 export async function seed(client: pg.ClientBase, log: (m: string) => void = console.log): Promise<void> {
@@ -68,10 +70,55 @@ export async function seed(client: pg.ClientBase, log: (m: string) => void = con
       log('organization row created with legal details TBD (Q-01, Q-03)');
     }
 
+    const products = await seedProducts(client);
+
     await client.query('COMMIT');
-    log(`seeded ${PERMISSIONS.length} permissions, ${SYSTEM_ROLES.length} roles, ${added} new settings`);
+    log(`seeded ${PERMISSIONS.length} permissions, ${SYSTEM_ROLES.length} roles, ${added} new settings, ${products} new products (inactive)`);
   } catch (err) {
     await client.query('ROLLBACK');
     throw err;
   }
+}
+
+/** §10.2 option sets, exactly as the document lists them. The two amount lists never merge (Q-22). */
+export const PRODUCT_OPTIONS = {
+  crm_requested: ['10000', '15000', '20000', '25000', '30000', '35000', '40000', '50000', '60000', '80000', '100000'],
+  legacy_form: ['5000', '7000', '10000', '12000', '15000', '20000'],
+  tenure_weeks: ['10', '15', '20', '25', '30', '35', '40', '50'],
+} as const;
+
+/**
+ * The three products of §6, inactive. Guarantor rule (Q-30) and required checks (Q-55) stay unset.
+ * Individual amounts are TBD (Q-22), so the individual product gets tenures only; business loans are
+ * "coming later" (§12) and get no options.
+ */
+async function seedProducts(client: pg.ClientBase): Promise<number> {
+  const { rows: orgs } = await client.query<{ id: string }>('SELECT id FROM organizations ORDER BY created_at LIMIT 1');
+  const orgId = orgs[0]!.id;
+  let added = 0;
+  const defs = [
+    { code: 'GROUP', name: 'Group Loan', type: 'group', amounts: true, tenures: true },
+    { code: 'INDIVIDUAL', name: 'Individual Loan', type: 'individual', amounts: false, tenures: true },
+    { code: 'BUSINESS', name: 'Business Loan', type: 'business', amounts: false, tenures: false },
+  ] as const;
+  for (const d of defs) {
+    const ins = await client.query<{ id: string }>(
+      `INSERT INTO loan_products (organization_id, code, name, loan_type, is_active) VALUES ($1, $2, $3, $4, false)
+       ON CONFLICT (organization_id, code) DO NOTHING RETURNING id`,
+      [orgId, d.code, d.name, d.type],
+    );
+    if (!ins.rowCount) continue;
+    added += 1;
+    const id = ins.rows[0]!.id;
+    const opts: [string, string, string][] = [];
+    if (d.amounts) {
+      for (const v of PRODUCT_OPTIONS.crm_requested) opts.push(['crm_requested', 'amount', v]);
+      for (const v of PRODUCT_OPTIONS.legacy_form) opts.push(['legacy_form', 'amount', v]);
+    }
+    if (d.tenures) for (const v of PRODUCT_OPTIONS.tenure_weeks) opts.push(['crm_requested', 'tenure_weeks', v]);
+    for (const [set, type, v] of opts) {
+      await client.query('INSERT INTO loan_product_options (product_id, option_set, option_type, value) VALUES ($1, $2, $3, $4)', [id, set, type, v]);
+    }
+  }
+  return added;
 }

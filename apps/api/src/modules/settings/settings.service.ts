@@ -33,6 +33,17 @@ export class SettingsService {
     return row.value as T;
   }
 
+  /**
+   * Like get, but an unset value outside production is null so the caller can warn and go on
+   * (for example group size, Q-33). Production still refuses anything unconfirmed.
+   */
+  async getOrNull<T>(key: SettingKey): Promise<T | null> {
+    const row = await this.db.selectFrom('settings').select(['value', 'is_confirmed', 'question_ref']).where('key', '=', key).executeTakeFirst();
+    if (!row) throw new Error(`Setting ${key} is missing; run the seeds`);
+    if (!row.is_confirmed && this.config.env === 'production') throw new UnconfirmedSettingError(key, row.question_ref);
+    return (row.value ?? null) as T | null;
+  }
+
   async list() {
     const rows = await this.db.selectFrom('settings').selectAll().orderBy('key').execute();
     return rows.map((r) => ({

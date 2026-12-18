@@ -25,6 +25,13 @@ import { AadhaarMaskCheck } from './modules/files/aadhaar-check';
 import { FileStorage } from './modules/files/file-storage';
 import { FilesController } from './modules/files/files.controller';
 import { FilesService } from './modules/files/files.service';
+import { ProductsController } from './modules/products/products.controller';
+import { GroupsController } from './modules/groups/groups.controller';
+import { GroupsService } from './modules/groups/groups.service';
+import { ApplicationsController } from './modules/applications/applications.controller';
+import { ApplicationsService } from './modules/applications/applications.service';
+import { VerificationsController } from './modules/verifications/verifications.controller';
+import { VerificationsService } from './modules/verifications/verifications.service';
 
 @Module({ controllers: [AuthController], providers: [AuthService] })
 class AuthModule {}
@@ -53,13 +60,25 @@ class ConsentsModule {}
 @Module({ imports: [FilesModule], controllers: [TemplatesController], providers: [TemplatesService, PdfClient] })
 class TemplatesModule {}
 
-/** Modular monolith (§26.1, §26.3). Slice 1: auth, users, organization, agents, settings, audit. Slice 3: files, customers, consents. Slice 4: templates. */
+@Module({ controllers: [ProductsController] })
+class ProductsModule {}
+
+@Module({ imports: [FilesModule], controllers: [GroupsController], providers: [GroupsService] })
+class GroupsModule {}
+
+@Module({ controllers: [ApplicationsController], providers: [ApplicationsService], exports: [ApplicationsService] })
+class ApplicationsModule {}
+
+@Module({ imports: [ApplicationsModule], controllers: [VerificationsController], providers: [VerificationsService], exports: [VerificationsService] })
+class VerificationsModule {}
+
+/** Modular monolith (§26.1, §26.3). Slice 1: auth, users, organization, agents, settings, audit. Slice 3: files, customers, consents. Slice 4: templates. Slice 5: groups, applications, verifications. */
 @Module({})
 export class AppModule {
   static forRoot(config: AppConfig, db: Database): DynamicModule {
     return {
       module: AppModule,
-      imports: [CoreModule.forRoot(config, db), DiscoveryModule, AuthModule, UsersModule, OrganizationModule, AgentsModule, SettingsModule, FilesModule, CustomersModule, ConsentsModule, TemplatesModule],
+      imports: [CoreModule.forRoot(config, db), DiscoveryModule, AuthModule, UsersModule, OrganizationModule, AgentsModule, SettingsModule, FilesModule, CustomersModule, ConsentsModule, TemplatesModule, ProductsModule, GroupsModule, ApplicationsModule, VerificationsModule],
       providers: [
         { provide: APP_GUARD, useClass: AccessGuard },
         { provide: APP_FILTER, useClass: ProblemFilter },
