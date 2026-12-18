@@ -144,7 +144,7 @@ const STATUS_TONE: Record<string, Tone> = { active: 'green', inactive: 'grey', i
 /** Status is always text plus colour, never colour alone (§28.1, §28.2). */
 export function StatusBadge({ status, tone }: { status: string; tone?: Tone }) {
   const t = tone ?? STATUS_TONE[status] ?? 'grey';
-  return <span className={cx('inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium capitalize', TONE[t])}>{status.replace(/_/g, ' ')}</span>;
+  return <span className={cx('inline-flex items-center whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium capitalize', TONE[t])}>{status.replace(/_/g, ' ')}</span>;
 }
 
 export function UnconfirmedBadge({ questionRef }: { questionRef?: string | null }) {

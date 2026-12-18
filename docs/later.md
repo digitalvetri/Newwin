@@ -1,0 +1,32 @@
+# Later
+
+Ideas and gaps found while building, kept out of the current slice (CLAUDE.md rule 10).
+Each line says where it came from.
+
+## Security and sign-in
+
+- Live breached-password check (k-anonymity API). Slice 1 uses an offline list of 1,257 common passwords. (§29.2)
+- TOTP replay protection: refuse the same code twice within its 30-second window. (§4.5)
+- Ask for the password again before sensitive actions (`ReauthDialog`, §28.4).
+- Admin action to reset another user's MFA, with a reason and an audit row.
+- TLS between the API and PostgreSQL (§29.2), needed when the database leaves the single host.
+- Production secret file permissions: the API runs as uid 1000, so the secret files need a matching group and 0440, not root-only 0400. Decide with the installer. (§34.3)
+- Rate-limit counters live in memory. Fine for one API process; move them to PostgreSQL if a second process is ever added.
+
+## Messaging
+
+- Invite and reset delivery by SMS or WhatsApp (Q-70). Until then, an admin hands the one-time code over in person, and that hand-over is audited.
+
+## Screens
+
+- Header search and notifications (§28.3): arrive with customers (Slice 3) and notifications.
+- Holidays: remove a date (the API replaces the whole year already; the screen only adds).
+- Assignments screen: group and customer targets, and "move collections", arrive with groups and customers (Slice 3).
+- Column picker and sorting for tables (§28.3).
+- Tamil screen text, written by a Tamil speaker and checked by the company (§28.7, rule 7).
+
+## Build and operations
+
+- `pnpm deploy --legacy` re-reads registry metadata. Switch to `inject-workspace-packages` once its effect on local development is checked.
+- CI publishes versioned images to the private registry (§34.2) once the registry is chosen.
+- Healthcheck for `/api/v1/system/health` to report backups once the backup service exists (Slice 12).
