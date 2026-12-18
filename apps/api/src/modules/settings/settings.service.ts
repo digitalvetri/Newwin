@@ -1,0 +1,76 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { SETTINGS, SETTINGS_BY_KEY, validateSettingValue, type SettingKey } from '@newwin/contracts';
+import type { RequestContext } from '../../common/access';
+import { AuditService } from '../../common/audit.service';
+import { AppError } from '../../common/errors';
+import { CONFIG, type AppConfig } from '../../config/config';
+import { DATABASE, type Database } from '../../db/database';
+
+export class UnconfirmedSettingError extends AppError {
+  constructor(key: string, questionRef: string | null) {
+    super(503, 'setting_unconfirmed', { detail: `Setting ${key} awaits a company answer (${questionRef ?? 'no reference'})` });
+  }
+}
+
+/**
+ * Reads and changes settings (§27.28). In production an unconfirmed value is never used:
+ * reading one throws, so a TBD policy can never fall back silently to a default (rule 2 of
+ * "How to read this document").
+ */
+@Injectable()
+export class SettingsService {
+  constructor(
+    @Inject(DATABASE) private readonly db: Database,
+    @Inject(CONFIG) private readonly config: AppConfig,
+    private readonly audit: AuditService,
+  ) {}
+
+  async get<T>(key: SettingKey): Promise<T> {
+    const row = await this.db.selectFrom('settings').select(['value', 'is_confirmed', 'question_ref']).where('key', '=', key).executeTakeFirst();
+    if (!row) throw new Error(`Setting ${key} is missing; run the seeds`);
+    if (!row.is_confirmed && this.config.env === 'production') throw new UnconfirmedSettingError(key, row.question_ref);
+    if (row.value === null) throw new UnconfirmedSettingError(key, row.question_ref);
+    return row.value as T;
+  }
+
+  async list() {
+    const rows = await this.db.selectFrom('settings').selectAll().orderBy('key').execute();
+    return rows.map((r) => ({
+      key: r.key,
+      value: r.value,
+      value_type: r.value_type,
+      is_confirmed: r.is_confirmed,
+      question_ref: r.question_ref,
+      description: SETTINGS_BY_KEY.get(r.key)?.description ?? null,
+      updated_at: r.updated_at,
+    }));
+  }
+
+  async put(ctx: RequestContext, key: string, value: unknown, isConfirmed: boolean, reason: string) {
+    const def = SETTINGS_BY_KEY.get(key);
+    if (!def) throw new AppError(404, 'unknown_setting');
+    const problem = validateSettingValue(def, value);
+    if (problem) throw new AppError(422, 'wrong_type', { errors: [{ field: 'value', message: problem }] });
+    if (isConfirmed && value === null) {
+      throw new AppError(422, 'validation_failed', { errors: [{ field: 'value', message: 'A confirmed setting needs a value' }] });
+    }
+    return this.db.transaction().execute(async (trx) => {
+      const before = await trx.selectFrom('settings').select(['value', 'is_confirmed']).where('key', '=', key).forUpdate().executeTakeFirstOrThrow();
+      await trx
+        .updateTable('settings')
+        .set({ value: JSON.stringify(value), is_confirmed: isConfirmed, updated_by: ctx.principal!.userId, updated_at: new Date() })
+        .where('key', '=', key)
+        .execute();
+      await this.audit.write(ctx, { action: 'settings.change', entityType: 'setting', entityId: key, before, after: { value, is_confirmed: isConfirmed }, reason }, trx);
+      return { key, is_confirmed: isConfirmed };
+    });
+  }
+
+  /** Keys that block a production start while unconfirmed. */
+  async unconfirmedStartupKeys(): Promise<string[]> {
+    const required = SETTINGS.filter((s) => s.requiredAtStartup).map((s) => s.key as string);
+    const rows = await this.db.selectFrom('settings').select(['key', 'is_confirmed']).where('key', 'in', required).execute();
+    const confirmed = new Set(rows.filter((r) => r.is_confirmed).map((r) => r.key));
+    return required.filter((k) => !confirmed.has(k));
+  }
+}

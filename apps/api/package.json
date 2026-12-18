@@ -1,0 +1,48 @@
+{
+  "name": "@newwin/api",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Backend API: NestJS modular monolith (\u00a726).",
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && node scripts/copy-assets.mjs",
+    "start": "node dist/main.js",
+    "dev": "pnpm build && node dist/main.js",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p test",
+    "lint": "tsc --noEmit && tsc --noEmit -p test && node scripts/lint-architecture.mjs",
+    "test": "vitest run",
+    "codegen:db": "kysely-codegen --dialect postgres --out-file src/db/schema.d.ts --exclude-pattern 'migrations.*' --date-parser string --numeric-parser string"
+  },
+  "dependencies": {
+    "@nestjs/common": "^11.1.0",
+    "@nestjs/core": "^11.1.0",
+    "@nestjs/platform-express": "^11.1.0",
+    "@newwin/contracts": "workspace:*",
+    "argon2": "^0.44.0",
+    "cookie-parser": "^1.4.7",
+    "express": "^5.1.0",
+    "helmet": "^8.1.0",
+    "kysely": "^0.28.0",
+    "pg": "^8.16.0",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2",
+    "zod": "^4.1.0",
+    "@newwin/integrations": "workspace:*"
+  },
+  "devDependencies": {
+    "@nestjs/testing": "^11.1.0",
+    "@newwin/database": "workspace:*",
+    "@swc/core": "^1.13.0",
+    "@types/cookie-parser": "^1.4.9",
+    "@types/express": "^5.0.3",
+    "@types/node": "^22.0.0",
+    "@types/pg": "^8.15.0",
+    "@types/supertest": "^6.0.3",
+    "kysely-codegen": "^0.18.0",
+    "supertest": "^7.1.0",
+    "tsx": "^4.20.0",
+    "typescript": "^5.9.0",
+    "unplugin-swc": "^1.5.0",
+    "vitest": "^4.0.0"
+  }
+}

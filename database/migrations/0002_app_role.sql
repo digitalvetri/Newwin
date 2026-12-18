@@ -12,9 +12,10 @@ DO $$ BEGIN EXECUTE format('GRANT CONNECT ON DATABASE %I TO newwin_app', current
 GRANT USAGE ON SCHEMA public TO newwin_app;
 
 -- Business rows are closed or deactivated, never deleted (§24.1), so DELETE is not granted at all,
--- except on the two housekeeping tables whose expired rows are purged.
+-- except on housekeeping and configuration tables: expired tokens and idempotency keys are purged,
+-- role grants and the holiday calendar are replaced as a set (the audit log keeps their history).
 GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA public TO newwin_app;
-GRANT DELETE ON idempotency_keys, auth_tokens TO newwin_app;
+GRANT DELETE ON idempotency_keys, auth_tokens, user_roles, holidays TO newwin_app;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO newwin_app;
 
 -- Append-only tables (§24.1, §24.3 guards): insert and read only. The triggers already refuse

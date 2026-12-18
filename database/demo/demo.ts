@@ -50,9 +50,12 @@ export async function loadDemo(client: pg.ClientBase, env: string, log: (m: stri
   try {
     const one = async <T = Record<string, string>>(sql: string, params: unknown[] = []): Promise<T> => {
       const r = await client.query(sql, params);
+      if (!r.rows[0]) throw new Error(`demo: expected a row from: ${sql.split('\n')[0]}`);
       return r.rows[0] as T;
     };
-    const org = await one<{ id: string }>('SELECT id FROM organizations ORDER BY created_at LIMIT 1');
+    const orgRow = (await client.query<{ id: string }>('SELECT id FROM organizations ORDER BY created_at LIMIT 1')).rows[0];
+    if (!orgRow) throw new Error('demo: no organization found. Run "migrate" (which seeds) before "demo".');
+    const org = orgRow;
     const role = async (code: string) => (await one<{ id: string }>('SELECT id FROM roles WHERE code = $1', [code])).id;
     const adminRole = await role('ADMIN');
     const agentRole = await role('FIELD_AGENT');
@@ -87,23 +90,24 @@ export async function loadDemo(client: pg.ClientBase, env: string, log: (m: stri
     const adminId = await user(DEMO.admin.name, DEMO.admin.phone, DEMO.admin.email, adminRole);
     const agentA = await user(DEMO.agentA.name, DEMO.agentA.phone, null, agentRole);
     const agentB = await user(DEMO.agentB.name, DEMO.agentB.phone, null, agentRole);
-    for (const [id, code] of [
-      [agentA, DEMO.agentA.code],
-      [agentB, DEMO.agentB.code],
+    // Agent A works in BR-01, Agent B in BR-02, so branch scope can be told apart.
+    for (const [id, code, branchId] of [
+      [agentA, DEMO.agentA.code, b[0]!],
+      [agentB, DEMO.agentB.code, b[1]!],
     ] as const) {
       await client.query(
         `INSERT INTO agent_profiles (user_id, agent_code, branch_id, joined_on) VALUES ($1,$2,$3,'2026-12-01')`,
-        [id, code, b[0]],
+        [id, code, branchId],
       );
     }
 
     let n = 0;
-    const customer = async (name: string, centerId: string | null, createdBy: string) => {
+    const customer = async (name: string, centerId: string | null, createdBy: string, branchId: string = b[0]!) => {
       n += 1;
       return (await one<{ id: string }>(
         `INSERT INTO customers (customer_code, organization_id, branch_id, center_id, full_name, date_of_birth, gender, primary_mobile, created_by)
          VALUES ($1,$2,$3,$4,$5,'1990-01-01','female',$6,$7) RETURNING id`,
-        [`DUMMY-CU-${String(n).padStart(4, '0')}`, org.id, b[0], centerId, name, `90000001${String(n).padStart(2, '0')}`, createdBy],
+        [`DUMMY-CU-${String(n).padStart(4, '0')}`, org.id, branchId, centerId, name, `90000001${String(n).padStart(2, '0')}`, createdBy],
       )).id;
     };
     const customers = {
@@ -112,7 +116,7 @@ export async function loadDemo(client: pg.ClientBase, env: string, log: (m: stri
       viaCenter: await customer('DUMMY Customer In Center', c2, adminId),
       createdBy: await customer('DUMMY Customer Created By A', c1, agentA),
       viaLoan: await customer('DUMMY Customer Collection Only', c1, adminId),
-      agentB: await customer('DUMMY Customer Of Agent B', c1, adminId),
+      agentB: await customer('DUMMY Customer Of Agent B', c3, adminId, b[1]!),
       nobody: await customer('DUMMY Customer Unassigned', c1, adminId),
     };
 

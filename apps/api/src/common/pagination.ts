@@ -1,0 +1,35 @@
+import { AppError } from './errors';
+
+/**
+ * Lists return `data` and `meta.next_cursor` (§27.1). The cursor is opaque to clients.
+ * Slice 1 lists (users, branches, centers, agents, assignments, settings) are small and ordered by
+ * a stable key, so the cursor carries an offset. The audit log uses keyset paging on its id.
+ */
+export interface Page {
+  limit: number;
+  offset: number;
+}
+
+export function decodeOffsetCursor(cursor: string | undefined, limit: number): Page {
+  if (!cursor) return { limit, offset: 0 };
+  try {
+    const v = JSON.parse(Buffer.from(cursor, 'base64url').toString()) as { o?: unknown };
+    if (typeof v.o === 'number' && Number.isInteger(v.o) && v.o >= 0) return { limit, offset: v.o };
+  } catch {
+    /* fall through */
+  }
+  throw new AppError(422, 'validation_failed', { errors: [{ field: 'cursor', message: 'This cursor is not valid' }] });
+}
+
+export function pageResult<T>(rows: T[], page: Page, total: number) {
+  const hasMore = page.offset + rows.length < total;
+  return {
+    data: rows,
+    meta: { next_cursor: hasMore ? Buffer.from(JSON.stringify({ o: page.offset + rows.length })).toString('base64url') : null, total },
+  };
+}
+
+/** A LIKE/ILIKE "contains" pattern with %, _ and \\ escaped, so user input cannot widen the match. */
+export function likePattern(input: string): string {
+  return `%${input.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+}

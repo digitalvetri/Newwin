@@ -1,0 +1,53 @@
+import { Catch, HttpException, type ArgumentsHost, type ExceptionFilter } from '@nestjs/common';
+import { ERROR_TITLES, ERROR_TYPE_BASE, type ErrorCode, type ProblemBody } from '@newwin/contracts';
+import type { Response } from 'express';
+import type { AppRequest } from './access';
+import { AppError } from './errors';
+import { log } from './logger';
+
+/**
+ * Renders every failure in the §27.1 error body. Unexpected errors become 500 internal_error
+ * with no details in the response; the details go to the server log with the request ID, so a
+ * user can quote the ID and nothing fails silently (rule 8).
+ */
+@Catch()
+export class ProblemFilter implements ExceptionFilter {
+  catch(exception: unknown, host: ArgumentsHost): void {
+    const http = host.switchToHttp();
+    const req = http.getRequest<AppRequest>();
+    const res = http.getResponse<Response>();
+    const requestId = req.ctx?.requestId ?? 'unknown';
+
+    let status = 500;
+    let code: ErrorCode = 'internal_error';
+    let extra: Partial<ProblemBody> = {};
+    let headers: Record<string, string> = {};
+
+    if (exception instanceof AppError) {
+      status = exception.status;
+      code = exception.code;
+      headers = exception.options.headers ?? {};
+      if (exception.options.errors) extra.errors = exception.options.errors;
+      if (exception.options.detail) extra.detail = exception.options.detail;
+    } else if (exception instanceof HttpException) {
+      status = exception.getStatus();
+      // Nest's own errors: unknown route, unreadable JSON, payload too large.
+      code = status === 404 ? 'not_found' : status === 400 ? 'malformed_request' : status === 413 ? 'malformed_request' : 'internal_error';
+      if (code === 'internal_error') status = 500;
+      if (status === 413) extra.detail = 'The request is too large';
+      else if (code === 'malformed_request') status = 400;
+    } else if ((exception as { type?: string })?.type === 'entity.parse.failed') {
+      status = 400;
+      code = 'malformed_request';
+    }
+
+    if (status >= 500) {
+      const err = exception as Error;
+      log.error('request failed', { request_id: requestId, method: req.method, path: req.path, error: err?.message, stack: err?.stack });
+    }
+
+    for (const [k, v] of Object.entries(headers)) res.setHeader(k, v);
+    const body: ProblemBody = { type: `${ERROR_TYPE_BASE}${code}`, title: ERROR_TITLES[code], status, code, request_id: requestId, ...extra };
+    res.status(status).type('application/problem+json').json(body);
+  }
+}
