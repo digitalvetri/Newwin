@@ -1,0 +1,40 @@
+# Proxy image (§26.1): serves the web app and forwards /api to the API.
+# Plain HTTP inside the internal network; Cloudflare Tunnel provides HTTPS (§34.3).
+{
+	auto_https off
+	admin off
+	servers {
+		# Keep X-Forwarded-* from the tunnel, which reaches Caddy over the internal network only.
+		trusted_proxies static private_ranges
+	}
+}
+
+:80 {
+	encode zstd gzip
+	header -Server
+
+	handle /proxy-health {
+		respond "ok" 200
+	}
+
+	handle /api/* {
+		reverse_proxy api:3000
+	}
+
+	handle {
+		root * /srv
+		header {
+			Content-Security-Policy "default-src 'self'; img-src 'self' data:; style-src 'self'; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+			X-Content-Type-Options "nosniff"
+			Referrer-Policy "no-referrer"
+			Permissions-Policy "camera=(self), geolocation=(self), microphone=()"
+			Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		}
+		@assets path /assets/*
+		header @assets Cache-Control "public, max-age=31536000, immutable"
+		@pages not path /assets/*
+		header @pages Cache-Control "no-cache"
+		try_files {path} /index.html
+		file_server
+	}
+}

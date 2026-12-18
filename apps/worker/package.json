@@ -1,0 +1,28 @@
+{
+  "name": "@newwin/worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Background jobs (\u00a726.1). Slice 1: start-up checks and a heartbeat only; jobs arrive in later slices.",
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/main.js",
+    "typecheck": "tsc --noEmit",
+    "lint": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@newwin/integrations": "workspace:*",
+    "pg": "^8.16.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/pg": "^8.15.0",
+    "typescript": "^5.9.0",
+    "vitest": "^4.0.0"
+  },
+  "files": [
+    "dist"
+  ]
+}

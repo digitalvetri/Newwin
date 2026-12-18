@@ -1,7 +1,7 @@
 {
   "name": "new-win-crm",
   "private": true,
-  "packageManager": "pnpm@10.0.0",
+  "packageManager": "pnpm@10.34.10",
   "engines": {
     "node": ">=22"
   },

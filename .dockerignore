@@ -1,0 +1,10 @@
+**/node_modules
+**/dist
+**/.vite
+.git
+infra/docker/secrets
+infra/docker/.dev
+docs/evidence
+**/*.log
+.env
+.env.*

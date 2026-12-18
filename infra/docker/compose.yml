@@ -1,0 +1,71 @@
+name: newwin
+x-common: &common
+  restart: unless-stopped
+  logging: { driver: json-file, options: { max-size: "10m", max-file: "5" } }
+services:
+  db:
+    <<: *common
+    image: postgres:16.${PG_MINOR:?set}
+    environment: { POSTGRES_DB: newwin, POSTGRES_PASSWORD_FILE: /run/secrets/db_owner_password }
+    command: ["postgres", "-c", "archive_mode=on", "-c", "archive_timeout=300", "-c", "archive_command=test ! -f /wal/%f && cp %p /wal/%f"]
+    volumes: ["db_data:/var/lib/postgresql/data", "${SECOND_DISK:?set}/wal:/wal"]
+    secrets: [db_owner_password]
+    networks: [data]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U postgres -d newwin"], interval: 10s, retries: 6 }
+  api:
+    <<: *common
+    image: ${REGISTRY:?set}/api:${TAG:?set}
+    env_file: [.env.app]
+    volumes: ["${FILES_DISK:?set}/files:/files"]
+    secrets: [app_db_password, field_key, index_key, session_key]
+    networks: [data, web, outbound]
+    depends_on: { db: { condition: service_healthy } }
+  worker:
+    <<: *common
+    image: ${REGISTRY}/worker:${TAG}
+    env_file: [.env.app]
+    volumes: ["${FILES_DISK}/files:/files"]
+    secrets: [app_db_password, field_key, index_key, drive_service_account]
+    networks: [data, outbound]
+    depends_on: { db: { condition: service_healthy } }
+  pdf:
+    <<: *common
+    image: ${REGISTRY}/pdf:${TAG}
+    networks: [data]
+  scan:
+    <<: *common
+    image: clamav/clamav:${CLAMAV_TAG:?set}
+    networks: [data, outbound]
+  proxy:
+    <<: *common
+    image: ${REGISTRY}/web:${TAG}
+    networks: [web]
+    depends_on: [api]
+  tunnel:
+    <<: *common
+    image: cloudflare/cloudflared:${CLOUDFLARED_TAG:?set}
+    command: ["tunnel", "--no-autoupdate", "run", "--token-file", "/run/secrets/tunnel_token"]
+    secrets: [tunnel_token]
+    networks: [web, outbound]
+  backup:
+    <<: *common
+    image: ${REGISTRY}/backup:${TAG}
+    environment: { AGE_PUBLIC_KEYS: "${AGE_PUBLIC_KEYS:?set}", HEARTBEAT_URL: "${HEARTBEAT_URL:?set}" }
+    volumes: ["${SECOND_DISK}:/backup", "${FILES_DISK}/files:/files:ro"]
+    secrets: [backup_db_password, drive_service_account]
+    networks: [data, outbound]
+networks:
+  data: { internal: true }
+  web: { internal: true }
+  outbound: {}
+volumes:
+  db_data: {}
+secrets:
+  db_owner_password: { file: ./secrets/db_owner_password }
+  app_db_password: { file: ./secrets/app_db_password }
+  backup_db_password: { file: ./secrets/backup_db_password }
+  field_key: { file: ./secrets/field_key }
+  index_key: { file: ./secrets/index_key }
+  session_key: { file: ./secrets/session_key }
+  drive_service_account: { file: ./secrets/drive_service_account }
+  tunnel_token: { file: ./secrets/tunnel_token }
