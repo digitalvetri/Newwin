@@ -65,10 +65,18 @@ envval() { grep -E "^$1=" "$REGISTRY_TAG_FILE" | tail -1 | cut -d= -f2-; }
 BACKUP_IMAGE=${BACKUP_IMAGE:-$(envval REGISTRY)/backup:$(envval TAG)}
 [[ $BACKUP_IMAGE != /backup: ]] || die "set BACKUP_IMAGE (e.g. ghcr.io/<owner>/newwin/backup:<tag>) or give an --env-file with REGISTRY and TAG"
 
-rm -rf "$WORK"
+# The decrypt containers write as root, so the work folder (decrypted data and secrets) is
+# wiped through the same image: an admin in the docker group is not root on the host.
+wipe_work() {
+  [[ -e $WORK ]] || return 0
+  docker run --rm -u 0 --network none -v "$WORK:/work" "$BACKUP_IMAGE" \
+    sh -c 'find /work -mindepth 1 -delete' || { echo "[restore] FAILED to wipe $WORK: it holds decrypted data; remove it as root" >&2; return 1; }
+  rmdir "$WORK" || { echo "[restore] FAILED to remove $WORK" >&2; return 1; }
+}
+wipe_work
 mkdir -p "$WORK/enc" "$WORK/base" "$WORK/wal" "$WORK/files" "$WORK/config"
 chmod 700 "$WORK"
-cleanup() { if [[ $KEEP_WORK -eq 0 ]]; then rm -rf "$WORK"; fi; }
+cleanup() { if [[ $KEEP_WORK -eq 0 ]]; then wipe_work; fi; }
 trap cleanup EXIT
 
 tool() { docker run --rm -u 0 --network none -v "$WORK:/work" -v "$IDENTITY:/key:ro" "$BACKUP_IMAGE" sh -ec "$1"; }
