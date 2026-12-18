@@ -1,0 +1,36 @@
+
+ RUN  v4.1.12 /home/user/newwin/apps/worker
+
+ ✓ test/config.test.ts > worker config > reads the shared .env.app variables 2ms
+ ✓ test/config.test.ts > worker config > refuses an unknown provider mode 1ms
+ ✓ test/config.test.ts > worker config > refuses a missing password file 0ms
+ ✓ test/scan.test.ts > clamd INSTREAM client > streams the bytes in length-prefixed chunks and reads OK and FOUND replies 10ms
+ ✓ test/scan.test.ts > clamd INSTREAM client > turns an error reply or a dead daemon into a thrown error, never a verdict 4ms
+ ✓ test/scan.test.ts > clamd INSTREAM client > refuses the mock scanner in production (rule 6) 0ms
+ ✓ test/scan.test.ts > scanPending > marks clean files clean, deletes infected bytes, leaves files pending when the scanner fails, and audits each verdict 464ms
+stdout | test/jobs.test.ts > gate 4: the interest demand job posts one demand per instalment, however often it runs > posts the due instalments once; a rerun posts nothing; a later date adds only the new one
+[gate] interest demand, run 1: {"asOf":"2027-01-18","posted":2,"alreadyPosted":0}
+[gate] interest demand, run 2: {"asOf":"2027-01-18","posted":0,"alreadyPosted":2}
+
+stdout | test/jobs.test.ts > gate 4: the interest demand job posts one demand per instalment, however often it runs > posts the due instalments once; a rerun posts nothing; a later date adds only the new one
+[gate] demands per instalment: [{"instalment_no":1,"demands":1,"amount":"23.08"},{"instalment_no":2,"demands":1,"amount":"23.08"},{"instalment_no":3,"demands":1,"amount":"23.08"}]
+
+stdout | test/jobs.test.ts > gate 5: reconciliation is clean on correct books and reports a broken copy > stores a clean run with zero findings
+[gate] reconciliation, correct books: {"loans_checked":1,"findings":[]}
+
+stdout | test/jobs.test.ts > gate 5: reconciliation is clean on correct books and reports a broken copy > reports each difference in a deliberately broken copy
+[gate] reconciliation, broken copy:
+  ledger_principal: NWL-W-1: ledger principal differs from disbursed less paid, waived and written off (expected 9950.00, actual 10000.00)
+  instalment_paid: NWL-W-1 instalment 1: paid columns (principal / interest) differ from the allocations (expected 0.00 / 0.00, actual 50.00 / 0.00)
+  active_loan_disbursement: NWL-W-1: active loan needs exactly one successful disbursement (expected 1, actual 0)
+
+ ✓ test/jobs.test.ts > gate 4: the interest demand job posts one demand per instalment, however often it runs > posts the due instalments once; a rerun posts nothing; a later date adds only the new one 18ms
+ ✓ test/jobs.test.ts > gate 4: the interest demand job posts one demand per instalment, however often it runs > runs both jobs from the minute tick only once they are due in IST 8ms
+ ✓ test/jobs.test.ts > gate 5: reconciliation is clean on correct books and reports a broken copy > stores a clean run with zero findings 6ms
+ ✓ test/jobs.test.ts > gate 5: reconciliation is clean on correct books and reports a broken copy > reports each difference in a deliberately broken copy 16ms
+
+ Test Files  3 passed (3)
+      Tests  11 passed (11)
+   Start at  10:13:35
+   Duration  1.22s (transform 234ms, setup 0ms, import 442ms, tests 1.45s, environment 0ms)
+

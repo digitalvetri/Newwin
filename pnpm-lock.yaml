@@ -25,6 +25,9 @@ importers:
       '@newwin/documents':
         specifier: workspace:*
         version: link:../../packages/documents
+      '@newwin/finance-engine':
+        specifier: workspace:*
+        version: link:../../packages/finance-engine
       '@newwin/integrations':
         specifier: workspace:*
         version: link:../../packages/integrations

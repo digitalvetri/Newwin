@@ -1,0 +1,45 @@
+
+ RUN  v4.1.12 /home/user/newwin/database
+
+ ✓ tests/rules.test.ts > §24.6 rule tests: the database refuses each attempt > 1. mark disbursement successful with no transaction evidence 10ms
+ ✓ tests/rules.test.ts > §24.6 rule tests: the database refuses each attempt > 2. posted payment with no allocation or ledger rows 5ms
+ ✓ tests/rules.test.ts > §24.6 rule tests: the database refuses each attempt > 3. same device payment sent twice (client_uuid) 2ms
+ ✓ tests/rules.test.ts > §24.6 rule tests: the database refuses each attempt > 4. edit the amount of a posted payment 3ms
+ ✓ tests/rules.test.ts > §24.6 rule tests: the database refuses each attempt > 5. delete a payment 1ms
+ ✓ tests/rules.test.ts > §24.6 rule tests: the database refuses each attempt > 6. update a ledger row 1ms
+ ✓ tests/rules.test.ts > §24.6 rule tests: the database refuses each attempt > 7. delete a ledger row 1ms
+ ✓ tests/rules.test.ts > §24.6 rule tests: the database refuses each attempt > 8. demand interest twice for one instalment 3ms
+ ✓ tests/rules.test.ts > §24.6 rule tests: the database refuses each attempt > 9. requester approves own payment reversal 3ms
+ ✓ tests/rules.test.ts > §24.6 rule tests: the database refuses each attempt > 10. mark payment reversed without reversing ledger 5ms
+ ✓ tests/rules.test.ts > §24.6 rule tests: the database refuses each attempt > 11. second live disbursement for one loan 2ms
+ ✓ tests/rules.test.ts > §24.6 rule tests: the database refuses each attempt > 12. second active group leader 3ms
+ ✓ tests/rules.test.ts > §24.6 rule tests: the database refuses each attempt > 13. leader who is not a member of that group 2ms
+ ✓ tests/rules.test.ts > §24.6 rule tests: the database refuses each attempt > 14. store a full Aadhaar number 4ms
+ ✓ tests/rules.test.ts > §24.6 rule tests: the database refuses each attempt > 15. store an unmasked Aadhaar image record 3ms
+ ✓ tests/rules.test.ts > §24.6 rule tests: the database refuses each attempt > 16. start verification without consent 4ms
+ ✓ tests/rules.test.ts > §24.6 rule tests: the database refuses each attempt > 17. store GPS without consent 3ms
+ ✓ tests/rules.test.ts > §24.6 rule tests: the database refuses each attempt > 18. approve an interest policy with no signed document 2ms
+ ✓ tests/rules.test.ts > §24.6 rule tests: the database refuses each attempt > 19. activate the Tamil undertaking without confirmed text 2ms
+ ✓ tests/rules.test.ts > §24.6 rule tests: the database refuses each attempt > 20. reject an application with no reason 3ms
+ ✓ tests/rules.test.ts > §24.6 rule tests: the database refuses each attempt > 21. copy an identity document to Google Drive 1ms
+ ✓ tests/rules.test.ts > §24.6 rule tests: the database refuses each attempt > 22. mark an identity document as allowed on Google Drive 3ms
+ ✓ tests/rules.test.ts > limited application user (migration 0002, §34.3) > cannot update or delete append-only tables even before the triggers run 4ms
+ ✓ tests/rules.test.ts > limited application user (migration 0002, §34.3) > cannot delete business rows 1ms
+ ✓ tests/rules.test.ts > limited application user (migration 0002, §34.3) > can insert into the audit log and read customers 2ms
+ ✓ tests/rules.test.ts > schema shape > has the 71 tables of §24.3, plus application_correction_items (0004) and the two reconciliation tables (0005), and the two views 4ms
+ ✓ tests/rules.test.ts > Slice 5 rules (migration 0004): the database refuses each attempt > S5-1. start a PAN check with consent for another purpose 4ms
+ ✓ tests/rules.test.ts > Slice 5 rules (migration 0004): the database refuses each attempt > S5-2. start a check with a withdrawn consent 2ms
+ ✓ tests/rules.test.ts > Slice 5 rules (migration 0004): the database refuses each attempt > S5-3. start a check with another customer's consent 2ms
+ ✓ tests/rules.test.ts > Slice 5 rules (migration 0004): the database refuses each attempt > S5-4. restart a failed check after the consent was withdrawn 6ms
+ ✓ tests/rules.test.ts > Slice 5 rules (migration 0004): the database refuses each attempt > S5-5. two open checks of one type for one customer 2ms
+ ✓ tests/rules.test.ts > Slice 5 rules (migration 0004): the database refuses each attempt > S5-6. correction item for a member of another application 3ms
+ ✓ tests/rules.test.ts > Slice 6 rules (migration 0005): the database refuses each attempt > S6-1. edit the rate of an approved interest policy 8ms
+ ✓ tests/rules.test.ts > Slice 6 rules (migration 0005): the database refuses each attempt > S6-2. mark a disbursement successful with evidence but no principal in the ledger 7ms
+ ✓ tests/rules.test.ts > Slice 6 rules (migration 0005): the database refuses each attempt > S6-3. mark a disbursement reversed without reversing its principal 9ms
+ ✓ tests/rules.test.ts > Slice 6 rules (migration 0005): the database refuses each attempt > S6-4. change or delete a reconciliation result 4ms
+
+ Test Files  1 passed (1)
+      Tests  36 passed (36)
+   Start at  10:13:33
+   Duration  955ms (transform 105ms, setup 0ms, import 189ms, tests 654ms, environment 0ms)
+

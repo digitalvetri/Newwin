@@ -18,7 +18,7 @@ COPY . .
 RUN --mount=type=secret,id=extra_ca,required=false \
     if [ -f /run/secrets/extra_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/extra_ca; fi; \
     pnpm install --frozen-lockfile
-RUN pnpm --filter @newwin/contracts --filter @newwin/integrations --filter @newwin/documents build \
+RUN pnpm --filter @newwin/contracts --filter @newwin/integrations --filter @newwin/documents --filter @newwin/finance-engine build \
  && pnpm --filter @newwin/api --filter @newwin/worker --filter @newwin/pdf --filter @newwin/web build
 # Production-only node_modules per image. Legacy deploy re-reads registry metadata for the
 # workspace packages, so it gets the same optional CA as the install step.

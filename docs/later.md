@@ -87,3 +87,20 @@ Each line says where it came from.
 - Tamil screen text for the sales and verification screens (§28.7, rule 7).
 - Leaving the group wizard's member list: a member left unticked on a draft is ticked again on reload, because every active member must be on the application (§15.3 check 8). Removing someone means they leave the group first.
 
+
+## Approval and disbursement (from Slice 6)
+
+- Products: create and edit endpoints, the product options editor and holiday screens (§27.15). Slice 6 reads products only.
+- Rescheduling (new schedule versions after sanction): R2.
+- Payout integration with a bank or UPI API (Q-72): the admin records the bank's answer by hand, with evidence.
+- Final sanction letter and disbursement acknowledgement formats (Q-58, Q-59): both are DUMMY layouts.
+- Which signed documents are required before disbursement (Q-57, Q-60): `disbursement_required_signed_documents` is unconfirmed; the Tamil undertaking joins it once Q-57 is answered.
+- Approval amount limit per approver (Q-64): `approval_amount_limit` is unconfirmed and applies no limit.
+- Generated PDFs render in the API process after the transaction commits (planned for the worker). If the API restarts while a document is `queued`, it stays queued: a sweep that re-queues or fails stale rows belongs in the worker.
+- A system user for postings made by jobs: interest demands are posted in the name of the user who created the schedule (the disbursing admin), because the ledger requires a user.
+- Income limit check and bureau warnings in the approval workspace (§16.2): need the confirmed income limits and real bureau results.
+- Fee rounding: a percent fee is rounded to the paisa in the policy's rounding mode; confirm with the company.
+- Interest rounding mode within an instalment (§18.4 uses half up): confirm with the company.
+- `weekly_off_days` for due dates is not applied; only holidays are, through the policy's holiday rule.
+- Reversal: interest demands already posted are waived with `waiver` credits, and the loan is cancelled. Confirm the accounting treatment with the company's accountant.
+- Reconciliation checks 3 and 4 of §33.3 (payments and cash): Slice 7.

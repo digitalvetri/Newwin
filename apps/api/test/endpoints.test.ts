@@ -1,5 +1,5 @@
 /**
- * Slices 1, 3, 4 and 5 gate: every endpoint tested against both roles (§29.2, §32.4).
+ * Slices 1, 3 to 6 gate: every endpoint tested against both roles (§29.2, §32.4).
  * The CASES table must list every route in the catalogue; a new route without a case fails here.
  */
 import request from 'supertest';
@@ -26,6 +26,10 @@ interface Case {
 
 const reason = 'Slice 1 endpoint test';
 const income = { area_type: 'urban', family_size: 4, earning_members: 2, dependent_members: 2, customer_monthly_income: '9000.00', household_annual_income: '180000.00', existing_loans: [], no_existing_loans: true, existing_monthly_obligations: '0.00' };
+const NONE = '00000000-0000-4000-8000-000000000000';
+const policyBody = { code: 'DUMMY-EP', method: 'flat', annual_rate_pct: '12.0000', periods_per_year: 52, processing_fee_type: 'none', processing_fee_value: null, processing_fee_collection: null, allocation_order: ['penalty', 'fee', 'interest', 'principal'], rounding_unit: '1.00', rounding_mode: 'half_up', holiday_rule: 'no_shift' };
+const prepareBody = { loan_id: NONE, net_amount: '100.00', deductions: [], payment_method: 'cash', beneficiary_name: 'DUMMY' };
+const signedBody = { signer_role: 'borrower', signer_name: 'DUMMY', signature_method: 'ink', file_id: NONE, signed_on: '2026-01-01' };
 const unique = () => String(Date.now()).slice(-6) + Math.floor(Math.random() * 10);
 
 const CASES: Record<string, Case> = {
@@ -90,7 +94,7 @@ const CASES: Record<string, Case> = {
     agent: () => ({ path: '/api/v1/users', body: { full_name: 'x', phone: '9600000000', role_ids: [h.ids.adminId] } }),
     agentStatus: 403,
   },
-  'PATCH /api/v1/users/:id': { admin: () => ({ path: `/api/v1/users/${made.user2}`, body: { email: 'admin2@dummy.test' } }), adminStatus: 200, agent: () => ({ path: `/api/v1/users/${h.ids.agentA}`, body: { email: 'a@dummy.test' } }), agentStatus: 403 },
+  'PATCH /api/v1/users/:id': { admin: () => ({ path: `/api/v1/users/${made.user2}`, body: { email: 'user2-renamed@dummy.test' } }), adminStatus: 200, agent: () => ({ path: `/api/v1/users/${h.ids.agentA}`, body: { email: 'a@dummy.test' } }), agentStatus: 403 },
   'POST /api/v1/users/:id/deactivate': { admin: () => ({ path: `/api/v1/users/${made.user2}/deactivate`, body: { reason } }), adminStatus: 200, agent: () => ({ path: `/api/v1/users/${h.ids.adminId}/deactivate`, body: { reason } }), agentStatus: 403 },
   'GET /api/v1/roles': { admin: () => ({ path: '/api/v1/roles' }), adminStatus: 200, agent: () => ({ path: '/api/v1/roles' }), agentStatus: 403 },
 
@@ -292,6 +296,75 @@ const CASES: Record<string, Case> = {
     agentStatus: 403,
   },
 
+  // ----- Slice 6 -----
+  'POST /api/v1/auth/reauth': { admin: () => ({ path: '/api/v1/auth/reauth', body: { password: 'not-the-password-1' } }), adminStatus: 401, agent: () => ({ path: '/api/v1/auth/reauth', body: { password: 'not-the-password-1' } }), agentStatus: 401 },
+  'GET /api/v1/policies': { admin: () => ({ path: '/api/v1/policies' }), adminStatus: 200, agent: () => ({ path: '/api/v1/policies' }), agentStatus: 403 },
+  'POST /api/v1/policies': {
+    admin: () => ({ path: '/api/v1/policies', body: policyBody }),
+    adminStatus: 201,
+    agent: () => ({ path: '/api/v1/policies', body: policyBody }),
+    agentStatus: 403,
+  },
+  // A draft previews for an admin; an agent sees approved policies only.
+  'POST /api/v1/policies/preview': {
+    admin: () => ({ path: '/api/v1/policies/preview', body: { policy_id: made.policy, principal: '10000.00', tenure_weeks: 52, first_due_date: '2027-01-11' } }),
+    adminStatus: 200,
+    agent: () => ({ path: '/api/v1/policies/preview', body: { policy_id: made.policy ?? NONE, principal: '10000.00', tenure_weeks: 52, first_due_date: '2027-01-11' } }),
+    agentStatus: 404,
+  },
+  'GET /api/v1/policies/:id': { admin: () => ({ path: `/api/v1/policies/${made.policy}` }), adminStatus: 200, agent: () => ({ path: `/api/v1/policies/${NONE}` }), agentStatus: 403 },
+  // No fresh password or TOTP in this session: refused before anything changes.
+  'POST /api/v1/policies/:id/approve': {
+    admin: () => ({ path: `/api/v1/policies/${made.policy}/approve`, body: { approval_document_file_id: made.file, effective_from: '2026-01-01' } }),
+    adminStatus: 403,
+    agent: () => ({ path: `/api/v1/policies/${NONE}/approve`, body: { approval_document_file_id: NONE, effective_from: '2026-01-01' } }),
+    agentStatus: 403,
+  },
+  'GET /api/v1/approvals/queue': { admin: () => ({ path: '/api/v1/approvals/queue' }), adminStatus: 200, agent: () => ({ path: '/api/v1/approvals/queue' }), agentStatus: 403 },
+  'GET /api/v1/approvals/:applicationId': { admin: () => ({ path: `/api/v1/approvals/${made.app}` }), adminStatus: 200, agent: () => ({ path: `/api/v1/approvals/${NONE}` }), agentStatus: 403 },
+  // The policy is a draft: approval is refused (policy_not_approved).
+  'POST /api/v1/applications/:id/approve': {
+    admin: async () => ({ path: `/api/v1/applications/${made.app}/approve`, body: { interest_policy_id: made.policy, tenure_weeks: 52, members: [{ application_member_id: NONE, decision: 'approved', sanctioned_amount: '100.00' }], version: await appVersion() } }),
+    adminStatus: 409,
+    agent: () => ({ path: `/api/v1/applications/${NONE}/approve`, body: { interest_policy_id: NONE, tenure_weeks: 52, members: [{ application_member_id: NONE, decision: 'approved', sanctioned_amount: '100.00' }], version: 1 } }),
+    agentStatus: 403,
+  },
+  'POST /api/v1/applications/:id/reject': {
+    admin: async () => ({ path: `/api/v1/applications/${made.app}/reject`, body: { reason, version: await appVersion() } }),
+    adminStatus: 409,
+    agent: () => ({ path: `/api/v1/applications/${NONE}/reject`, body: { reason, version: 1 } }),
+    agentStatus: 403,
+  },
+  'POST /api/v1/applications/:id/remarks': { admin: () => ({ path: `/api/v1/applications/${made.app}/remarks`, body: { text: 'DUMMY remark' } }), adminStatus: 409, agent: () => ({ path: `/api/v1/applications/${NONE}/remarks`, body: { text: 'DUMMY remark' } }), agentStatus: 403 },
+  'GET /api/v1/loans': { admin: () => ({ path: '/api/v1/loans' }), adminStatus: 200, agent: () => ({ path: '/api/v1/loans' }), agentStatus: 200 },
+  'GET /api/v1/loans/:id': { admin: () => ({ path: `/api/v1/loans/${NONE}` }), adminStatus: 404, agent: () => ({ path: `/api/v1/loans/${NONE}` }), agentStatus: 404 },
+  'GET /api/v1/loans/:id/ledger': { admin: () => ({ path: `/api/v1/loans/${NONE}/ledger` }), adminStatus: 404, agent: () => ({ path: `/api/v1/loans/${NONE}/ledger` }), agentStatus: 404 },
+  'GET /api/v1/loans/:id/schedule': { admin: () => ({ path: `/api/v1/loans/${NONE}/schedule` }), adminStatus: 404, agent: () => ({ path: `/api/v1/loans/${NONE}/schedule` }), agentStatus: 404 },
+  'GET /api/v1/loans/:id/closure-quote': { admin: () => ({ path: `/api/v1/loans/${NONE}/closure-quote` }), adminStatus: 404, agent: () => ({ path: `/api/v1/loans/${NONE}/closure-quote` }), agentStatus: 404 },
+  'GET /api/v1/disbursements': { admin: () => ({ path: '/api/v1/disbursements' }), adminStatus: 200, agent: () => ({ path: '/api/v1/disbursements' }), agentStatus: 200 },
+  'GET /api/v1/disbursements/:id': { admin: () => ({ path: `/api/v1/disbursements/${NONE}` }), adminStatus: 404, agent: () => ({ path: `/api/v1/disbursements/${NONE}` }), agentStatus: 404 },
+  'POST /api/v1/disbursements': { admin: () => ({ path: '/api/v1/disbursements', body: prepareBody }), adminStatus: 404, agent: () => ({ path: '/api/v1/disbursements', body: prepareBody }), agentStatus: 403 },
+  'POST /api/v1/disbursements/:id/authorise': { admin: () => ({ path: `/api/v1/disbursements/${NONE}/authorise`, body: { confirm_amount: '100.00' } }), adminStatus: 403, agent: () => ({ path: `/api/v1/disbursements/${NONE}/authorise`, body: { confirm_amount: '100.00' } }), agentStatus: 403 },
+  // Money endpoint without an Idempotency-Key header.
+  'POST /api/v1/disbursements/:id/result': {
+    admin: () => ({ path: `/api/v1/disbursements/${NONE}/result`, body: { result: 'failed', failure_reason: 'DUMMY', occurred_at: '2026-01-01T00:00:00Z' } }),
+    adminStatus: 400,
+    agent: () => ({ path: `/api/v1/disbursements/${NONE}/result`, body: { result: 'failed', failure_reason: 'DUMMY', occurred_at: '2026-01-01T00:00:00Z' } }),
+    agentStatus: 403,
+  },
+  'POST /api/v1/disbursements/:id/retry': { admin: () => ({ path: `/api/v1/disbursements/${NONE}/retry`, body: { reason } }), adminStatus: 404, agent: () => ({ path: `/api/v1/disbursements/${NONE}/retry`, body: { reason } }), agentStatus: 403 },
+  'POST /api/v1/disbursements/:id/reverse': { admin: () => ({ path: `/api/v1/disbursements/${NONE}/reverse`, body: { reason, evidence_file_id: NONE } }), adminStatus: 403, agent: () => ({ path: `/api/v1/disbursements/${NONE}/reverse`, body: { reason, evidence_file_id: NONE } }), agentStatus: 403 },
+  'POST /api/v1/documents/generate': { admin: () => ({ path: '/api/v1/documents/generate', body: { template_code: 'SANCTION_LETTER', loan_id: NONE } }), adminStatus: 404, agent: () => ({ path: '/api/v1/documents/generate', body: { template_code: 'SANCTION_LETTER', loan_id: NONE } }), agentStatus: 404 },
+  'GET /api/v1/documents/generated': { admin: () => ({ path: `/api/v1/documents/generated?loan_id=${NONE}` }), adminStatus: 404, agent: () => ({ path: `/api/v1/documents/generated?loan_id=${NONE}` }), agentStatus: 404 },
+  'POST /api/v1/documents/generated/:id/signed-copies': {
+    admin: () => ({ path: `/api/v1/documents/generated/${NONE}/signed-copies`, body: signedBody }),
+    adminStatus: 404,
+    agent: () => ({ path: `/api/v1/documents/generated/${NONE}/signed-copies`, body: signedBody }),
+    agentStatus: 404,
+  },
+  'GET /api/v1/reconciliation/runs': { admin: () => ({ path: '/api/v1/reconciliation/runs' }), adminStatus: 200, agent: () => ({ path: '/api/v1/reconciliation/runs' }), agentStatus: 403 },
+  'GET /api/v1/reconciliation/runs/:id': { admin: () => ({ path: `/api/v1/reconciliation/runs/${NONE}` }), adminStatus: 404, agent: () => ({ path: `/api/v1/reconciliation/runs/${NONE}` }), agentStatus: 403 },
+
   // Signing out is checked last for each role so the sessions above stay valid.
   'POST /api/v1/auth/logout': { admin: () => ({ path: '/api/v1/auth/logout', body: {} }), adminStatus: 204, agent: () => ({ path: '/api/v1/auth/logout', body: {} }), agentStatus: 204 },
 };
@@ -365,6 +438,7 @@ describe('admin', () => {
       if (key === 'POST /api/v1/groups/:id/members' && res.status === 201) made.groupMember = res.body.data.id;
       if (key === 'POST /api/v1/applications' && res.status === 201) made.app = res.body.data.id;
       if (key === 'POST /api/v1/verifications' && res.status === 202) made.verification = res.body.data.id;
+      if (key === 'POST /api/v1/policies' && res.status === 201) made.policy = res.body.data.id;
     }
     expect(wrong).toEqual([]);
   });

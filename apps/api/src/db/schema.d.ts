@@ -650,6 +650,7 @@ export interface InterestPolicies {
   penal_rule: Json | null;
   periods_per_year: number;
   prepayment_rule: Json | null;
+  processing_fee_collection: string | null;
   processing_fee_type: string;
   processing_fee_value: Generated<Numeric>;
   rounding_mode: string;
@@ -879,6 +880,28 @@ export interface Permissions {
   is_sensitive: Generated<boolean>;
 }
 
+export interface ReconciliationFindings {
+  actual: string | null;
+  check_code: string;
+  detail: string;
+  expected: string | null;
+  id: Generated<Int8>;
+  instalment_id: string | null;
+  loan_id: string | null;
+  run_id: string;
+}
+
+export interface ReconciliationRuns {
+  checks: string[];
+  finding_count: number;
+  finished_at: Timestamp;
+  id: Generated<string>;
+  loans_checked: number;
+  run_date: string;
+  started_at: Timestamp;
+  triggered_by: string;
+}
+
 export interface RepaymentInstalments {
   due_date: string;
   id: Generated<string>;
@@ -974,6 +997,10 @@ export interface UserSessions {
   ip_address: string | null;
   last_seen_at: Generated<Timestamp>;
   mfa_passed_at: Timestamp | null;
+  /**
+   * When the user last confirmed their password or TOTP in this session. Sensitive actions need it within 5 minutes.
+   */
+  reauth_at: Timestamp | null;
   revoked_at: Timestamp | null;
   token_hash: string;
   user_id: string;
@@ -1090,6 +1117,8 @@ export interface DB {
   payment_reversals: PaymentReversals;
   payments: Payments;
   permissions: Permissions;
+  reconciliation_findings: ReconciliationFindings;
+  reconciliation_runs: ReconciliationRuns;
   repayment_instalments: RepaymentInstalments;
   repayment_schedules: RepaymentSchedules;
   role_permissions: RolePermissions;

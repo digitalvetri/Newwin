@@ -32,6 +32,18 @@ import { ApplicationsController } from './modules/applications/applications.cont
 import { ApplicationsService } from './modules/applications/applications.service';
 import { VerificationsController } from './modules/verifications/verifications.controller';
 import { VerificationsService } from './modules/verifications/verifications.service';
+import { ApprovalsController } from './modules/applications/approvals.controller';
+import { ApprovalsService } from './modules/applications/approvals.service';
+import { DisbursementsController } from './modules/disbursements/disbursements.controller';
+import { DisbursementsService } from './modules/disbursements/disbursements.service';
+import { DocumentsController } from './modules/documents/documents.controller';
+import { DocumentsService } from './modules/documents/documents.service';
+import { LoansController } from './modules/loans/loans.controller';
+import { LoansService } from './modules/loans/loans.service';
+import { PoliciesController } from './modules/policies/policies.controller';
+import { PoliciesService } from './modules/policies/policies.service';
+import { ReconciliationController } from './modules/reconciliation/reconciliation.controller';
+import { IdempotencyService } from './common/idempotency.service';
 
 @Module({ controllers: [AuthController], providers: [AuthService] })
 class AuthModule {}
@@ -48,7 +60,7 @@ class AgentsModule {}
 @Module({ controllers: [SettingsController] })
 class SettingsModule {}
 
-@Module({ controllers: [FilesController], providers: [FilesService, FileStorage, AadhaarMaskCheck], exports: [FilesService] })
+@Module({ controllers: [FilesController], providers: [FilesService, FileStorage, AadhaarMaskCheck], exports: [FilesService, FileStorage] })
 class FilesModule {}
 
 @Module({ imports: [FilesModule], controllers: [CustomersController], providers: [CustomersService] })
@@ -72,13 +84,28 @@ class ApplicationsModule {}
 @Module({ imports: [ApplicationsModule], controllers: [VerificationsController], providers: [VerificationsService], exports: [VerificationsService] })
 class VerificationsModule {}
 
-/** Modular monolith (§26.1, §26.3). Slice 1: auth, users, organization, agents, settings, audit. Slice 3: files, customers, consents. Slice 4: templates. Slice 5: groups, applications, verifications. */
+/** Modular monolith (§26.1, §26.3). Slice 1: auth, users, organization, agents, settings, audit. Slice 3: files, customers, consents. Slice 4: templates. Slice 5: groups, applications, verifications. Slice 6: policies, approvals, loans, disbursements, documents, reconciliation. */
+@Module({ imports: [FilesModule], controllers: [PoliciesController], providers: [PoliciesService] })
+class PoliciesModule {}
+
+@Module({ imports: [FilesModule], controllers: [DocumentsController], providers: [DocumentsService, PdfClient], exports: [DocumentsService] })
+class DocumentsModule {}
+
+@Module({ imports: [DocumentsModule], controllers: [ApprovalsController], providers: [ApprovalsService] })
+class ApprovalsModule {}
+
+@Module({ controllers: [LoansController, ReconciliationController], providers: [LoansService] })
+class LoansModule {}
+
+@Module({ imports: [FilesModule, DocumentsModule], controllers: [DisbursementsController], providers: [DisbursementsService, IdempotencyService] })
+class DisbursementsModule {}
+
 @Module({})
 export class AppModule {
   static forRoot(config: AppConfig, db: Database): DynamicModule {
     return {
       module: AppModule,
-      imports: [CoreModule.forRoot(config, db), DiscoveryModule, AuthModule, UsersModule, OrganizationModule, AgentsModule, SettingsModule, FilesModule, CustomersModule, ConsentsModule, TemplatesModule, ProductsModule, GroupsModule, ApplicationsModule, VerificationsModule],
+      imports: [CoreModule.forRoot(config, db), DiscoveryModule, AuthModule, UsersModule, OrganizationModule, AgentsModule, SettingsModule, FilesModule, CustomersModule, ConsentsModule, TemplatesModule, ProductsModule, GroupsModule, ApplicationsModule, VerificationsModule, PoliciesModule, DocumentsModule, ApprovalsModule, LoansModule, DisbursementsModule],
       providers: [
         { provide: APP_GUARD, useClass: AccessGuard },
         { provide: APP_FILTER, useClass: ProblemFilter },

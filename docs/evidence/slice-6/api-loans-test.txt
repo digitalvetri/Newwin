@@ -1,0 +1,88 @@
+
+ RUN  v4.1.12 /home/user/newwin/apps/api
+
+stdout | test/loans.test.ts > gate 1: approval is refused while the policy is not approved > answers 409 policy_not_approved for the DUMMY draft, then approves the policy with a re-check
+[gate] approve with draft policy: 409 policy_not_approved Policy DUMMY-FLAT v1 is draft
+
+stdout | test/loans.test.ts > gate 1: approval is refused while the policy is not approved > answers 409 policy_not_approved for the DUMMY draft, then approves the policy with a re-check
+[gate] approve policy without re-check: 403 reauth_required
+
+stdout | test/loans.test.ts > gate 1: approval is refused while the policy is not approved > answers 409 policy_not_approved for the DUMMY draft, then approves the policy with a re-check
+[gate] approve policy after re-check: 200 {"id":"be5abf99-8745-4e12-98b6-dcf15462a743","code":"DUMMY-FLAT","version":1,"status":"approved","effective_from":"2026-01-01"}
+
+stdout | test/loans.test.ts > gate 1: approval is refused while the policy is not approved > answers 409 policy_not_approved for the DUMMY draft, then approves the policy with a re-check
+[gate] database, editing the approved policy: interest policy DUMMY-FLAT v1 is approved; draft a new version instead
+
+stdout | test/loans.test.ts > gate 2: five borrowers, one rejected → four sanctioned loans and no money moved > creates four loans with frozen terms, no ledger rows and ₹0.00 principal
+[gate] approve: 200 {"status":"approved","sanctioned_total":"40000.00","loans":["NWL-2026-000001 sanctioned","NWL-2026-000002 sanctioned","NWL-2026-000003 sanctioned","NWL-2026-000004 sanctioned"],"documents":["SANCTION_LETTER queued","SANCTION_LETTER queued","SANCTION_LETTER queued","SANCTION_LETTER queued"]}
+
+stdout | test/loans.test.ts > gate 2: five borrowers, one rejected → four sanctioned loans and no money moved > creates four loans with frozen terms, no ledger rows and ₹0.00 principal
+[gate] database after approval: {"sanctioned":4,"ledger_rows":0,"principal":"0.00","frozen_terms":4,"rejected_member":"rejected"}
+
+{"time":"2026-12-18T10:13:28.848Z","level":"info","service":"pdf","msg":"rendered","bytes":49953,"ms":72}
+{"time":"2026-12-18T10:13:28.867Z","level":"info","service":"pdf","msg":"rendered","bytes":49786,"ms":94}
+{"time":"2026-12-18T10:13:28.904Z","level":"info","service":"pdf","msg":"rendered","bytes":49789,"ms":127}
+{"time":"2026-12-18T10:13:28.925Z","level":"info","service":"pdf","msg":"rendered","bytes":49892,"ms":147}
+stdout | test/loans.test.ts > gate 2: five borrowers, one rejected → four sanctioned loans and no money moved > creates four loans with frozen terms, no ledger rows and ₹0.00 principal
+[gate] sanction letters: [{"status":"ready","n":4}]
+
+ ✓ test/loans.test.ts > gate 1: approval is refused while the policy is not approved > answers 409 policy_not_approved for the DUMMY draft, then approves the policy with a re-check 72ms
+ ✓ test/loans.test.ts > gate 2: five borrowers, one rejected → four sanctioned loans and no money moved > creates four loans with frozen terms, no ledger rows and ₹0.00 principal 304ms
+stdout | test/loans.test.ts > gate 3: disbursement needs evidence; a failed transfer is retried as attempt 2 > runs prepare → authorise → failed → retry → authorise → successful, posting principal once
+[gate] prepare before signed documents: 409 documents_unsigned Upload the signed INCOME_GEN_APPLICATION, TERMS_STATEMENT first
+
+{"time":"2026-12-18T10:13:29.055Z","level":"info","service":"pdf","msg":"rendered","bytes":91526,"ms":72}
+{"time":"2026-12-18T10:13:29.058Z","level":"info","service":"pdf","msg":"rendered","bytes":51255,"ms":57}
+stdout | test/loans.test.ts > gate 3: disbursement needs evidence; a failed transfer is retried as attempt 2 > runs prepare → authorise → failed → retry → authorise → successful, posting principal once
+[gate] authorise by the preparer: 409 same_person You prepared this instruction; another admin must authorise it (Q-64)
+
+stdout | test/loans.test.ts > gate 3: disbursement needs evidence; a failed transfer is retried as attempt 2 > runs prepare → authorise → failed → retry → authorise → successful, posting principal once
+[gate] success without evidence: 422 evidence_required [{"field":"evidence_file_id","message":"Attach the bank confirmation or receipt"}]
+
+stdout | test/loans.test.ts > gate 3: disbursement needs evidence; a failed transfer is retried as attempt 2 > runs prepare → authorise → failed → retry → authorise → successful, posting principal once
+[gate] same Idempotency-Key sent again: 200 {"id":"0610df8b-1851-43e6-a02b-960ce1b1fc03","status":"successful","documents":[{"id":"da8127a1-307e-4918-ac39-1eb785975995","status":"queued"}],"attempt_no":2,"loan_status":"active","replayed":true}
+
+stdout | test/loans.test.ts > gate 3: disbursement needs evidence; a failed transfer is retried as attempt 2 > runs prepare → authorise → failed → retry → authorise → successful, posting principal once
+[gate] attempts:
+  #1 failed DUMMY: beneficiary bank rejected the transfer
+  #2 successful DUMMY-UTR-6001
+
+stdout | test/loans.test.ts > gate 3: disbursement needs evidence; a failed transfer is retried as attempt 2 > runs prepare → authorise → failed → retry → authorise → successful, posting principal once
+[gate] ledger: [{"entry_type":"disbursement","component":"principal","debit":"10000.00","credit":"0.00"}]
+
+stdout | test/loans.test.ts > gate 3: disbursement needs evidence; a failed transfer is retried as attempt 2 > runs prepare → authorise → failed → retry → authorise → successful, posting principal once
+[gate] schedule (§18.4 Example 1):
+  1 2027-01-11 999.92 23.08 1023.00 9000.08
+  2 2027-01-18 999.92 23.08 1023.00 8000.16
+  3 2027-01-25 999.92 23.08 1023.00 7000.24
+  4 2027-02-01 999.92 23.08 1023.00 6000.32
+  5 2027-02-08 999.92 23.08 1023.00 5000.40
+  6 2027-02-15 999.92 23.08 1023.00 4000.48
+  7 2027-02-22 999.92 23.08 1023.00 3000.56
+  8 2027-03-01 999.92 23.08 1023.00 2000.64
+  9 2027-03-08 999.92 23.08 1023.00 1000.72
+  10 2027-03-15 1000.72 23.05 1023.77 0.00
+  interest_total 230.77
+
+stdout | test/loans.test.ts > gate 3: disbursement needs evidence; a failed transfer is retried as attempt 2 > runs prepare → authorise → failed → retry → authorise → successful, posting principal once
+[gate] closure quote: 409 policy_tbd The early-closure rule is not set for this loan (Q-35)
+
+ ✓ test/loans.test.ts > gate 3: disbursement needs evidence; a failed transfer is retried as attempt 2 > runs prepare → authorise → failed → retry → authorise → successful, posting principal once 327ms
+stdout | test/loans.test.ts > gate 3: disbursement needs evidence; a failed transfer is retried as attempt 2 > shows Agent A the disbursement status only, and Agent B nothing
+[gate] agent view of a disbursement: {"id":"0610df8b-1851-43e6-a02b-960ce1b1fc03","loan_id":"7acc7a53-b119-4d8c-a55e-69db65603d45","loan_no":"NWL-2026-000001","full_name":"DUMMY Gate6 Member 1","status":"successful","disbursed_on":"2026-12-18"}
+
+{"time":"2026-12-18T10:13:29.281Z","level":"info","service":"pdf","msg":"rendered","bytes":48606,"ms":53}
+ ✓ test/loans.test.ts > gate 3: disbursement needs evidence; a failed transfer is retried as attempt 2 > shows Agent A the disbursement status only, and Agent B nothing 28ms
+{"time":"2026-12-18T10:13:29.378Z","level":"info","service":"pdf","msg":"rendered","bytes":91531,"ms":62}
+{"time":"2026-12-18T10:13:29.390Z","level":"info","service":"pdf","msg":"rendered","bytes":51416,"ms":59}
+stdout | test/loans.test.ts > gate 3: disbursement needs evidence; a failed transfer is retried as attempt 2 > reverses a disbursement before any repayment: principal back to ₹0.00, loan cancelled
+[gate] after reversal, principal outstanding: 0.00
+
+ ✓ test/loans.test.ts > gate 3: disbursement needs evidence; a failed transfer is retried as attempt 2 > reverses a disbursement before any repayment: principal back to ₹0.00, loan cancelled 244ms
+{"time":"2026-12-18T10:13:29.542Z","level":"info","service":"pdf","msg":"rendered","bytes":48537,"ms":49}
+
+ Test Files  1 passed (1)
+      Tests  5 passed (5)
+   Start at  10:13:25
+   Duration  3.88s (transform 554ms, setup 0ms, import 993ms, tests 2.79s, environment 0ms)
+

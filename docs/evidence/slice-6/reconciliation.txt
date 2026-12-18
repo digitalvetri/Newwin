@@ -1,0 +1,24 @@
+$ docker exec newwin-worker-1 node dist/cli.js reconciliation   # live database
+{"job":"reconciliation","run_id":"747e2522-b078-4d60-9a34-3645723dabb1","run_date":"2026-12-18","loans_checked":5,"findings":0}
+exit=0
+
+# A broken copy: pg_dump of newwin into newwin_broken, then as the superuser with triggers off (append-only rule bypassed ON THE COPY ONLY):
+#   the principal debit of NWL-2026-000001 changed 10000.00 → 9000.00
+NOTICE:  database "newwin_broken" does not exist, skipping
+$ docker exec -e PGDATABASE=newwin_broken newwin-worker-1 node dist/cli.js reconciliation
+{"job":"reconciliation","run_id":"89844589-7c78-4580-beb5-78d7927d8992","run_date":"2026-12-18","loans_checked":5,"findings":1}
+{"check_code":"ledger_principal","loan_id":"82e88bac-11ec-49a2-8d83-ecfc5bd28f60","instalment_id":null,"detail":"NWL-2026-000001: ledger principal differs from disbursed less paid, waived and written off","expected":"10000.00","actual":"9000.00"}
+exit=2
+$ psql newwin_broken: findings
+ triggered_by | loans_checked | finding_count |    check_code    |     loan_no     | expected | actual  
+--------------+---------------+---------------+------------------+-----------------+----------+---------
+ manual       |             5 |             1 | ledger_principal | NWL-2026-000001 | 10000.00 | 9000.00
+(1 row)
+
+$ psql newwin: runs on the live database
+  run_date  | triggered_by | loans_checked | finding_count 
+------------+--------------+---------------+---------------
+ 2026-12-18 | schedule     |             1 |             0
+ 2026-12-18 | manual       |             5 |             0
+(2 rows)
+

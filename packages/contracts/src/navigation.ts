@@ -21,8 +21,30 @@ export const NAVIGATION: readonly NavItem[] = [
   { key: 'verification', label: 'Verification', agentLabel: 'My verifications', path: '/verification', anyOf: ['verification.read'], slice: 5 },
   { key: 'customers', label: 'Customers', agentLabel: 'My customers', path: '/customers', anyOf: ['customer.read'], slice: 3 },
   { key: 'sales', label: 'Sales', path: '/sales', anyOf: ['application.read', 'application.write'], slice: 5 },
-  { key: 'approval', label: 'Loan Approval', path: '/approval', anyOf: ['approval.decide'], slice: 6 },
-  { key: 'disbursement', label: 'Disbursement', path: '/disbursement', anyOf: ['disbursement.prepare', 'disbursement.authorise'], slice: 6 },
+  {
+    key: 'approval',
+    label: 'Loan Approval',
+    path: '/approval',
+    anyOf: ['approval.decide', 'policy.manage'],
+    slice: 6,
+    children: [
+      { label: 'Queue', path: '/approval', anyOf: ['approval.decide'] },
+      { label: 'Interest policies', path: '/approval/policies', anyOf: ['policy.manage'] },
+    ],
+  },
+  {
+    key: 'disbursement',
+    label: 'Disbursement',
+    agentLabel: 'Loans',
+    path: '/disbursement',
+    anyOf: ['disbursement.prepare', 'disbursement.authorise', 'loan.read'],
+    slice: 6,
+    children: [
+      { label: 'Disbursements', path: '/disbursement', anyOf: ['disbursement.prepare', 'disbursement.authorise'], adminOnly: true },
+      { label: 'Loans', path: '/disbursement/loans', anyOf: ['loan.read'] },
+      { label: 'Reconciliation', path: '/disbursement/reconciliation', anyOf: ['disbursement.authorise'], adminOnly: true },
+    ],
+  },
   { key: 'collection', label: 'Collection', path: '/collection', anyOf: ['collection.read', 'collection.record'], slice: 7 },
   { key: 'overdue', label: 'Overdue Management', agentLabel: 'Overdue', path: '/overdue', anyOf: ['overdue.read'], slice: 7 },
   {
