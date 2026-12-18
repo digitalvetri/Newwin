@@ -87,19 +87,19 @@ export function DocumentUploader({
   };
 
   return (
-    <div className="rounded-[8px] border border-line p-3">
+    <div className="rounded-card border border-line p-3">
       <p className="mb-2 text-sm font-medium">{label}</p>
       <input
         type="file"
         accept="image/jpeg,image/png"
         capture="environment"
         aria-label={`Choose ${label}`}
-        className="block w-full text-sm file:mr-3 file:min-h-11 file:rounded-[8px] file:border file:border-line file:bg-surface file:px-3"
+        className="block w-full text-sm file:mr-3 file:min-h-11 file:rounded-card file:border file:border-line file:bg-surface file:px-3"
         onChange={(e) => pick(e.target.files?.[0])}
       />
       <canvas
         ref={canvas}
-        className={img ? 'mt-3 w-full touch-none rounded-[8px] border border-line' : 'hidden'}
+        className={img ? 'mt-3 w-full touch-none rounded-card border border-line' : 'hidden'}
         onPointerDown={(e) => mask && setDrag(point(e))}
         onPointerMove={(e) => drag && setPreview(rectFrom(drag, point(e)))}
         onPointerUp={(e) => {

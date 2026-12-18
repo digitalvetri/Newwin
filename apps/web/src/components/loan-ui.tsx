@@ -62,7 +62,7 @@ function ReauthForm({ onConfirmed, onCancel }: { onConfirmed: () => Promise<void
   const isCode = /^\d{6}$/.test(value);
   return (
     <form
-      className="mt-3 space-y-3 rounded-[8px] border border-warning/40 bg-warning/5 p-3"
+      className="mt-3 space-y-3 rounded-card border border-warning/40 bg-warning/5 p-3"
       onSubmit={async (e) => {
         e.preventDefault();
         setBusy(true);

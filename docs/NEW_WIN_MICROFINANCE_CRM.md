@@ -5647,9 +5647,9 @@ Modern, clean, trustworthy, premium but practical. Light neutral background, one
 | Danger | `#B3261E` | Overdue, failed, rejected |
 | Info | `#2A5FA5` | Processing |
 | Font | Inter with Noto Sans Tamil | Tabular numbers for money |
-| Text sizes | 12, 14, 16, 20, 28 px | Body 14 desktop, 16 phone |
+| Text sizes | 13, 15, 17, 22, 32 px | Body 15 desktop, 17 phone (decision 0008; was 12–28, body 14/16) |
 | Spacing | 4, 8, 12, 16, 24, 32 px | |
-| Corners | 8 px | |
+| Corners | 16 px cards, 12 px inputs, pill buttons and badges | Cards also carry a soft shadow (decision 0008; was 8 px) |
 
 Only one main button per screen. Amounts are right-aligned. Status is always text plus color, never color alone.
 

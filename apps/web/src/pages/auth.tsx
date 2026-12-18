@@ -10,8 +10,8 @@ function AuthCard({ title, children, sub }: { title: string; sub?: ReactNode; ch
     <div className="grid min-h-dvh place-items-center px-4 py-10">
       <div className="w-full max-w-sm">
         <p className="mb-6 text-center text-lg font-bold text-primary">New Win CRM</p>
-        <div className="rounded-[8px] border border-line bg-surface p-6">
-          <h1 className="text-[20px] font-semibold">{title}</h1>
+        <div className="rounded-card border border-line bg-surface shadow-card p-6">
+          <h1 className="text-[22px] font-semibold">{title}</h1>
           {sub && <p className="mt-1 text-sm text-muted">{sub}</p>}
           <div className="mt-5">{children}</div>
         </div>
@@ -154,7 +154,7 @@ export function MfaSetupPage() {
   if (codes) {
     return (
       <AuthCard title="Save your recovery codes" sub="Each code signs you in once if you lose your phone. They are shown only now. Write them down or print this page and keep it locked away.">
-        <ol className="grid grid-cols-2 gap-2 rounded-[8px] bg-bg p-3 font-mono text-sm tabular">
+        <ol className="grid grid-cols-2 gap-2 rounded-card bg-bg p-3 font-mono text-sm tabular">
           {codes.map((c) => (
             <li key={c}>{c}</li>
           ))}

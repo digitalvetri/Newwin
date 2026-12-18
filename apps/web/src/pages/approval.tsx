@@ -108,13 +108,13 @@ export function ApprovalWorkspacePage() {
         <StatusBadge status={w.status} tone={w.status === 'approved' ? 'green' : w.status === 'rejected' ? 'red' : 'blue'} /> · {w.product_name} · {w.group_name ? `${w.group_name} (${w.group_code})` : 'Individual'} · {w.branch_name} · agent {w.agent_name} · waiting {w.waiting_days} days
       </PageHeader>
       {w.warnings.length > 0 && (
-        <div role="status" className="mb-4 rounded-[8px] border border-warning/40 bg-warning/5 p-3 text-sm">
+        <div role="status" className="mb-4 rounded-card border border-warning/40 bg-warning/5 p-3 text-sm">
           <p className="font-medium text-warning">Warnings (they inform; they do not block, §16.3)</p>
           <ul className="list-disc pl-5">{w.warnings.map((x) => <li key={x.code + x.message}>{x.message}</li>)}</ul>
         </div>
       )}
       {result && (
-        <div role="status" className="mb-4 rounded-[8px] border border-success/40 bg-success/5 p-3 text-sm">
+        <div role="status" className="mb-4 rounded-card border border-success/40 bg-success/5 p-3 text-sm">
           <p className="font-medium text-success">Sanctioned. No money has moved; principal stays ₹0.00 until a disbursement succeeds.</p>
           <ul className="mt-1">{result.loans.map((l) => <li key={l.id}><Link className="font-mono text-primary underline" to={`/disbursement/loans/${l.id}`}>{l.loan_no}</Link> {rupees(l.sanctioned_amount)}</li>)}</ul>
         </div>
@@ -123,7 +123,7 @@ export function ApprovalWorkspacePage() {
         <h2 className="mb-2 font-semibold">Borrowers</h2>
         <div className="space-y-3">
           {w.members.map((m) => (
-            <div key={m.application_member_id} className="rounded-[8px] border border-line p-3">
+            <div key={m.application_member_id} className="rounded-card border border-line p-3">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <p className="font-medium">{m.full_name} <span className="font-mono text-xs text-muted">{m.customer_code} · {m.member_application_no}</span></p>
                 <p className="text-sm">Requested <span className="tabular font-medium">{rupees(m.requested_amount)}</span> · {m.cycle_type === 'first' ? 'First cycle' : 'Repeat cycle'}{m.loan_no && <> · <Link className="font-mono text-primary underline" to={`/disbursement/loans/${m.loan_id}`}>{m.loan_no}</Link> <StatusBadge status={m.loan_status!} /></>}</p>

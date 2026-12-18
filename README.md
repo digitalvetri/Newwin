@@ -179,3 +179,14 @@ The repository part is checked here. The parts that need Google, Cloudflare and 
 | §30.7 launch checklist signed, or each item marked blocked | `docs/launch-checklist.md` | — | Pending step 7 |
 
 Release, rollback and smoke test: `infra/office-server/release.sh`, `smoke-test.sh` (`smoke-test-dev.txt`). Runbooks: `docs/runbooks`. Change request: `docs/decisions/0007-ops-closure.md`. One `tests/e2e/collection-360.mjs` run in the sandbox timed out waiting for a follow-up label after every data step had completed; the run before it passed.
+
+## UI refresh (decision 0008)
+
+Type scale 13/15/17/22/32 px (body 15 desktop, 17 phone), 16 px cards with a soft shadow, pill buttons and badges, grouped sidebar, header search, and new admin and agent dashboards with a weekly collections chart. Colours unchanged (teal).
+
+| Check | Evidence (`docs/evidence/ui-refresh`) |
+|---|---|
+| Weekly chart: each day's collected equals that day's Daily Collection report; today equals the KPIs (admin, three filter sets; both agents) | `weekly-chart-api.txt`, `full-test.txt` |
+| Dashboard KPIs still equal their reports through the new cards; agent scope; exports; "does not reconcile" | `e2e-reports.txt`, `screenshots/` |
+| Build, lint, typecheck; full suite | `build-lint-typecheck.txt`, `full-test.txt` |
+| Restore fix found while testing: restored files owned by the CRM user, and a new upload probed | `docs/evidence/slice-9/rehearse-restore-script.txt` |

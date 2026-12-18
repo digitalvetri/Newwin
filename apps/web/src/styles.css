@@ -3,7 +3,7 @@
 @import '@fontsource/noto-sans-tamil/600.css';
 @import 'tailwindcss';
 
-/* §28.1 design tokens [C] */
+/* §28.1 design tokens [C], type scale and corners revised by decision 0008 (UI refresh) */
 @theme {
   --color-bg: #f7f8f8;
   --color-surface: #ffffff;
@@ -17,13 +17,33 @@
   --color-danger: #b3261e;
   --color-info: #2a5fa5;
   --font-sans: 'Inter Variable', 'Noto Sans Tamil', system-ui, sans-serif;
-  --radius-card: 8px;
+  --radius-card: 16px;
+  --radius-control: 12px;
+  /* Type scale 13 / 15 / 17 / 22 / 32 px (was 12 / 14 / 16 / 20 / 28) */
+  --text-xs: 13px;
+  --text-xs--line-height: 18px;
+  --text-sm: 15px;
+  --text-sm--line-height: 22px;
+  --text-base: 17px;
+  --text-base--line-height: 26px;
+  --text-lg: 19px;
+  --text-lg--line-height: 28px;
+  --text-xl: 22px;
+  --text-xl--line-height: 30px;
+  --text-2xl: 26px;
+  --text-2xl--line-height: 34px;
+  --text-3xl: 32px;
+  --text-3xl--line-height: 40px;
+  --shadow-card: 0 1px 2px rgb(23 32 31 / 0.04), 0 4px 16px rgb(23 32 31 / 0.05);
   --breakpoint-md: 768px;
   --breakpoint-xl: 1200px;
 }
 
 html { background: var(--color-bg); color: var(--color-ink); }
-body { font-size: 16px; }
-@media (min-width: 768px) { body { font-size: 14px; } }
+body { font-size: 17px; }
+@media (min-width: 768px) { body { font-size: 15px; } }
 .tabular { font-variant-numeric: tabular-nums; }
 :focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+
+/* Hatched fill for scheduled-but-not-yet-collected bars in the weekly chart. */
+.hatch { background-image: repeating-linear-gradient(135deg, var(--color-line) 0 2px, transparent 2px 7px); }

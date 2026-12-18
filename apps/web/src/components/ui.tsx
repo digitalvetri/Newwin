@@ -36,8 +36,8 @@ export function Button({ variant = 'secondary', busy, children, className, disab
       disabled={disabled || busy}
       aria-busy={busy || undefined}
       className={cx(
-        'inline-flex min-h-11 items-center justify-center gap-2 rounded-[8px] px-4 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60',
-        variant === 'primary' && 'bg-primary text-white hover:bg-[#0c5753]',
+        'inline-flex min-h-11 items-center justify-center gap-2 rounded-full px-5 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60',
+        variant === 'primary' && 'bg-primary text-white shadow-sm hover:bg-[#0c5753]',
         variant === 'secondary' && 'border border-line bg-surface text-ink hover:bg-bg',
         variant === 'danger' && 'bg-danger text-white hover:bg-[#931f18]',
         variant === 'ghost' && 'text-primary hover:bg-primary-soft',
@@ -64,7 +64,7 @@ export function Field({ label, error, required, hint, children }: { label: strin
   );
 }
 
-const inputCls = 'w-full min-h-11 rounded-[8px] border border-line bg-surface px-3 text-base md:text-sm aria-[invalid=true]:border-danger';
+const inputCls = 'w-full min-h-11 rounded-[var(--radius-control)] border border-line bg-surface px-3 text-base md:text-sm aria-[invalid=true]:border-danger';
 export const Input = (p: InputHTMLAttributes<HTMLInputElement>) => <input {...p} className={cx(inputCls, p.className)} />;
 export const Select = (p: SelectHTMLAttributes<HTMLSelectElement>) => <select {...p} className={cx(inputCls, p.className)} />;
 
@@ -79,7 +79,7 @@ export function FormError({ error }: { error: ApiError | null }) {
   if (!error) return null;
   const errs = error.problem.errors ?? [];
   return (
-    <div role="alert" className="rounded-[8px] border border-danger/30 bg-danger/5 p-3 text-sm text-danger">
+    <div role="alert" className="rounded-card border border-danger/30 bg-danger/5 p-3 text-sm text-danger">
       <p className="font-medium">{error.problem.title}</p>
       {error.problem.detail && <p>{error.problem.detail}</p>}
       {errs.length > 0 && (
@@ -98,7 +98,7 @@ export function FormError({ error }: { error: ApiError | null }) {
 
 export function ErrorState({ error, onRetry }: { error: ApiError; onRetry?: () => void }) {
   return (
-    <div role="alert" className="rounded-[8px] border border-line bg-surface p-6 text-center">
+    <div role="alert" className="rounded-card border border-line bg-surface shadow-card p-6 text-center">
       <p className="font-medium text-danger">{error.problem.title}</p>
       {error.problem.detail && <p className="mt-1 text-sm text-muted">{error.problem.detail}</p>}
       {error.problem.request_id && <p className="mt-2 text-xs text-muted">Request ID {error.problem.request_id}</p>}
@@ -113,7 +113,7 @@ export function ErrorState({ error, onRetry }: { error: ApiError; onRetry?: () =
 
 export function EmptyState({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) {
   return (
-    <div className="rounded-[8px] border border-dashed border-line bg-surface px-6 py-10 text-center">
+    <div className="rounded-card border border-dashed border-line bg-surface px-6 py-12 text-center">
       <p className="text-base font-semibold">{title}</p>
       {children && <div className="mx-auto mt-2 max-w-md text-sm text-muted">{children}</div>}
       {action && <div className="mt-4">{action}</div>}
@@ -125,7 +125,7 @@ export function Skeleton({ rows = 5 }: { rows?: number }) {
   return (
     <div className="space-y-2" aria-busy="true" aria-label="Loading">
       {Array.from({ length: rows }, (_, i) => (
-        <div key={i} className="h-11 animate-pulse rounded-[8px] bg-line/60" />
+        <div key={i} className="h-11 animate-pulse rounded-card bg-line/60" />
       ))}
     </div>
   );
@@ -144,7 +144,12 @@ const STATUS_TONE: Record<string, Tone> = { active: 'green', inactive: 'grey', i
 /** Status is always text plus colour, never colour alone (§28.1, §28.2). */
 export function StatusBadge({ status, tone }: { status: string; tone?: Tone }) {
   const t = tone ?? STATUS_TONE[status] ?? 'grey';
-  return <span className={cx('inline-flex items-center whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium capitalize', TONE[t])}>{status.replace(/_/g, ' ')}</span>;
+  return (
+    <span className={cx('inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium capitalize', TONE[t])}>
+      <span className="size-1.5 rounded-full bg-current" aria-hidden />
+      {status.replace(/_/g, ' ')}
+    </span>
+  );
 }
 
 export function UnconfirmedBadge({ questionRef }: { questionRef?: string | null }) {
@@ -153,17 +158,17 @@ export function UnconfirmedBadge({ questionRef }: { questionRef?: string | null 
 
 export function PageHeader({ title, crumbs, actions, children }: { title: string; crumbs?: string[]; actions?: ReactNode; children?: ReactNode }) {
   return (
-    <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
+    <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
       <div>
         {crumbs && crumbs.length > 0 && (
           <nav aria-label="Breadcrumb" className="mb-1 text-xs text-muted">
             {crumbs.join(' / ')}
           </nav>
         )}
-        <h1 className="text-[20px] font-semibold md:text-[28px]">{title}</h1>
+        <h1 className="text-[22px] font-semibold tracking-tight md:text-[32px]">{title}</h1>
         {children && <div className="mt-1 text-sm text-muted">{children}</div>}
       </div>
-      {actions && <div className="flex gap-2">{actions}</div>}
+      {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
     </div>
   );
 }
@@ -180,7 +185,7 @@ export function DataTable<T>({ rows, columns, rowKey, empty }: { rows: T[]; colu
   if (rows.length === 0) return <>{empty}</>;
   return (
     <>
-      <div className="hidden overflow-auto rounded-[8px] border border-line bg-surface md:block">
+      <div className="hidden overflow-auto rounded-card border border-line bg-surface shadow-card md:block">
         <table className="w-full text-left text-sm">
           <thead className="sticky top-0 bg-surface text-xs uppercase tracking-wide text-muted">
             <tr className="border-b border-line">
@@ -206,7 +211,7 @@ export function DataTable<T>({ rows, columns, rowKey, empty }: { rows: T[]; colu
       </div>
       <ul className="space-y-2 md:hidden">
         {rows.map((r) => (
-          <li key={rowKey(r)} className="rounded-[8px] border border-line bg-surface p-4">
+          <li key={rowKey(r)} className="rounded-card border border-line bg-surface shadow-card p-4 shadow-card">
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
               {columns.map((c) => (
                 <div key={c.key} className="contents">
@@ -223,7 +228,7 @@ export function DataTable<T>({ rows, columns, rowKey, empty }: { rows: T[]; colu
 }
 
 export function Card({ children, className }: { children: ReactNode; className?: string }) {
-  return <section className={cx('rounded-[8px] border border-line bg-surface p-4 md:p-6', className)}>{children}</section>;
+  return <section className={cx('rounded-card border border-line bg-surface shadow-card p-4 shadow-card md:p-6', className)}>{children}</section>;
 }
 
 export const fmtDateTime = (v: string | null | undefined) => (v ? new Date(v).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '—');

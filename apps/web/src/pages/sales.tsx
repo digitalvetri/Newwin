@@ -54,7 +54,7 @@ function Locked({ app, field, memberId, children }: { app: AppDetail | null; fie
   const isFlagged = flagged(app, field, memberId);
   const locked = app?.status === 'correction_required' && !isFlagged;
   return (
-    <div className={cx(isFlagged && 'rounded-[8px] border-2 border-warning p-2', locked && 'opacity-70')} data-flagged={isFlagged || undefined}>
+    <div className={cx(isFlagged && 'rounded-card border-2 border-warning p-2', locked && 'opacity-70')} data-flagged={isFlagged || undefined}>
       {isFlagged && <p className="mb-1 text-xs font-medium text-warning">Flagged for correction</p>}
       {locked && <p className="mb-1 text-xs text-muted">Locked: not flagged for correction</p>}
       {children}
@@ -85,7 +85,7 @@ export function SalesPage() {
         <div className="mb-6 grid gap-3 md:grid-cols-3">
           <StartCard to="/sales/new/group" title="Group loan" text="5 steps: group, loan, members, checks, submit" />
           <StartCard to="/sales/new/individual" title="Individual loan" text="6 steps: borrower, profile, loan, nominee, checks, submit" />
-          <div className="rounded-[8px] border border-dashed border-line bg-surface p-4 text-muted" aria-disabled="true">
+          <div className="rounded-card border border-dashed border-line bg-surface p-4 text-muted" aria-disabled="true">
             <p className="font-semibold">Business loan</p>
             <p className="text-sm">Coming later</p>
           </div>
@@ -120,7 +120,7 @@ export function SalesPage() {
 
 function StartCard({ to, title, text }: { to: string; title: string; text: string }) {
   return (
-    <Link to={to} className="block rounded-[8px] border border-line bg-surface p-4 hover:border-primary">
+    <Link to={to} className="block rounded-card border border-line bg-surface shadow-card p-4 hover:border-primary">
       <p className="font-semibold text-primary">{title}</p>
       <p className="text-sm text-muted">{text}</p>
     </Link>
@@ -176,7 +176,7 @@ function SaveState({ state, error }: { state: 'idle' | 'saving' | 'saved'; error
 function CorrectionBanner({ app }: { app: AppDetail }) {
   if (app.status !== 'correction_required') return null;
   return (
-    <div role="alert" className="mb-4 rounded-[8px] border border-warning bg-warning/10 p-3 text-sm">
+    <div role="alert" className="mb-4 rounded-card border border-warning bg-warning/10 p-3 text-sm">
       <p className="font-semibold">Returned for correction</p>
       <p>{app.correction.reason}</p>
       <p className="mt-1 text-muted">Only the flagged items can be changed. Everything else is locked.</p>
@@ -311,7 +311,7 @@ function GroupStep({ groupId, app, onChosen, onNext }: { groupId: string | null;
           <ul className="mb-4 space-y-2">
             {(groups.data ?? []).map((g) => (
               <li key={g.id}>
-                <button type="button" onClick={() => onChosen(g.id)} className="flex min-h-11 w-full items-center justify-between rounded-[8px] border border-line px-3 py-2 text-left hover:border-primary">
+                <button type="button" onClick={() => onChosen(g.id)} className="flex min-h-11 w-full items-center justify-between rounded-card border border-line px-3 py-2 text-left hover:border-primary">
                   <span><span className="font-medium">{g.name}</span> <span className="font-mono text-xs text-muted">{g.group_code}</span></span>
                   <span className="text-sm text-muted">{g.members} members</span>
                 </button>
@@ -399,7 +399,7 @@ export function GroupPanel({ groupId }: { groupId: string }) {
         <p className="mb-1 text-sm font-medium">Group photograph</p>
         {d.photo_file_id ? <p className="text-sm text-success">Photo saved ✓</p> : <p className="text-sm text-danger">No group photo yet</p>}
         {write && (
-          <label className="mt-2 inline-flex min-h-11 cursor-pointer items-center rounded-[8px] border border-line px-4 text-sm">
+          <label className="mt-2 inline-flex min-h-11 cursor-pointer items-center rounded-card border border-line px-4 text-sm">
             {d.photo_file_id ? 'Replace photo' : 'Add group photo'}
             <input
               type="file"
@@ -421,7 +421,7 @@ export function GroupPanel({ groupId }: { groupId: string }) {
         <p className="mb-2 text-sm font-medium">Members ({active.length}) and leader</p>
         <ul className="space-y-2">
           {active.map((m) => (
-            <li key={m.id} className="flex items-center justify-between gap-2 rounded-[8px] border border-line p-2">
+            <li key={m.id} className="flex items-center justify-between gap-2 rounded-card border border-line p-2">
               <span>
                 <span className="font-medium">{m.full_name}</span> <span className="font-mono text-xs text-muted">{m.customer_code}</span>
                 {m.is_leader && <StatusBadge status="leader" tone="green" />}
@@ -436,7 +436,7 @@ export function GroupPanel({ groupId }: { groupId: string }) {
         const r = await api<{ warnings?: { code: string; message: string }[] }>('POST', `/groups/${groupId}/members`, { customer_id: customerId, joined_on: today() });
         setWarnings(r.warnings ?? []);
       })} busy={busy} exclude={active.map((m) => m.customer_id)} />}
-      {warnings.map((w) => <p key={w.code} role="status" className="rounded-[8px] bg-warning/10 p-2 text-sm text-warning">{w.message}</p>)}
+      {warnings.map((w) => <p key={w.code} role="status" className="rounded-card bg-warning/10 p-2 text-sm text-warning">{w.message}</p>)}
       <FormError error={error} />
     </div>
   );
@@ -583,7 +583,7 @@ function MembersStep({ ctl, onNext }: { ctl: Ctl; onNext: () => void }) {
   const membership = canEdit(app, 'members');
   return (
     <div className="space-y-3">
-      <div className={cx('sticky top-0 z-10 rounded-[8px] border p-3 text-sm', diff === 0 ? 'border-success bg-success/10' : 'border-warning bg-warning/10')} aria-live="polite">
+      <div className={cx('sticky top-0 z-10 rounded-card border p-3 text-sm', diff === 0 ? 'border-success bg-success/10' : 'border-warning bg-warning/10')} aria-live="polite">
         <p>Allocated <strong className="tabular">{rupees(allocated)}</strong> of <strong className="tabular">{rupees(app.requested_total)}</strong></p>
         <p className="font-medium">{diff === 0 ? 'Amounts match the group total' : `${rupees(Math.abs(diff))} ${diff > 0 ? 'short' : 'over'}`}</p>
       </div>
@@ -593,7 +593,7 @@ function MembersStep({ ctl, onNext }: { ctl: Ctl; onNext: () => void }) {
           const on = included.has(m.customer_id);
           const amountEditable = state ? canEdit(app, 'requested_amount', state.application_member_id) : membership;
           return (
-            <li key={m.id} className="rounded-[8px] border border-line p-3" data-testid={`member-${m.customer_code}`}>
+            <li key={m.id} className="rounded-card border border-line p-3" data-testid={`member-${m.customer_code}`}>
               <div className="flex items-start justify-between gap-2">
                 <label className="flex items-center gap-2">
                   <input type="checkbox" className="size-5" checked={on} disabled={!membership} onChange={(e) => {
@@ -671,17 +671,17 @@ function CheckStep({ ctl, onGo, onNext, steps }: { ctl: Ctl; onGo: (s: string) =
   return (
     <div className="space-y-4">
       <h2 className="text-lg font-semibold">Before submitting</h2>
-      {app.missing.length === 0 ? <p className="rounded-[8px] bg-success/10 p-3 text-success">Everything needed is in place.</p> : (
+      {app.missing.length === 0 ? <p className="rounded-card bg-success/10 p-3 text-success">Everything needed is in place.</p> : (
         <ul className="space-y-2" aria-label="Problems to fix">
           {app.missing.map((e, i) => (
-            <li key={i} className="flex items-start justify-between gap-2 rounded-[8px] border border-danger/40 p-2 text-sm">
+            <li key={i} className="flex items-start justify-between gap-2 rounded-card border border-danger/40 p-2 text-sm">
               <span>{e.message}</span>
               {fixLink(e)}
             </li>
           ))}
         </ul>
       )}
-      {app.warnings.map((w) => <p key={w.code} className="rounded-[8px] bg-warning/10 p-2 text-sm text-warning">{w.message}</p>)}
+      {app.warnings.map((w) => <p key={w.code} className="rounded-card bg-warning/10 p-2 text-sm text-warning">{w.message}</p>)}
       <div>
         <h3 className="mb-2 font-medium">Checks</h3>
         <ul className="space-y-2">
@@ -742,7 +742,7 @@ function SubmitStep({ ctl, onGo }: { ctl: Ctl; onGo: (s: string) => void }) {
           ))}
         </tbody>
       </table>
-      <p className="rounded-[8px] bg-info/10 p-2 text-sm text-info">Loan documents are prepared from the approved templates after approval. None is generated at submission.</p>
+      <p className="rounded-card bg-info/10 p-2 text-sm text-info">Loan documents are prepared from the approved templates after approval. None is generated at submission.</p>
       {app.missing.length > 0 && <p className="text-sm text-danger">{app.missing.length} problem(s) remain. <button className="underline" onClick={() => onGo('check')}>See the list</button></p>}
       <FormError error={error} />
       <Button variant="primary" busy={busy} className="w-full md:w-auto" onClick={() => void submit()}>{app.status === 'correction_required' ? 'Resubmit application' : 'Submit application'}</Button>
@@ -798,7 +798,7 @@ function BorrowerStep({ chosen, locked, onChosen }: { chosen: string | null; loc
         <ul className="space-y-2">
           {(list.data?.data ?? []).filter((c) => c.status === 'active').map((c) => (
             <li key={c.id}>
-              <button type="button" onClick={() => onChosen(c.id)} className={cx('flex min-h-11 w-full items-center justify-between rounded-[8px] border px-3 text-left', chosen === c.id ? 'border-primary' : 'border-line')}>
+              <button type="button" onClick={() => onChosen(c.id)} className={cx('flex min-h-11 w-full items-center justify-between rounded-card border px-3 text-left', chosen === c.id ? 'border-primary' : 'border-line')}>
                 <span>{c.full_name}</span><span className="font-mono text-xs text-muted">{c.customer_code}</span>
               </button>
             </li>
@@ -876,7 +876,7 @@ function ApplicationView({ app, onChanged }: { app: AppDetail; onChanged: () => 
       <PageHeader title={app.application_no} crumbs={['Sales', 'Application']}>
         <AppStatus status={app.status} /> · {app.product_name} · {app.group_name ?? app.members[0]?.full_name}
       </PageHeader>
-      {params.get('submitted') && <p role="status" className="mb-4 rounded-[8px] bg-success/10 p-3 text-success">Submitted. Each borrower's number is listed below.</p>}
+      {params.get('submitted') && <p role="status" className="mb-4 rounded-card bg-success/10 p-3 text-success">Submitted. Each borrower's number is listed below.</p>}
       <div className="grid gap-4 md:grid-cols-2">
         <Card>
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">

@@ -83,7 +83,7 @@ export function TodayPage() {
                     <p className="font-semibold">{g.name}</p>
                     <p className="text-sm text-muted">{g.rows.length} members · <span className="tabular">{rupees(due)}</span></p>
                   </div>
-                  <Link className="inline-flex min-h-11 items-center rounded-[8px] bg-primary px-4 text-sm font-medium text-white" to={`/collection/groups/${g.id}?date=${date}`}>
+                  <Link className="inline-flex min-h-11 items-center rounded-card bg-primary px-4 text-sm font-medium text-white" to={`/collection/groups/${g.id}?date=${date}`}>
                     Open sheet
                   </Link>
                 </div>
@@ -100,7 +100,7 @@ export function TodayPage() {
                     {Number(r.arrears) > 0 && <span className="text-danger"> + arrears {rupees(r.arrears)}</span>}
                   </p>
                 </div>
-                <Link className="inline-flex min-h-11 items-center rounded-[8px] bg-primary px-4 text-sm font-medium text-white" to={`/collection/loans/${r.loan_id}`}>
+                <Link className="inline-flex min-h-11 items-center rounded-card bg-primary px-4 text-sm font-medium text-white" to={`/collection/loans/${r.loan_id}`}>
                   Collect
                 </Link>
               </div>
@@ -521,7 +521,7 @@ export function PaymentDetailPage() {
           {x.reversals.length === 0 && <p className="text-sm text-muted">None asked.</p>}
           <ol className="space-y-2 text-sm">
             {x.reversals.map((r) => (
-              <li key={r.id} className="rounded-[8px] border border-line p-2">
+              <li key={r.id} className="rounded-card border border-line p-2">
                 <p><PayStatus status={r.status} /> {r.reason}</p>
                 <p className="text-muted">Asked by {r.requested_by}, {fmtDateTime(r.requested_at)}{r.decided_by && ` · decided by ${r.decided_by}`}{r.decision_remarks ? ` – ${r.decision_remarks}` : ''}</p>
                 {r.status === 'requested' && can('reversal.decide') && (

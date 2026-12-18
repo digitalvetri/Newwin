@@ -1,184 +1,122 @@
 
-===== DUMMY keys for this run (two named people in production) (13:31:08 UTC)
-public keys: age1w5n8keuslmy7akr2va0vwcynw6snfaaqmfafvx6wx84tln33tg2svnkys6,age1wyvdj4y37ev6lcp24fcedehyj8kcrn2gn5rf6cku3plnqx47d4lqgqqgfs
+===== DUMMY keys for this run (two named people in production) (14:27:37 UTC)
+public keys: age1j9nfld0x3pwcgz0hep2xpacsk3ph9nz5vkchrwxzyp6empfdcp5st2aqh5,age1pr7renlvn0p396fznejgac9favccy45qfkul7llmys4d82udd4yqvp89ad
 
-===== R0 backup service on the running stack (second-disk marker written for the stand-in disk) (13:31:08 UTC)
- Container newwin-backup-1 Recreate 
- Container newwin-backup-1 Recreated 
+===== R0 backup service on the running stack (second-disk marker written for the stand-in disk) (14:27:38 UTC)
+ Container newwin-backup-1 Creating 
+ Container newwin-backup-1 Created 
  Container newwin-backup-1 Starting 
  Container newwin-backup-1 Started 
  Container newwin-backup-1 Waiting 
  Container newwin-backup-1 Healthy 
-{"time":"2026-12-18T13:31:10Z","level":"info","service":"backup","msg":"backup service started","env":"development","remote":"/drive-standin/DRIVE-STAND-IN","nightly_at_ist":"01:30","public_keys":2}
-{"time":"2026-12-18T13:31:10Z","level":"info","service":"backup","msg":"settings and Compose files encrypted and copied off-site","file":"config-ae4d38d948864873.tar.age"}
-{"time":"2026-12-18T13:31:12Z","level":"info","service":"backup","msg":"change log copied off-site","wal_files":64}
-{"time":"2026-12-18T13:31:12Z","level":"info","service":"backup","msg":"new files encrypted and copied off-site","file":"files-20261218T133112Z.tar.age","files":54}
-{"time":"2026-12-18T13:31:13Z","level":"info","service":"backup","msg":"full backup encrypted and copied off-site","file":"base-20261218T133112Z.tar.age","bytes":5049850}
-{"time":"2026-12-18T13:31:13Z","level":"info","service":"backup","msg":"retention applied on the second disk","removed":0}
-{"time":"2026-12-18T13:31:13Z","level":"info","service":"backup","msg":"missing-file check","records":54,"missing":0}
-{"time":"2026-12-18T13:31:13Z","level":"info","service":"backup","msg":"heartbeat not configured","heartbeat":"ok","message":"nightly ok"}
-{"time":"2026-12-18T13:31:13Z","level":"info","service":"backup","msg":"age checks passed"}
+{"time":"2026-12-18T14:27:38Z","level":"info","service":"backup","msg":"backup service started","env":"development","remote":"/drive-standin/DRIVE-STAND-IN","nightly_at_ist":"01:30","public_keys":2}
+{"time":"2026-12-18T14:27:39Z","level":"info","service":"backup","msg":"settings and Compose files encrypted and copied off-site","file":"config-ae4d38d948864873.tar.age"}
+{"time":"2026-12-18T14:27:39Z","level":"info","service":"backup","msg":"new files encrypted and copied off-site","file":"files-20261218T142739Z.tar.age","files":177}
+{"time":"2026-12-18T14:27:39Z","level":"info","service":"backup","msg":"full backup encrypted and copied off-site","file":"base-20261218T142739Z.tar.age","bytes":4926938}
+{"time":"2026-12-18T14:27:39Z","level":"info","service":"backup","msg":"retention applied on the second disk","removed":0}
+{"time":"2026-12-18T14:27:40Z","level":"info","service":"backup","msg":"missing-file check","records":38,"missing":0}
+{"time":"2026-12-18T14:27:40Z","level":"info","service":"backup","msg":"heartbeat not configured","heartbeat":"ok","message":"nightly ok"}
+{"time":"2026-12-18T14:27:40Z","level":"info","service":"backup","msg":"age checks passed"}
 
-===== R1 500 marked rows after the full backup; change log shipped (13:31:15 UTC)
+===== R1 500 marked rows after the full backup; change log shipped (14:27:44 UTC)
 INSERT 0 500
-{"time":"2026-12-18T13:31:16Z","level":"info","service":"backup","msg":"change log copied off-site","wal_files":4}
-{"time":"2026-12-18T13:31:16Z","level":"warn","service":"backup","msg":"off-site copies go to a local folder, not Google Drive: a stand-in for rehearsals only","remote":"/drive-standin/DRIVE-STAND-IN","stand_in":true}
+{"time":"2026-12-18T14:27:45Z","level":"info","service":"backup","msg":"change log copied off-site","wal_files":5}
+{"time":"2026-12-18T14:27:45Z","level":"warn","service":"backup","msg":"off-site copies go to a local folder, not Google Drive: a stand-in for rehearsals only","remote":"/drive-standin/DRIVE-STAND-IN","stand_in":true}
 backup checks pass
 customers|12
 loans|6
-payments|27
-loan_ledger|44
-ledger debit-credit|46546.40
-files|54
-generated_documents|27
-rehearsal rows|3150
-{"job":"reconciliation","run_id":"9d20c6f2-00bd-4ea8-889f-3fbdc0e235f0","run_date":"2026-12-18","loans_checked":6,"findings":0}
+payments|8
+loan_ledger|31
+ledger debit-credit|43546.64
+files|38
+generated_documents|8
+rehearsal rows|500
+{"job":"reconciliation","run_id":"1152ed4e-c4c6-45c7-8f50-c9aa6eb12ee6","run_date":"2026-12-18","loans_checked":6,"findings":0}
 DRIVE STAND-IN:
-./base/base-20261218T133112Z.tar.age
+./base/base-20261218T142739Z.tar.age
 ./config/config-ae4d38d948864873.tar.age
-./files/files-20261218T133112Z.tar.age
+./files/files-20261218T142739Z.tar.age
 ./wal/000000010000000000000001.age
 ./wal/000000010000000000000002.age
 ./wal/000000010000000000000003.00000028.backup.age
 ./wal/000000010000000000000003.age
 ./wal/000000010000000000000004.age
-./wal/000000010000000000000005.age
-./wal/00000002.history.age
-./wal/000000020000000000000005.age
-./wal/000000020000000000000006.age
-./wal/000000020000000000000007.00000028.backup.age
-./wal/000000020000000000000007.age
-./wal/000000020000000000000008.age
-./wal/000000020000000000000009.age
-./wal/00000003.history.age
-./wal/000000030000000000000009.age
-./wal/00000003000000000000000A.age
-./wal/00000003000000000000000B.age
-./wal/00000003000000000000000C.age
-./wal/00000003000000000000000D.00000028.backup.age
-./wal/00000003000000000000000D.age
-./wal/00000003000000000000000E.age
-./wal/00000003000000000000000F.age
-./wal/00000004.history.age
-./wal/00000004000000000000000F.age
-./wal/000000040000000000000010.age
-./wal/000000040000000000000011.00000028.backup.age
-./wal/000000040000000000000011.age
-./wal/000000040000000000000012.age
-./wal/00000005.history.age
-./wal/000000050000000000000013.age
-./wal/000000050000000000000014.age
-./wal/000000050000000000000015.age
-./wal/000000050000000000000016.age
-./wal/000000050000000000000017.age
-./wal/000000050000000000000018.age
-./wal/000000050000000000000019.age
-./wal/00000005000000000000001A.age
-./wal/00000005000000000000001B.00000028.backup.age
-./wal/00000005000000000000001B.age
-./wal/00000005000000000000001C.age
-./wal/00000005000000000000001D.age
-./wal/00000006.history.age
-./wal/00000006000000000000001D.age
-./wal/00000006000000000000001E.age
-./wal/00000006000000000000001F.00000028.backup.age
-./wal/00000006000000000000001F.age
-./wal/000000060000000000000020.age
-./wal/00000007.history.age
-./wal/000000070000000000000021.age
-./wal/000000070000000000000022.age
-./wal/000000070000000000000023.age
-./wal/000000070000000000000024.00000028.backup.age
-./wal/000000070000000000000024.age
-./wal/000000070000000000000025.age
-./wal/000000070000000000000026.age
-./wal/00000008.history.age
-./wal/000000080000000000000026.age
-./wal/000000080000000000000027.age
-./wal/000000080000000000000028.00000028.backup.age
-./wal/000000080000000000000028.age
-./wal/000000080000000000000029.age
-./wal/00000009.history.age
-./wal/00000009000000000000002A.age
-./wal/00000009000000000000002B.age
-./wal/00000009000000000000002C.age
-./wal/00000009000000000000002D.00000028.backup.age
-./wal/00000009000000000000002D.age
-./wal/00000009000000000000002E.age
 
-===== R2 destroy the database (compose down -v) (13:31:17 UTC)
+===== R2 destroy the database (compose down -v) (14:27:45 UTC)
  Volume newwin_db_data Removing 
  Volume newwin_db_data Removed 
 
-===== R3 restore with DUMMY key 2 (13:31:18 UTC)
+===== R3 restore with DUMMY key 2 (14:27:47 UTC)
 [restore] copying from folder /home/user/newwin/infra/docker/.dev/drive-standin/DRIVE-STAND-IN
-[restore] copied: 1 full, 68 change log, 1 file archives, 1 settings copies
-[restore] full backup: base-20261218T133112Z.tar.age
-[restore] decrypted: 68 change log files, 54 uploaded files, settings config-ae4d38d948864873.tar.age
+[restore] copied: 1 full, 5 change log, 1 file archives, 1 settings copies
+[restore] full backup: base-20261218T142739Z.tar.age
+[restore] decrypted: 5 change log files, 177 uploaded files, settings config-ae4d38d948864873.tar.age
 [restore] replaying the change log
-[restore] postgres: 2026-12-18 13:31:22.832 UTC [35] LOG:  redo done at 0/2E04D7E0 system usage: CPU: user: 0.00 s, system: 0.00 s, elapsed: 0.02 s
-[restore] postgres: 2026-12-18 13:31:22.832 UTC [35] LOG:  last completed transaction was at log time 2026-12-18 13:31:15.975574+00
-[restore] postgres: 2026-12-18 13:31:22.855 UTC [35] LOG:  selected new timeline ID: 10
+[restore] postgres: 2026-12-18 14:27:49.497 UTC [36] LOG:  redo done at 0/403A218 system usage: CPU: user: 0.00 s, system: 0.00 s, elapsed: 0.02 s
+[restore] postgres: 2026-12-18 14:27:49.497 UTC [36] LOG:  last completed transaction was at log time 2026-12-18 14:27:44.598067+00
+[restore] postgres: 2026-12-18 14:27:49.520 UTC [36] LOG:  selected new timeline ID: 2
 [restore] database restored and promoted
-[restore] uploaded files: 54 on disk (54 before)
+[restore] uploaded files: 177 on disk (177 before), owned by uid 1000
 [restore] CRM started (tunnel and backup service not started)
-[restore] reconciliation: {"job":"reconciliation","run_id":"9354e745-c56a-4083-bfab-b663dca4f75c","run_date":"2026-12-18","loans_checked":6,"findings":0}
+[restore] reconciliation: {"job":"reconciliation","run_id":"a03b1c5c-852b-4f7f-a12e-f4afddd70a98","run_date":"2026-12-18","loans_checked":6,"findings":0}
 [restore] health: 200 {"status":"ok"}
 [restore] rows: customers|12
 [restore] rows: loans|6
-[restore] rows: payments|27
-[restore] rows: loan_ledger|44
-[restore] rows: files|54
-[restore] rows: audit_logs|3428
+[restore] rows: payments|8
+[restore] rows: loan_ledger|38
+[restore] rows: files|38
+[restore] rows: audit_logs|713
 [restore] file records without their file: 0
+[restore] files disk writable: /files/bb/ce
 [restore] RESTORE COMPLETE. Next: runbook step 9 (backup service) and step 10 (tunnel, once the old office is confirmed off)
-COUNTS IDENTICAL after restore 1 (timeline 10)
+COUNTS IDENTICAL after restore 1 (timeline 2)
 
-===== R4 backup on the restored system, 25 more rows, then destroy the database and empty the files disk (13:31:57 UTC)
+===== R4 backup on the restored system, 25 more rows, then destroy the database and empty the files disk (14:28:23 UTC)
  Container newwin-backup-1 Creating 
  Container newwin-backup-1 Created 
  Container newwin-backup-1 Starting 
  Container newwin-backup-1 Started 
  Container newwin-backup-1 Waiting 
  Container newwin-backup-1 Healthy 
-{"time":"2026-12-18T13:32:03Z","level":"info","service":"backup","msg":"full backup encrypted and copied off-site","file":"base-20261218T133203Z.tar.age","bytes":5060090}
+{"time":"2026-12-18T14:28:30Z","level":"info","service":"backup","msg":"full backup encrypted and copied off-site","file":"base-20261218T142829Z.tar.age","bytes":4947418}
 INSERT 0 25
-{"time":"2026-12-18T13:32:04Z","level":"info","service":"backup","msg":"change log copied off-site","wal_files":4}
+{"time":"2026-12-18T14:28:30Z","level":"info","service":"backup","msg":"change log copied off-site","wal_files":4}
  Volume newwin_db_data Removing 
  Volume newwin_db_data Removed 
 files on the files disk: 0
 
-===== R5 restore with DUMMY key 1 (13:32:06 UTC)
+===== R5 restore with DUMMY key 1 (14:28:32 UTC)
 [restore] copying from folder /home/user/newwin/infra/docker/.dev/drive-standin/DRIVE-STAND-IN
-[restore] copied: 2 full, 75 change log, 1 file archives, 1 settings copies
-[restore] full backup: base-20261218T133203Z.tar.age
-[restore] decrypted: 75 change log files, 54 uploaded files, settings config-ae4d38d948864873.tar.age
+[restore] copied: 2 full, 12 change log, 1 file archives, 1 settings copies
+[restore] full backup: base-20261218T142829Z.tar.age
+[restore] decrypted: 12 change log files, 177 uploaded files, settings config-ae4d38d948864873.tar.age
 [restore] replaying the change log
-[restore] postgres: 2026-12-18 13:32:10.555 UTC [35] LOG:  redo done at 0/32016F70 system usage: CPU: user: 0.00 s, system: 0.00 s, elapsed: 0.01 s
-[restore] postgres: 2026-12-18 13:32:10.555 UTC [35] LOG:  last completed transaction was at log time 2026-12-18 13:32:03.832105+00
-[restore] postgres: 2026-12-18 13:32:10.576 UTC [35] LOG:  selected new timeline ID: 11
+[restore] postgres: 2026-12-18 14:28:35.100 UTC [35] LOG:  redo done at 0/800A550 system usage: CPU: user: 0.00 s, system: 0.00 s, elapsed: 0.02 s
+[restore] postgres: 2026-12-18 14:28:35.101 UTC [35] LOG:  last completed transaction was at log time 2026-12-18 14:28:30.36478+00
+[restore] postgres: 2026-12-18 14:28:35.123 UTC [35] LOG:  selected new timeline ID: 3
 [restore] database restored and promoted
-[restore] uploaded files: 54 on disk (0 before)
+[restore] uploaded files: 177 on disk (0 before), owned by uid 1000
 [restore] CRM started (tunnel and backup service not started)
-[restore] reconciliation: {"job":"reconciliation","run_id":"c54e956f-52ec-4874-aa16-691e63cc7eb8","run_date":"2026-12-18","loans_checked":6,"findings":0}
+[restore] reconciliation: {"job":"reconciliation","run_id":"129a789c-c8c8-4be7-b4ab-91fab7b0a997","run_date":"2026-12-18","loans_checked":6,"findings":0}
 [restore] health: 200 {"status":"ok"}
 [restore] rows: customers|12
 [restore] rows: loans|6
-[restore] rows: payments|27
-[restore] rows: loan_ledger|44
-[restore] rows: files|54
-[restore] rows: audit_logs|3453
+[restore] rows: payments|8
+[restore] rows: loan_ledger|38
+[restore] rows: files|38
+[restore] rows: audit_logs|738
 [restore] file records without their file: 0
+[restore] files disk writable: /files/bb/ce
 [restore] RESTORE COMPLETE. Next: runbook step 9 (backup service) and step 10 (tunnel, once the old office is confirmed off)
-COUNTS IDENTICAL after restore 2 (timeline 11)
+COUNTS IDENTICAL after restore 2 (timeline 3)
 customers|12
 loans|6
-payments|27
-loan_ledger|44
-ledger debit-credit|46546.40
-files|54
-generated_documents|27
-rehearsal rows|3175
+payments|8
+loan_ledger|38
+ledger debit-credit|43708.20
+files|38
+generated_documents|8
+rehearsal rows|525
  Container newwin-backup-1 Creating 
  Container newwin-backup-1 Created 
  Container newwin-backup-1 Starting 
@@ -186,4 +124,4 @@ rehearsal rows|3175
  Container newwin-backup-1 Waiting 
  Container newwin-backup-1 Healthy 
 
-===== REHEARSAL PASSED (13:32:50 UTC)
+===== REHEARSAL PASSED (14:29:14 UTC)

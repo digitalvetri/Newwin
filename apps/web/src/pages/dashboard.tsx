@@ -3,7 +3,8 @@ import { Link } from 'react-router';
 import type { ReactNode } from 'react';
 import { api, type List } from '../api';
 import { istToday, rupees } from '../components/loan-ui';
-import { Card, DataTable, EmptyState, ErrorState, Field, fmtDateTime, Input, PageHeader, Select, Skeleton, StatusBadge, useLoad } from '../components/ui';
+import { Icon } from '../components/icons';
+import { Button, Card, cx, DataTable, EmptyState, ErrorState, Field, fmtDateTime, Input, PageHeader, Select, Skeleton, StatusBadge, useLoad } from '../components/ui';
 import { useSession } from '../session';
 
 /** §6.3: the six filters live in the URL so a view can be shared with another admin. */
@@ -28,7 +29,9 @@ interface Summary {
   interest_outstanding_due: string;
   total_overdue: string;
   total_active_agents: number;
+  week: WeekDay[];
 }
+export interface WeekDay { date: string; due: string; collected: string | null; future: boolean }
 type Row = Record<string, string | number | null>;
 interface Widgets {
   due_today: Row[];
@@ -118,22 +121,135 @@ export function FilterBar({ f, set, extra, admin }: { f: Record<string, string>;
   );
 }
 
-function Kpi({ label, value, title, to, big, hint }: { label: string; value: string; title?: string; to: string; big?: boolean; hint?: string }) {
+function Kpi({ label, value, title, to, big, hint, featured }: { label: string; value: string; title?: string; to: string; big?: boolean; hint?: string; featured?: boolean }) {
   return (
-    <Link to={to} title={title} className={`block rounded-[8px] border border-line bg-surface p-3 hover:border-primary focus-visible:outline-2 ${big ? 'min-h-24' : ''}`}>
-      <span className="block text-xs text-muted">{label}</span>
-      <span className={`block font-semibold tabular ${big ? 'text-2xl' : 'text-lg'}`}>{value}</span>
-      {hint && <span className="block text-xs text-muted">{hint}</span>}
+    <Link
+      to={to}
+      title={title}
+      className={cx(
+        'group flex flex-col rounded-card border p-4 shadow-card transition-colors focus-visible:outline-2 md:p-5',
+        featured ? 'border-primary bg-primary text-white hover:bg-[#0c5753]' : 'border-line bg-surface hover:border-primary',
+        big && 'min-h-36',
+      )}
+    >
+      <span className="flex items-start justify-between gap-2">
+        <span className={cx('text-sm font-medium', featured ? 'text-white/85' : 'text-muted')}>{label}</span>
+        {big && (
+          <span className={cx('grid size-8 shrink-0 place-items-center rounded-full border', featured ? 'border-white/40 bg-white/10' : 'border-line group-hover:border-primary group-hover:text-primary')} aria-hidden>
+            <Icon name="arrow" className="size-4" />
+          </span>
+        )}
+      </span>
+      <span data-value className={cx('mt-auto block font-semibold tracking-tight tabular', big ? 'pt-3 text-2xl md:text-3xl' : 'text-xl')}>{value}</span>
+      {hint && <span className={cx('mt-1 block text-xs', featured ? 'text-white/80' : 'text-muted')}>{hint}</span>}
+    </Link>
+  );
+}
+
+const DAY = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+/**
+ * This week's collections, Monday to Sunday. The hatched capsule is what was scheduled for the
+ * day, the solid one what was collected (net of reversals). Future days show the dues only.
+ * A table with the same figures sits behind it for screen readers.
+ */
+export function WeekChart({ week, today, caption }: { week: WeekDay[]; today: string; caption: string }) {
+  const max = Math.max(1, ...week.flatMap((d) => [Number(d.due), Number(d.collected ?? 0)]));
+  const total = (k: 'due' | 'collected') => week.reduce((a, d) => a + Number(d[k] ?? 0), 0);
+  return (
+    <figure>
+      <div className="flex h-48 items-end justify-between gap-2 sm:gap-3" aria-hidden>
+        {week.map((d, i) => {
+          const due = (Number(d.due) / max) * 100;
+          const got = (Number(d.collected ?? 0) / max) * 100;
+          const isToday = d.date === today;
+          return (
+            <div key={d.date} className="flex h-full flex-1 flex-col items-center justify-end gap-2" title={`${d.date}: due ${rupees(d.due)}${d.future ? '' : `, collected ${rupees(d.collected ?? '0')}`}`}>
+              <div className="relative flex h-full w-full max-w-12 items-end justify-center">
+                <div className="hatch absolute bottom-0 w-full rounded-full border border-line" style={{ height: `${Math.max(due, 6)}%` }} />
+                {!d.future && got > 0 && <div className={cx('absolute bottom-0 w-full rounded-full', isToday ? 'bg-primary' : 'bg-primary/75')} style={{ height: `${Math.max(got, 6)}%` }} />}
+              </div>
+              <span className={cx('text-xs', isToday ? 'rounded-full bg-primary-soft px-2 font-semibold text-primary' : 'text-muted')}>{DAY[i]}</span>
+            </div>
+          );
+        })}
+      </div>
+      <figcaption className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-muted">
+        <span className="flex items-center gap-1.5"><span className="size-3 rounded-full bg-primary" aria-hidden /> Collected {rupees(total('collected'))}</span>
+        <span className="flex items-center gap-1.5"><span className="hatch size-3 rounded-full border border-line" aria-hidden /> Due {rupees(total('due'))}</span>
+      </figcaption>
+      <table className="sr-only">
+        <caption>{caption}</caption>
+        <thead><tr><th scope="col">Day</th><th scope="col">Due</th><th scope="col">Collected</th></tr></thead>
+        <tbody>
+          {week.map((d) => (
+            <tr key={d.date}><th scope="row">{d.date}</th><td>₹{d.due}</td><td>{d.future ? 'not yet' : `₹${d.collected}`}</td></tr>
+          ))}
+        </tbody>
+      </table>
+    </figure>
+  );
+}
+
+/** Collected against due today, as a ring. Over 100 % (arrears paid) shows the real figure; the ring stops full. */
+export function ProgressRing({ collected, due, label }: { collected: string; due: string; label: string }) {
+  const d = Number(due);
+  const pct = d > 0 ? (Number(collected) / d) * 100 : 0;
+  const r = 52;
+  const c = 2 * Math.PI * r;
+  return (
+    <div className="flex flex-col items-center" role="img" aria-label={`${label}: ${d > 0 ? `${Math.round(pct)} percent` : 'nothing due'}`}>
+      <svg viewBox="0 0 128 128" className="size-36" aria-hidden>
+        <circle cx="64" cy="64" r={r} fill="none" stroke="var(--color-primary-soft)" strokeWidth="14" />
+        {pct > 0 && <circle cx="64" cy="64" r={r} fill="none" stroke="var(--color-primary)" strokeWidth="14" strokeLinecap="round" strokeDasharray={`${(Math.min(pct, 100) / 100) * c} ${c}`} transform="rotate(-90 64 64)" />}
+        <text x="64" y="66" textAnchor="middle" dominantBaseline="middle" className="fill-ink text-[26px] font-semibold tabular">{d > 0 ? `${Math.round(pct)}%` : '—'}</text>
+      </svg>
+      <p className="mt-2 text-center text-sm text-muted">
+        <b className="text-ink tabular">{rupees(collected)}</b> of <span className="tabular">{rupees(due)}</span>
+      </p>
+    </div>
+  );
+}
+
+function initials(name: string) {
+  return name.split(/\s+/).filter((w) => /^[A-Za-z]/.test(w) && w !== 'DUMMY').slice(0, 2).map((w) => w[0]!.toUpperCase()).join('') || '?';
+}
+
+interface Run { id: string; run_date: string; loans_checked: number; finding_count: number; finished_at: string }
+
+/** Latest nightly reconciliation (§33.3), for admins who can open the runs. */
+function ReconciliationTile() {
+  const runs = useLoad(() => api<List<Run>>('GET', '/reconciliation/runs?limit=1').then((r) => r.data));
+  const run = runs.data?.[0];
+  return (
+    <Link to="/disbursement/reconciliation" className="flex min-h-full flex-col justify-between rounded-card bg-ink p-5 text-white shadow-card hover:bg-[#24302e]">
+      <span className="text-sm font-medium text-white/75">Reconciliation</span>
+      {runs.loading && !runs.data ? (
+        <span className="text-sm text-white/75">Loading…</span>
+      ) : runs.error ? (
+        <span className="text-sm">Could not load: {runs.error.problem.title}</span>
+      ) : !run ? (
+        <span className="text-sm text-white/85">No run yet. The worker runs it every night.</span>
+      ) : (
+        <span>
+          <span className="flex items-center gap-2 text-2xl font-semibold">
+            {run.finding_count === 0 ? <Icon name="check" className="size-6" /> : <span aria-hidden>!</span>}
+            {run.finding_count === 0 ? 'Clean' : `${run.finding_count} finding${run.finding_count === 1 ? '' : 's'}`}
+          </span>
+          <span className="mt-1 block text-xs text-white/75">{run.loans_checked} {run.loans_checked === 1 ? 'loan' : 'loans'} checked · {run.run_date}</span>
+        </span>
+      )}
+      <span className="text-xs text-white/75">Open runs ›</span>
     </Link>
   );
 }
 
 function Widget({ title, to, rows, columns, empty }: { title: string; to: string; rows: Row[]; columns: { key: string; label: string; align?: 'right'; render: (r: Row) => ReactNode }[]; empty: string }) {
   return (
-    <Card className="p-3">
-      <div className="mb-2 flex items-center justify-between">
-        <h2 className="font-semibold">{title}</h2>
-        <Link className="text-sm text-primary underline" to={to}>View all</Link>
+    <Card className="p-4 md:p-5">
+      <div className="mb-3 flex items-center justify-between">
+        <h2 className="text-base font-semibold">{title}</h2>
+        <Link className="text-sm font-medium text-primary hover:underline" to={to}>View all ›</Link>
       </div>
       <DataTable rows={rows} rowKey={(r) => String(r.id ?? r.loan_id ?? r.agent_id ?? JSON.stringify(r))} columns={columns} empty={<EmptyState title={empty} />} />
     </Card>
@@ -147,21 +263,99 @@ function AdminDashboard() {
   const s = summary.data;
   const rq = (code: string, extra: Record<string, string> = {}) => `/reports/${code}?${new URLSearchParams({ ...f, ...extra })}`;
   const today = s?.range.today ?? istToday();
+  const { can } = useSession();
+  const range = s ? (s.range.from === s.range.to ? s.range.from : `${s.range.from} to ${s.range.to}`) : '';
   return (
     <>
-      <PageHeader title="Dashboard" crumbs={['Dashboard']}>
-        {s ? <>Figures for {s.range.from === s.range.to ? s.range.from : `${s.range.from} to ${s.range.to}`}; &ldquo;today&rdquo; is {today} (IST). Updated {fmtDateTime(s.as_of)}.</> : 'Live figures from the database.'}
+      <PageHeader
+        title="Dashboard"
+        crumbs={['Dashboard']}
+        actions={can('report.run') ? <Link to={rq('daily_collection', { from: today, to: today })}><Button variant="primary">Today's collection report</Button></Link> : undefined}
+      >
+        {s ? <>Collections, dues and approvals in one place · figures for {range}; &ldquo;today&rdquo; is {today} (IST) · updated {fmtDateTime(s.as_of)}</> : 'Live figures from the database.'}
       </PageHeader>
-      <FilterBar f={f} set={set} admin />
+      <Card className="mb-5 p-4 pb-0 md:p-4 md:pb-0">
+        <FilterBar f={f} set={set} admin />
+      </Card>
       {summary.loading && !s ? <Skeleton rows={3} /> : summary.error ? <ErrorState error={summary.error} onRetry={summary.reload} /> : s && (
         <>
-          <div className="mb-3 grid grid-cols-2 gap-2 lg:grid-cols-4">
-            <Kpi big label="Due today (target)" value={rupees(s.collection_target_today)} title={exact(s.collection_target_today)} to={rq('daily_collection', { from: today, to: today })} hint={Number(s.collection_target_today) === 0 ? 'Nothing is due today' : 'Scheduled dues on active loans; arrears not mixed in'} />
+          <div className="mb-5 grid grid-cols-2 gap-3 md:gap-4 lg:grid-cols-4">
+            <Kpi big featured label="Due today (target)" value={rupees(s.collection_target_today)} title={exact(s.collection_target_today)} to={rq('daily_collection', { from: today, to: today })} hint={Number(s.collection_target_today) === 0 ? 'Nothing is due today' : 'Scheduled dues on active loans; arrears not mixed in'} />
             <Kpi big label="Collected today" value={rupees(s.collected_today)} title={exact(s.collected_today)} to={rq('daily_collection', { from: today, to: today })} hint={Number(s.collected_today) === 0 ? 'No payments yet today: open Collection' : 'Net of reversals'} />
             <Kpi big label="Overdue" value={rupees(s.total_overdue)} title={exact(s.total_overdue)} to="/overdue" hint={Number(s.total_overdue) === 0 ? 'No unpaid instalments past due' : 'Unpaid instalments due before today'} />
             <Kpi big label="Principal outstanding" value={rupees(s.principal_outstanding)} title={exact(s.principal_outstanding)} to={rq('active_loan')} hint={Number(s.principal_outstanding) === 0 ? 'No loans disbursed yet' : `At ${s.range.to}`} />
           </div>
-          <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-6">
+          <div className="mb-5 grid gap-4 lg:grid-cols-4">
+            <Card className="p-5 lg:col-span-2">
+              <div className="mb-4 flex items-baseline justify-between gap-2">
+                <h2 className="text-lg font-semibold">Collections this week</h2>
+                <span className="text-xs text-muted">{s.week[0]?.date} to {s.week[6]?.date}</span>
+              </div>
+              <WeekChart week={s.week} today={today} caption="Due and collected each day this week" />
+            </Card>
+            <Card className="flex flex-col p-5">
+              <h2 className="text-lg font-semibold">Approvals waiting</h2>
+              <p className="mt-2 text-3xl font-semibold tabular">{s.pending_approvals}</p>
+              <ul className="mt-3 flex-1 space-y-2 text-sm">
+                {(widgets.data?.pending_approvals ?? []).slice(0, 3).map((r) => (
+                  <li key={String(r.id)} className="flex items-center justify-between gap-2">
+                    <Link className="font-mono text-primary hover:underline" to={`/approval/${r.id}`}>{r.application_no}</Link>
+                    <span className="tabular text-muted">{rupees(r.amount)}</span>
+                  </li>
+                ))}
+                {widgets.data && widgets.data.pending_approvals.length === 0 && <li className="text-muted">Nothing waiting</li>}
+              </ul>
+              <Link to="/approval" className="mt-4"><Button className="w-full">Review approvals</Button></Link>
+            </Card>
+            <Card className="flex flex-col p-5">
+              <h2 className="text-lg font-semibold">Pending verification</h2>
+              <p className="mt-2 text-3xl font-semibold tabular">{s.pending_verification}</p>
+              <ul className="mt-3 flex-1 space-y-2 text-sm">
+                {(widgets.data?.pending_verifications ?? []).slice(0, 3).map((r) => (
+                  <li key={String(r.id)} className="flex items-center justify-between gap-2">
+                    <Link className="truncate text-primary hover:underline" to={`/verification/${r.id}`}>{r.customer}</Link>
+                    <StatusBadge status={String(r.status)} />
+                  </li>
+                ))}
+                {widgets.data && widgets.data.pending_verifications.length === 0 && <li className="text-muted">No checks waiting</li>}
+              </ul>
+              <Link to="/verification" className="mt-4"><Button className="w-full">Open queue</Button></Link>
+            </Card>
+          </div>
+          <div className="mb-5 grid gap-4 lg:grid-cols-4">
+            <Card className="p-5 lg:col-span-2">
+              <div className="mb-3 flex items-center justify-between">
+                <h2 className="text-lg font-semibold">Agents today</h2>
+                <Link className="text-sm font-medium text-primary hover:underline" to="/agents">All agents ›</Link>
+              </div>
+              {!widgets.data ? <Skeleton rows={2} /> : widgets.data.agent_ranking.length === 0 ? <p className="text-sm text-muted">No active agents</p> : (
+                <ul className="divide-y divide-line">
+                  {widgets.data.agent_ranking.slice(0, 5).map((r) => (
+                    <li key={String(r.agent_id ?? r.agent)} className="flex items-center gap-3 py-2.5">
+                      <span className="grid size-10 shrink-0 place-items-center rounded-full bg-primary-soft text-sm font-semibold text-primary" aria-hidden>{initials(String(r.agent))}</span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate font-medium">{r.agent}</span>
+                        <span className="block text-xs text-muted tabular">{rupees(r.collected)} of {rupees(r.due)}</span>
+                      </span>
+                      <span className="rounded-full bg-primary-soft px-2.5 py-0.5 text-xs font-semibold text-primary tabular">{r.efficiency_pct === null ? 'nothing due' : `${r.efficiency_pct}% collected`}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Card>
+            <Card className="flex flex-col items-center justify-center p-5">
+              <h2 className="mb-3 self-start text-lg font-semibold">Today's progress</h2>
+              <ProgressRing collected={s.collected_today} due={s.collection_target_today} label="Collected against due today" />
+            </Card>
+            {can('disbursement.authorise') ? <ReconciliationTile /> : (
+              <Card className="p-5">
+                <h2 className="text-lg font-semibold">Active loans</h2>
+                <p className="mt-2 text-3xl font-semibold tabular">{s.total_active_loans}</p>
+              </Card>
+            )}
+          </div>
+          <h2 className="mb-3 text-lg font-semibold">More figures</h2>
+          <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-5">
             <Kpi label="Disbursed in range" value={rupees(s.total_disbursed)} title={exact(s.total_disbursed)} to={rq('disbursement')} />
             <Kpi label="Interest outstanding" value={rupees(s.interest_outstanding)} title={`${exact(s.interest_outstanding)}; already due ₹${s.interest_outstanding_due}`} to={rq('active_loan')} />
             <Kpi label="Customers" value={String(s.total_customers)} to="/customers" hint={s.total_customers === 0 ? 'Register the first customer' : undefined} />
@@ -177,7 +371,7 @@ function AdminDashboard() {
         </>
       )}
       {widgets.loading && !widgets.data ? <Skeleton rows={4} /> : widgets.error ? <ErrorState error={widgets.error} onRetry={widgets.reload} /> : widgets.data && (
-        <div className="grid gap-3 lg:grid-cols-2">
+        <div className="grid gap-4 2xl:grid-cols-2">
           <Widget title="Today's due collections" to="/collection/payments" empty="Nothing is due today" rows={widgets.data.due_today} columns={[
             { key: 'b', label: 'Borrower', render: (r) => <>{r.borrower}<span className="block font-mono text-xs text-muted">{r.loan_no}</span></> },
             { key: 'g', label: 'Group', render: (r) => r.group ?? '—' },
@@ -249,6 +443,7 @@ interface AgentDash {
   remaining_people: number;
   overdue: { loans: number; amount: string };
   month: { from: string; due: string; collected: string; applications: number };
+  week: WeekDay[];
 }
 interface DueRow { loan_id: string; loan_no: string; customer: string; group_id: string | null; group: string | null; due_today: string; arrears: string; total_due: string; instalment_no: number }
 
@@ -273,24 +468,33 @@ function AgentDashboard() {
   return (
     <div className="mx-auto max-w-md">
       <PageHeader title={`Hello, ${session?.full_name ?? 'agent'}`} crumbs={['My dashboard']}>Today is {a.today}.</PageHeader>
-      <Card className="mb-3 p-3">
-        <div className="flex items-baseline justify-between text-sm"><span>Collected today</span><span className="text-xs text-muted">target</span></div>
-        <div className="flex items-baseline justify-between">
-          <span className="text-2xl font-semibold tabular" title={exact(a.collected_today)}>{rupees(a.collected_today)}</span>
-          <span className="tabular" title={exact(a.collection_target_today)}>{rupees(a.collection_target_today)}</span>
+      <Card className="mb-4 p-5">
+        <div className="flex items-center gap-4">
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-medium text-muted">Collected today</p>
+            <p className="text-3xl font-semibold tracking-tight tabular" title={exact(a.collected_today)}>{rupees(a.collected_today)}</p>
+            <p className="mt-1 text-sm text-muted">target <span className="tabular" title={exact(a.collection_target_today)}>{rupees(a.collection_target_today)}</span></p>
+          </div>
+          <div className="w-32 shrink-0 [&_svg]:size-28 [&_p]:hidden">
+            <ProgressRing collected={a.collected_today} due={a.collection_target_today} label="Collected against today's target" />
+          </div>
         </div>
-        <div className="my-2 h-3 rounded bg-line" role="progressbar" aria-label="Collected against today's target" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100}>
-          <div className="h-3 rounded bg-primary" style={{ width: `${pct}%` }} />
+        <div className="my-3 h-2.5 rounded-full bg-primary-soft" role="progressbar" aria-label="Collected against today's target" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100}>
+          <div className="h-2.5 rounded-full bg-primary" style={{ width: `${pct}%` }} />
         </div>
         <p className="text-sm">Remaining <b className="tabular">{rupees(a.remaining_target)}</b> from {a.remaining_people} {a.remaining_people === 1 ? 'person' : 'people'}</p>
         {Number(a.collection_target_today) === 0 && <p className="text-xs text-muted">Nothing is due today on loans you collect.</p>}
       </Card>
-      <div className="mb-3 grid grid-cols-2 gap-2">
-        <Link to="/sales" className="flex min-h-11 items-center justify-center rounded-[8px] border border-line bg-surface font-semibold">+ New sale</Link>
-        <Link to="/collection/today" className="flex min-h-11 items-center justify-center rounded-[8px] bg-primary font-semibold text-white">Collect</Link>
+      <div className="mb-4 grid grid-cols-2 gap-3">
+        <Link to="/sales" className="flex min-h-14 items-center justify-center rounded-full border border-line bg-surface text-base font-semibold shadow-card">+ New sale</Link>
+        <Link to="/collection/today" className="flex min-h-14 items-center justify-center rounded-full bg-primary text-base font-semibold text-white shadow-card">Collect</Link>
       </div>
-      <Card className="mb-3 p-3">
-        <h2 className="mb-2 font-semibold">Due today</h2>
+      <Card className="mb-4 p-5">
+        <h2 className="mb-4 text-lg font-semibold">My collections this week</h2>
+        <WeekChart week={a.week} today={a.today} caption="Due and collected each day this week, on loans you collect" />
+      </Card>
+      <Card className="mb-4 p-5">
+        <h2 className="mb-2 text-lg font-semibold">Due today</h2>
         {due.loading && !due.data ? <Skeleton rows={2} /> : groups.size === 0 ? <p className="text-sm text-muted">No one is due today.</p> : (
           <ul className="divide-y divide-line">
             {[...groups.values()].map((g) => (
@@ -304,7 +508,7 @@ function AgentDashboard() {
           </ul>
         )}
       </Card>
-      <Card className="mb-3 p-0">
+      <Card className="mb-4 p-0 md:p-0">
         <ul className="divide-y divide-line">
           <li><Link className="flex min-h-11 items-center justify-between px-3 py-2" to="/overdue"><span>Overdue ({a.overdue.loans})</span><span className="tabular">{rupees(a.overdue.amount)} ›</span></Link></li>
           <li><Link className="flex min-h-11 items-center justify-between px-3 py-2" to="/sales"><span>Pending applications ({a.pending_applications})</span><span>›</span></Link></li>

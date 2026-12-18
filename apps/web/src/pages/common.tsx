@@ -23,7 +23,7 @@ export function MorePage() {
   return (
     <>
       <PageHeader title="More" />
-      <ul className="divide-y divide-line rounded-[8px] border border-line bg-surface">
+      <ul className="divide-y divide-line rounded-card border border-line bg-surface">
         {items.map((n) => (
           <li key={n.key}>
             <Link to={n.path} className="flex min-h-12 items-center justify-between px-4 text-sm">
