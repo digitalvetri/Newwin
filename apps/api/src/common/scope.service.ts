@@ -134,6 +134,44 @@ export class ScopeService {
     return r.rows.length > 0;
   }
 
+  /**
+   * The field agent who answers for a borrower or group when an admin starts an application
+   * (decision 0009). The same order as the scope rules: the agent assigned to it directly; else the
+   * agent who registered it, while nobody is assigned; else its center's agent when the center has
+   * exactly one. Only active agents count. Null means the admin must choose.
+   */
+  async responsibleAgent(target: { customerId: string } | { groupId: string }, db: Executor = this.db): Promise<{ id: string; full_name: string } | null> {
+    const isCustomer = 'customerId' in target;
+    const id = isCustomer ? target.customerId : target.groupId;
+    const r = await sql<{ id: string; full_name: string }>`
+      WITH t AS (
+        SELECT id, center_id, created_by FROM ${sql.table(isCustomer ? 'customers' : 'groups')} WHERE id = ${id}
+      ),
+      active AS (
+        SELECT ap.user_id, u.full_name FROM agent_profiles ap JOIN users u ON u.id = ap.user_id
+         WHERE ap.deactivated_at IS NULL AND u.status = 'active'
+      ),
+      direct AS (
+        SELECT a.agent_id FROM agent_assignments a
+         WHERE a.${sql.ref(isCustomer ? 'customer_id' : 'group_id')} = ${id} AND a.effective_to IS NULL
+      ),
+      center AS (
+        SELECT DISTINCT a.agent_id FROM agent_assignments a JOIN t ON a.center_id = t.center_id
+          JOIN active ON active.user_id = a.agent_id
+         WHERE a.effective_to IS NULL
+      ),
+      pick AS (
+        SELECT agent_id, 1 AS rank FROM direct
+        UNION ALL
+        SELECT t.created_by, 2 FROM t WHERE NOT EXISTS (SELECT 1 FROM direct)
+        UNION ALL
+        SELECT agent_id, 3 FROM center WHERE (SELECT count(*) FROM center) = 1
+      )
+      SELECT active.user_id AS id, active.full_name FROM pick JOIN active ON active.user_id = pick.agent_id
+       ORDER BY pick.rank LIMIT 1`.execute(db);
+    return r.rows[0] ?? null;
+  }
+
   // ----- Organization records (§27.6 to §27.8) -----
 
   /** Agents see only their own branch (§27.6). */

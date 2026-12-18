@@ -1,0 +1,11 @@
+[0009] admin registered DUMMY 0009 90189 Borrower 1 in DUMMY Center No Agent 90189, which no agent serves
+[gate] save without an agent refused: "Choose the field agent this application belongs to"
+[0009] screenshot docs/evidence/fix-0009/01-loan-step-agent-required-1280.png (no horizontal overflow at 1280px)
+[gate] application NWA-2026-000001 created; agent: DUMMY Agent A
+[0009] screenshot docs/evidence/fix-0009/02-loan-step-agent-read-only-1280.png (no horizontal overflow at 1280px)
+[0009] PAN check started from Before submitting
+[gate] Verification queue (All) shows: DUMMY 0009 90189 Borrower 1 NWC-000001 PAN Verified MOCK – NOT A REAL CHECK 18 Dec 2026, 3:08 pm
+[0009] screenshot docs/evidence/fix-0009/03-verification-queue-1280.png (no horizontal overflow at 1280px)
+[gate] borrower in a center served by Agent B: Agent B filled in
+[0009] screenshot docs/evidence/fix-0009/04-loan-step-agent-filled-in-360.png (no horizontal overflow at 360px)
+[0009] PASSED

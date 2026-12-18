@@ -152,3 +152,7 @@ Each line says where it came from.
 
 - Sidebar count badges (approvals waiting, checks waiting): needs a light counts endpoint, because the shell reloads on every page.
 - Collapsible filter bar with an active-filter count on desktop (today the bar is always open).
+
+## Application field agent (decision 0009)
+- A "Start check" button on the customer profile, next to each document, so checks can start
+  right after registration without opening an application (consent still required).

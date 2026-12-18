@@ -248,6 +248,13 @@ const CASES: Record<string, Case> = {
     agent: () => ({ path: '/api/v1/applications', body: { product_id: made.groupProduct, group_id: made.group, requested_total: '20000.00', tenure_weeks: 25, purpose: 'x' } }),
     agentStatus: 404,
   },
+  // Decision 0009. Agent B's customer is outside Agent A's scope: 404.
+  'GET /api/v1/applications/responsible-agent': {
+    admin: () => ({ path: `/api/v1/applications/responsible-agent?customer_id=${h.ids.customers.agentB}` }),
+    adminStatus: 200,
+    agent: () => ({ path: `/api/v1/applications/responsible-agent?customer_id=${h.ids.customers.agentB}` }),
+    agentStatus: 404,
+  },
   'GET /api/v1/applications/:id': { admin: () => ({ path: `/api/v1/applications/${made.app}` }), adminStatus: 200, agent: () => ({ path: `/api/v1/applications/${made.app}` }), agentStatus: 404 },
   'PATCH /api/v1/applications/:id': {
     admin: async () => ({ path: `/api/v1/applications/${made.app}`, body: { version: await appVersion(), purpose: 'DUMMY changed' } }),

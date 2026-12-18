@@ -89,6 +89,11 @@ export const applicationCreateRequest = z.strictObject({
   agent_id: uuid.optional(),
 });
 
+/** Exactly one of the two: the borrower of an individual loan or the group (decision 0009). */
+export const responsibleAgentQuery = z
+  .strictObject({ customer_id: uuid.optional(), group_id: uuid.optional() })
+  .refine((q) => Boolean(q.customer_id) !== Boolean(q.group_id), { message: 'Give either customer_id or group_id' });
+
 export const applicationPatchRequest = z.strictObject({
   version: z.number().int().positive(),
   requested_total: moneyString.optional(),

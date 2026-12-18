@@ -190,3 +190,14 @@ Type scale 13/15/17/22/32 px (body 15 desktop, 17 phone), 16 px cards with a sof
 | Dashboard KPIs still equal their reports through the new cards; agent scope; exports; "does not reconcile" | `e2e-reports.txt`, `screenshots/` |
 | Build, lint, typecheck; full suite | `build-lint-typecheck.txt`, `full-test.txt` |
 | Restore fix found while testing: restored files owned by the CRM user, and a new upload probed | `docs/evidence/slice-9/rehearse-restore-script.txt` |
+
+## Fix: field agent of an admin's application (decision 0009)
+
+An admin can now start a loan for a borrower no agent serves: the loan step asks for the field agent
+(filled in when one serves the borrower). New `GET /applications/responsible-agent`.
+
+| Check | Evidence (`docs/evidence/fix-0009`) |
+|---|---|
+| Refused without an agent; created with the chosen agent; shown read-only after; PAN check started and found in the Verification queue; center's one agent filled in (1280 and 360 px) | `e2e-admin-application-agent.txt`, screenshots `01`–`04` |
+| API: refusal, choice, inactive id refused, fill-in order, agent scope and bad query | `full-test.txt` |
+| Build, lint, typecheck | `build-lint-typecheck.txt` |
