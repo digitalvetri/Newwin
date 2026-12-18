@@ -1,6 +1,8 @@
 import { NestFactory, DiscoveryService, MetadataScanner, Reflector } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import cookieParser from 'cookie-parser';
+import express from 'express';
+import { MAX_UPLOAD_BYTES } from '@newwin/contracts';
 import helmet from 'helmet';
 import type { AppRequest } from './common/access';
 import { requestContext } from './common/request-context.middleware';
@@ -30,6 +32,9 @@ export async function buildApp(config: AppConfig, givenDb?: Database): Promise<B
       hsts: { maxAge: 31536000, includeSubDomains: true },
     }),
   );
+  // File bytes (PUT /files/upload/{token}) arrive raw, whatever the Content-Type; mounted before the
+  // JSON parser so a mislabelled upload is never parsed as JSON.
+  app.use('/api/v1/files/upload', express.raw({ type: () => true, limit: MAX_UPLOAD_BYTES }));
   app.useBodyParser('json', { limit: '100kb', strict: true });
   app.use(cookieParser());
   app.setGlobalPrefix('api/v1');

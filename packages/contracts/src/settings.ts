@@ -132,6 +132,33 @@ export const SETTINGS = [
     description: 'Retention period for each kind of record (§29.4).',
     requiredAtStartup: false,
   },
+  {
+    key: 'consent_notice_versions',
+    type: 'json',
+    value: {
+      loan_processing: 'DUMMY-v1',
+      aadhaar_verification: 'DUMMY-v1',
+      pan_verification: 'DUMMY-v1',
+      credit_bureau: 'DUMMY-v1',
+      location_capture: 'DUMMY-v1',
+      demographics: 'DUMMY-v1',
+      communications: 'DUMMY-v1',
+      third_party_sharing: 'DUMMY-v1',
+    },
+    questionRef: 'Q-53',
+    description: 'Current consent notice version for each purpose (§8.2). The wording comes from the company\'s legal adviser; DUMMY versions show "DUMMY NOTICE – NOT LEGAL TEXT".',
+    requiredAtStartup: true,
+  },
+  {
+    key: 'duplicate_name_similarity',
+    type: 'integer',
+    value: 60,
+    questionRef: '§9.4 [proposed]',
+    description: 'How alike two names must be, from 0 to 100 (trigram similarity), to count as "similar name" in the duplicate check with the same date of birth and PIN code.',
+    requiredAtStartup: true,
+    min: 30,
+    max: 100,
+  },
 ] as const satisfies readonly SettingDef[];
 
 export type SettingKey = (typeof SETTINGS)[number]['key'];

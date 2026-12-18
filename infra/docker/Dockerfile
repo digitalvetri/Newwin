@@ -2,6 +2,9 @@
 # One build, four images: api, worker, migrate, web (§26.1, §34.3). Versions are fixed; never "latest".
 ARG NODE_IMAGE=node:22.23.0-bookworm-slim
 ARG CADDY_IMAGE=caddy:2.10.2-alpine
+# The API image needs Tesseract (Slice 3). Ubuntu 24.04 ships Tesseract 5.3.4, the version the
+# masking check was tested with; Node is copied in from the pinned Node image.
+ARG UBUNTU_IMAGE=ubuntu:24.04
 
 FROM ${NODE_IMAGE} AS build
 ENV CI=true PNPM_HOME=/pnpm PATH=/pnpm:$PATH
@@ -23,8 +26,19 @@ RUN --mount=type=secret,id=extra_ca,required=false \
  && pnpm --filter @newwin/worker deploy --prod --legacy --prefer-offline /out/worker \
  && pnpm --filter @newwin/database deploy --prod --legacy --prefer-offline /out/database
 
-FROM ${NODE_IMAGE} AS api
-ENV NODE_ENV=production PORT=3000
+FROM ${NODE_IMAGE} AS node-bin
+
+FROM ${UBUNTU_IMAGE} AS api
+ENV NODE_ENV=production PORT=3000 OCR_COMMAND=tesseract
+# Tesseract runs the Aadhaar masking check on every uploaded image (Slice 3, §27.11). English data only.
+# The stock "ubuntu" user (uid 1000) is replaced by "node" so file ownership matches the other images.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng ca-certificates \
+ && rm -rf /var/lib/apt/lists/* \
+ && tesseract --version \
+ && (userdel -r ubuntu 2>/dev/null || true) \
+ && useradd --uid 1000 --create-home --shell /usr/sbin/nologin node
+COPY --from=node-bin /usr/local/bin/node /usr/local/bin/node
 WORKDIR /app
 COPY --from=build --chown=node:node /out/api /app
 USER node

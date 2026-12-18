@@ -2,14 +2,15 @@ import { writeFileSync } from 'node:fs';
 import { assertNoMocksInProduction } from '@newwin/integrations';
 import pg from 'pg';
 import { loadConfig } from './config.js';
+import { ClamdScanner, MockScanner, scanPending, type Scanner } from './scan.js';
 
 const log = (level: 'info' | 'error', msg: string, extra: Record<string, unknown> = {}) =>
   process.stdout.write(`${JSON.stringify({ time: new Date().toISOString(), level, service: 'worker', msg, ...extra })}\n`);
 
 /**
- * Slice 1 worker: the same production refusals as the API, then a database heartbeat.
- * The image's healthcheck reads the heartbeat file, so a worker that loses the database
- * turns unhealthy instead of failing silently (rule 8). Jobs arrive in later slices.
+ * Worker: the same production refusals as the API, a database heartbeat, and (Slice 3) the virus
+ * scan of uploaded files. The image's healthcheck reads the heartbeat file, so a worker that loses
+ * the database turns unhealthy instead of failing silently (rule 8).
  */
 async function main(): Promise<void> {
   const config = loadConfig();
@@ -30,10 +31,27 @@ async function main(): Promise<void> {
   await beat();
   const timer = setInterval(() => void beat(), config.heartbeatSeconds * 1000);
 
+  const scanner: Scanner = config.scan.provider === 'clamd' ? new ClamdScanner(config.scan.host, config.scan.port) : new MockScanner();
+  log('info', 'upload scanning on', { scanner: scanner.name, mock: scanner.name === 'mock' });
+  let scanning = false;
+  const scanTick = async () => {
+    if (scanning || stopping) return;
+    scanning = true;
+    try {
+      await scanPending(pool, scanner, config.scan.filesDir, log);
+    } catch (err) {
+      log('error', 'scan cycle failed', { error: (err as Error).message });
+    } finally {
+      scanning = false;
+    }
+  };
+  const scanTimer = setInterval(() => void scanTick(), config.scan.intervalSeconds * 1000);
+
   const stop = async (signal: string) => {
     if (stopping) return;
     stopping = true;
     clearInterval(timer);
+    clearInterval(scanTimer);
     log('info', 'worker stopping', { signal });
     await pool.end();
     process.exit(0);

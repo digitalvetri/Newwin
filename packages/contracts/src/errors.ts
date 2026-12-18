@@ -31,6 +31,21 @@ export const ERROR_TITLES = {
   unknown_setting: 'There is no such setting',
   entity_unconfirmed: 'Confirm the entity type first',
   setting_unconfirmed: 'A required company policy is not confirmed yet',
+  // Slice 3: customers, consents and files (§27.9 to §27.11)
+  duplicate_strong: 'This customer is already registered',
+  duplicate_possible: 'A customer with these details may already exist. Request a review.',
+  full_aadhaar_refused: 'Enter only the last four digits of the Aadhaar number',
+  consent_required: 'Record the customer’s consent for this first',
+  notice_outdated: 'This consent notice has been replaced. Show the current notice',
+  already_withdrawn: 'This consent was already withdrawn',
+  file_too_large: 'The file is larger than 10 MB',
+  unsupported_type: 'Use a JPEG, PNG or PDF file',
+  link_expired: 'This link has expired. Ask for a new one',
+  unmasked_aadhaar: 'Mask the first eight Aadhaar digits before uploading',
+  masking_check_failed: 'The image could not be checked for an Aadhaar number. Try a clearer photo',
+  file_not_ready: 'This file is still being checked or failed its check',
+  file_unusable: 'This file cannot be used here',
+  customer_merged: 'This record was merged into another customer. Open the kept record',
 } as const;
 
 export type ErrorCode = keyof typeof ERROR_TITLES;
@@ -48,6 +63,8 @@ export interface ProblemBody {
   request_id: string;
   errors?: FieldError[];
   detail?: string;
+  /** duplicate_strong only, and only when the caller may see that customer (§9.4). */
+  existing_customer_id?: string;
 }
 
 export const ERROR_TYPE_BASE = 'https://docs.newwin.example/errors/';

@@ -2,7 +2,8 @@
 # - builds the images instead of pulling them from the registry
 # - adds a one-shot "migrate" service that migrates, seeds and loads DUMMY demo data
 # - publishes the proxy on 127.0.0.1 only, through an extra non-internal network
-# - parks services whose images arrive in later slices (pdf, scan, tunnel, backup)
+# - parks services whose images arrive in later slices (pdf, tunnel, backup)
+# - ClamAV (scan) starts only with --profile scan: it downloads signatures from the internet
 x-build: &build
   context: ../..
   dockerfile: infra/docker/Dockerfile
@@ -34,7 +35,7 @@ services:
     ports: ["127.0.0.1:${DEV_PORT:-8080}:80"]
     depends_on: { api: { condition: service_healthy } }
   pdf: { profiles: [later-slices] }
-  scan: { profiles: [later-slices] }
+  scan: { profiles: [scan] }
   tunnel: { profiles: [later-slices] }
   backup: { profiles: [later-slices] }
 networks:

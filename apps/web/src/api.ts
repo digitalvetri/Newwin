@@ -43,3 +43,41 @@ export async function api<T = unknown>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' 
 }
 
 export interface List<T> { data: T[]; meta: { next_cursor: string | null; total?: number } }
+
+/** Raw request for file bytes: same error handling as api(), but the body is binary. */
+async function raw(method: 'GET' | 'PUT', url: string, body?: Blob): Promise<Response> {
+  const headers: Record<string, string> = {};
+  if (method !== 'GET' && csrfToken) headers['X-CSRF-Token'] = csrfToken;
+  if (body) headers['Content-Type'] = 'application/octet-stream';
+  let res: Response;
+  try {
+    res = await fetch(url, { method, headers, credentials: 'same-origin', body, cache: 'no-store' });
+  } catch {
+    throw new ApiError({ code: 'network', title: 'Cannot reach the server. Check the connection and try again.', status: 0 });
+  }
+  if (!res.ok) {
+    let p: Partial<Problem> = {};
+    try {
+      p = await res.json();
+    } catch {
+      /* keep the generic title below */
+    }
+    throw new ApiError({ code: p.code ?? 'error', title: p.title ?? `Request failed (${res.status})`, status: res.status, detail: p.detail, request_id: p.request_id, errors: p.errors });
+  }
+  return res;
+}
+
+/** Two-step private upload (§27.11): a 5-minute link, then the bytes. Returns the file ID. */
+export async function uploadFile(blob: Blob, fileName: string, classification: 'identity' | 'photo' | 'signed_document' | 'financial' | 'general'): Promise<string> {
+  const link = await api<{ data: { file_id: string; upload_url: string } }>('POST', '/files/upload-url', { file_name: fileName, mime_type: blob.type, size_bytes: blob.size, classification });
+  const res = await raw('PUT', link.data.upload_url, blob);
+  const json = (await res.json()) as { data: { file_id: string } };
+  return json.data.file_id;
+}
+
+/** Opens a private file through a 60-second link; the caller revokes the object URL when done. */
+export async function openFile(fileId: string, purpose: string): Promise<string> {
+  const link = await api<{ data: { url: string } }>('POST', `/files/${fileId}/view-link`, { purpose });
+  const res = await raw('GET', link.data.url);
+  return URL.createObjectURL(await res.blob());
+}

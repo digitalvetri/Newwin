@@ -10,6 +10,8 @@ export interface WorkerConfig {
   database: { host: string; port: number; database: string; user: string; password: string };
   heartbeatFile: string;
   heartbeatSeconds: number;
+  /** Slice 3: virus scan of uploads. "mock" is for development and tests and is refused in production. */
+  scan: { provider: 'clamd' | 'mock'; host: string; port: number; intervalSeconds: number; filesDir: string };
 }
 
 function need(name: string, fallback?: string): string {
@@ -41,5 +43,19 @@ export function loadConfig(): WorkerConfig {
     database: { host: need('PGHOST'), port: Number(need('PGPORT', '5432')), database: need('PGDATABASE', 'newwin'), user: need('PGUSER', 'newwin_app'), password },
     heartbeatFile: need('WORKER_HEARTBEAT_FILE', '/tmp/worker-heartbeat'),
     heartbeatSeconds: Number(need('WORKER_HEARTBEAT_SECONDS', '15')),
+    scan: scanConfig(env),
+  };
+}
+
+export function scanConfig(env: AppEnv): WorkerConfig['scan'] {
+  const provider = need('SCAN_PROVIDER');
+  if (provider !== 'clamd' && provider !== 'mock') throw new Error('SCAN_PROVIDER must be "clamd" or "mock"');
+  if (provider === 'mock' && env === 'production') throw new Error('SCAN_PROVIDER=mock is not allowed in production (rule 6)');
+  return {
+    provider,
+    host: need('CLAMD_HOST', 'scan'),
+    port: Number(need('CLAMD_PORT', '3310')),
+    intervalSeconds: Number(need('SCAN_INTERVAL_SECONDS', '10')),
+    filesDir: need('FILES_DIR', '/files'),
   };
 }

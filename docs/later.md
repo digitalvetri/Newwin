@@ -19,9 +19,9 @@ Each line says where it came from.
 
 ## Screens
 
-- Header search and notifications (§28.3): arrive with customers (Slice 3) and notifications.
+- Header search and notifications (§28.3): still pending after Slice 3. The customer list has its own search; the header search and the notification bell arrive with the notifications slice.
 - Holidays: remove a date (the API replaces the whole year already; the screen only adds).
-- Assignments screen: group and customer targets, and "move collections", arrive with groups and customers (Slice 3).
+- Assignments screen: group and customer targets, and "move collections". Still pending after Slice 3, which built customers but not groups; they arrive with groups.
 - Column picker and sorting for tables (§28.3).
 - Tamil screen text, written by a Tamil speaker and checked by the company (§28.7, rule 7).
 
@@ -40,3 +40,18 @@ Each line says where it came from.
 - Waiver and write-off entries (§18.7, Q-47).
 - T-13 to T-15, T-19 and T-20 (reversals, the interest-demand job run twice, two payments at once, payments around midnight IST): they need the ledger and the database, so they belong to the loans and collections slices.
 - Effective rate by actual calendar days (XIRR) if the lawyer's answer on the legal method calls for it (§18.3). The engine uses periods and labels the result `methodConfirmed: false`.
+
+## Customers, files and consent (from Slice 3)
+
+- Merge screen and `POST /customers/{id}/merge` (§9.4, §27.9). Slice 3 detects duplicates and raises a review for each ADMIN; it does not merge.
+- Reveal endpoint for full PAN, Voter ID or bank number (§27.9). It needs a fresh re-authentication, which §27 does not define. Until then the API returns masked values only.
+- Religion and caste fields (Q-61). Not collected until the company confirms they are needed and lawful.
+- PAN and Voter ID checks with a provider (Q-49). Slice 3 checks format and duplicates only.
+- Age limits for borrowers (Q-28). Not enforced at registration; to be enforced when a loan application is made, once the limits are confirmed.
+- Nominee guardian for a minor nominee: the §24.3 schema has no column for it. Needs a change request.
+- The Aadhaar masking check reads images only. PDFs are accepted for other documents but not for identity documents. OCR for PDF pages is a later step.
+- Existing loans in the wizard: the income step records "no existing loans" or the list sent by the API, but the screen has no editor for individual loan rows yet.
+- Tamil screen text for the registration wizard and profile (§28.7, rule 7).
+- Withdrawing a consent records the withdrawal; stopping the checks that depend on it lands with the verification slice.
+- Real consent notices (Q-53). Slice 3 runs on DUMMY-v1 notice versions held in the unconfirmed setting `consent_notice_versions`; production refuses to start with them.
+- Document verification (approve or reject): documents stay `pending` until the verification slice.

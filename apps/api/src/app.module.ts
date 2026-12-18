@@ -14,6 +14,14 @@ import { OrganizationService } from './modules/organization/organization.service
 import { SettingsController } from './modules/settings/settings.controller';
 import { UsersController } from './modules/users/users.controller';
 import { UsersService } from './modules/users/users.service';
+import { ConsentsController } from './modules/consents/consents.controller';
+import { ConsentsService } from './modules/consents/consents.service';
+import { CustomersController } from './modules/customers/customers.controller';
+import { CustomersService } from './modules/customers/customers.service';
+import { AadhaarMaskCheck } from './modules/files/aadhaar-check';
+import { FileStorage } from './modules/files/file-storage';
+import { FilesController } from './modules/files/files.controller';
+import { FilesService } from './modules/files/files.service';
 
 @Module({ controllers: [AuthController], providers: [AuthService] })
 class AuthModule {}
@@ -30,13 +38,22 @@ class AgentsModule {}
 @Module({ controllers: [SettingsController] })
 class SettingsModule {}
 
-/** Modular monolith (§26.1, §26.3). Slice 1 modules: auth, users, organization, agents, settings, audit. */
+@Module({ controllers: [FilesController], providers: [FilesService, FileStorage, AadhaarMaskCheck], exports: [FilesService] })
+class FilesModule {}
+
+@Module({ imports: [FilesModule], controllers: [CustomersController], providers: [CustomersService] })
+class CustomersModule {}
+
+@Module({ imports: [FilesModule], controllers: [ConsentsController], providers: [ConsentsService] })
+class ConsentsModule {}
+
+/** Modular monolith (§26.1, §26.3). Slice 1: auth, users, organization, agents, settings, audit. Slice 3: files, customers, consents. */
 @Module({})
 export class AppModule {
   static forRoot(config: AppConfig, db: Database): DynamicModule {
     return {
       module: AppModule,
-      imports: [CoreModule.forRoot(config, db), DiscoveryModule, AuthModule, UsersModule, OrganizationModule, AgentsModule, SettingsModule],
+      imports: [CoreModule.forRoot(config, db), DiscoveryModule, AuthModule, UsersModule, OrganizationModule, AgentsModule, SettingsModule, FilesModule, CustomersModule, ConsentsModule],
       providers: [
         { provide: APP_GUARD, useClass: AccessGuard },
         { provide: APP_FILTER, useClass: ProblemFilter },
