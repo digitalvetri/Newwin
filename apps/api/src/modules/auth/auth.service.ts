@@ -205,6 +205,33 @@ export class AuthService {
     return { enabled: true, recovery_codes: codes };
   }
 
+  /**
+   * Confirms the password or TOTP again inside a session (§27.15, §27.20 "recent password or
+   * TOTP"). Success stamps the session; sensitive actions accept it for five minutes. Attempts
+   * share the sign-in limit, and every failure is audited.
+   */
+  async reauth(ctx: RequestContext, p: Principal, b: { password?: string; totp_code?: string }) {
+    this.limiter.hit(`reauth:${p.userId}`, LIMITS.loginPerAccount.limit, LIMITS.loginPerAccount.windowMs);
+    const user = await this.db.selectFrom('users').select(['password_hash', 'mfa_enabled', 'mfa_secret_enc']).where('id', '=', p.userId).executeTakeFirstOrThrow();
+    let ok = false;
+    if (b.password !== undefined) ok = await this.passwords.verify(user.password_hash, b.password);
+    else if (b.totp_code !== undefined) {
+      if (!user.mfa_enabled || !user.mfa_secret_enc) throw new AppError(422, 'invalid_code', { detail: 'Set up your authenticator app first' });
+      ok = verifyTotp(this.cipher.decrypt(user.mfa_secret_enc, `mfa:${p.userId}`), b.totp_code);
+    }
+    const method = b.password !== undefined ? 'password' : 'totp';
+    if (!ok) {
+      await this.audit.write(ctx, { action: 'auth.reauth_failed', entityType: 'user', entityId: p.userId, after: { method } });
+      throw new AppError(401, method === 'password' ? 'invalid_credentials' : 'invalid_code');
+    }
+    const at = new Date();
+    await this.db.transaction().execute(async (trx) => {
+      await trx.updateTable('user_sessions').set({ reauth_at: at }).where('id', '=', p.sessionId).execute();
+      await this.audit.write(ctx, { action: 'auth.reauth', entityType: 'user', entityId: p.userId, after: { method } }, trx);
+    });
+    return { reauth_at: at.toISOString(), valid_seconds: 300 };
+  }
+
   async changePassword(ctx: RequestContext, p: Principal, current: string, next: string): Promise<void> {
     const user = await this.db.selectFrom('users').select(['password_hash', 'phone', 'email', 'full_name']).where('id', '=', p.userId).executeTakeFirstOrThrow();
     if (!(await this.passwords.verify(user.password_hash, current))) throw new AppError(401, 'invalid_credentials');

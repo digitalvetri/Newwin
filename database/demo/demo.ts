@@ -13,6 +13,8 @@ export const DEMO_PASSWORD = 'Dummy-Passw0rd-2026';
 
 export const DEMO = {
   admin: { phone: '9000000001', email: 'admin@dummy.test', name: 'DUMMY Admin' },
+  /** A second admin, so "a different person authorises the disbursement" (Q-64) can be shown. */
+  admin2: { phone: '9000000004', email: 'admin2@dummy.test', name: 'DUMMY Admin Two' },
   agentA: { phone: '9000000002', code: 'AG-001', name: 'DUMMY Agent A' },
   agentB: { phone: '9000000003', code: 'AG-002', name: 'DUMMY Agent B' },
   branches: [
@@ -29,6 +31,7 @@ export interface DemoIds {
   center2: string;
   center3: string;
   adminId: string;
+  admin2Id: string;
   agentA: string;
   agentB: string;
   group1: string;
@@ -88,6 +91,7 @@ export async function loadDemo(client: pg.ClientBase, env: string, log: (m: stri
       return id;
     };
     const adminId = await user(DEMO.admin.name, DEMO.admin.phone, DEMO.admin.email, adminRole);
+    await user(DEMO.admin2.name, DEMO.admin2.phone, DEMO.admin2.email, adminRole);
     const agentA = await user(DEMO.agentA.name, DEMO.agentA.phone, null, agentRole);
     const agentB = await user(DEMO.agentB.name, DEMO.agentB.phone, null, agentRole);
     // Agent A works in BR-01, Agent B in BR-02, so branch scope can be told apart.
@@ -192,6 +196,16 @@ export async function loadDemo(client: pg.ClientBase, env: string, log: (m: stri
       await client.query(`INSERT INTO loan_product_options (product_id, option_set, option_type, value) VALUES ($1,'crm_requested','tenure_weeks',$2)`, [product, v]);
     }
 
+    // Slice 6: a DUMMY interest policy, left as a draft. It matches the §18.4 worked examples
+    // (12% a year, flat, 52 periods, instalments to the nearest ₹1) so screens can show familiar
+    // numbers. It is not company policy: an admin must approve it with a document, and production
+    // refuses to approve any policy whose code starts with DUMMY (rule 6).
+    await client.query(
+      `INSERT INTO interest_policies (code, version, method, annual_rate_pct, periods_per_year, processing_fee_type, allocation_order, rounding_unit, rounding_mode, holiday_rule, created_by)
+       VALUES ('DUMMY-FLAT',1,'flat',12.0000,52,'none','{penalty,fee,interest,principal}',1.00,'half_up','no_shift',$1)`,
+      [adminId],
+    );
+
     await client.query('COMMIT');
     log(`DUMMY demo data loaded. Every demo user's password is ${DEMO_PASSWORD} (DUMMY, development only).`);
     return readDemoIds(client);
@@ -216,6 +230,7 @@ export async function readDemoIds(client: pg.ClientBase): Promise<DemoIds> {
     center2: await id("SELECT id FROM centers WHERE code='C-02'"),
     center3: await id("SELECT id FROM centers WHERE code='C-03'"),
     adminId: await id('SELECT id FROM users WHERE phone=$1', [DEMO.admin.phone]),
+    admin2Id: await id('SELECT id FROM users WHERE phone=$1', [DEMO.admin2.phone]),
     agentA: await id('SELECT id FROM users WHERE phone=$1', [DEMO.agentA.phone]),
     agentB: await id('SELECT id FROM users WHERE phone=$1', [DEMO.agentB.phone]),
     group1: await id("SELECT id FROM groups WHERE group_code='DUMMY-GR-0001'"),

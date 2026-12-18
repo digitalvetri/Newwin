@@ -86,8 +86,8 @@ export async function agentSession(h: Harness, who: 'agentA' | 'agentB'): Promis
 }
 
 /** Signs in the demo admin and completes first-time TOTP setup (§4.5). Returns the TOTP secret too. */
-export async function adminSession(h: Harness): Promise<Session & { secret: Buffer }> {
-  const r = await login(h, DEMO.admin.phone);
+export async function adminSession(h: Harness, phone: string = DEMO.admin.phone): Promise<Session & { secret: Buffer }> {
+  const r = await login(h, phone);
   if (r.status !== 200 || !r.body.data.mfa_setup_required) throw new Error(`admin login unexpected: ${r.status} ${JSON.stringify(r.body)}`);
   const csrf = r.body.data.csrf_token;
   const step1 = await r.agent.post('/api/v1/auth/mfa/setup').set('X-CSRF-Token', csrf).send({});

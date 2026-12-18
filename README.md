@@ -128,3 +128,14 @@ Still needs people (docs/later.md): sign-off against the paper form (Q-56), a Ta
 
 DUMMY products `DUMMY-GROUP` and `DUMMY-IND` are active in demo data; the real GROUP, INDIVIDUAL and BUSINESS products stay inactive until their terms are confirmed. Verification providers are the labelled mock; the mock scenario is chosen by putting `mock:<scenario>` in a DUMMY customer's name.
 
+## Slice 6 gate
+
+| Item | How it is checked | Evidence (`docs/evidence/slice-6`) |
+|---|---|---|
+| Approval refused without an approved policy | `apps/api/test/loans.test.ts` "gate 1" (409 `policy_not_approved`); `database/tests/rules.test.ts` 18 and S6-1; e2e screenshot 01 | `api-loans-test.txt`, `db-rules-test.txt`, `e2e-approval-disbursement.txt` |
+| Five borrowers, one rejected: four `sanctioned` loans, zero ledger rows, principal ₹0.00 | `loans.test.ts` "gate 2"; admin Playwright run `node tests/e2e/approval-disbursement.mjs http://127.0.0.1:8080 docs/evidence/slice-6/screenshots` on a fresh `pnpm dev:up`, which prints the psql counts | `api-loans-test.txt`, `e2e-approval-disbursement.txt`, `screenshots/04` |
+| Success without evidence refused (422 `evidence_required`); a failed then successful transfer shows attempts #1 and #2 | `loans.test.ts` "gate 3"; rule tests S6-2, S6-3; e2e screenshots 08 and 09 | `api-loans-test.txt`, `screenshots/09-attempts-1-failed-2-successful.png` |
+| Interest job run twice: one demand per instalment | `docker exec newwin-worker-1 node dist/cli.js interest-demand --as-of 2027-03-15` twice, then psql; `apps/worker/test/jobs.test.ts` "gate 4" | `interest-demand-twice.txt`, `worker-jobs-test.txt` |
+| Reconciliation clean (0 findings); a broken copy shows findings | `docker exec newwin-worker-1 node dist/cli.js reconciliation` on the live database and on a pg_dump copy with one principal changed; `jobs.test.ts` "gate 5" | `reconciliation.txt`, `worker-jobs-test.txt` |
+
+The policy used is DUMMY-FLAT v1 (flat, 12% a year, 52 periods, instalments to ₹1): demo data only, labelled DUMMY on every screen, and refused in production. The schedule for ₹10,000 over 10 weeks matches §18.4 Example 1 (interest ₹230.77). Change request: `docs/decisions/0004-reconciliation-and-reauth.md`.

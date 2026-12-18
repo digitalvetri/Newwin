@@ -1,5 +1,6 @@
 import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Req, Res } from '@nestjs/common';
 import {
+  reauthRequest,
   loginRequest,
   mfaSetupRequest,
   mfaVerifyRequest,
@@ -98,6 +99,13 @@ export class AuthController {
     if (!own) throw notFound();
     await this.sessions.revoke(id);
     await this.audit.write(ctx, { action: 'auth.session_revoked', entityType: 'user_session', entityId: id });
+  }
+
+  @Post('reauth')
+  @SignedIn()
+  @HttpCode(200)
+  async reauth(@Ctx() ctx: RequestContext, @CurrentPrincipal() p: Principal, @Body(new ZodPipe(reauthRequest)) body: z.infer<typeof reauthRequest>) {
+    return { data: await this.auth.reauth(ctx, p, body) };
   }
 
   @Post('password/change')

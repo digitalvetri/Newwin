@@ -6,3 +6,4 @@ export * from './navigation.js';
 export * from './customers.js';
 export * from './templates.js';
 export * from './sales.js';
+export * from './loans.js';

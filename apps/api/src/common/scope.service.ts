@@ -85,6 +85,14 @@ export class ScopeService {
     return (await this.customerAccess(principal, loan.customer_id, db)) === 'full';
   }
 
+  /** Loan IDs an agent reaches: every loan of a fully visible customer, plus the loans they collect (rule 5). */
+  loansOf(agentId: string): RawBuilder<{ id: string }> {
+    return sql<{ id: string }>`
+      SELECT l.id FROM loans l WHERE l.customer_id IN (SELECT id FROM (${this.customersFull(agentId)}) c)
+      UNION
+      SELECT ca.loan_id FROM collection_assignments ca WHERE ca.agent_id = ${agentId} AND ca.effective_to IS NULL`;
+  }
+
   // ----- Groups and applications (§27.12, §27.16: "Own") -----
 
   /**

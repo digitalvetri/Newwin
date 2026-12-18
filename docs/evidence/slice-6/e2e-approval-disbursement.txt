@@ -1,0 +1,30 @@
+[slice6] agent submitted NWA-2026-000001: five DUMMY borrowers at ₹10,000, 10 weeks
+[slice6] review started; the four DUMMY loan templates are active
+[slice6] screenshot docs/evidence/slice-6/screenshots/01-workspace-no-approved-policy.png
+[gate] approve with the draft policy: 409 policy_not_approved "Policy DUMMY-FLAT v1 is draft"
+[slice6] screenshot docs/evidence/slice-6/screenshots/02-policy-approved.png
+[slice6] DUMMY-FLAT v1 approved from 2026-01-01 after a re-check
+[slice6] screenshot docs/evidence/slice-6/screenshots/03-workspace-decisions-preview.png
+[slice6] screenshot docs/evidence/slice-6/screenshots/04-sanctioned-four-of-five.png
+[gate] database after approval (loan_no | status | sanctioned):
+NWL-2026-000001 | sanctioned | 10000.00
+NWL-2026-000002 | sanctioned | 10000.00
+NWL-2026-000003 | sanctioned | 10000.00
+NWL-2026-000004 | sanctioned | 10000.00
+[gate] ledger rows for these loans | principal: 0 | 0
+[gate] rejected member: NWA-2026-000001-05 rejected
+[slice6] screenshot docs/evidence/slice-6/screenshots/05-prepare-refused-documents-unsigned.png
+[slice6] screenshot docs/evidence/slice-6/screenshots/06-documents-signed.png
+[slice6] screenshot docs/evidence/slice-6/screenshots/07-authorise-refused-same-person.png
+[slice6] second DUMMY admin authorised attempt #1
+[slice6] attempt #1 failed, retried, authorised again by the second admin
+[slice6] screenshot docs/evidence/slice-6/screenshots/08-success-without-evidence-refused.png
+[slice6] screenshot docs/evidence/slice-6/screenshots/09-attempts-1-failed-2-successful.png
+[gate] attempts (attempt_no | result | reference | failure_reason):
+1 | failed | - | DUMMY: beneficiary bank offline
+2 | successful | DUMMY-UTR-83339 | -
+[gate] ledger for NWL-2026-000001 (entry | component | debit | credit):
+disbursement | principal | 10000.00 | 0.00
+[slice6] screenshot docs/evidence/slice-6/screenshots/10-loan-active-schedule.png
+[slice6] screenshot docs/evidence/slice-6/screenshots/11-disbursements-successful.png
+[slice6] done

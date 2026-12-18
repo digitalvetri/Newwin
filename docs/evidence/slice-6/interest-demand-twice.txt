@@ -1,0 +1,12 @@
+$ docker exec newwin-worker-1 node dist/cli.js interest-demand --as-of 2027-03-15   # run 1
+{"job":"interest-demand","asOf":"2027-03-15","posted":10,"alreadyPosted":0}
+exit=0
+$ docker exec newwin-worker-1 node dist/cli.js interest-demand --as-of 2027-03-15   # run 2
+{"job":"interest-demand","asOf":"2027-03-15","posted":0,"alreadyPosted":10}
+exit=0
+$ psql: interest demands per instalment
+ demands | instalments | max_per_instalment | interest 
+---------+-------------+--------------------+----------
+      10 |          10 |                  1 |   230.77
+(1 row)
+

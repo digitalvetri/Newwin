@@ -9,6 +9,8 @@ import { CustomerProfilePage, CustomersPage, CustomerWizardPage } from './pages/
 import { TemplatesPage } from './pages/templates';
 import { ApplicationPage, GroupPage, GroupsPage, GroupWizard, IndividualWizard, SalesPage } from './pages/sales';
 import { VerificationDetailPage, VerificationPage } from './pages/verification';
+import { ApprovalQueuePage, ApprovalWorkspacePage, PoliciesPage } from './pages/approval';
+import { DisbursementDetailPage, DisbursementsPage, LoanDetailPage, LoansPage, ReconciliationPage } from './pages/disbursement';
 import { AuditLogPage, ProfilePage, SystemSettingsPage, UsersPage } from './pages/admin';
 import { LoginPage, MfaSetupPage, ResetPasswordPage } from './pages/auth';
 import { MorePage, NotFoundPage, SlicePending } from './pages/common';
@@ -45,7 +47,15 @@ function App() {
       <Route path="/sales/groups/:id" element={p(<GroupPage />, ['group.read'])} />
       <Route path="/verification" element={p(<VerificationPage />, ['verification.read'])} />
       <Route path="/verification/:id" element={p(<VerificationDetailPage />, ['verification.read'])} />
-      {(['approval', 'disbursement', 'collection', 'overdue', 'reports'] as const).map((k) => (
+      <Route path="/approval" element={p(<ApprovalQueuePage />, ['approval.decide'])} />
+      <Route path="/approval/policies" element={p(<PoliciesPage />, ['policy.manage'])} />
+      <Route path="/approval/:id" element={p(<ApprovalWorkspacePage />, ['approval.decide'])} />
+      <Route path="/disbursement" element={p(<DisbursementsPage />, ['disbursement.prepare', 'disbursement.authorise', 'loan.read'])} />
+      <Route path="/disbursement/loans" element={p(<LoansPage />, ['loan.read'])} />
+      <Route path="/disbursement/loans/:id" element={p(<LoanDetailPage />, ['loan.read'])} />
+      <Route path="/disbursement/reconciliation" element={p(<ReconciliationPage />, ['disbursement.authorise'])} />
+      <Route path="/disbursement/:id" element={p(<DisbursementDetailPage />, ['disbursement.read'])} />
+      {(['collection', 'overdue', 'reports'] as const).map((k) => (
         <Route key={k} path={`/${k}/*`} element={p(<SlicePending navKey={k} />)} />
       ))}
       <Route path="/agents" element={p(<AgentsPage />, ['agent.manage'])} />

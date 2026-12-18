@@ -3,13 +3,14 @@ import { assertNoMocksInProduction } from '@newwin/integrations';
 import pg from 'pg';
 import { loadConfig } from './config.js';
 import { ClamdScanner, MockScanner, scanPending, type Scanner } from './scan.js';
+import { makeScheduler } from './schedule.js';
 
 const log = (level: 'info' | 'error', msg: string, extra: Record<string, unknown> = {}) =>
   process.stdout.write(`${JSON.stringify({ time: new Date().toISOString(), level, service: 'worker', msg, ...extra })}\n`);
 
 /**
  * Worker: the same production refusals as the API, a database heartbeat, and (Slice 3) the virus
- * scan of uploaded files. The image's healthcheck reads the heartbeat file, so a worker that loses
+ * scan of uploaded files, and (Slice 6) the nightly interest demand and reconciliation jobs. The image's healthcheck reads the heartbeat file, so a worker that loses
  * the database turns unhealthy instead of failing silently (rule 8).
  */
 async function main(): Promise<void> {
@@ -47,11 +48,19 @@ async function main(): Promise<void> {
   };
   const scanTimer = setInterval(() => void scanTick(), config.scan.intervalSeconds * 1000);
 
+  // Slice 6: interest demand at 00:05 IST and reconciliation at 01:00 IST, checked every minute.
+  const scheduled = makeScheduler(pool, log);
+  void scheduled();
+  const jobTimer = setInterval(() => {
+    if (!stopping) void scheduled();
+  }, 60_000);
+
   const stop = async (signal: string) => {
     if (stopping) return;
     stopping = true;
     clearInterval(timer);
     clearInterval(scanTimer);
+    clearInterval(jobTimer);
     log('info', 'worker stopping', { signal });
     await pool.end();
     process.exit(0);

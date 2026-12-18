@@ -1,0 +1,461 @@
+import { Inject, Injectable } from '@nestjs/common';
+import type { approvalQueueQuery, approveRequest, FieldError, rejectRequest } from '@newwin/contracts';
+import Decimal from 'decimal.js';
+import { sql } from 'kysely';
+import type { z } from 'zod';
+import type { Principal, RequestContext } from '../../common/access';
+import { AuditService } from '../../common/audit.service';
+import { todayIst } from '../../common/dates';
+import { AppError, conflict, notFound } from '../../common/errors';
+import { nextYearlyNumber } from '../../common/numbers';
+import { decodeOffsetCursor, pageResult } from '../../common/pagination';
+import { ScopeService } from '../../common/scope.service';
+import { DATABASE, type Database, type Executor } from '../../db/database';
+import { DocumentsService } from '../documents/documents.service';
+import { build, loadPolicy, workingCalendar, type PolicyRow } from '../loans/terms';
+import { PoliciesService } from '../policies/policies.service';
+import { SettingsService } from '../settings/settings.service';
+import { evaluate } from './checks';
+
+const AADHAAR_RE = /\b\d{4}[ -]?\d{4}[ -]?\d{4}\b/;
+const REVIEWABLE = ['verification_completed', 'under_review'] as const;
+
+export interface Warning {
+  code: string;
+  message: string;
+  member_id?: string;
+}
+
+/**
+ * The approval workspace and decisions (§16, §27.18). Sanctioning creates loan accounts with
+ * frozen terms but moves no money: principal outstanding stays ₹0.00 until a disbursement
+ * succeeds (§16.5). Warnings inform; none of them blocks (§16.3), because which should block is a
+ * company decision (Q-28, Q-55).
+ */
+@Injectable()
+export class ApprovalsService {
+  constructor(
+    @Inject(DATABASE) private readonly db: Database,
+    private readonly scope: ScopeService,
+    private readonly audit: AuditService,
+    private readonly settings: SettingsService,
+    private readonly documents: DocumentsService,
+  ) {}
+
+  // ---------- Queue ----------
+
+  async queue(principal: Principal, q: z.infer<typeof approvalQueueQuery>) {
+    const page = decodeOffsetCursor(q.cursor, q.limit);
+    let base = this.db
+      .selectFrom('loan_applications as a')
+      .innerJoin('loan_products as p', 'p.id', 'a.product_id')
+      .leftJoin('groups as g', 'g.id', 'a.group_id')
+      .innerJoin('users as u', 'u.id', 'a.agent_id')
+      .where('a.status', 'in', q.status ? [q.status] : [...REVIEWABLE]);
+    if (q.branch_id) base = base.where('a.branch_id', '=', q.branch_id);
+    if (q.loan_type) base = base.where('a.loan_type', '=', q.loan_type);
+    const total = Number((await base.select((eb) => eb.fn.countAll<number>().as('n')).executeTakeFirst())?.n ?? 0);
+    const rows = await base
+      .select([
+        'a.id as application_id',
+        'a.application_no',
+        'a.loan_type',
+        'a.status',
+        'a.requested_total',
+        'a.tenure_weeks',
+        'a.submitted_at',
+        'p.name as product_name',
+        'g.name as group_name',
+        'u.full_name as agent_name',
+        sql<number>`GREATEST(0, (now() AT TIME ZONE 'Asia/Kolkata')::date - (a.submitted_at AT TIME ZONE 'Asia/Kolkata')::date)`.as('waiting_days'),
+        sql<number>`(SELECT count(*)::int FROM application_members m WHERE m.application_id = a.id AND m.member_status <> 'removed')`.as('members'),
+        sql<string | null>`(SELECT c.full_name FROM application_members m JOIN customers c ON c.id = m.customer_id WHERE m.application_id = a.id AND m.member_status <> 'removed' ORDER BY m.member_application_no LIMIT 1)`.as('first_borrower'),
+      ])
+      .orderBy('a.submitted_at')
+      .orderBy('a.id')
+      .limit(page.limit)
+      .offset(page.offset)
+      .execute();
+    const data = [];
+    for (const r of rows) data.push({ ...r, warnings: (await this.warnings(this.db, r.application_id, principal, null)).map((w) => w.code) });
+    return pageResult(data, page, total);
+  }
+
+  // ---------- Workspace ----------
+
+  /**
+   * §16.1 panels in one read: header, borrowers with their records, income and obligation ratio,
+   * every check with its method and mock label, history and warnings. Proposed terms come from
+   * POST /policies/preview as the admin picks a policy and duration.
+   */
+  async workspace(principal: Principal, id: string) {
+    const a = await this.db
+      .selectFrom('loan_applications as a')
+      .innerJoin('loan_products as p', 'p.id', 'a.product_id')
+      .innerJoin('users as u', 'u.id', 'a.agent_id')
+      .innerJoin('branches as b', 'b.id', 'a.branch_id')
+      .leftJoin('groups as g', 'g.id', 'a.group_id')
+      .leftJoin('approvals as ap', 'ap.application_id', 'a.id')
+      .leftJoin('users as d', 'd.id', 'ap.decided_by')
+      .select([
+        'a.id',
+        'a.application_no',
+        'a.loan_type',
+        'a.status',
+        'a.requested_total',
+        'a.tenure_weeks',
+        'a.purpose',
+        'a.submitted_at',
+        'a.decided_at',
+        'a.version',
+        'a.branch_id',
+        'a.product_id',
+        'p.name as product_name',
+        'p.code as product_code',
+        'p.required_verifications',
+        'p.default_interest_policy_id',
+        'u.full_name as agent_name',
+        'b.name as branch_name',
+        'g.name as group_name',
+        'g.group_code',
+        'ap.decision',
+        'ap.sanctioned_total',
+        'ap.sanctioned_tenure_weeks',
+        'ap.interest_policy_id',
+        'ap.remarks',
+        'd.full_name as decided_by_name',
+        sql<number>`GREATEST(0, (now() AT TIME ZONE 'Asia/Kolkata')::date - (a.submitted_at AT TIME ZONE 'Asia/Kolkata')::date)`.as('waiting_days'),
+      ])
+      .where('a.id', '=', id)
+      .executeTakeFirst();
+    if (!a) throw notFound();
+    const members = await this.db
+      .selectFrom('application_members as m')
+      .innerJoin('customers as c', 'c.id', 'm.customer_id')
+      .leftJoin('income_assessments as ia', 'ia.id', 'm.income_assessment_id')
+      .leftJoin('loans as l', 'l.application_member_id', 'm.id')
+      .select([
+        'm.id as application_member_id',
+        'm.member_application_no',
+        'm.requested_amount',
+        'm.sanctioned_amount',
+        'm.member_status',
+        'm.cycle_type',
+        'c.id as customer_id',
+        'c.customer_code',
+        'c.full_name',
+        'c.date_of_birth',
+        'c.photo_file_id',
+        'ia.household_annual_income',
+        'ia.existing_monthly_obligations',
+        'ia.family_size',
+        'ia.earning_members',
+        'l.id as loan_id',
+        'l.loan_no',
+        'l.status as loan_status',
+        sql<number>`(SELECT count(*)::int FROM loans x WHERE x.customer_id = c.id AND x.application_member_id <> m.id)`.as('other_loans'),
+        sql<number>`(SELECT count(*)::int FROM loans x WHERE x.customer_id = c.id AND x.status = 'closed')`.as('closed_loans'),
+      ])
+      .where('m.application_id', '=', id)
+      .where('m.member_status', '!=', 'removed')
+      .orderBy('m.member_application_no')
+      .execute();
+    const checks = await this.db
+      .selectFrom('verifications as v')
+      .select([
+        'v.id',
+        'v.customer_id',
+        'v.verification_type',
+        'v.status',
+        'v.method',
+        'v.valid_until',
+        'v.updated_at',
+        sql<boolean>`EXISTS (SELECT 1 FROM verification_attempts x WHERE x.verification_id = v.id AND x.is_mock)`.as('is_mock'),
+      ])
+      .where('v.customer_id', 'in', members.length ? members.map((m) => m.customer_id) : ['00000000-0000-0000-0000-000000000000'])
+      .orderBy('v.updated_at', 'desc')
+      .execute();
+    const history = await this.db
+      .selectFrom('approval_history as h')
+      .innerJoin('users as u', 'u.id', 'h.actor_id')
+      .select(['h.action', 'h.from_status', 'h.to_status', 'h.reason', 'h.acted_at', 'h.application_member_id', 'u.full_name as actor'])
+      .where('h.application_id', '=', id)
+      .orderBy('h.id')
+      .execute();
+    const policies = await this.db
+      .selectFrom('interest_policies')
+      .select(['id', 'code', 'version', 'method', 'annual_rate_pct', 'periods_per_year', 'processing_fee_type', 'status', 'effective_from'])
+      .where('status', '=', 'approved')
+      .orderBy('code')
+      .orderBy('version', 'desc')
+      .execute();
+    const tenures = await this.db
+      .selectFrom('loan_product_options')
+      .select('value')
+      .where('product_id', '=', a.product_id)
+      .where('option_set', '=', 'crm_requested')
+      .where('option_type', '=', 'tenure_weeks')
+      .where('is_active', '=', true)
+      .execute();
+    const latest = (customerId: string) => {
+      const seen = new Map<string, (typeof checks)[number]>();
+      for (const c of checks.filter((x) => x.customer_id === customerId)) if (!seen.has(c.verification_type)) seen.set(c.verification_type, c);
+      return [...seen.values()];
+    };
+    const ratioLimit = await this.settings.getOrNull<number>('obligation_ratio_limit_pct');
+    return {
+      ...a,
+      members: members.map((m) => ({
+        ...m,
+        monthly_household_income: m.household_annual_income ? new Decimal(m.household_annual_income).div(12).toFixed(2) : null,
+        checks: latest(m.customer_id),
+      })),
+      history,
+      warnings: await this.warnings(this.db, id, principal, null),
+      approved_policies: policies.map((p) => ({ ...p, usable: PoliciesService.usable({ status: p.status, effective_from: p.effective_from ? String(p.effective_from).slice(0, 10) : null }), is_dummy: p.code.startsWith('DUMMY') })),
+      tenure_options: tenures.map((t) => Number(t.value)).sort((x, y) => x - y),
+      obligation_ratio_limit_pct: ratioLimit,
+    };
+  }
+
+  /**
+   * §16.3. With a policy and duration, the obligation ratio uses the proposed instalment for each
+   * borrower: (existing monthly obligations + instalment × periods ÷ 12) ÷ monthly household income.
+   */
+  async warnings(db: Executor, appId: string, principal: Principal, proposal: { policy: PolicyRow; weeks: number; amounts: Map<string, string> } | null): Promise<Warning[]> {
+    const out: Warning[] = [];
+    const app = await db.selectFrom('loan_applications as a').innerJoin('loan_products as p', 'p.id', 'a.product_id').select(['a.id', 'a.branch_id', 'p.required_verifications']).where('a.id', '=', appId).executeTakeFirstOrThrow();
+    const members = await db
+      .selectFrom('application_members as m')
+      .innerJoin('customers as c', 'c.id', 'm.customer_id')
+      .leftJoin('income_assessments as ia', 'ia.id', 'm.income_assessment_id')
+      .select(['m.id', 'm.customer_id', 'm.requested_amount', 'c.full_name', 'ia.household_annual_income', 'ia.existing_monthly_obligations'])
+      .where('m.application_id', '=', appId)
+      .where('m.member_status', '!=', 'removed')
+      .execute();
+    for (const m of members) {
+      for (const type of app.required_verifications) {
+        const v = await db.selectFrom('verifications').select('status').where('customer_id', '=', m.customer_id).where('verification_type', '=', type).orderBy('updated_at', 'desc').executeTakeFirst();
+        if (v && ['failed', 'rejected', 'expired'].includes(v.status)) out.push({ code: 'check_not_passed', message: `${m.full_name}: ${type.replace(/_/g, ' ')} check is ${v.status}`, member_id: m.id });
+      }
+      const other = await db
+        .selectFrom('loans')
+        .select(['loan_no', 'status'])
+        .where('customer_id', '=', m.customer_id)
+        .where('status', 'in', ['sanctioned', 'active'])
+        .where('application_member_id', '!=', m.id)
+        .executeTakeFirst();
+      if (other) out.push({ code: 'existing_loan', message: `${m.full_name} already has loan ${other.loan_no} (${other.status})`, member_id: m.id });
+    }
+    // Ratio: only when a proposal is known; the limit only when the company has set one (Q-28).
+    const limit = await this.settings.getOrNull<number>('obligation_ratio_limit_pct');
+    if (proposal && limit !== null) {
+      for (const m of members) {
+        const amount = proposal.amounts.get(m.id);
+        if (!amount || !m.household_annual_income || new Decimal(m.household_annual_income).isZero()) continue;
+        const cal = await workingCalendar(db, this.settings, app.branch_id, proposal.policy.holiday_rule);
+        const t = build(proposal.policy, amount, proposal.weeks, todayIst(), cal);
+        const monthly = new Decimal(t.schedule.regularInstalment).mul(proposal.policy.periods_per_year).div(12);
+        const ratio = new Decimal(m.existing_monthly_obligations ?? 0).plus(monthly).div(new Decimal(m.household_annual_income).div(12)).mul(100);
+        if (ratio.gt(limit)) out.push({ code: 'obligation_ratio_high', message: `${m.full_name}: obligation ratio ${ratio.toFixed(1)}% is above ${limit}%`, member_id: m.id });
+      }
+    }
+    // Two borrowers at one address (§16.3): same door, street and PIN on their current present address.
+    const addresses = await db
+      .selectFrom('customer_addresses')
+      .select(['customer_id', sql<string>`lower(coalesce(door_number,'') || '|' || coalesce(street,'') || '|' || pin_code)`.as('k')])
+      .where('customer_id', 'in', members.length ? members.map((m) => m.customer_id) : ['00000000-0000-0000-0000-000000000000'])
+      .where('address_type', '=', 'present')
+      .where('is_current', '=', true)
+      .execute();
+    const byKey = new Map<string, string[]>();
+    for (const r of addresses) byKey.set(r.k, [...(byKey.get(r.k) ?? []), r.customer_id]);
+    for (const ids of byKey.values()) {
+      if (ids.length > 1) out.push({ code: 'shared_address', message: `${ids.length} borrowers give the same address: ${members.filter((m) => ids.includes(m.customer_id)).map((m) => m.full_name).join(', ')}` });
+    }
+    const creator = await db.selectFrom('audit_logs').select('actor_id').where('entity_type', '=', 'application').where('entity_id', '=', appId).where('action', '=', 'application.create').executeTakeFirst();
+    if (creator?.actor_id && creator.actor_id === principal.userId) out.push({ code: 'self_created', message: 'You created this application and are now reviewing it' });
+    return out;
+  }
+
+  // ---------- Decisions ----------
+
+  private async locked(trx: Executor, id: string) {
+    const a = await trx
+      .selectFrom('loan_applications')
+      .select(['id', 'application_no', 'status', 'version', 'loan_type', 'group_id', 'business_id', 'branch_id', 'product_id', 'agent_id'])
+      .where('id', '=', id)
+      .forUpdate()
+      .executeTakeFirst();
+    if (!a) throw notFound();
+    return a;
+  }
+
+  async approve(ctx: RequestContext, id: string, b: z.infer<typeof approveRequest>) {
+    const principal = ctx.principal!;
+    const policy = await loadPolicy(this.db, b.interest_policy_id);
+    if (!policy || !PoliciesService.usable(policy)) throw new AppError(409, 'policy_not_approved', { detail: policy ? `Policy ${policy.code} v${policy.version} is ${policy.status}${policy.status === 'approved' ? ` from ${policy.effective_from}` : ''}` : undefined });
+    if (b.remarks && AADHAAR_RE.test(b.remarks)) throw new AppError(422, 'full_aadhaar_refused');
+    for (const m of b.members) if (m.decision === 'rejected' && AADHAAR_RE.test(m.reason)) throw new AppError(422, 'full_aadhaar_refused');
+    const limit = await this.settings.getOrNull<string>('approval_amount_limit');
+
+    const result = await this.db.transaction().execute(async (trx) => {
+      const a = await this.locked(trx, id);
+      if (a.version !== b.version) throw conflict('version_conflict');
+      if (a.status !== 'under_review') throw new AppError(409, 'invalid_transition', { detail: `A ${a.status.replace(/_/g, ' ')} application cannot be approved; start the review first` });
+      const live = await trx
+        .selectFrom('application_members')
+        .select(['id', 'customer_id', 'requested_amount', 'member_application_no'])
+        .where('application_id', '=', id)
+        .where('member_status', '!=', 'removed')
+        .orderBy('member_application_no')
+        .execute();
+      const errors: FieldError[] = [];
+      const decided = new Map(b.members.map((m) => [m.application_member_id, m]));
+      if (decided.size !== b.members.length) errors.push({ field: 'members', message: 'A borrower is listed twice' });
+      for (const m of b.members) if (!live.some((l) => l.id === m.application_member_id)) errors.push({ field: 'members', message: 'Not a borrower on this application', member_id: m.application_member_id });
+      const undecided = live.filter((l) => !decided.has(l.id));
+      if (undecided.length) throw new AppError(422, 'members_undecided', { errors: undecided.map((u) => ({ field: 'members', message: `Decide ${u.member_application_no}`, member_id: u.id })) });
+      if (errors.length) throw new AppError(422, 'validation_failed', { errors });
+
+      const tenures = await trx.selectFrom('loan_product_options').select('value').where('product_id', '=', a.product_id).where('option_set', '=', 'crm_requested').where('option_type', '=', 'tenure_weeks').where('is_active', '=', true).execute();
+      if (!tenures.some((t) => Number(t.value) === b.tenure_weeks)) throw new AppError(422, 'option_not_allowed', { errors: [{ field: 'tenure_weeks', message: 'Choose one of the listed durations' }] });
+
+      const tooHigh: FieldError[] = [];
+      let total = new Decimal(0);
+      for (const l of live) {
+        const d = decided.get(l.id)!;
+        if (d.decision !== 'approved') continue;
+        const amt = new Decimal(d.sanctioned_amount);
+        if (amt.lte(0)) tooHigh.push({ field: 'sanctioned_amount', message: 'Must be above zero', member_id: l.id });
+        if (amt.gt(l.requested_amount)) tooHigh.push({ field: 'sanctioned_amount', message: `Above the ₹${new Decimal(l.requested_amount).toFixed(2)} requested; the agent must submit a corrected application`, member_id: l.id });
+        total = total.plus(amt);
+      }
+      if (tooHigh.length) throw new AppError(422, 'amount_too_high', { errors: tooHigh });
+      if (total.isZero()) throw new AppError(422, 'validation_failed', { errors: [{ field: 'members', message: 'Approve at least one borrower, or reject the application' }] });
+      if (limit !== null && total.gt(limit)) throw new AppError(409, 'approval_limit', { detail: `₹${total.toFixed(2)} is above the approval limit of ₹${new Decimal(limit).toFixed(2)}` });
+
+      const now = new Date();
+      const today = todayIst(now);
+      const calendar = await workingCalendar(trx, this.settings, a.branch_id, policy.holiday_rule);
+      const loans: { id: string; loan_no: string; status: string; application_member_id: string; sanctioned_amount: string }[] = [];
+      for (const l of live) {
+        const d = decided.get(l.id)!;
+        if (d.decision === 'rejected') {
+          await trx.updateTable('application_members').set({ member_status: 'rejected', sanctioned_amount: null }).where('id', '=', l.id).execute();
+          await trx.insertInto('approval_history').values({ application_id: id, application_member_id: l.id, action: 'member_rejected', reason: d.reason, actor_id: principal.userId }).execute();
+          continue;
+        }
+        const amount = new Decimal(d.sanctioned_amount).toFixed(2);
+        await trx.updateTable('application_members').set({ member_status: 'approved', sanctioned_amount: amount }).where('id', '=', l.id).execute();
+        await trx.insertInto('approval_history').values({ application_id: id, application_member_id: l.id, action: 'member_approved', reason: `Sanctioned ₹${amount}`, actor_id: principal.userId }).execute();
+        // Terms are frozen now; the schedule itself is built when the money goes (§17.1), from the
+        // first due date set then (Q-27). A week from today stands in for the effective rate only.
+        const t = build(policy, amount, b.tenure_weeks, addDays(today, 7), calendar);
+        const loanNo = await nextYearlyNumber(trx, 'loan', 'NWL');
+        const loan = await trx
+          .insertInto('loans')
+          .values({
+            loan_no: loanNo,
+            application_id: id,
+            application_member_id: l.id,
+            customer_id: l.customer_id,
+            group_id: a.group_id,
+            business_id: a.business_id,
+            branch_id: a.branch_id,
+            loan_type: a.loan_type,
+            sanctioned_amount: amount,
+            status: 'sanctioned',
+            sanctioned_at: now,
+          })
+          .returning(['id', 'loan_no', 'status'])
+          .executeTakeFirstOrThrow();
+        await trx.insertInto('loan_members').values({ loan_id: loan.id, customer_id: l.customer_id, party_role: 'borrower' }).execute();
+        await trx
+          .insertInto('loan_terms')
+          .values({
+            loan_id: loan.id,
+            interest_policy_id: policy.id,
+            method: policy.method,
+            annual_rate_pct: policy.annual_rate_pct,
+            periods_per_year: policy.periods_per_year,
+            tenure_weeks: b.tenure_weeks,
+            processing_fee: t.processingFee,
+            effective_annual_rate_pct: t.effectiveAnnualRatePct,
+            allocation_order: policy.allocation_order,
+            rounding_unit: policy.rounding_unit,
+            rounding_mode: policy.rounding_mode,
+            penal_rule: policy.penal_rule === null ? null : JSON.stringify(policy.penal_rule),
+            prepayment_rule: policy.prepayment_rule === null ? null : JSON.stringify(policy.prepayment_rule),
+            holiday_rule: policy.holiday_rule,
+            policy_snapshot: JSON.stringify(policy),
+            frozen_at: now,
+          })
+          .execute();
+        const cycles = await trx.selectFrom('loan_cycles').select(sql<number>`coalesce(max(cycle_no),0)`.as('n')).where('customer_id', '=', l.customer_id).executeTakeFirst();
+        await trx.insertInto('loan_cycles').values({ customer_id: l.customer_id, group_id: a.group_id, cycle_no: Number(cycles?.n ?? 0) + 1, loan_id: loan.id, started_on: today }).execute();
+        loans.push({ ...loan, application_member_id: l.id, sanctioned_amount: amount });
+      }
+      const approval = await trx.selectFrom('approvals').select('id').where('application_id', '=', id).executeTakeFirst();
+      const decision = { decision: 'approved', sanctioned_total: total.toFixed(2), sanctioned_tenure_weeks: b.tenure_weeks, interest_policy_id: policy.id, decided_by: principal.userId, decided_at: now, remarks: b.remarks ?? null };
+      if (approval) await trx.updateTable('approvals').set(decision).where('id', '=', approval.id).execute();
+      else await trx.insertInto('approvals').values({ application_id: id, assigned_to: principal.userId, ...decision }).execute();
+      const after = await trx
+        .updateTable('loan_applications')
+        .set({ status: 'approved', decided_at: now, interest_policy_id: policy.id, version: a.version + 1, updated_at: now })
+        .where('id', '=', id)
+        .returning(['id', 'status', 'version'])
+        .executeTakeFirstOrThrow();
+      await trx.insertInto('approval_history').values({ application_id: id, action: 'approved', from_status: a.status, to_status: 'approved', reason: b.remarks ?? null, actor_id: principal.userId }).execute();
+      await this.audit.write(
+        ctx,
+        { action: 'application.approve', entityType: 'application', entityId: id, before: { status: a.status }, after: { status: 'approved', policy: `${policy.code} v${policy.version}`, tenure_weeks: b.tenure_weeks, sanctioned_total: total.toFixed(2), loans: loans.map((x) => x.loan_no) } },
+        trx,
+      );
+      // §16.2: the sanction letter is queued in the same transaction and rendered after it commits.
+      const queued = [];
+      for (const loan of loans) queued.push(await this.documents.queue(trx, ctx, 'SANCTION_LETTER', loan.id));
+      return { ...after, sanctioned_total: total.toFixed(2), loans: loans.map(({ id: lid, loan_no, status, application_member_id, sanctioned_amount }) => ({ id: lid, loan_no, status, application_member_id, sanctioned_amount })), documents: queued };
+    });
+    this.documents.renderQueued(result.documents.filter((d) => d.status === 'queued').map((d) => d.id!));
+    return result;
+  }
+
+  async reject(ctx: RequestContext, id: string, b: z.infer<typeof rejectRequest>) {
+    if (!b.reason.trim()) throw new AppError(422, 'reason_required', { errors: [{ field: 'reason', message: 'Give the reason for rejecting' }] });
+    if (AADHAAR_RE.test(b.reason)) throw new AppError(422, 'full_aadhaar_refused');
+    return this.db.transaction().execute(async (trx) => {
+      const a = await this.locked(trx, id);
+      if (a.version !== b.version) throw conflict('version_conflict');
+      if (a.status !== 'under_review') throw new AppError(409, 'invalid_transition', { detail: `A ${a.status.replace(/_/g, ' ')} application cannot be rejected; start the review first` });
+      const now = new Date();
+      await trx.updateTable('application_members').set({ member_status: 'rejected' }).where('application_id', '=', id).where('member_status', '!=', 'removed').execute();
+      const approval = await trx.selectFrom('approvals').select('id').where('application_id', '=', id).executeTakeFirst();
+      const decision = { decision: 'rejected', decided_by: ctx.principal!.userId, decided_at: now, remarks: b.reason };
+      if (approval) await trx.updateTable('approvals').set(decision).where('id', '=', approval.id).execute();
+      else await trx.insertInto('approvals').values({ application_id: id, assigned_to: ctx.principal!.userId, ...decision }).execute();
+      const after = await trx.updateTable('loan_applications').set({ status: 'rejected', decided_at: now, version: a.version + 1, updated_at: now }).where('id', '=', id).returning(['id', 'status', 'version']).executeTakeFirstOrThrow();
+      await trx.insertInto('approval_history').values({ application_id: id, action: 'rejected', from_status: a.status, to_status: 'rejected', reason: b.reason, actor_id: ctx.principal!.userId }).execute();
+      await this.audit.write(ctx, { action: 'application.reject', entityType: 'application', entityId: id, before: { status: a.status }, after: { status: 'rejected' }, reason: b.reason }, trx);
+      return after;
+    });
+  }
+
+  /** §27.18 "changes no status". Allowed once the application has left the draft stage. */
+  async remark(ctx: RequestContext, id: string, text: string) {
+    if (AADHAAR_RE.test(text)) throw new AppError(422, 'full_aadhaar_refused');
+    return this.db.transaction().execute(async (trx) => {
+      const a = await this.locked(trx, id);
+      if (a.status === 'draft') throw new AppError(409, 'invalid_transition', { detail: 'A draft has no review yet' });
+      await trx.insertInto('approval_history').values({ application_id: id, action: 'remark_added', from_status: a.status, to_status: a.status, reason: text, actor_id: ctx.principal!.userId }).execute();
+      await this.audit.write(ctx, { action: 'application.remark', entityType: 'application', entityId: id, after: { remark: text } }, trx);
+      return { saved: true };
+    });
+  }
+}
+
+function addDays(iso: string, days: number): string {
+  const d = new Date(`${iso}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}

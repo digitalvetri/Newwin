@@ -106,12 +106,17 @@ const insertPayment = (no: string, clientUuid: string, status = 'posted') =>
 const insertDisbursement = (no: string, status: string) =>
   c.query(`INSERT INTO disbursements (disbursement_no, loan_id, approved_amount, net_amount, payment_method, beneficiary_name, status, prepared_by, authorised_by, disbursed_on) VALUES ($1,$2,10000.00,10000.00,'cash','DUMMY',$3,$4,$5,'2027-01-01') RETURNING id`, [no, ids.loan, status, ids.admin, ids.admin2]);
 
+/** Slice 6 (0005): a successful disbursement must also show its principal in the ledger. */
+const postPrincipal = (disbursementId: string) =>
+  c.query(`INSERT INTO loan_ledger (loan_id, posting_id, entry_type, component, debit, value_date, disbursement_id, narration, posted_by) VALUES ($1,gen_random_uuid(),'disbursement','principal',10000.00,'2027-01-01',$2,'DUMMY disbursement',$3) RETURNING id`, [ids.loan, disbursementId, ids.admin]);
+
 describe('§24.6 rule tests: the database refuses each attempt', () => {
   it('1. mark disbursement successful with no transaction evidence', async () => {
     await blocked(() => insertDisbursement('D-1', 'successful'), /no matching successful transaction/);
     await allowed(async () => {
       const d = (await insertDisbursement('D-1', 'processing')).rows[0].id;
       await c.query(`INSERT INTO disbursement_transactions (disbursement_id, attempt_no, amount, result, transaction_reference, evidence_file_id, occurred_at, recorded_by) VALUES ($1,1,10000.00,'successful','UTR-DUMMY-1',$2,now(),$3)`, [d, ids.evidenceFile, ids.admin]);
+      await postPrincipal(d);
       await c.query(`UPDATE disbursements SET status = 'successful' WHERE id = $1`, [d]);
     });
   });
@@ -264,10 +269,10 @@ describe('limited application user (migration 0002, §34.3)', () => {
 });
 
 describe('schema shape', () => {
-  it('has the 71 tables of §24.3, plus application_correction_items (0004), and the two views', async () => {
+  it('has the 71 tables of §24.3, plus application_correction_items (0004) and the two reconciliation tables (0005), and the two views', async () => {
     const t = await c.query(`SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'`);
     const v = await c.query(`SELECT count(*)::int AS n FROM information_schema.views WHERE table_schema='public'`);
-    expect(t.rows[0].n).toBe(72);
+    expect(t.rows[0].n).toBe(74);
     expect(v.rows[0].n).toBe(2);
     const added = await c.query(`SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='application_correction_items'`);
     expect(added.rowCount).toBe(1);
@@ -321,5 +326,64 @@ describe('Slice 5 rules (migration 0004): the database refuses each attempt', ()
     const otherApp = () => one(`INSERT INTO loan_applications (application_no, product_id, loan_type, branch_id, agent_id, requested_total, tenure_weeks, purpose) VALUES ('A-T2',$1,'individual',$2,$3,10000.00,10,'DUMMY') RETURNING id`, [ids.product, ids.branch, ids.agent]);
     await blocked(async () => c.query(`INSERT INTO application_correction_items (application_id, application_member_id, field, requested_by) VALUES ($1,$2,'address',$3)`, [await otherApp(), ids.appMember, ids.admin]), /violates foreign key constraint "application_correction_items_application_member_id/);
     await allowed(() => c.query(`INSERT INTO application_correction_items (application_id, application_member_id, field, requested_by) VALUES ($1,$2,'address',$3)`, [ids.app, ids.appMember, ids.admin]));
+  });
+});
+
+describe('Slice 6 rules (migration 0005): the database refuses each attempt', () => {
+  const policy = (code: string, status: string) =>
+    one(`INSERT INTO interest_policies (code, version, method, annual_rate_pct, periods_per_year, processing_fee_type, allocation_order, rounding_unit, rounding_mode, holiday_rule, status, approved_by, effective_from, approval_document_file_id, created_by) VALUES ($1,1,'flat',12,52,'none','{interest,principal}',1.00,'half_up','no_shift',$2,$3,'2027-01-01',$4,$3) RETURNING id`, [code, status, ids.admin, ids.evidenceFile]);
+
+  it('S6-1. edit the rate of an approved interest policy', async () => {
+    await blocked(async () => c.query(`UPDATE interest_policies SET annual_rate_pct = 24 WHERE id = $1`, [await policy('S6-A', 'approved')]), /is approved; draft a new version instead/);
+    await blocked(async () => c.query(`DELETE FROM interest_policies WHERE id = $1`, [await policy('S6-B', 'approved')]), /never deleted/);
+    // Retiring an approved version, unchanged otherwise, is allowed; a draft can still be edited.
+    await allowed(async () => c.query(`UPDATE interest_policies SET status = 'retired' WHERE id = $1`, [await policy('S6-C', 'approved')]));
+    await allowed(async () => {
+      const d = await one(`INSERT INTO interest_policies (code, version, method, annual_rate_pct, periods_per_year, processing_fee_type, allocation_order, rounding_unit, rounding_mode, holiday_rule, created_by) VALUES ('S6-D',1,'flat',12,52,'none','{interest,principal}',1.00,'half_up','no_shift',$1) RETURNING id`, [ids.admin]);
+      await c.query(`UPDATE interest_policies SET annual_rate_pct = 10 WHERE id = $1`, [d]);
+    });
+  });
+
+  it('S6-2. mark a disbursement successful with evidence but no principal in the ledger', async () => {
+    const withEvidence = async () => {
+      const d = (await insertDisbursement('D-S6', 'processing')).rows[0].id as string;
+      await c.query(`INSERT INTO disbursement_transactions (disbursement_id, attempt_no, amount, result, transaction_reference, evidence_file_id, occurred_at, recorded_by) VALUES ($1,1,10000.00,'successful','UTR-DUMMY-S6',$2,now(),$3)`, [d, ids.evidenceFile, ids.admin]);
+      return d;
+    };
+    await blocked(async () => c.query(`UPDATE disbursements SET status = 'successful' WHERE id = $1`, [await withEvidence()]), /the ledger shows principal 0/);
+    await allowed(async () => {
+      const d = await withEvidence();
+      await postPrincipal(d);
+      await c.query(`UPDATE disbursements SET status = 'successful' WHERE id = $1`, [d]);
+    });
+  });
+
+  it('S6-3. mark a disbursement reversed without reversing its principal', async () => {
+    const successful = async () => {
+      const d = (await insertDisbursement('D-S6R', 'processing')).rows[0].id as string;
+      await c.query(`INSERT INTO disbursement_transactions (disbursement_id, attempt_no, amount, result, transaction_reference, evidence_file_id, occurred_at, recorded_by) VALUES ($1,1,10000.00,'successful','UTR-DUMMY-S6R',$2,now(),$3)`, [d, ids.evidenceFile, ids.admin]);
+      const row = (await postPrincipal(d)).rows[0].id as string;
+      await c.query(`UPDATE disbursements SET status = 'successful' WHERE id = $1`, [d]);
+      return { d, row };
+    };
+    await blocked(async () => {
+      const { d } = await successful();
+      await c.query(`UPDATE disbursements SET status = 'reversed' WHERE id = $1`, [d]);
+    }, /is reversed but its principal is not reversed/);
+    await allowed(async () => {
+      const { d, row } = await successful();
+      await c.query(`INSERT INTO loan_ledger (loan_id, posting_id, entry_type, component, credit, value_date, disbursement_id, reverses_entry_id, narration, posted_by) VALUES ($1,gen_random_uuid(),'disbursement_reversal','principal',10000.00,'2027-01-02',$2,$3,'DUMMY reversal',$4)`, [ids.loan, d, row, ids.admin]);
+      await c.query(`UPDATE disbursements SET status = 'reversed' WHERE id = $1`, [d]);
+    });
+  });
+
+  it('S6-4. change or delete a reconciliation result', async () => {
+    const run = () => one(`INSERT INTO reconciliation_runs (run_date, checks, loans_checked, finding_count, started_at, finished_at, triggered_by) VALUES ('2027-01-05','{1}',1,1,now(),now(),'manual') RETURNING id`);
+    await blocked(async () => c.query(`UPDATE reconciliation_runs SET finding_count = 0 WHERE id = $1`, [await run()]), /reconciliation_runs is append-only/);
+    await blocked(async () => {
+      const r = await run();
+      await c.query(`INSERT INTO reconciliation_findings (run_id, check_code, loan_id, detail) VALUES ($1,'ledger_principal',$2,'DUMMY')`, [r, ids.loan]);
+      await c.query(`DELETE FROM reconciliation_findings WHERE run_id = $1`, [r]);
+    }, /reconciliation_findings is append-only/);
   });
 });

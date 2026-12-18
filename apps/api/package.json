@@ -2,7 +2,7 @@
   "name": "@newwin/api",
   "version": "0.1.0",
   "private": true,
-  "description": "Backend API: NestJS modular monolith (§26).",
+  "description": "Backend API: NestJS modular monolith (\u00a726).",
   "main": "dist/main.js",
   "scripts": {
     "build": "tsc -p tsconfig.build.json && node scripts/copy-assets.mjs",
@@ -19,6 +19,7 @@
     "@nestjs/platform-express": "^11.1.0",
     "@newwin/contracts": "workspace:*",
     "@newwin/documents": "workspace:*",
+    "@newwin/finance-engine": "workspace:*",
     "@newwin/integrations": "workspace:*",
     "argon2": "^0.44.0",
     "cookie-parser": "^1.4.7",

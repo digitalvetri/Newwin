@@ -69,6 +69,27 @@ export const ERROR_TITLES = {
   not_retryable: 'Only a failed or expired check can be tried again',
   not_in_review: 'This check is not waiting for a decision',
   reason_required: 'Give a reason and at least one item to fix',
+  // Slice 6: policies, approval, loans and disbursement (§27.15, §27.18 to §27.21)
+  reauth_required: 'Confirm your password or authenticator code first',
+  not_draft: 'Only a draft can be changed or approved',
+  document_required: 'Attach the signed company document first',
+  dummy_policy: 'A DUMMY policy cannot be approved in production',
+  policy_not_approved: 'Choose an approved interest policy',
+  approval_limit: 'This amount is above your approval limit',
+  amount_too_high: 'The sanctioned amount cannot be above the amount requested',
+  members_undecided: 'Decide every borrower on the application',
+  live_disbursement_exists: 'This loan already has a disbursement in progress or done',
+  documents_unsigned: 'Upload the signed copies first',
+  deductions_mismatch: 'Net amount plus deductions must equal the sanctioned amount',
+  same_person: 'Another admin must do this step',
+  evidence_required: 'A successful transfer needs its reference and evidence',
+  reference_in_use: 'This transaction reference is already recorded',
+  repayments_exist: 'Repayments are already posted on this loan',
+  policy_tbd: 'The company has not set this policy yet',
+  idempotency_key_required: 'Send an Idempotency-Key header with this request',
+  template_not_active: 'This document template is not active yet',
+  not_signable: 'This document is not ready to be signed',
+  calendar_unconfirmed: 'The working-day calendar is not confirmed yet',
 } as const;
 
 export type ErrorCode = keyof typeof ERROR_TITLES;
