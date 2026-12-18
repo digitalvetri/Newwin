@@ -33,9 +33,10 @@ export AGE_PUBLIC_KEYS HEARTBEAT_URL=file:///drive-standin/HEARTBEAT-STAND-IN.lo
 echo "public keys: $AGE_PUBLIC_KEYS"
 
 h "R0 backup service on the running stack (second-disk marker written for the stand-in disk)"
-# A clean stand-in: copies from an earlier run were encrypted to other DUMMY keys.
+# A clean stand-in: copies from an earlier run were encrypted to other DUMMY keys, and change-log
+# files of an earlier database (dev-up after down -v) would share names with this one's.
 $DCB stop backup >/dev/null 2>&1 || true
-docker run --rm -v "$D/.dev:/d" alpine sh -c 'rm -rf /d/drive-standin/* /d/second-disk/enc /d/second-disk/state /d/second-disk/tmp'
+docker run --rm -v "$D/.dev:/d" alpine sh -c 'rm -rf /d/drive-standin/* /d/second-disk/enc /d/second-disk/state /d/second-disk/tmp /d/second-disk/wal/*'
 echo "DUMMY marker: development stand-in for the second disk" >.dev/second-disk/.newwin-second-disk
 $DCB up -d --no-build --wait backup
 for _ in $(seq 60); do [[ -n $(ls .dev/drive-standin/DRIVE-STAND-IN/base 2>/dev/null) ]] && break; sleep 2; done

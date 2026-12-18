@@ -216,7 +216,7 @@ try {
   await shot(page, 'admin-dashboard');
   const card = async (label) => {
     const link = page.locator('main a[title]').filter({ hasText: new RegExp(`^${label}`) }).first();
-    return { shown: money(await link.locator('span').nth(1).innerText()), title: await link.getAttribute('title') };
+    return { shown: money(await link.locator('[data-value]').innerText()), title: await link.getAttribute('title') };
   };
   const k = {
     collection_target_today: await card('Due today'),

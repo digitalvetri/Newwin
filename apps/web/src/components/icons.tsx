@@ -16,6 +16,9 @@ const P: Record<string, string> = {
   more: 'M5 12h.01M12 12h.01M19 12h.01',
   menu: 'M4 6h16M4 12h16M4 18h16',
   close: 'M6 6l12 12M18 6L6 18',
+  search: 'M11 18a7 7 0 100-14 7 7 0 000 14M21 21l-4.3-4.3',
+  arrow: 'M7 17L17 7M8 7h9v9',
+  check: 'M5 12l4 4L19 6',
 };
 
 export function Icon({ name, className = 'size-5' }: { name: string; className?: string }) {

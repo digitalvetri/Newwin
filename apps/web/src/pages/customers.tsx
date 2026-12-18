@@ -46,8 +46,12 @@ const toApiError = (e: unknown) => (e instanceof ApiError ? e : new ApiError({ c
 
 export function CustomersPage() {
   const { can, session } = useSession();
-  const [q, setQ] = useState('');
-  const [search, setSearch] = useState('');
+  // ?q= comes from the header search box; the form below keeps it in the address.
+  const [params, setParams] = useSearchParams();
+  const search = params.get('q') ?? '';
+  const [q, setQ] = useState(search);
+  useEffect(() => setQ(search), [search]);
+  const setSearch = (v: string) => setParams(v ? { q: v } : {});
   const list = useLoad(() => api<List<CustomerRow>>('GET', `/customers?limit=50${search ? `&q=${encodeURIComponent(search)}` : ''}`), [search]);
   const isAgent = session?.base_role === 'FIELD_AGENT';
   return (
@@ -218,7 +222,7 @@ function BasicsStep({ onCreated }: { onCreated: (id: string) => void }) {
   return (
     <form onSubmit={submit} noValidate className="grid gap-4 md:grid-cols-2">
       {possible ? (
-        <div role="alertdialog" aria-label="Possible duplicate" className="rounded-[8px] border border-warning/40 bg-warning/5 p-3 text-sm md:col-span-2">
+        <div role="alertdialog" aria-label="Possible duplicate" className="rounded-card border border-warning/40 bg-warning/5 p-3 text-sm md:col-span-2">
           <p className="font-medium">A customer with these details may already exist. Request a review.</p>
           <p className="mt-1 text-muted">An admin will check both records before any application is submitted.</p>
           <div className="mt-3 flex flex-col gap-2 md:flex-row">
@@ -310,14 +314,14 @@ function ConsentStep({ p, onSaved }: { p: Profile; onSaved: () => Promise<void> 
   return (
     <form onSubmit={submit} noValidate>
       <FormError error={s.error} />
-      <div className="my-3 rounded-[8px] border-2 border-dashed border-warning bg-warning/5 p-4 text-sm" lang={language}>
+      <div className="my-3 rounded-card border-2 border-dashed border-warning bg-warning/5 p-4 text-sm" lang={language}>
         <p className="font-semibold text-warning">DUMMY NOTICE – NOT LEGAL TEXT</p>
         <p className="mt-1">The approved consent notice in Tamil and English is not confirmed yet (Q-53). Read the printed notice to the customer. Version: <span className="font-mono">{notices.data?.loan_processing}</span></p>
       </div>
       <fieldset className="space-y-2">
         <legend className="mb-1 text-sm font-medium">Purposes the customer agrees to</legend>
         {PURPOSES.map((x) => (
-          <label key={x.key} className="flex min-h-11 items-center gap-3 rounded-[8px] border border-line px-3">
+          <label key={x.key} className="flex min-h-11 items-center gap-3 rounded-card border border-line px-3">
             <input type="checkbox" className="size-5" checked={chosen.has(x.key)} disabled={x.required || active.has(x.key)} onChange={(e) => { const n = new Set(chosen); if (e.target.checked) n.add(x.key); else n.delete(x.key); setChosen(n); }} />
             <span className="text-sm">{x.label}{x.required ? ' (required)' : ''}{active.has(x.key) ? ' · recorded' : ''}</span>
           </label>
@@ -473,7 +477,7 @@ function HouseholdStep({ p, onSaved }: { p: Profile; onSaved: () => Promise<void
       <p className="text-xs text-muted">Not counting the customer. Family size {size}, earning {earning} (customer counted as earning).</p>
       <div className="mt-2 space-y-3">
         {family.map((m, i) => (
-          <div key={i} className="grid grid-cols-2 gap-2 rounded-[8px] border border-line p-3 md:grid-cols-5">
+          <div key={i} className="grid grid-cols-2 gap-2 rounded-card border border-line p-3 md:grid-cols-5">
             <Input aria-label={`Member ${i + 1} name`} placeholder="Name" className="col-span-2" value={m.full_name} onChange={(e) => setFamily(family.map((x, j) => (j === i ? { ...x, full_name: e.target.value } : x)))} />
             <Input aria-label={`Member ${i + 1} relationship`} placeholder="Relationship" value={m.relationship} onChange={(e) => setFamily(family.map((x, j) => (j === i ? { ...x, relationship: e.target.value } : x)))} />
             <Input aria-label={`Member ${i + 1} age`} placeholder="Age" inputMode="numeric" value={m.age} onChange={(e) => setFamily(family.map((x, j) => (j === i ? { ...x, age: e.target.value.replace(/\D/g, '') } : x)))} />
@@ -485,14 +489,14 @@ function HouseholdStep({ p, onSaved }: { p: Profile; onSaved: () => Promise<void
       <h2 className="mt-4 text-base font-semibold">Housing</h2>
       <div className="mt-2 grid gap-2 md:grid-cols-2">
         {HOUSING.map(([k, label]) => (
-          <label key={k} className="flex min-h-11 items-center gap-3 rounded-[8px] border border-line px-3 text-sm"><input type="checkbox" className="size-5" checked={housing[k]} onChange={(e) => setHousing({ ...housing, [k]: e.target.checked })} />{label}</label>
+          <label key={k} className="flex min-h-11 items-center gap-3 rounded-card border border-line px-3 text-sm"><input type="checkbox" className="size-5" checked={housing[k]} onChange={(e) => setHousing({ ...housing, [k]: e.target.checked })} />{label}</label>
         ))}
         <Field label="Toilet at home"><Select value={toilet} onChange={(e) => setToilet(e.target.value)}><option value="">Not asked</option><option value="true">Yes</option><option value="false">No</option></Select></Field>
       </div>
       <h2 className="mt-4 text-base font-semibold">Assets</h2>
       <div className="mt-2 grid grid-cols-2 gap-2 md:grid-cols-4">
         {ASSETS.map((a) => (
-          <label key={a} className="flex min-h-11 items-center gap-2 rounded-[8px] border border-line px-3 text-sm capitalize"><input type="checkbox" className="size-5" checked={assets.has(a)} onChange={(e) => { const n = new Set(assets); if (e.target.checked) n.add(a); else n.delete(a); setAssets(n); }} />{a.replace(/_/g, ' ')}</label>
+          <label key={a} className="flex min-h-11 items-center gap-2 rounded-card border border-line px-3 text-sm capitalize"><input type="checkbox" className="size-5" checked={assets.has(a)} onChange={(e) => { const n = new Set(assets); if (e.target.checked) n.add(a); else n.delete(a); setAssets(n); }} />{a.replace(/_/g, ' ')}</label>
         ))}
       </div>
       <h2 className="mt-4 text-base font-semibold">Income</h2>
@@ -501,7 +505,7 @@ function HouseholdStep({ p, onSaved }: { p: Profile; onSaved: () => Promise<void
         <Field label="Customer's monthly income (₹)" required error={s.fe.customer_monthly_income} hint="For example 9000.00"><Input inputMode="decimal" value={inc.customer_monthly_income} onChange={(e) => setInc({ ...inc, customer_monthly_income: e.target.value })} /></Field>
         <Field label="Household annual income (₹)" required error={s.fe.household_annual_income} hint="For example 180000.00"><Input inputMode="decimal" value={inc.household_annual_income} onChange={(e) => setInc({ ...inc, household_annual_income: e.target.value })} /></Field>
         <Field label="Other income sources"><Input value={inc.other_income_sources} onChange={(e) => setInc({ ...inc, other_income_sources: e.target.value })} /></Field>
-        <label className="flex min-h-11 items-center gap-3 rounded-[8px] border border-line px-3 text-sm md:col-span-2"><input type="checkbox" className="size-5" checked={inc.no_existing_loans} onChange={(e) => setInc({ ...inc, no_existing_loans: e.target.checked })} />No existing loans (choose this only if the customer says so)</label>
+        <label className="flex min-h-11 items-center gap-3 rounded-card border border-line px-3 text-sm md:col-span-2"><input type="checkbox" className="size-5" checked={inc.no_existing_loans} onChange={(e) => setInc({ ...inc, no_existing_loans: e.target.checked })} />No existing loans (choose this only if the customer says so)</label>
       </div>
       {!inc.no_existing_loans && <p className="mt-2 text-sm text-warning">Listing existing loans arrives with the application screens; until then record them in the profile after saving.</p>}
       <StepButtons busy={s.busy} />
@@ -567,7 +571,7 @@ export function CustomerProfilePage() {
       </PageHeader>
       <div role="tablist" className="mb-4 flex gap-1 overflow-x-auto">
         {TABS.map((t) => (
-          <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={cx('min-h-11 shrink-0 rounded-[8px] px-3 text-sm', tab === t ? 'bg-primary-soft font-medium text-primary' : 'text-muted')}>{t}</button>
+          <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={cx('min-h-11 shrink-0 rounded-card px-3 text-sm', tab === t ? 'bg-primary-soft font-medium text-primary' : 'text-muted')}>{t}</button>
         ))}
       </div>
       <Card>
@@ -638,7 +642,7 @@ function DocumentsTab({ p }: { p: Profile }) {
       />
       {shown && (
         <div className="mt-4">
-          <img src={shown.url} alt={shown.label.replace(/_/g, ' ')} className="max-h-[70vh] rounded-[8px] border border-line" />
+          <img src={shown.url} alt={shown.label.replace(/_/g, ' ')} className="max-h-[70vh] rounded-card border border-line" />
           <Button className="mt-2" onClick={() => setShown(null)}>Close</Button>
         </div>
       )}

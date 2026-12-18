@@ -62,7 +62,7 @@ export function OverduePage() {
         <>
           <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-5">
             {summary.data!.data.map((b) => (
-              <button key={b.band} onClick={() => set('band', band === b.band ? '' : b.band)} aria-pressed={band === b.band} className={`rounded-[8px] border p-3 text-left ${band === b.band ? 'border-primary bg-primary/10' : 'border-line bg-surface'}`}>
+              <button key={b.band} onClick={() => set('band', band === b.band ? '' : b.band)} aria-pressed={band === b.band} className={`rounded-card border p-3 text-left ${band === b.band ? 'border-primary bg-primary/10' : 'border-line bg-surface'}`}>
                 <span className="block text-xs text-muted">{b.band} days</span>
                 <span className="block text-lg font-semibold tabular">{b.loans}</span>
                 <span className="block text-sm tabular">{rupees(b.amount)}</span>
@@ -214,7 +214,7 @@ export function FollowupPage() {
           ) : (
             <ol className="space-y-2 text-sm">
               {hist.data!.data.map((x) => (
-                <li key={x.id} className="rounded-[8px] border border-line p-2">
+                <li key={x.id} className="rounded-card border border-line p-2">
                   <p className="font-medium">{label(OUTCOMES, x.outcome)} · {label(CHANNELS, x.channel)}</p>
                   <p className="text-muted">{fmtDateTime(x.contacted_at)} by {x.recorded_by}</p>
                   {x.promised_date && <p>Promised {x.promised_amount ? rupees(x.promised_amount) : ''} by {x.promised_date}</p>}

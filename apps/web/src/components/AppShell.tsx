@@ -1,5 +1,5 @@
 import { AGENT_BOTTOM_BAR, NAVIGATION, type NavItem } from '@newwin/contracts';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router';
 import { useSession } from '../session';
 import { Icon } from './icons';
@@ -21,45 +21,95 @@ export function DummyDataBanner() {
   );
 }
 
+/** MENU holds the daily work; GENERAL the people, settings and profile pages. */
+const GENERAL = new Set(['agents', 'settings', 'profile']);
+
 function SideNav({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: () => void }) {
   const { session, can } = useSession();
   const items = useNav();
   const isAgent = session?.base_role === 'FIELD_AGENT';
+  const groups = [
+    { title: 'Menu', items: items.filter((n) => !GENERAL.has(n.key)) },
+    { title: 'General', items: items.filter((n) => GENERAL.has(n.key)) },
+  ].filter((g) => g.items.length > 0);
   return (
-    <nav aria-label="Main" className="flex flex-col gap-0.5 p-2">
-      {items.map((n) => {
-        const label = isAgent && n.agentLabel ? n.agentLabel : n.label;
-        const children = n.children?.filter((c) => c.anyOf.length === 0 || can(...c.anyOf)) ?? [];
-        return (
-          <div key={n.key}>
-            <NavLink
-              to={n.path}
-              end={n.path === '/'}
-              onClick={onNavigate}
-              title={collapsed ? label : undefined}
-              className={({ isActive }) =>
-                cx('flex min-h-11 items-center gap-3 rounded-[8px] px-3 text-sm', isActive ? 'bg-primary-soft font-semibold text-primary' : 'text-ink hover:bg-bg', collapsed && 'justify-center px-0')
-              }
-            >
-              <Icon name={n.key} />
-              {!collapsed && <span className="flex-1">{label}</span>}
-              {!collapsed && n.slice > 1 && <span className="text-[11px] text-muted">S{n.slice}</span>}
-            </NavLink>
-            {!collapsed && children.length > 1 && (
-              <div className="ml-8 flex flex-col">
-                {children.map((c) => (
-                  <NavLink key={c.path} to={c.path} end onClick={onNavigate} className={({ isActive }) => cx('flex min-h-9 items-center rounded-[8px] px-3 text-sm', isActive ? 'font-semibold text-primary' : 'text-muted hover:text-ink')}>
-                    {c.label}
-                  </NavLink>
-                ))}
+    <nav aria-label="Main" className="flex flex-col gap-4 p-3">
+      {groups.map((g) => (
+        <div key={g.title} className="flex flex-col gap-1">
+          {!collapsed && <p className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">{g.title}</p>}
+          {g.items.map((n) => {
+            const label = isAgent && n.agentLabel ? n.agentLabel : n.label;
+            const children = n.children?.filter((c) => c.anyOf.length === 0 || can(...c.anyOf)) ?? [];
+            return (
+              <div key={n.key}>
+                <NavLink
+                  to={n.path}
+                  end={n.path === '/'}
+                  onClick={onNavigate}
+                  title={collapsed ? label : undefined}
+                  className={({ isActive }) =>
+                    cx(
+                      'relative flex min-h-11 items-center gap-3 rounded-[var(--radius-control)] px-3 text-sm transition-colors',
+                      isActive ? 'bg-primary-soft font-semibold text-primary before:absolute before:-left-3 before:top-2 before:bottom-2 before:w-1 before:rounded-r-full before:bg-primary' : 'text-ink hover:bg-bg',
+                      collapsed && 'justify-center px-0',
+                    )
+                  }
+                >
+                  <Icon name={n.key} />
+                  {!collapsed && <span className="flex-1">{label}</span>}
+                </NavLink>
+                {!collapsed && children.length > 1 && (
+                  <div className="ml-9 mt-1 flex flex-col border-l border-line pl-2">
+                    {children.map((c) => (
+                      <NavLink key={c.path} to={c.path} end onClick={onNavigate} className={({ isActive }) => cx('flex min-h-9 items-center rounded-[var(--radius-control)] px-3 text-sm', isActive ? 'font-semibold text-primary' : 'text-muted hover:text-ink')}>
+                        {c.label}
+                      </NavLink>
+                    ))}
+                  </div>
+                )}
               </div>
-            )}
-          </div>
-        );
-      })}
+            );
+          })}
+        </div>
+      ))}
     </nav>
   );
 }
+
+/** Header search: opens the customer list filtered by name, customer ID or mobile. */
+function HeaderSearch() {
+  const { can } = useSession();
+  const navigate = useNavigate();
+  const [q, setQ] = useState('');
+  if (!can('customer.read')) return <span />;
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    const v = q.trim();
+    navigate(v ? `/customers?q=${encodeURIComponent(v)}` : '/customers');
+  };
+  return (
+    <form role="search" onSubmit={submit} className="hidden w-full max-w-md md:block">
+      <label className="flex min-h-11 items-center gap-2 rounded-full border border-line bg-bg px-4 text-muted focus-within:border-primary focus-within:bg-surface">
+        <Icon name="search" className="size-4 shrink-0" />
+        <input
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          aria-label="Search customers by name, customer ID or mobile"
+          placeholder="Search customers: name, ID or mobile"
+          className="w-full bg-transparent text-sm text-ink outline-none placeholder:text-muted"
+        />
+      </label>
+    </form>
+  );
+}
+
+const initials = (name: string) =>
+  name
+    .split(/\s+/)
+    .filter((w) => /^[A-Za-z]/.test(w) && w !== 'DUMMY')
+    .slice(0, 2)
+    .map((w) => w[0]!.toUpperCase())
+    .join('') || '?';
 
 function UserMenu() {
   const { session, signOut } = useSession();
@@ -68,9 +118,14 @@ function UserMenu() {
   if (!session) return null;
   return (
     <div className="flex items-center gap-3">
-      <div className="hidden text-right sm:block">
-        <p className="text-sm font-medium leading-tight">{session.full_name}</p>
-        <p className="text-xs text-muted">{session.base_role === 'ADMIN' ? 'Admin' : 'Field agent'}</p>
+      <div className="flex items-center gap-2.5">
+        <span className="grid size-10 place-items-center rounded-full bg-primary-soft text-sm font-semibold text-primary" aria-hidden>
+          {initials(session.full_name)}
+        </span>
+        <div className="hidden sm:block">
+          <p className="text-sm font-semibold leading-tight">{session.full_name}</p>
+          <p className="text-xs text-muted">{session.base_role === 'ADMIN' ? 'Admin' : 'Field agent'}</p>
+        </div>
       </div>
       <button
         type="button"
@@ -83,7 +138,7 @@ function UserMenu() {
             navigate('/login');
           }
         }}
-        className="min-h-11 rounded-[8px] border border-line px-3 text-sm hover:bg-bg"
+        className="min-h-11 rounded-full border border-line px-4 text-sm hover:bg-bg"
       >
         Sign out
       </button>
@@ -103,10 +158,10 @@ export function AppShell({ children }: { children: ReactNode }) {
       <DummyDataBanner />
       <div className="flex">
         {/* 240 px at 1200 and up; icons only from 768 to 1199; drawer below 768 (§28.3). */}
-        <aside className="sticky top-0 hidden h-dvh w-16 shrink-0 overflow-y-auto border-r border-line bg-surface md:block xl:w-60">
-          <div className="flex h-14 items-center justify-center border-b border-line px-4 xl:justify-start">
-            <span className="text-base font-bold text-primary xl:hidden">NW</span>
-            <span className="hidden text-base font-bold text-primary xl:inline">New Win CRM</span>
+        <aside className="sticky top-0 hidden h-dvh w-[72px] shrink-0 overflow-y-auto border-r border-line bg-surface md:block xl:w-60">
+          <div className="flex h-16 items-center justify-center gap-2.5 px-4 xl:justify-start xl:px-5">
+            <span className="grid size-9 place-items-center rounded-[var(--radius-control)] bg-primary text-sm font-bold text-white" aria-hidden>NW</span>
+            <span className="hidden text-lg font-bold tracking-tight text-ink xl:inline">New Win CRM</span>
           </div>
           <div className="xl:hidden">
             <SideNav collapsed />
@@ -120,8 +175,11 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div className="fixed inset-0 z-40 md:hidden" role="dialog" aria-modal="true" aria-label="Menu">
             <button type="button" className="absolute inset-0 bg-ink/40" aria-label="Close menu" onClick={() => setDrawer(false)} />
             <div className="absolute inset-y-0 left-0 w-72 max-w-[85%] overflow-y-auto bg-surface shadow-xl">
-              <div className="flex h-14 items-center justify-between border-b border-line px-4">
-                <span className="font-bold text-primary">New Win CRM</span>
+              <div className="flex h-16 items-center justify-between px-4">
+                <span className="flex items-center gap-2.5 font-bold text-ink">
+                  <span className="grid size-9 place-items-center rounded-[var(--radius-control)] bg-primary text-sm text-white" aria-hidden>NW</span>
+                  New Win CRM
+                </span>
                 <button type="button" className="grid size-11 place-items-center" aria-label="Close menu" onClick={() => setDrawer(false)}>
                   <Icon name="close" />
                 </button>
@@ -132,16 +190,17 @@ export function AppShell({ children }: { children: ReactNode }) {
         )}
 
         <div className="flex min-w-0 flex-1 flex-col">
-          <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-line bg-surface px-4 md:px-6">
-            <div className="flex items-center gap-2">
-              <button type="button" className="grid size-11 place-items-center md:hidden" aria-label="Open menu" onClick={() => setDrawer(true)}>
+          <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-4 border-b border-line bg-surface/95 px-4 backdrop-blur md:px-8">
+            <div className="flex items-center gap-2 md:hidden">
+              <button type="button" className="grid size-11 place-items-center" aria-label="Open menu" onClick={() => setDrawer(true)}>
                 <Icon name="menu" />
               </button>
-              <span className="font-bold text-primary md:hidden">New Win</span>
+              <span className="font-bold text-primary">New Win</span>
             </div>
+            <HeaderSearch />
             <UserMenu />
           </header>
-          <main className={cx('flex-1 px-4 py-6 md:px-6', isAgent && 'pb-24 md:pb-6')}>{children}</main>
+          <main className={cx('mx-auto w-full max-w-[1440px] flex-1 px-4 py-6 md:px-8 md:py-8', isAgent && 'pb-24 md:pb-8')}>{children}</main>
         </div>
       </div>
 
@@ -152,7 +211,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               key={b.path}
               to={b.path}
               end={b.path === '/'}
-              className={({ isActive }) => cx('flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11px]', isActive ? 'font-semibold text-primary' : 'text-muted')}
+              className={({ isActive }) => cx('flex min-h-14 flex-col items-center justify-center gap-0.5 text-xs', isActive ? 'font-semibold text-primary' : 'text-muted')}
             >
               <Icon name={b.label === 'Home' ? 'home' : b.label === 'Collect' ? 'collection' : b.label.toLowerCase()} />
               {b.label}

@@ -97,7 +97,7 @@ export function VerificationDetailPage() {
         <Card>
           <h2 className="mb-2 font-semibold">Document</h2>
           {!v.document ? <p className="text-sm text-muted">This check uses no document.</p> : docError ? <ErrorState error={docError} /> : url ? (
-            <img src={url} alt={`${v.document.document_type.replace(/_/g, ' ')}, version ${v.document.version}`} className="w-full rounded-[8px] border border-line" />
+            <img src={url} alt={`${v.document.document_type.replace(/_/g, ' ')}, version ${v.document.version}`} className="w-full rounded-card border border-line" />
           ) : <Skeleton rows={3} />}
           {v.document && !v.document.is_current && <p className="mt-2 text-sm text-warning">A newer version of this document exists.</p>}
         </Card>
@@ -105,7 +105,7 @@ export function VerificationDetailPage() {
           <h2 className="mb-2 font-semibold">Attempts</h2>
           <ol className="mb-4 space-y-2 text-sm">
             {v.attempts.map((a) => (
-              <li key={a.id} className="rounded-[8px] border border-line p-2">
+              <li key={a.id} className="rounded-card border border-line p-2">
                 <p>#{a.attempt_no} · {a.provider} · <span className="capitalize">{a.outcome.replace('_', ' ')}</span> {a.is_mock && <MockLabel />}</p>
                 <p className="text-muted">{fmtDateTime(a.completed_at)} · {a.initiated_by}{a.name_match_score ? ` · name match ${a.name_match_score}%` : ''}{a.error_code ? ` · ${a.error_code}` : ''}</p>
               </li>

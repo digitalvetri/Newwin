@@ -136,7 +136,7 @@ function Preview({ t, rows, onChanged }: { t: TemplateRow; rows: TemplateRow[]; 
           <p className="text-xs text-muted">Loaded {fmtDateTime(t.created_at)}{t.approved_at ? ` · activated ${fmtDateTime(t.approved_at)}` : ''}</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          {pdfUrl ? <a className="inline-flex h-10 items-center rounded-[8px] border border-line px-3 text-sm font-medium" href={pdfUrl} download={`${t.code}-v${t.version}-DUMMY-preview.pdf`}>Save PDF preview</a> : <Button busy={pdfBusy} onClick={() => void makePdf()}>Make PDF preview</Button>}
+          {pdfUrl ? <a className="inline-flex h-10 items-center rounded-card border border-line px-3 text-sm font-medium" href={pdfUrl} download={`${t.code}-v${t.version}-DUMMY-preview.pdf`}>Save PDF preview</a> : <Button busy={pdfBusy} onClick={() => void makePdf()}>Make PDF preview</Button>}
         </div>
       </div>
       <FormError error={error} />
@@ -144,7 +144,7 @@ function Preview({ t, rows, onChanged }: { t: TemplateRow; rows: TemplateRow[]; 
         title={`DUMMY preview of ${t.code} version ${t.version}`}
         src={`/api/v1/templates/${t.id}/preview-frame`}
         sandbox=""
-        className="h-[70vh] w-full rounded-[8px] border border-line bg-white"
+        className="h-[70vh] w-full rounded-card border border-line bg-white"
       />
       <div className="mt-4 border-t border-line pt-4">
         {why ? (
