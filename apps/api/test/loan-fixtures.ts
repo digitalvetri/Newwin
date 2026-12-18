@@ -1,0 +1,128 @@
+/**
+ * Builds active DUMMY loans through the real API (Slices 5 and 6): five borrowers in Agent A's
+ * scope, a group with photo and leader, PAN checks, submitted application, DUMMY-FLAT approved
+ * with a re-check, every member sanctioned, each loan disbursed (prepared by Admin, authorised by
+ * Admin 2) with the first due date chosen by the test, so instalments can already be due.
+ * Signed documents before disbursement are switched off for the fixture only (setting
+ * disbursement_required_signed_documents = []); the Slice 6 tests cover that rule.
+ */
+import { randomUUID } from 'node:crypto';
+import { expect } from 'vitest';
+import { VerificationsService } from '../src/modules/verifications/verifications.service';
+import { DEMO_PASSWORD, ownerQuery, type Harness, type Session } from './harness';
+
+const csrf = (s: Session) => ({ 'X-CSRF-Token': s.csrf });
+let seq = 0;
+
+export async function cleanFile(h: Harness, uploader: string, classification: string, mime = 'image/png') {
+  const [f] = await ownerQuery(
+    h,
+    `INSERT INTO files (storage_key, original_name, mime_type, size_bytes, sha256, classification, scan_status, uploaded_by)
+     VALUES ($1, 'dummy', $2, 100, $3, $4, 'clean', $5) RETURNING id`,
+    [`dummy/${randomUUID()}`, mime, randomUUID().replace(/-/g, '').padEnd(64, '0'), classification, uploader],
+  );
+  return f.id as string;
+}
+
+export async function reauth(s: Session) {
+  const r = await s.agent.post('/api/v1/auth/reauth').set(csrf(s)).send({ password: DEMO_PASSWORD });
+  expect(r.status, JSON.stringify(r.body)).toBe(200);
+}
+
+async function consent(h: Harness, customerId: string, purpose: string) {
+  const [c] = await ownerQuery(h, `INSERT INTO consent_records (customer_id, purpose, notice_version, language, method, captured_by) VALUES ($1,$2,'DUMMY-1','en','in_app',$3) RETURNING id`, [customerId, purpose, h.ids.agentA]);
+  return c.id as string;
+}
+
+async function completeCustomer(h: Harness, name: string, prefix: string) {
+  seq += 1;
+  const photo = await cleanFile(h, h.ids.agentA, 'photo');
+  const [c] = await ownerQuery(
+    h,
+    `INSERT INTO customers (customer_code, organization_id, branch_id, center_id, full_name, date_of_birth, gender, marital_status, occupation, primary_mobile, photo_file_id, created_by)
+     VALUES ($1,$2,$3,$4,$5,'1990-01-01','female','married','DUMMY tailoring',$6,$7,$8) RETURNING id`,
+    [`NWC-${prefix}${String(seq).padStart(4, '0')}`, h.ids.organizationId, h.ids.branch1, h.ids.center1, name, `83${String(seq).padStart(8, '0')}`, photo, h.ids.agentA],
+  );
+  const id = c.id as string;
+  await ownerQuery(h, `INSERT INTO customer_addresses (customer_id, door_number, street, city, pin_code) VALUES ($1,$2,'DUMMY Street','DUMMY Town','600001')`, [id, String(seq)]);
+  for (const t of ['aadhaar_front', 'aadhaar_back', 'pan']) {
+    const f = await cleanFile(h, h.ids.agentA, 'identity');
+    await ownerQuery(h, `INSERT INTO customer_documents (customer_id, document_type, file_id, uploaded_by, is_masked) VALUES ($1,$2,$3,$4,$5)`, [id, t, f, h.ids.agentA, t !== 'pan']);
+  }
+  await ownerQuery(h, `INSERT INTO nominees (customer_id, full_name, relationship) VALUES ($1,'DUMMY Nominee','spouse')`, [id]);
+  await ownerQuery(h, `INSERT INTO income_assessments (customer_id, area_type, family_size, earning_members, dependent_members, household_annual_income, assessed_by) VALUES ($1,'rural',4,2,2,120000,$2)`, [id, h.ids.agentA]);
+  await consent(h, id, 'loan_processing');
+  return { id, panConsent: await consent(h, id, 'pan_verification') };
+}
+
+export interface ActiveLoan {
+  id: string;
+  loan_no: string;
+  name: string;
+}
+
+export async function activeGroupLoans(
+  h: Harness,
+  s: { admin: Session; admin2: Session; agentA: Session },
+  o: { names: string[]; amount: string; weeks: number; firstDueDate: string; disbursedAt: string; groupName: string; prefix: string },
+): Promise<{ groupId: string; loans: ActiveLoan[] }> {
+  const { admin, admin2, agentA } = s;
+  const today = new Date().toISOString().slice(0, 10);
+  const people = [];
+  for (const n of o.names) people.push(await completeCustomer(h, n, o.prefix));
+  const g = await agentA.agent.post('/api/v1/groups').set(csrf(agentA)).send({ name: o.groupName, branch_id: h.ids.branch1, center_id: h.ids.center1, main_location: 'DUMMY Street', formed_on: today });
+  expect(g.status, JSON.stringify(g.body)).toBe(201);
+  const groupId = g.body.data.id as string;
+  const memberIds: string[] = [];
+  for (const p of people) {
+    const r = await agentA.agent.post(`/api/v1/groups/${groupId}/members`).set(csrf(agentA)).send({ customer_id: p.id, joined_on: today });
+    expect(r.status, JSON.stringify(r.body)).toBe(201);
+    memberIds.push(r.body.data.id);
+  }
+  const gv = await agentA.agent.get(`/api/v1/groups/${groupId}`);
+  expect((await agentA.agent.patch(`/api/v1/groups/${groupId}`).set(csrf(agentA)).send({ version: gv.body.data.version, photo_file_id: await cleanFile(h, agentA.userId, 'photo') })).status).toBe(200);
+  expect((await agentA.agent.put(`/api/v1/groups/${groupId}/leader`).set(csrf(agentA)).send({ group_member_id: memberIds[0] })).status).toBe(200);
+  for (const p of people) expect((await agentA.agent.post('/api/v1/verifications').set(csrf(agentA)).send({ customer_id: p.id, verification_type: 'pan', consent_id: p.panConsent })).status).toBe(202);
+  await h.built.app.get(VerificationsService).drain();
+  const product = (await ownerQuery(h, "SELECT id FROM loan_products WHERE code = 'DUMMY-GROUP'"))[0].id;
+  const total = (Number(o.amount) * o.names.length).toFixed(2);
+  const created = await agentA.agent.post('/api/v1/applications').set(csrf(agentA)).send({ product_id: product, group_id: groupId, requested_total: total, tenure_weeks: o.weeks, purpose: 'DUMMY working capital' });
+  expect(created.status, JSON.stringify(created.body)).toBe(201);
+  const appId = created.body.data.id as string;
+  expect((await agentA.agent.put(`/api/v1/applications/${appId}/members`).set(csrf(agentA)).send({ members: people.map((p) => ({ customer_id: p.id, requested_amount: o.amount })) })).status).toBe(200);
+  let app = (await agentA.agent.get(`/api/v1/applications/${appId}`)).body.data;
+  expect((await agentA.agent.post(`/api/v1/applications/${appId}/submit`).set(csrf(agentA)).send({ version: app.version })).body.data?.status).toBe('verification_completed');
+  app = (await admin.agent.get(`/api/v1/applications/${appId}`)).body.data;
+  expect((await admin.agent.post(`/api/v1/applications/${appId}/start-review`).set(csrf(admin)).send({ version: app.version })).status).toBe(200);
+
+  const [policy] = await ownerQuery(h, "SELECT id, status FROM interest_policies WHERE code = 'DUMMY-FLAT' AND version = 1");
+  if (policy.status !== 'approved') {
+    await reauth(admin);
+    const ok = await admin.agent.post(`/api/v1/policies/${policy.id}/approve`).set(csrf(admin)).send({ approval_document_file_id: await cleanFile(h, admin.userId, 'financial', 'application/pdf'), effective_from: '2026-01-01' });
+    expect(ok.status, JSON.stringify(ok.body)).toBe(200);
+  }
+  const members = (await ownerQuery(h, 'SELECT id FROM application_members WHERE application_id = $1 ORDER BY member_application_no', [appId])).map((r) => r.id as string);
+  const version = (await ownerQuery(h, 'SELECT version FROM loan_applications WHERE id = $1', [appId]))[0].version;
+  const ap = await admin.agent
+    .post(`/api/v1/applications/${appId}/approve`)
+    .set(csrf(admin))
+    .send({ interest_policy_id: policy.id, tenure_weeks: o.weeks, members: members.map((id) => ({ application_member_id: id, decision: 'approved', sanctioned_amount: o.amount })), remarks: 'DUMMY fixture approval', version });
+  expect(ap.status, JSON.stringify(ap.body)).toBe(200);
+
+  await ownerQuery(h, "UPDATE settings SET value = '[]'::jsonb WHERE key = 'disbursement_required_signed_documents'");
+  const rows = await ownerQuery(h, 'SELECT l.id, l.loan_no, c.full_name AS name FROM loans l JOIN customers c ON c.id = l.customer_id WHERE l.application_id = $1 ORDER BY c.full_name', [appId]);
+  // One re-check covers the five authorisations (five minutes; re-checks are rate limited).
+  await reauth(admin2);
+  for (const [k, l] of rows.entries()) {
+    const p = await admin.agent.post('/api/v1/disbursements').set(csrf(admin)).send({ loan_id: l.id, net_amount: o.amount, deductions: [], payment_method: 'cash', beneficiary_name: l.name });
+    expect(p.status, JSON.stringify(p.body)).toBe(201);
+    expect((await admin2.agent.post(`/api/v1/disbursements/${p.body.data.id}/authorise`).set(csrf(admin2)).send({ confirm_amount: o.amount })).status).toBe(200);
+    const r = await admin.agent
+      .post(`/api/v1/disbursements/${p.body.data.id}/result`)
+      .set(csrf(admin))
+      .set('Idempotency-Key', randomUUID())
+      .send({ result: 'successful', transaction_reference: `DUMMY-UTR-${o.prefix}-${k}`, evidence_file_id: await cleanFile(h, admin.userId, 'financial', 'application/pdf'), occurred_at: o.disbursedAt, first_due_date: o.firstDueDate });
+    expect(r.body.data?.loan_status, JSON.stringify(r.body)).toBe('active');
+  }
+  return { groupId, loans: rows.map((r) => ({ id: r.id, loan_no: r.loan_no, name: r.name })) };
+}

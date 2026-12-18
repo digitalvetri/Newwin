@@ -1,0 +1,117 @@
+import { z } from 'zod';
+import { isoDate, moneyString } from './customers.js';
+
+/**
+ * Slice 7 request schemas: collection (§19, §27.22), receipts (§23.6, §27.23), overdue and
+ * follow-ups (§20, §27.24). Every object is strict (§29.2 "Input").
+ */
+
+const uuid = z.uuid({ message: 'Enter a valid ID' });
+const text = (max: number) => z.string().trim().min(1, 'Required').max(max, `At most ${max} characters`);
+const page = { limit: z.coerce.number().int().min(1).max(100).default(50), cursor: z.string().max(200).optional() };
+const at = z.iso.datetime({ offset: true, message: 'Enter a date and time with its offset' });
+
+export const PAYMENT_MODES = ['cash', 'upi', 'bank_transfer', 'other'] as const;
+export const PAYMENT_STATUSES = ['pending_confirmation', 'posted', 'rejected', 'reversed'] as const;
+/** Why a member on the group sheet paid nothing (§19.3: "The agent records a follow-up reason"). */
+export const UNPAID_REASONS = ['not_available', 'promise_to_pay', 'hardship', 'dispute', 'other'] as const;
+
+const reference = z.string().trim().min(4, 'Enter the UPI or bank reference').max(64).optional();
+
+export const collectionDueQuery = z.strictObject({
+  date: isoDate.optional(),
+  group_id: uuid.optional(),
+  agent_id: uuid.optional(),
+  loan_type: z.enum(['group', 'individual', 'business']).optional(),
+  ...page,
+});
+
+export const groupSheetQuery = z.strictObject({ date: isoDate.optional() });
+
+/** Idempotency-Key header required (§19.2 step 1). */
+export const paymentRequest = z.strictObject({
+  client_uuid: uuid,
+  loan_id: uuid,
+  amount: moneyString,
+  payment_mode: z.enum(PAYMENT_MODES),
+  transaction_reference: reference,
+  paid_by_name: text(150).optional(),
+  collected_at: at,
+  remarks: text(500).optional(),
+});
+
+export const groupCollectionRequest = z.strictObject({
+  batch_id: uuid,
+  group_id: uuid,
+  collected_at: at,
+  confirmed_total: moneyString,
+  lines: z
+    .array(
+      z.strictObject({
+        client_uuid: uuid,
+        loan_id: uuid,
+        amount: moneyString,
+        payment_mode: z.enum(PAYMENT_MODES),
+        transaction_reference: reference,
+        paid_through_leader: z.boolean().default(false),
+      }),
+    )
+    .min(1, 'Enter at least one payment')
+    .max(60),
+  unpaid: z
+    .array(
+      z
+        .strictObject({ loan_id: uuid, reason: z.enum(UNPAID_REASONS), promised_date: isoDate.optional(), notes: text(500).optional() })
+        .refine((u) => u.reason !== 'promise_to_pay' || !!u.promised_date, { path: ['promised_date'], message: 'A promise to pay needs a date' }),
+    )
+    .max(60)
+    .default([]),
+});
+
+export const paymentListQuery = z.strictObject({
+  from: isoDate.optional(),
+  to: isoDate.optional(),
+  agent_id: uuid.optional(),
+  loan_id: uuid.optional(),
+  mode: z.enum(PAYMENT_MODES).optional(),
+  status: z.enum(PAYMENT_STATUSES).optional(),
+  batch_id: uuid.optional(),
+  ...page,
+});
+
+export const confirmPaymentRequest = z.strictObject({ decision: z.enum(['posted', 'rejected']), remarks: text(500).optional() });
+export const reversalRequest = z.strictObject({ reason: text(500), evidence_file_id: uuid.nullable().optional() });
+export const reversalDecisionRequest = z.strictObject({ decision: z.enum(['approved', 'rejected']), remarks: text(500).optional() });
+export const reversalListQuery = z.strictObject({ status: z.enum(['requested', 'approved', 'rejected']).optional(), ...page });
+
+export const printLinkRequest = z.strictObject({ duplicate: z.boolean().default(false) });
+
+// ---------- Overdue and follow-ups ----------
+export const OVERDUE_GROUP_BY = ['agent', 'branch', 'center', 'location'] as const;
+export const FOLLOWUP_CHANNELS = ['meeting', 'visit', 'phone', 'sms', 'whatsapp'] as const;
+export const FOLLOWUP_OUTCOMES = ['promise_to_pay', 'paid', 'not_available', 'hardship', 'dispute', 'other'] as const;
+
+export const overdueQuery = z.strictObject({
+  band: z.string().regex(/^\d+(-\d+|\+)$/, 'Use a band such as 1-7 or 91+').optional(),
+  agent_id: uuid.optional(),
+  branch_id: uuid.optional(),
+  center_id: uuid.optional(),
+  pin_code: z.string().regex(/^\d{6}$/, 'Enter a 6-digit PIN code').optional(),
+  hardship: z.coerce.boolean().optional(),
+  ...page,
+});
+export const overdueSummaryQuery = z.strictObject({ group_by: z.enum(OVERDUE_GROUP_BY).optional() });
+
+export const followupRequest = z
+  .strictObject({
+    loan_id: uuid,
+    channel: z.enum(FOLLOWUP_CHANNELS),
+    contacted_at: at,
+    outcome: z.enum(FOLLOWUP_OUTCOMES),
+    promised_amount: moneyString.optional(),
+    promised_date: isoDate.optional(),
+    next_followup_at: at.optional(),
+    notes: text(1000).optional(),
+    outside_hours_reason: text(500).optional(),
+  })
+  .refine((b) => b.outcome !== 'promise_to_pay' || !!b.promised_date, { path: ['promised_date'], message: 'A promise to pay needs a date' });

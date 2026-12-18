@@ -123,7 +123,8 @@ describe('§24.6 rule tests: the database refuses each attempt', () => {
 
   it('2. posted payment with no allocation or ledger rows', async () => {
     await blocked(() => insertPayment('PAY-2', '22222222-2222-4222-8222-222222222222'), /out of balance/);
-    await allowed(() => insertPayment('PAY-2', '22222222-2222-4222-8222-222222222222', 'pending_confirmation'));
+    // A UPI payment may wait for confirmation with no ledger effect (since 0006 a cash payment may not).
+    await allowed(() => c.query(`INSERT INTO payments (payment_no, client_uuid, loan_id, amount, payment_mode, transaction_reference, collected_by, collected_at, status) VALUES ('PAY-2','22222222-2222-4222-8222-222222222222',$1,200.00,'upi','UPI-DUMMY-2',$2,now(),'pending_confirmation')`, [ids.loan, ids.agent]));
   });
 
   it('3. same device payment sent twice (client_uuid)', async () => {
@@ -164,6 +165,8 @@ describe('§24.6 rule tests: the database refuses each attempt', () => {
   it('10. mark payment reversed without reversing ledger', async () => {
     await blocked(() => c.query(`UPDATE payments SET status = 'reversed' WHERE id = $1`, [ids.payment]), /out of balance: status reversed/);
     await allowed(async () => {
+      // Since 0006 a reversal also needs an approved request, decided by someone else.
+      await c.query(`INSERT INTO payment_reversals (payment_id, reason, status, requested_by, decided_by, decided_at) VALUES ($1,'DUMMY wrong amount','approved',$2,$3,now())`, [ids.payment, ids.agent, ids.admin]);
       await c.query(`UPDATE payments SET status = 'reversed' WHERE id = $1`, [ids.payment]);
       const alloc = await c.query<{ id: string }>('SELECT id FROM payment_allocations WHERE payment_id = $1', [ids.payment]);
       await c.query(`INSERT INTO payment_allocations (payment_id, instalment_id, component, amount, reverses_allocation_id) VALUES ($1,$2,'principal',-500.00,$3)`, [ids.payment, ids.instalment, alloc.rows[0]!.id]);
@@ -269,10 +272,10 @@ describe('limited application user (migration 0002, §34.3)', () => {
 });
 
 describe('schema shape', () => {
-  it('has the 71 tables of §24.3, plus application_correction_items (0004) and the two reconciliation tables (0005), and the two views', async () => {
+  it('has the 71 tables of §24.3, plus application_correction_items (0004), the two reconciliation tables (0005) and payment_confirmations (0006), and the two views', async () => {
     const t = await c.query(`SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'`);
     const v = await c.query(`SELECT count(*)::int AS n FROM information_schema.views WHERE table_schema='public'`);
-    expect(t.rows[0].n).toBe(74);
+    expect(t.rows[0].n).toBe(75);
     expect(v.rows[0].n).toBe(2);
     const added = await c.query(`SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='application_correction_items'`);
     expect(added.rowCount).toBe(1);
@@ -385,5 +388,90 @@ describe('Slice 6 rules (migration 0005): the database refuses each attempt', ()
       await c.query(`INSERT INTO reconciliation_findings (run_id, check_code, loan_id, detail) VALUES ($1,'ledger_principal',$2,'DUMMY')`, [r, ids.loan]);
       await c.query(`DELETE FROM reconciliation_findings WHERE run_id = $1`, [r]);
     }, /reconciliation_findings is append-only/);
+  });
+});
+
+describe('Slice 7 rules (migration 0006): the database refuses each attempt', () => {
+  /** A posted cash payment of 200.00 on instalment 1, balanced, with its receipt. */
+  const postedCash = async (n: string) => {
+    const p = await one(`INSERT INTO payments (payment_no, client_uuid, loan_id, amount, payment_mode, collected_by, collected_at, status) VALUES ($1,gen_random_uuid(),$2,200.00,'cash',$3,now(),'posted') RETURNING id`, [`PAY-S7-${n}`, ids.loan, ids.agent]);
+    const a = await one(`INSERT INTO payment_allocations (payment_id, instalment_id, component, amount) VALUES ($1,$2,'principal',200.00) RETURNING id`, [p, ids.instalment]);
+    const l = await one(`INSERT INTO loan_ledger (loan_id, posting_id, entry_type, component, credit, value_date, payment_id, instalment_id, narration, posted_by) VALUES ($1,gen_random_uuid(),'payment','principal',200.00,'2027-01-04',$2,$3,'DUMMY payment',$4) RETURNING id`, [ids.loan, p, ids.instalment, ids.agent]);
+    const r = await one(`INSERT INTO collection_receipts (receipt_no, payment_id, outstanding_after) VALUES ($1,$2,9800.00) RETURNING id`, [`NWR-S7-${n}`, p]);
+    return { p, a, l, r };
+  };
+  const mirror = async (x: { p: string; a: string; l: string }) => {
+    await c.query(`INSERT INTO payment_allocations (payment_id, instalment_id, component, amount, reverses_allocation_id) VALUES ($1,$2,'principal',-200.00,$3)`, [x.p, ids.instalment, x.a]);
+    await c.query(`INSERT INTO loan_ledger (loan_id, posting_id, entry_type, component, debit, value_date, payment_id, instalment_id, reverses_entry_id, narration, posted_by) VALUES ($1,gen_random_uuid(),'payment_reversal','principal',200.00,'2027-01-05',$2,$3,$4,'DUMMY reversal',$5)`, [ids.loan, x.p, ids.instalment, x.l, ids.admin]);
+  };
+  const upi = (n: string) =>
+    one(`INSERT INTO payments (payment_no, client_uuid, loan_id, amount, payment_mode, transaction_reference, collected_by, collected_at, status) VALUES ($1,gen_random_uuid(),$2,200.00,'upi',$3,$4,now(),'pending_confirmation') RETURNING id`, [`PAY-S7-${n}`, ids.loan, `UPI-S7-${n}`, ids.agent]);
+
+  it('S7-1. reverse a payment with no approved reversal request', async () => {
+    await blocked(async () => {
+      const x = await postedCash('1a');
+      await mirror(x);
+      await c.query(`UPDATE payments SET status = 'reversed' WHERE id = $1`, [x.p]);
+    }, /reversed without an approved reversal request/);
+    await blocked(async () => {
+      const x = await postedCash('1b');
+      await c.query(`INSERT INTO payment_reversals (payment_id, reason, requested_by) VALUES ($1,'DUMMY',$2)`, [x.p, ids.agent]);
+      await mirror(x);
+      await c.query(`UPDATE payments SET status = 'reversed' WHERE id = $1`, [x.p]);
+    }, /reversed without an approved reversal request/);
+    await allowed(async () => {
+      const x = await postedCash('1c');
+      const r = await one(`INSERT INTO payment_reversals (payment_id, reason, requested_by) VALUES ($1,'DUMMY',$2) RETURNING id`, [x.p, ids.agent]);
+      await c.query(`UPDATE payment_reversals SET status = 'approved', decided_by = $2, decided_at = now() WHERE id = $1`, [r, ids.admin]);
+      await mirror(x);
+      await c.query(`UPDATE payments SET status = 'reversed' WHERE id = $1`, [x.p]);
+    });
+  });
+
+  it('S7-2. post or reject a UPI payment without an admin confirmation; cash waiting for confirmation', async () => {
+    await blocked(async () => c.query(`UPDATE payments SET status = 'rejected' WHERE id = $1`, [await upi('2a')]), /without an admin confirmation/);
+    await blocked(() => insertPayment('PAY-S7-2b', '27272727-2727-4727-8727-272727272727', 'pending_confirmation'), /cash payment PAY-S7-2b cannot be pending_confirmation/);
+    await allowed(async () => {
+      const p = await upi('2c');
+      await c.query(`INSERT INTO payment_confirmations (payment_id, decision, remarks, decided_by) VALUES ($1,'rejected','DUMMY not on statement',$2)`, [p, ids.admin]);
+      await c.query(`UPDATE payments SET status = 'rejected' WHERE id = $1`, [p]);
+    });
+  });
+
+  it('S7-3. change a decided reversal request, or delete one', async () => {
+    const decided = async (n: string) => {
+      const x = await postedCash(n);
+      return one(`INSERT INTO payment_reversals (payment_id, reason, status, requested_by, decided_by, decided_at) VALUES ($1,'DUMMY','rejected',$2,$3,now()) RETURNING id`, [x.p, ids.agent, ids.admin]);
+    };
+    await blocked(async () => c.query(`UPDATE payment_reversals SET status = 'approved' WHERE id = $1`, [await decided('3a')]), /already rejected/);
+    await blocked(async () => c.query(`DELETE FROM payment_reversals WHERE id = $1`, [await decided('3b')]), /never deleted/);
+    await blocked(async () => {
+      const x = await postedCash('3c');
+      const r = await one(`INSERT INTO payment_reversals (payment_id, reason, requested_by) VALUES ($1,'DUMMY',$2) RETURNING id`, [x.p, ids.agent]);
+      await c.query(`UPDATE payment_reversals SET reason = 'DUMMY changed' WHERE id = $1`, [r]);
+    }, /only the decision of a reversal request may be recorded/);
+  });
+
+  it('S7-4. change a receipt amount, void it twice, or delete it', async () => {
+    await blocked(async () => c.query(`UPDATE collection_receipts SET outstanding_after = 0 WHERE id = $1`, [(await postedCash('4a')).r]), /cannot be changed/);
+    await blocked(async () => {
+      const { r } = await postedCash('4b');
+      await c.query(`UPDATE collection_receipts SET voided_at = now(), void_reason = 'DUMMY' WHERE id = $1`, [r]);
+      await c.query(`UPDATE collection_receipts SET voided_at = now(), void_reason = 'DUMMY again' WHERE id = $1`, [r]);
+    }, /already void/);
+    await blocked(async () => c.query(`UPDATE collection_receipts SET voided_at = now() WHERE id = $1`, [(await postedCash('4c')).r]), /needs a reason/);
+    await blocked(async () => c.query(`DELETE FROM collection_receipts WHERE id = $1`, [(await postedCash('4d')).r]), /never deleted/);
+    await allowed(async () => c.query(`UPDATE collection_receipts SET voided_at = now(), void_reason = 'DUMMY reversed' WHERE id = $1`, [(await postedCash('4e')).r]));
+  });
+
+  it('S7-5. edit or delete a follow-up or a payment confirmation', async () => {
+    const f = () => one(`INSERT INTO followups (loan_id, agent_id, channel, contacted_at, outcome, notes) VALUES ($1,$2,'meeting',now(),'not_available','DUMMY') RETURNING id`, [ids.loan, ids.agent]);
+    await blocked(async () => c.query(`UPDATE followups SET notes = 'DUMMY changed' WHERE id = $1`, [await f()]), /followups is append-only/);
+    await blocked(async () => c.query(`DELETE FROM followups WHERE id = $1`, [await f()]), /followups is append-only/);
+    await blocked(async () => {
+      const p = await upi('5a');
+      const k = await one(`INSERT INTO payment_confirmations (payment_id, decision, decided_by) VALUES ($1,'rejected',$2) RETURNING id`, [p, ids.admin]);
+      await c.query(`UPDATE payment_confirmations SET decision = 'posted' WHERE id = $1`, [k]);
+    }, /payment_confirmations is append-only/);
   });
 });

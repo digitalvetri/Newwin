@@ -1,5 +1,5 @@
 /**
- * Slices 1, 3 to 6 gate: every endpoint tested against both roles (§29.2, §32.4).
+ * Slices 1, 3 to 7 gate: every endpoint tested against both roles (§29.2, §32.4).
  * The CASES table must list every route in the catalogue; a new route without a case fails here.
  */
 import request from 'supertest';
@@ -30,6 +30,9 @@ const NONE = '00000000-0000-4000-8000-000000000000';
 const policyBody = { code: 'DUMMY-EP', method: 'flat', annual_rate_pct: '12.0000', periods_per_year: 52, processing_fee_type: 'none', processing_fee_value: null, processing_fee_collection: null, allocation_order: ['penalty', 'fee', 'interest', 'principal'], rounding_unit: '1.00', rounding_mode: 'half_up', holiday_rule: 'no_shift' };
 const prepareBody = { loan_id: NONE, net_amount: '100.00', deductions: [], payment_method: 'cash', beneficiary_name: 'DUMMY' };
 const signedBody = { signer_role: 'borrower', signer_name: 'DUMMY', signature_method: 'ink', file_id: NONE, signed_on: '2026-01-01' };
+const paymentBody = { client_uuid: NONE, loan_id: NONE, amount: '100.00', payment_mode: 'cash', collected_at: '2026-01-05T10:00:00+05:30' };
+const groupBody = { batch_id: NONE, group_id: NONE, collected_at: '2026-01-05T10:00:00+05:30', confirmed_total: '100.00', lines: [{ client_uuid: NONE, loan_id: NONE, amount: '100.00', payment_mode: 'cash' }] };
+const followupBody = { loan_id: NONE, channel: 'phone', contacted_at: '2026-01-05T10:00:00+05:30', outcome: 'other' };
 const unique = () => String(Date.now()).slice(-6) + Math.floor(Math.random() * 10);
 
 const CASES: Record<string, Case> = {
@@ -364,6 +367,25 @@ const CASES: Record<string, Case> = {
   },
   'GET /api/v1/reconciliation/runs': { admin: () => ({ path: '/api/v1/reconciliation/runs' }), adminStatus: 200, agent: () => ({ path: '/api/v1/reconciliation/runs' }), agentStatus: 403 },
   'GET /api/v1/reconciliation/runs/:id': { admin: () => ({ path: `/api/v1/reconciliation/runs/${NONE}` }), adminStatus: 404, agent: () => ({ path: `/api/v1/reconciliation/runs/${NONE}` }), agentStatus: 403 },
+
+  // Slice 7: collections, reversals, receipts, overdue, follow-ups.
+  'GET /api/v1/collections/due': { admin: () => ({ path: '/api/v1/collections/due' }), adminStatus: 200, agent: () => ({ path: '/api/v1/collections/due' }), agentStatus: 200 },
+  'GET /api/v1/collections/groups/:groupId/sheet': { admin: () => ({ path: `/api/v1/collections/groups/${NONE}/sheet` }), adminStatus: 404, agent: () => ({ path: `/api/v1/collections/groups/${NONE}/sheet` }), agentStatus: 404 },
+  // Money endpoint without an Idempotency-Key header.
+  'POST /api/v1/collections': { admin: () => ({ path: '/api/v1/collections', body: paymentBody }), adminStatus: 400, agent: () => ({ path: '/api/v1/collections', body: paymentBody }), agentStatus: 400 },
+  'POST /api/v1/collections/group': { admin: () => ({ path: '/api/v1/collections/group', body: groupBody }), adminStatus: 404, agent: () => ({ path: '/api/v1/collections/group', body: groupBody }), agentStatus: 404 },
+  'GET /api/v1/collections': { admin: () => ({ path: '/api/v1/collections' }), adminStatus: 200, agent: () => ({ path: '/api/v1/collections' }), agentStatus: 200 },
+  'GET /api/v1/collections/:id': { admin: () => ({ path: `/api/v1/collections/${NONE}` }), adminStatus: 404, agent: () => ({ path: `/api/v1/collections/${NONE}` }), agentStatus: 404 },
+  'POST /api/v1/collections/:id/confirm': { admin: () => ({ path: `/api/v1/collections/${NONE}/confirm`, body: { decision: 'posted' } }), adminStatus: 404, agent: () => ({ path: `/api/v1/collections/${NONE}/confirm`, body: { decision: 'posted' } }), agentStatus: 403 },
+  'POST /api/v1/collections/:id/reversal-requests': { admin: () => ({ path: `/api/v1/collections/${NONE}/reversal-requests`, body: { reason } }), adminStatus: 404, agent: () => ({ path: `/api/v1/collections/${NONE}/reversal-requests`, body: { reason } }), agentStatus: 404 },
+  'GET /api/v1/reversal-requests': { admin: () => ({ path: '/api/v1/reversal-requests' }), adminStatus: 200, agent: () => ({ path: '/api/v1/reversal-requests' }), agentStatus: 200 },
+  'POST /api/v1/reversal-requests/:id/decide': { admin: () => ({ path: `/api/v1/reversal-requests/${NONE}/decide`, body: { decision: 'approved' } }), adminStatus: 404, agent: () => ({ path: `/api/v1/reversal-requests/${NONE}/decide`, body: { decision: 'approved' } }), agentStatus: 403 },
+  'GET /api/v1/receipts/:receiptNo': { admin: () => ({ path: '/api/v1/receipts/NWR-BR01-2026-000999' }), adminStatus: 404, agent: () => ({ path: '/api/v1/receipts/NWR-BR01-2026-000999' }), agentStatus: 404 },
+  'POST /api/v1/receipts/:receiptNo/print-link': { admin: () => ({ path: '/api/v1/receipts/NWR-BR01-2026-000999/print-link', body: {} }), adminStatus: 404, agent: () => ({ path: '/api/v1/receipts/NWR-BR01-2026-000999/print-link', body: {} }), agentStatus: 404 },
+  'GET /api/v1/overdue': { admin: () => ({ path: '/api/v1/overdue' }), adminStatus: 200, agent: () => ({ path: '/api/v1/overdue' }), agentStatus: 200 },
+  'GET /api/v1/overdue/summary': { admin: () => ({ path: '/api/v1/overdue/summary?group_by=agent' }), adminStatus: 200, agent: () => ({ path: '/api/v1/overdue/summary' }), agentStatus: 200 },
+  'GET /api/v1/loans/:id/followups': { admin: () => ({ path: `/api/v1/loans/${NONE}/followups` }), adminStatus: 404, agent: () => ({ path: `/api/v1/loans/${NONE}/followups` }), agentStatus: 404 },
+  'POST /api/v1/followups': { admin: () => ({ path: '/api/v1/followups', body: followupBody }), adminStatus: 404, agent: () => ({ path: '/api/v1/followups', body: followupBody }), agentStatus: 404 },
 
   // Signing out is checked last for each role so the sessions above stay valid.
   'POST /api/v1/auth/logout': { admin: () => ({ path: '/api/v1/auth/logout', body: {} }), adminStatus: 204, agent: () => ({ path: '/api/v1/auth/logout', body: {} }), agentStatus: 204 },

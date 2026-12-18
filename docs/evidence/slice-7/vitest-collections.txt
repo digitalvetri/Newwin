@@ -1,0 +1,138 @@
+
+ RUN  v4.1.12 /home/user/newwin/apps/api
+
+stdout | test/collections.test.ts > gate: the five-member group sheet > saves four payments and four receipts; member 4 gets no payment, only a follow-up
+[gate] sheet before: {"week":1,"total_due":"5115.00","members":["DUMMY Gate7 Member 01 1023.00 due_today","DUMMY Gate7 Member 02 1023.00 due_today","DUMMY Gate7 Member 03 1023.00 due_today","DUMMY Gate7 Member 04 1023.00 due_today","DUMMY Gate7 Member 05 1023.00 due_today"]}
+
+stdout | test/collections.test.ts > gate: the five-member group sheet > saves four payments and four receipts; member 4 gets no payment, only a follow-up
+[gate] counted total does not match: 422 total_mismatch The lines add up to ₹3669.00, but the counted total is ₹3700.00
+
+stdout | test/collections.test.ts > gate: the five-member group sheet > saves four payments and four receipts; member 4 gets no payment, only a follow-up
+[gate] group sheet saved: 201 {"posted":4,"failed":0,"results":["posted NWR-BR-01-2026-000001","posted NWR-BR-01-2026-000002","posted NWR-BR-01-2026-000003","posted NWR-BR-01-2026-000004"],"unpaid":["recorded"]}
+
+{"time":"2026-12-18T11:03:21.860Z","level":"info","service":"pdf","msg":"rendered","bytes":55431,"ms":205}
+{"time":"2026-12-18T11:03:21.906Z","level":"info","service":"pdf","msg":"rendered","bytes":55214,"ms":255}
+{"time":"2026-12-18T11:03:22.023Z","level":"info","service":"pdf","msg":"rendered","bytes":55473,"ms":366}
+{"time":"2026-12-18T11:03:22.057Z","level":"info","service":"pdf","msg":"rendered","bytes":55215,"ms":400}
+stdout | test/collections.test.ts > gate: the five-member group sheet > saves four payments and four receipts; member 4 gets no payment, only a follow-up
+[gate] database after the sheet: {"payments":4,"receipts":4,"receipt_pdfs":4,"member4_payments":0,"member4_followups":1}
+
+stdout | test/collections.test.ts > gate: the five-member group sheet > saves four payments and four receipts; member 4 gets no payment, only a follow-up
+[gate] sheet after: {"collected":"3669.00","short":"1446.00","members":["DUMMY Gate7 Member 01 1023.00 paid","DUMMY Gate7 Member 02 1023.00 paid","DUMMY Gate7 Member 03 600.00 partially_paid","DUMMY Gate7 Member 04 0.00 due_today","DUMMY Gate7 Member 05 1023.00 paid"]}
+
+ ✓ test/collections.test.ts > gate: the five-member group sheet > saves four payments and four receipts; member 4 gets no payment, only a follow-up 779ms
+stdout | test/collections.test.ts > gate: retries and parallel payments > creates one payment when the same request is sent twice (same key, then same entry under a new key)
+[gate] same request three times: 201 NWP-2026-000005 replayed=false | 201 NWP-2026-000005 replayed=true | 201 NWP-2026-000005 replayed=true
+
+stdout | test/collections.test.ts > gate: retries and parallel payments > posts two payments sent at the same moment in turn (T-19)
+[gate] T-19 two at once: 201 NWP-2026-000006 201 NWP-2026-000007
+
+ ✓ test/collections.test.ts > gate: retries and parallel payments > creates one payment when the same request is sent twice (same key, then same entry under a new key) 122ms
+{"time":"2026-12-18T11:03:22.351Z","level":"info","service":"pdf","msg":"rendered","bytes":55344,"ms":140}
+stdout | test/collections.test.ts > gate: retries and parallel payments > posts two payments sent at the same moment in turn (T-19)
+[gate] T-19 instalments after: 1:999.92+23.08 2:999.92+23.08 3:999.92+23.08 4:0.00+0.00 5:0.00+0.00 6:0.00+0.00 7:0.00+0.00 8:0.00+0.00 9:0.00+0.00 10:0.00+0.00
+
+{"time":"2026-12-18T11:03:22.395Z","level":"info","service":"pdf","msg":"rendered","bytes":55307,"ms":101}
+ ✓ test/collections.test.ts > gate: retries and parallel payments > posts two payments sent at the same moment in turn (T-19) 139ms
+{"time":"2026-12-18T11:03:22.500Z","level":"info","service":"pdf","msg":"rendered","bytes":55396,"ms":149}
+{"time":"2026-12-18T11:03:22.885Z","level":"info","service":"pdf","msg":"rendered","bytes":55360,"ms":159}
+{"time":"2026-12-18T11:03:22.889Z","level":"info","service":"pdf","msg":"rendered","bytes":55317,"ms":147}
+{"time":"2026-12-18T11:03:22.983Z","level":"info","service":"pdf","msg":"rendered","bytes":55049,"ms":227}
+{"time":"2026-12-18T11:03:23.002Z","level":"info","service":"pdf","msg":"rendered","bytes":55055,"ms":245}
+{"time":"2026-12-18T11:03:23.083Z","level":"info","service":"pdf","msg":"rendered","bytes":55048,"ms":313}
+{"time":"2026-12-18T11:03:23.106Z","level":"info","service":"pdf","msg":"rendered","bytes":55047,"ms":336}
+{"time":"2026-12-18T11:03:23.191Z","level":"info","service":"pdf","msg":"rendered","bytes":55047,"ms":415}
+{"time":"2026-12-18T11:03:23.257Z","level":"info","service":"pdf","msg":"rendered","bytes":55047,"ms":443}
+{"time":"2026-12-18T11:03:23.327Z","level":"info","service":"pdf","msg":"rendered","bytes":55050,"ms":392}
+stdout | test/collections.test.ts > gate: retries and parallel payments > leaves a correct balance after 20 parallel payments
+[gate] 20 parallel payments, statuses: {"201":20}
+
+{"time":"2026-12-18T11:03:23.396Z","level":"info","service":"pdf","msg":"rendered","bytes":55135,"ms":448}
+stdout | test/collections.test.ts > gate: retries and parallel payments > leaves a correct balance after 20 parallel payments
+[gate] after 20 parallel payments: {"before":{"ledger":"1023.00","allocations":"1023.00","cache":"1023.00","posted":"1023.00"},"after":{"ledger":"3023.00","allocations":"3023.00","cache":"3023.00","posted":"3023.00"},"principal_outstanding":"7046.24","principal_paid":"2953.76"}
+
+ ✓ test/collections.test.ts > gate: retries and parallel payments > leaves a correct balance after 20 parallel payments 1026ms
+stdout | test/collections.test.ts > gate: rules on the amount and the mode > refuses more than is due (Q-45), a partial when switched off (Q-39), payment through the leader (Q-38) and a loan that is not active
+[gate] more than due: 422 amount_exceeds_due Due on 2026-12-18: ₹4092.00. The policy for paying more (Q-45) is not set, so at most ₹4092.00 can be taken
+
+{"time":"2026-12-18T11:03:23.446Z","level":"info","service":"pdf","msg":"rendered","bytes":55569,"ms":496}
+stdout | test/collections.test.ts > gate: rules on the amount and the mode > refuses more than is due (Q-45), a partial when switched off (Q-39), payment through the leader (Q-38) and a loan that is not active
+[gate] paid through leader while Q-38 is open: 207 {"loan_id":"ffab39aa-de5e-40f8-8efa-1ebb547dbc96","client_uuid":"92c6e899-7abb-4f35-ae07-bade814f02e7","status":"failed","code":"validation_failed","detail":"Some details need attention"}
+
+{"time":"2026-12-18T11:03:23.532Z","level":"info","service":"pdf","msg":"rendered","bytes":55321,"ms":558}
+{"time":"2026-12-18T11:03:23.604Z","level":"info","service":"pdf","msg":"rendered","bytes":55043,"ms":580}
+{"time":"2026-12-18T11:03:23.661Z","level":"info","service":"pdf","msg":"rendered","bytes":55043,"ms":611}
+ ✓ test/collections.test.ts > gate: rules on the amount and the mode > refuses more than is due (Q-45), a partial when switched off (Q-39), payment through the leader (Q-38) and a loan that is not active 152ms
+stdout | test/collections.test.ts > gate: rules on the amount and the mode > keeps UPI waiting for an admin: rejected leaves the balance unchanged; confirmed posts with a receipt
+[gate] waiting confirmation: ["NWP-2026-000029 150.00 same_ref={\"count\":2,\"total\":\"350.00\"}","NWP-2026-000028 200.00 same_ref={\"count\":2,\"total\":\"350.00\"}"]
+
+stdout | test/collections.test.ts > gate: rules on the amount and the mode > keeps UPI waiting for an admin: rejected leaves the balance unchanged; confirmed posts with a receipt
+[gate] UPI rejected, balance before/after: {"principal":"9423.08","interest":"0.00","paid":"1:576.92+23.08 2:0.00+0.00 3:0.00+0.00 4:0.00+0.00 5:0.00+0.00 6:0.00+0.00 7:0.00+0.00 8:0.00+0.00 9:0.00+0.00 10:0.00+0.00"} {"principal":"9423.08","interest":"0.00","paid":"1:576.92+23.08 2:0.00+0.00 3:0.00+0.00 4:0.00+0.00 5:0.00+0.00 6:0.00+0.00 7:0.00+0.00 8:0.00+0.00 9:0.00+0.00 10:0.00+0.00"}
+
+{"time":"2026-12-18T11:03:23.769Z","level":"info","service":"pdf","msg":"rendered","bytes":55041,"ms":696}
+stdout | test/collections.test.ts > gate: rules on the amount and the mode > keeps UPI waiting for an admin: rejected leaves the balance unchanged; confirmed posts with a receipt
+[gate] UPI confirmed: 200 {"id":"c2138f4d-1be8-4ab2-99f2-a43f6f245b68","status":"posted","receipt_no":"NWR-BR-01-2026-000028","allocations":[{"instalment_no":3,"component":"principal","amount":"46.00"},{"instalment_no":4,"component":"interest","amount":"23.08"},{"instalment_no":4,"component":"principal","amount":"80.92"}],"principal_outstanding":"6919.32"}
+
+ ✓ test/collections.test.ts > gate: rules on the amount and the mode > keeps UPI waiting for an admin: rejected leaves the balance unchanged; confirmed posts with a receipt 217ms
+{"time":"2026-12-18T11:03:23.832Z","level":"info","service":"pdf","msg":"rendered","bytes":55041,"ms":702}
+stdout | test/collections.test.ts > gate: business dates (T-20) > puts a payment at 23:59 IST on that day and one at 00:01 IST on the next
+[gate] T-20: [{"payment":"NWP-2026-000030","utc":"2026-11-19T18:29:00.000Z","value_date":"2026-11-19"},{"payment":"NWP-2026-000031","utc":"2026-11-19T18:31:00.000Z","value_date":"2026-11-20"}]
+
+stdout | test/collections.test.ts > gate: interest job and reversal > posts one demand per instalment when run twice (T-15)
+[gate] T-15 interest job run 1: {"asOf":"2026-12-18","posted":17,"alreadyPosted":13} run 2: {"asOf":"2026-12-18","posted":0,"alreadyPosted":30}
+
+ ✓ test/collections.test.ts > gate: business dates (T-20) > puts a payment at 23:59 IST on that day and one at 00:01 IST on the next 88ms
+ ✓ test/collections.test.ts > gate: interest job and reversal > posts one demand per instalment when run twice (T-15) 25ms
+{"time":"2026-12-18T11:03:23.902Z","level":"info","service":"pdf","msg":"rendered","bytes":55041,"ms":739}
+{"time":"2026-12-18T11:03:23.940Z","level":"info","service":"pdf","msg":"rendered","bytes":55042,"ms":701}
+{"time":"2026-12-18T11:03:24.000Z","level":"info","service":"pdf","msg":"rendered","bytes":55043,"ms":701}
+stdout | test/collections.test.ts > gate: interest job and reversal > refuses the requester and restores the balance when another admin approves (T-13)
+[gate] reversal decided by the requester: 403 same_person Another admin must decide a reversal you asked for
+
+{"time":"2026-12-18T11:03:24.058Z","level":"info","service":"pdf","msg":"rendered","bytes":55129,"ms":700}
+{"time":"2026-12-18T11:03:24.104Z","level":"info","service":"pdf","msg":"rendered","bytes":55401,"ms":315}
+stdout | test/collections.test.ts > gate: interest job and reversal > refuses the requester and restores the balance when another admin approves (T-13)
+[gate] T-13 balance before payment: {"principal":"8000.16","interest":"92.32","paid":"1:999.92+23.08 2:999.92+23.08 3:0.00+0.00 4:0.00+0.00 5:0.00+0.00 6:0.00+0.00 7:0.00+0.00 8:0.00+0.00 9:0.00+0.00 10:0.00+0.00"} 
+        after payment: {"principal":"7000.24","interest":"69.24","paid":"1:999.92+23.08 2:999.92+23.08 3:999.92+23.08 4:0.00+0.00 5:0.00+0.00 6:0.00+0.00 7:0.00+0.00 8:0.00+0.00 9:0.00+0.00 10:0.00+0.00"} 
+        after reversal: {"principal":"8000.16","interest":"92.32","paid":"1:999.92+23.08 2:999.92+23.08 3:0.00+0.00 4:0.00+0.00 5:0.00+0.00 6:0.00+0.00 7:0.00+0.00 8:0.00+0.00 9:0.00+0.00 10:0.00+0.00"}
+
+ ✓ test/collections.test.ts > gate: interest job and reversal > refuses the requester and restores the balance when another admin approves (T-13) 252ms
+{"time":"2026-12-18T11:03:24.167Z","level":"info","service":"pdf","msg":"rendered","bytes":55170,"ms":348}
+{"time":"2026-12-18T11:03:24.203Z","level":"info","service":"pdf","msg":"rendered","bytes":54954,"ms":339}
+{"time":"2026-12-18T11:03:24.254Z","level":"info","service":"pdf","msg":"rendered","bytes":55318,"ms":283}
+{"time":"2026-12-18T11:03:24.292Z","level":"info","service":"pdf","msg":"rendered","bytes":55431,"ms":85}
+{"time":"2026-12-18T11:03:24.347Z","level":"info","service":"pdf","msg":"rendered","bytes":55312,"ms":77}
+stdout | test/collections.test.ts > gate: interest job and reversal > reverses an older payment after a newer one: ledger correct, instalments rebuilt, loan overdue (T-14)
+[gate] T-14 instalments: 1:0.00+0.00 2:999.92+23.08 3:0.00+0.00 4:0.00+0.00 5:0.00+0.00 6:0.00+0.00 7:0.00+0.00 8:0.00+0.00 9:0.00+0.00 10:0.00+0.00 
+        ledger/allocations/cache/posted: {"ledger":"1023.00","allocations":"1023.00","cache":"1023.00","posted":"1023.00"} 
+        overdue from 2026-11-13 days 35
+
+ ✓ test/collections.test.ts > gate: interest job and reversal > reverses an older payment after a newer one: ledger correct, instalments rebuilt, loan overdue (T-14) 221ms
+{"time":"2026-12-18T11:03:24.401Z","level":"error","msg":"pdf service unreachable","error":"fetch failed"}
+[31m[Nest] 14797  - [39m12/18/2026, 11:03:24 AM [31m  ERROR[39m [38;5;3m[Documents] [39m[31mdocument 99f64f4c-8206-4c20-9713-9c8532d72f56 not rendered (attempt 1): pdf service unavailable; stays queued[39m
+stdout | test/collections.test.ts > gate: receipts survive the pdf service being down > posts the payment, keeps the receipt queued, and renders it once the service is back
+[gate] pdf down: payment NWP-2026-000035 posted receipt NWR-BR-01-2026-000034 document {"status":"queued","attempts":1,"error_message":"pdf service unavailable (attempt 1); retrying"}
+
+{"time":"2026-12-18T11:03:24.472Z","level":"info","service":"pdf","msg":"rendered","bytes":55081,"ms":51}
+stdout | test/collections.test.ts > gate: receipts survive the pdf service being down > posts the payment, keeps the receipt queued, and renders it once the service is back
+[gate] pdf back: retry picked 1 document {"status":"ready","attempts":2,"error_message":null}
+
+{"time":"2026-12-18T11:03:24.574Z","level":"info","service":"pdf","msg":"rendered","bytes":55918,"ms":58}
+ ✓ test/collections.test.ts > gate: receipts survive the pdf service being down > posts the payment, keeps the receipt queued, and renders it once the service is back 250ms
+stdout | test/collections.test.ts > overdue and follow-ups > lists overdue loans with their band and totals by band
+[gate] overdue: ["NWL-2026-000003 35d 31-60 overdue 4415.00 outstanding 9530.77","NWL-2026-000004 35d 31-60 overdue 4092.00 outstanding 9207.77","NWL-2026-000001 21d 15-30 overdue 3069.00 outstanding 8184.77","NWL-2026-000002 14d 8-14 overdue 1946.00 outstanding 7061.77","NWL-2026-000005 14d 8-14 overdue 1942.00 outstanding 7057.77"]
+
+stdout | test/collections.test.ts > overdue and follow-ups > lists overdue loans with their band and totals by band
+[gate] overdue summary: [{"band":"1-7","loans":0,"amount":"0.00"},{"band":"8-14","loans":2,"amount":"3888.00"},{"band":"15-30","loans":1,"amount":"3069.00"},{"band":"31-60","loans":2,"amount":"8507.00"},{"band":"61-90","loans":0,"amount":"0.00"},{"band":"91+","loans":0,"amount":"0.00"}]
+
+stdout | test/collections.test.ts > overdue and follow-ups > needs a reason outside 9:00–18:00 IST and alerts admins; a promise needs a date
+[gate] follow-up at 19:30 IST without a reason: 422 outside_contact_hours Contacts are allowed from 09:00 to 18:00 IST; this one is at 19:30. Give a reason to record it; admins are told
+
+ ✓ test/collections.test.ts > overdue and follow-ups > lists overdue loans with their band and totals by band 36ms
+ ✓ test/collections.test.ts > overdue and follow-ups > needs a reason outside 9:00–18:00 IST and alerts admins; a promise needs a date 63ms
+
+ Test Files  1 passed (1)
+      Tests  13 passed (13)
+   Start at  11:03:17
+   Duration  7.25s (transform 724ms, setup 0ms, import 1.20s, tests 5.96s, environment 0ms)
+

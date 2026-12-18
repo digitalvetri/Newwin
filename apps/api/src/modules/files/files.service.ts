@@ -125,7 +125,7 @@ export class FilesService {
 
   /**
    * A file is visible to an admin, to the user who uploaded it, and to an agent who has the full
-   * profile of a customer it belongs to (§4.3). Anything else is 404.
+   * profile of a customer it belongs to (§4.3), or a receipt of a loan they collect. Anything else is 404.
    */
   async visible(principal: Principal, fileId: string, db: Executor = this.db) {
     const file = await db
@@ -135,6 +135,9 @@ export class FilesService {
       .executeTakeFirst();
     if (!file || file.deleted_at) return null;
     if (this.scope.of(principal).kind === 'all' || file.uploaded_by === principal.userId) return file;
+    // §23.7: an agent opens receipts of the loans they collect, even without the customer's full profile.
+    const receipt = await db.selectFrom('generated_documents').select('loan_id').where('file_id', '=', fileId).where('payment_id', 'is not', null).executeTakeFirst();
+    if (receipt?.loan_id && (await this.scope.loanVisible(principal, receipt.loan_id, db))) return file;
     const owners = await sql<{ customer_id: string }>`
       SELECT customer_id FROM customer_documents WHERE file_id = ${fileId}
       UNION SELECT id FROM customers WHERE photo_file_id = ${fileId}

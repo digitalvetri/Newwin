@@ -103,3 +103,20 @@ export async function previewPdf(templateId: string): Promise<string> {
   }
   return URL.createObjectURL(await res.blob());
 }
+
+/**
+ * Opens a receipt PDF (§27.23). A copy that is still being rendered answers 409
+ * document_not_ready; this waits and asks again a few times, then reports it plainly.
+ */
+export async function openReceipt(receiptNo: string, duplicate: boolean): Promise<string> {
+  for (let i = 0; ; i++) {
+    try {
+      const link = await api<{ data: { url: string } }>('POST', `/receipts/${encodeURIComponent(receiptNo)}/print-link`, { duplicate });
+      const res = await raw('GET', link.data.url);
+      return URL.createObjectURL(await res.blob());
+    } catch (e) {
+      if (!(e instanceof ApiError) || e.problem.code !== 'document_not_ready' || i >= 8) throw e;
+      await new Promise((ok) => setTimeout(ok, 1500));
+    }
+  }
+}

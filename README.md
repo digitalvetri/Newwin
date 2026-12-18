@@ -139,3 +139,15 @@ DUMMY products `DUMMY-GROUP` and `DUMMY-IND` are active in demo data; the real G
 | Reconciliation clean (0 findings); a broken copy shows findings | `docker exec newwin-worker-1 node dist/cli.js reconciliation` on the live database and on a pg_dump copy with one principal changed; `jobs.test.ts` "gate 5" | `reconciliation.txt`, `worker-jobs-test.txt` |
 
 The policy used is DUMMY-FLAT v1 (flat, 12% a year, 52 periods, instalments to ₹1): demo data only, labelled DUMMY on every screen, and refused in production. The schedule for ₹10,000 over 10 weeks matches §18.4 Example 1 (interest ₹230.77). Change request: `docs/decisions/0004-reconciliation-and-reauth.md`.
+
+## Slice 7 gate
+
+| Item | How it is checked | Evidence (`docs/evidence/slice-7`) |
+|---|---|---|
+| T-13 to T-15, T-19 and T-20 | `apps/api/test/collections.test.ts` (T-13 reversal, T-14 older payment reversed after a newer one, T-15 interest job run twice through the worker's `runInterestDemand`, T-19 two payments at once, T-20 23:59 and 00:01 IST); rule tests S7-1 to S7-5 | `vitest-collections.txt`, `full-test.txt` |
+| Five members paying 1,023 / 1,023 / 600 / nothing / 1,023: four payments, four receipts, one follow-up | Agent Playwright run at 360 px, `node tests/e2e/collection-360.mjs http://127.0.0.1:8080 docs/evidence/slice-7/screenshots` on a fresh `pnpm dev:up`, which prints the psql counts; `collections.test.ts` "group sheet" | `e2e-collection-360.txt`, `screenshots/03` and `04` |
+| The same request twice makes one payment; 20 parallel payments leave a correct balance | e2e (posted = allocated = ledger = instalments); `collections.test.ts` "retries and parallel payments" | `e2e-collection-360.txt`, `vitest-collections.txt` |
+| Reversal by the requester refused (403 `same_person`); approved by another admin restores the balance and voids the receipt | e2e and `collections.test.ts` T-13 | `e2e-collection-360.txt`, `screenshots/10` and `11` |
+| A payment while the pdf service is stopped posts; its receipt is rendered once the service is back | e2e (`docker stop newwin-pdf-1`, then `docker start`); `collections.test.ts` "pdf service being down" | `e2e-collection-360.txt`, `screenshots/06` |
+
+The receipt template is activated by the e2e as an admin would after checking it; every receipt layout is DUMMY. Settings for partial payments (Q-39), payment through the leader (Q-38) and the weekly contact limit (Q-41) are unconfirmed and refused in production. Change request: `docs/decisions/0005-collection.md`.

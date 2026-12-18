@@ -7,3 +7,4 @@ export * from './customers.js';
 export * from './templates.js';
 export * from './sales.js';
 export * from './loans.js';
+export * from './collections.js';
