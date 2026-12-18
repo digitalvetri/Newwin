@@ -184,6 +184,29 @@ export const SETTINGS = [
     requiredAtStartup: false,
   },
   {
+    key: 'group_size_limits',
+    type: 'json',
+    value: null,
+    questionRef: 'Q-33',
+    description: 'Smallest and largest number of members in a group, as {"min": n, "max": n} (§10.2). Not set: submission reports that no limit is confirmed; production refuses to submit.',
+    requiredAtStartup: false,
+  },
+  {
+    key: 'verification_consent_purposes',
+    type: 'json',
+    value: {
+      aadhaar: 'aadhaar_verification',
+      pan: 'pan_verification',
+      credit_bureau: 'credit_bureau',
+      voter_id: 'loan_processing',
+      bank_account: 'loan_processing',
+      business_document: 'loan_processing',
+    },
+    questionRef: '§8.2 (new question, docs/later.md)',
+    description: 'Which consent purpose each check needs. §8.2 names purposes for Aadhaar, PAN and credit bureau only (the database enforces those three); Voter ID, bank and business document checks use loan_processing here as a DUMMY choice until the company confirms.',
+    requiredAtStartup: false,
+  },
+  {
     key: 'legacy_income_bands',
     type: 'json',
     value: {

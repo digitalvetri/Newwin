@@ -1,0 +1,9 @@
+ ✓ tests/rules.test.ts > §24.6 rule tests: the database refuses each attempt > 16. start verification without consent 5ms
+ ✓ tests/rules.test.ts > Slice 5 rules (migration 0004): the database refuses each attempt > S5-1. start a PAN check with consent for another purpose 3ms
+ ✓ tests/rules.test.ts > Slice 5 rules (migration 0004): the database refuses each attempt > S5-2. start a check with a withdrawn consent 1ms
+ ✓ tests/rules.test.ts > Slice 5 rules (migration 0004): the database refuses each attempt > S5-3. start a check with another customer's consent 1ms
+ ✓ tests/rules.test.ts > Slice 5 rules (migration 0004): the database refuses each attempt > S5-4. restart a failed check after the consent was withdrawn 5ms
+ ✓ tests/rules.test.ts > Slice 5 rules (migration 0004): the database refuses each attempt > S5-5. two open checks of one type for one customer 2ms
+ ✓ tests/rules.test.ts > Slice 5 rules (migration 0004): the database refuses each attempt > S5-6. correction item for a member of another application 3ms
+ Test Files  1 passed (1)
+      Tests  32 passed (32)

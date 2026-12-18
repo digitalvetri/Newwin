@@ -165,6 +165,33 @@ export async function loadDemo(client: pg.ClientBase, env: string, log: (m: stri
       [loan, agentA, adminId],
     );
 
+    // Sales (Slice 5). The real products stay inactive until the company confirms terms; these
+    // DUMMY copies are active so the wizards can run. Required checks (Q-55) and the individual
+    // amount list (Q-22) are DUMMY choices, labelled as such.
+    await client.query(
+      `UPDATE loan_products SET is_active = true, guarantor_required = false, required_verifications = '{pan}', name = 'DUMMY Individual Loan'
+        WHERE id = $1`,
+      [product],
+    );
+    const groupProduct = (await one<{ id: string }>(
+      `INSERT INTO loan_products (organization_id, code, name, loan_type, is_active, guarantor_required, required_verifications)
+       VALUES ($1,'DUMMY-GROUP','DUMMY Group Loan','group',true,false,'{pan}') RETURNING id`,
+      [org.id],
+    )).id;
+    // Same §10.2 options as the seeded GROUP product.
+    await client.query(
+      `INSERT INTO loan_product_options (product_id, option_set, option_type, value)
+       SELECT $1, o.option_set, o.option_type, o.value FROM loan_product_options o
+         JOIN loan_products p ON p.id = o.product_id AND p.code = 'GROUP'`,
+      [groupProduct],
+    );
+    for (const v of ['10000', '15000', '20000', '25000', '30000', '40000', '50000']) {
+      await client.query(`INSERT INTO loan_product_options (product_id, option_set, option_type, value) VALUES ($1,'crm_requested','amount',$2)`, [product, v]);
+    }
+    for (const v of ['10', '15', '20', '25', '30', '35', '40', '50']) {
+      await client.query(`INSERT INTO loan_product_options (product_id, option_set, option_type, value) VALUES ($1,'crm_requested','tenure_weeks',$2)`, [product, v]);
+    }
+
     await client.query('COMMIT');
     log(`DUMMY demo data loaded. Every demo user's password is ${DEMO_PASSWORD} (DUMMY, development only).`);
     return readDemoIds(client);

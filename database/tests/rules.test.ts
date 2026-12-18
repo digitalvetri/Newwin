@@ -264,10 +264,62 @@ describe('limited application user (migration 0002, §34.3)', () => {
 });
 
 describe('schema shape', () => {
-  it('has exactly 71 tables in public, plus the two views', async () => {
+  it('has the 71 tables of §24.3, plus application_correction_items (0004), and the two views', async () => {
     const t = await c.query(`SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'`);
     const v = await c.query(`SELECT count(*)::int AS n FROM information_schema.views WHERE table_schema='public'`);
-    expect(t.rows[0].n).toBe(71);
+    expect(t.rows[0].n).toBe(72);
     expect(v.rows[0].n).toBe(2);
+    const added = await c.query(`SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='application_correction_items'`);
+    expect(added.rowCount).toBe(1);
+  });
+});
+
+describe('Slice 5 rules (migration 0004): the database refuses each attempt', () => {
+  const consent = (customer: string, purpose: string, extra = '') =>
+    one(`INSERT INTO consent_records (customer_id, purpose, notice_version, language, method, captured_by${extra ? ', withdrawn_at, withdrawal_reason' : ''}) VALUES ($1,$2,'DUMMY-v1','ta','signature',$3${extra ? ", now(), 'DUMMY'" : ''}) RETURNING id`, [customer, purpose, ids.agent]);
+  const start = (customer: string, type: string, consentId: string, status = 'processing') =>
+    c.query(`INSERT INTO verifications (customer_id, verification_type, status, consent_id) VALUES ($1,$2,$3,$4) RETURNING id`, [customer, type, status, consentId]);
+
+  it('S5-1. start a PAN check with consent for another purpose', async () => {
+    await blocked(async () => start(ids.cust2!, 'pan', await consent(ids.cust2!, 'credit_bureau')), /needs pan_verification consent/);
+    await allowed(async () => start(ids.cust2!, 'pan', await consent(ids.cust2!, 'pan_verification')));
+  });
+
+  it('S5-2. start a check with a withdrawn consent', async () => {
+    await blocked(async () => start(ids.cust2!, 'pan', await consent(ids.cust2!, 'pan_verification', 'withdrawn')), /withdrawn or expired/);
+  });
+
+  it("S5-3. start a check with another customer's consent", async () => {
+    await blocked(async () => start(ids.cust2!, 'pan', await consent(ids.cust3!, 'pan_verification')), /belongs to another customer/);
+  });
+
+  it('S5-4. restart a failed check after the consent was withdrawn', async () => {
+    await blocked(async () => {
+      const cid = await consent(ids.cust2!, 'pan_verification');
+      const v = (await start(ids.cust2!, 'pan', cid, 'failed')).rows[0]!.id;
+      await c.query(`UPDATE consent_records SET withdrawn_at = now(), withdrawal_reason = 'DUMMY' WHERE id = $1`, [cid]);
+      await c.query(`UPDATE verifications SET status = 'processing' WHERE id = $1`, [v]);
+    }, /withdrawn or expired/);
+    // A result decided after withdrawal is not undone: manual review to verified still works.
+    await allowed(async () => {
+      const cid = await consent(ids.cust2!, 'pan_verification');
+      const v = (await start(ids.cust2!, 'pan', cid, 'manual_review')).rows[0]!.id;
+      await c.query(`UPDATE consent_records SET withdrawn_at = now(), withdrawal_reason = 'DUMMY' WHERE id = $1`, [cid]);
+      await c.query(`UPDATE verifications SET status = 'verified' WHERE id = $1`, [v]);
+    });
+  });
+
+  it('S5-5. two open checks of one type for one customer', async () => {
+    await blocked(async () => {
+      const cid = await consent(ids.cust2!, 'pan_verification');
+      await start(ids.cust2!, 'pan', cid);
+      await start(ids.cust2!, 'pan', cid);
+    }, /ux_verification_open/);
+  });
+
+  it('S5-6. correction item for a member of another application', async () => {
+    const otherApp = () => one(`INSERT INTO loan_applications (application_no, product_id, loan_type, branch_id, agent_id, requested_total, tenure_weeks, purpose) VALUES ('A-T2',$1,'individual',$2,$3,10000.00,10,'DUMMY') RETURNING id`, [ids.product, ids.branch, ids.agent]);
+    await blocked(async () => c.query(`INSERT INTO application_correction_items (application_id, application_member_id, field, requested_by) VALUES ($1,$2,'address',$3)`, [await otherApp(), ids.appMember, ids.admin]), /violates foreign key constraint "application_correction_items_application_member_id/);
+    await allowed(() => c.query(`INSERT INTO application_correction_items (application_id, application_member_id, field, requested_by) VALUES ($1,$2,'address',$3)`, [ids.app, ids.appMember, ids.admin]));
   });
 });

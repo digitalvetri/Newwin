@@ -51,6 +51,17 @@ export interface AgentProfiles {
   user_id: string;
 }
 
+export interface ApplicationCorrectionItems {
+  application_id: string;
+  application_member_id: string | null;
+  field: string;
+  id: Generated<string>;
+  requested_at: Generated<Timestamp>;
+  requested_by: string;
+  resolved_at: Timestamp | null;
+  resolved_by: string | null;
+}
+
 export interface ApplicationDocuments {
   application_id: string;
   application_member_id: string | null;
@@ -1020,6 +1031,7 @@ export interface VOverdueLoans {
 export interface DB {
   agent_assignments: AgentAssignments;
   agent_profiles: AgentProfiles;
+  application_correction_items: ApplicationCorrectionItems;
   application_documents: ApplicationDocuments;
   application_members: ApplicationMembers;
   approval_history: ApprovalHistory;

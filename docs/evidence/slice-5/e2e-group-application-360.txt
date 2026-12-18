@@ -1,0 +1,27 @@
+[slice5] 5 complete DUMMY customers registered in DUMMY Center Ganapathy
+[slice5] PAN checks started (MOCK provider)
+[slice5] screenshot docs/evidence/slice-5/screenshots/01-step1-group-five-members-leader.png (no horizontal overflow)
+[slice5] draft application 090c4828-ab12-4d8f-b25d-387b6749b80e created
+[slice5] screenshot docs/evidence/slice-5/screenshots/02-step3-three-of-five-saved.png (no horizontal overflow)
+[slice5] browser closed on step 3 with 3 of 5 amounts entered
+[slice5] resumed at "3. Members" with the 3 saved amounts in place
+[slice5] screenshot docs/evidence/slice-5/screenshots/03-resumed-step3.png (no horizontal overflow)
+[slice5] screenshot docs/evidence/slice-5/screenshots/04-step4-checks-clear.png (no horizontal overflow)
+[slice5] screenshot docs/evidence/slice-5/screenshots/05-step5-member-numbers.png (no horizontal overflow)
+[slice5] screenshot docs/evidence/slice-5/screenshots/06-submitted.png (no horizontal overflow)
+[gate] submitted group of five (application_no | member_application_no | amount | status):
+NWA-2026-000001 | NWA-2026-000001-01 | 10000.00 | verification_completed
+NWA-2026-000001 | NWA-2026-000001-02 | 15000.00 | verification_completed
+NWA-2026-000001 | NWA-2026-000001-03 | 20000.00 | verification_completed
+NWA-2026-000001 | NWA-2026-000001-04 | 25000.00 | verification_completed
+NWA-2026-000001 | NWA-2026-000001-05 | 30000.00 | verification_completed
+[slice5] admin returned the application with one flagged item
+[slice5] screenshot docs/evidence/slice-5/screenshots/07-returned-only-flagged-open.png (no horizontal overflow)
+[slice5] screenshot docs/evidence/slice-5/screenshots/08-returned-loan-step-duration-locked.png (no horizontal overflow)
+[slice5] screenshot docs/evidence/slice-5/screenshots/09-resubmitted.png (no horizontal overflow)
+[gate] history after resubmit:
+submitted | draft | verification_completed
+review_started | verification_completed | under_review
+correction_requested | under_review | correction_required
+resubmitted | correction_required | verification_completed
+[slice5] done

@@ -85,6 +85,47 @@ export class ScopeService {
     return (await this.customerAccess(principal, loan.customer_id, db)) === 'full';
   }
 
+  // ----- Groups and applications (§27.12, §27.16: "Own") -----
+
+  /**
+   * Groups an agent serves: assigned to them, in a center assigned to them, or created by them
+   * while no agent is assigned to the group (the same shape as customer rules 1, 3 and 4).
+   */
+  groupsOf(agentId: string): RawBuilder<{ id: string }> {
+    return sql<{ id: string }>`
+      SELECT a.group_id AS id FROM agent_assignments a
+       WHERE a.agent_id = ${agentId} AND a.effective_to IS NULL AND a.group_id IS NOT NULL
+      UNION
+      SELECT g.id FROM groups g
+        JOIN agent_assignments a ON a.center_id = g.center_id AND a.agent_id = ${agentId} AND a.effective_to IS NULL
+      UNION
+      SELECT g.id FROM groups g
+       WHERE g.created_by = ${agentId}
+         AND NOT EXISTS (SELECT 1 FROM agent_assignments x WHERE x.group_id = g.id AND x.effective_to IS NULL)`;
+  }
+
+  async groupVisible(principal: Principal, groupId: string, db: Executor = this.db): Promise<boolean> {
+    const scope = this.of(principal);
+    if (scope.kind === 'all') return Boolean(await db.selectFrom('groups').select('id').where('id', '=', groupId).executeTakeFirst());
+    const r = await sql<{ ok: number }>`SELECT 1 AS ok FROM (${this.groupsOf(scope.agentId)}) s WHERE s.id = ${groupId}`.execute(db);
+    return r.rows.length > 0;
+  }
+
+  /** Applications an agent owns, plus those of groups they serve (a reassigned group moves with its drafts). */
+  applicationsOf(agentId: string): RawBuilder<{ id: string }> {
+    return sql<{ id: string }>`
+      SELECT la.id FROM loan_applications la WHERE la.agent_id = ${agentId}
+      UNION
+      SELECT la.id FROM loan_applications la WHERE la.group_id IN (SELECT id FROM (${this.groupsOf(agentId)}) g)`;
+  }
+
+  async applicationVisible(principal: Principal, applicationId: string, db: Executor = this.db): Promise<boolean> {
+    const scope = this.of(principal);
+    if (scope.kind === 'all') return Boolean(await db.selectFrom('loan_applications').select('id').where('id', '=', applicationId).executeTakeFirst());
+    const r = await sql<{ ok: number }>`SELECT 1 AS ok FROM (${this.applicationsOf(scope.agentId)}) s WHERE s.id = ${applicationId}`.execute(db);
+    return r.rows.length > 0;
+  }
+
   // ----- Organization records (§27.6 to §27.8) -----
 
   /** Agents see only their own branch (§27.6). */

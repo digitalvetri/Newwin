@@ -1,5 +1,5 @@
 /**
- * Slices 1, 3 and 4 gate: every endpoint tested against both roles (§29.2, §32.4).
+ * Slices 1, 3, 4 and 5 gate: every endpoint tested against both roles (§29.2, §32.4).
  * The CASES table must list every route in the catalogue; a new route without a case fails here.
  */
 import request from 'supertest';
@@ -198,6 +198,100 @@ const CASES: Record<string, Case> = {
   'GET /api/v1/templates/:id/preview-frame': { admin: () => ({ path: `/api/v1/templates/${made.template}/preview-frame` }), adminStatus: 200, agent: () => ({ path: `/api/v1/templates/${made.template}/preview-frame` }), agentStatus: 403 },
   'POST /api/v1/templates/:id/activate': { admin: () => ({ path: `/api/v1/templates/${made.template}/activate`, body: {} }), adminStatus: 200, agent: () => ({ path: `/api/v1/templates/${made.template}/activate`, body: {} }), agentStatus: 403 },
 
+  // ----- Slice 5: groups (§27.12, §27.13), applications (§27.16, two §27.18 actions), verification (§27.17). -----
+  // The admin works on a group in Agent B's center; Agent A probing it gets 404.
+  'GET /api/v1/products': { admin: () => ({ path: '/api/v1/products' }), adminStatus: 200, agent: () => ({ path: '/api/v1/products' }), agentStatus: 200 },
+  'GET /api/v1/groups': { admin: () => ({ path: '/api/v1/groups' }), adminStatus: 200, agent: () => ({ path: '/api/v1/groups' }), agentStatus: 200 },
+  'POST /api/v1/groups': {
+    admin: () => ({ path: '/api/v1/groups', body: { name: `DUMMY Endpoint Group ${unique()}`, branch_id: h.ids.branch2, center_id: h.ids.center3, main_location: 'DUMMY', formed_on: '2026-12-01', agent_id: h.ids.agentB } }),
+    adminStatus: 201,
+    agent: () => ({ path: '/api/v1/groups', body: { name: 'DUMMY Out Of Scope', branch_id: h.ids.branch2, center_id: h.ids.center3, main_location: 'x', formed_on: '2026-12-01' } }),
+    agentStatus: 404,
+  },
+  'GET /api/v1/groups/:id': { admin: () => ({ path: `/api/v1/groups/${made.group}` }), adminStatus: 200, agent: () => ({ path: `/api/v1/groups/${made.group}` }), agentStatus: 404 },
+  'PATCH /api/v1/groups/:id': {
+    admin: async () => ({ path: `/api/v1/groups/${made.group}`, body: { version: (await ownerQuery(h, 'SELECT version FROM groups WHERE id = $1', [made.group]))[0].version, main_location: 'DUMMY renamed' } }),
+    adminStatus: 200,
+    agent: () => ({ path: `/api/v1/groups/${made.group}`, body: { version: 1, main_location: 'x' } }),
+    agentStatus: 404,
+  },
+  'POST /api/v1/groups/:id/members': {
+    admin: () => ({ path: `/api/v1/groups/${made.group}/members`, body: { customer_id: h.ids.customers.agentB, joined_on: '2026-12-01' } }),
+    adminStatus: 201,
+    agent: () => ({ path: `/api/v1/groups/${made.group}/members`, body: { customer_id: h.ids.customers.direct, joined_on: '2026-12-01' } }),
+    agentStatus: 404,
+  },
+  'PUT /api/v1/groups/:id/leader': {
+    admin: () => ({ path: `/api/v1/groups/${made.group}/leader`, body: { group_member_id: made.groupMember } }),
+    adminStatus: 200,
+    agent: () => ({ path: `/api/v1/groups/${made.group}/leader`, body: { group_member_id: made.groupMember } }),
+    agentStatus: 404,
+  },
+  // The leader cannot leave without a successor.
+  'POST /api/v1/groups/:id/members/:memberId/leave': {
+    admin: () => ({ path: `/api/v1/groups/${made.group}/members/${made.groupMember}/leave`, body: { left_on: '2026-12-02', reason } }),
+    adminStatus: 409,
+    agent: () => ({ path: `/api/v1/groups/${made.group}/members/${made.groupMember}/leave`, body: { left_on: '2026-12-02', reason } }),
+    agentStatus: 404,
+  },
+  'GET /api/v1/applications': { admin: () => ({ path: '/api/v1/applications' }), adminStatus: 200, agent: () => ({ path: '/api/v1/applications' }), agentStatus: 200 },
+  'POST /api/v1/applications': {
+    admin: () => ({ path: '/api/v1/applications', body: { product_id: made.groupProduct, group_id: made.group, requested_total: '20000.00', tenure_weeks: 25, purpose: 'DUMMY endpoint test' } }),
+    adminStatus: 201,
+    agent: () => ({ path: '/api/v1/applications', body: { product_id: made.groupProduct, group_id: made.group, requested_total: '20000.00', tenure_weeks: 25, purpose: 'x' } }),
+    agentStatus: 404,
+  },
+  'GET /api/v1/applications/:id': { admin: () => ({ path: `/api/v1/applications/${made.app}` }), adminStatus: 200, agent: () => ({ path: `/api/v1/applications/${made.app}` }), agentStatus: 404 },
+  'PATCH /api/v1/applications/:id': {
+    admin: async () => ({ path: `/api/v1/applications/${made.app}`, body: { version: await appVersion(), purpose: 'DUMMY changed' } }),
+    adminStatus: 200,
+    agent: () => ({ path: `/api/v1/applications/${made.app}`, body: { version: 1, purpose: 'x' } }),
+    agentStatus: 404,
+  },
+  'PUT /api/v1/applications/:id/members': {
+    admin: () => ({ path: `/api/v1/applications/${made.app}/members`, body: { members: [{ customer_id: h.ids.customers.agentB, requested_amount: '20000.00' }] } }),
+    adminStatus: 200,
+    agent: () => ({ path: `/api/v1/applications/${made.app}/members`, body: { members: [] } }),
+    agentStatus: 404,
+  },
+  // Incomplete DUMMY customer: the submission checks refuse it.
+  'POST /api/v1/applications/:id/submit': {
+    admin: async () => ({ path: `/api/v1/applications/${made.app}/submit`, body: { version: await appVersion() } }),
+    adminStatus: 422,
+    agent: () => ({ path: `/api/v1/applications/${made.app}/submit`, body: { version: 1 } }),
+    agentStatus: 404,
+  },
+  'GET /api/v1/applications/:id/history': { admin: () => ({ path: `/api/v1/applications/${made.app}/history` }), adminStatus: 200, agent: () => ({ path: `/api/v1/applications/${made.app}/history` }), agentStatus: 404 },
+  // A draft cannot be reviewed or returned.
+  'POST /api/v1/applications/:id/start-review': {
+    admin: async () => ({ path: `/api/v1/applications/${made.app}/start-review`, body: { version: await appVersion() } }),
+    adminStatus: 409,
+    agent: () => ({ path: `/api/v1/applications/${made.app}/start-review`, body: { version: 1 } }),
+    agentStatus: 403,
+  },
+  'POST /api/v1/applications/:id/request-correction': {
+    admin: async () => ({ path: `/api/v1/applications/${made.app}/request-correction`, body: { reason, items: [{ field: 'purpose' }], version: await appVersion() } }),
+    adminStatus: 409,
+    agent: () => ({ path: `/api/v1/applications/${made.app}/request-correction`, body: { reason, items: [{ field: 'purpose' }], version: 1 } }),
+    agentStatus: 403,
+  },
+  'GET /api/v1/verifications': { admin: () => ({ path: '/api/v1/verifications' }), adminStatus: 200, agent: () => ({ path: '/api/v1/verifications' }), agentStatus: 200 },
+  'POST /api/v1/verifications': {
+    admin: () => ({ path: '/api/v1/verifications', body: { customer_id: h.ids.customers.nobody, verification_type: 'pan', consent_id: made.panConsent } }),
+    adminStatus: 202,
+    agent: () => ({ path: '/api/v1/verifications', body: { customer_id: h.ids.customers.agentB, verification_type: 'pan', consent_id: made.panConsent } }),
+    agentStatus: 404,
+  },
+  'GET /api/v1/verifications/:id': { admin: () => ({ path: `/api/v1/verifications/${made.verification}` }), adminStatus: 200, agent: () => ({ path: `/api/v1/verifications/${made.verification}` }), agentStatus: 404 },
+  // Running or verified: neither can be retried.
+  'POST /api/v1/verifications/:id/retry': { admin: () => ({ path: `/api/v1/verifications/${made.verification}/retry`, body: {} }), adminStatus: 409, agent: () => ({ path: `/api/v1/verifications/${made.verification}/retry`, body: {} }), agentStatus: 404 },
+  'POST /api/v1/verifications/:id/review': {
+    admin: () => ({ path: `/api/v1/verifications/${made.verification}/review`, body: { decision: 'verified', remarks: 'DUMMY' } }),
+    adminStatus: 409,
+    agent: () => ({ path: `/api/v1/verifications/${made.verification}/review`, body: { decision: 'verified', remarks: 'DUMMY' } }),
+    agentStatus: 403,
+  },
+
   // Signing out is checked last for each role so the sessions above stay valid.
   'POST /api/v1/auth/logout': { admin: () => ({ path: '/api/v1/auth/logout', body: {} }), adminStatus: 204, agent: () => ({ path: '/api/v1/auth/logout', body: {} }), agentStatus: 204 },
 };
@@ -223,6 +317,10 @@ beforeAll(async () => {
   await ownerQuery(h, "UPDATE files SET scan_status = 'clean' WHERE id = $1", [made.file]);
   await loadShippedTemplates(h);
   made.template = (await ownerQuery(h, "SELECT id FROM document_templates WHERE code = 'SANCTION_LETTER'"))[0].id;
+  made.groupProduct = (await ownerQuery(h, "SELECT id FROM loan_products WHERE code = 'DUMMY-GROUP'"))[0].id;
+  made.panConsent = (
+    await ownerQuery(h, "INSERT INTO consent_records (customer_id, purpose, notice_version, language, method, captured_by) VALUES ($1,'pan_verification','DUMMY-1','en','in_app',$2) RETURNING id", [h.ids.customers.nobody, h.ids.adminId])
+  )[0].id;
 });
 afterAll(async () => h?.close());
 
@@ -263,6 +361,10 @@ describe('admin', () => {
       if (key === 'POST /api/v1/agents' && res.status === 201) made.agentC = res.body.data.id;
       if (key === 'POST /api/v1/users' && res.status === 201) made.user2 = res.body.data.id;
       if (key === 'POST /api/v1/consents' && res.status === 201) made.consent = res.body.data.id;
+      if (key === 'POST /api/v1/groups' && res.status === 201) made.group = res.body.data.id;
+      if (key === 'POST /api/v1/groups/:id/members' && res.status === 201) made.groupMember = res.body.data.id;
+      if (key === 'POST /api/v1/applications' && res.status === 201) made.app = res.body.data.id;
+      if (key === 'POST /api/v1/verifications' && res.status === 202) made.verification = res.body.data.id;
     }
     expect(wrong).toEqual([]);
   });
@@ -326,6 +428,10 @@ describe('audit', () => {
     expect(leaks[0].n).toBe(0);
   });
 });
+
+async function appVersion(): Promise<number> {
+  return (await ownerQuery(h, 'SELECT version FROM loan_applications WHERE id = $1', [made.app]))[0].version;
+}
 
 function rank(key: string): number {
   if (key.endsWith('/auth/logout')) return 9;

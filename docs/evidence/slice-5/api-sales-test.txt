@@ -1,0 +1,62 @@
+
+ RUN  v4.1.12 /home/user/newwin/apps/api
+
+stdout | test/sales.test.ts > products (§10.2, §12) > keeps the two amount option sets apart and refuses business loans and inactive products
+[gate] GROUP product amount option sets: [{"option_set":"crm_requested","amounts":"10000.00,15000.00,20000.00,25000.00,30000.00,35000.00,40000.00,50000.00,60000.00,80000.00,100000.00"},{"option_set":"legacy_form","amounts":"5000.00,7000.00,10000.00,12000.00,15000.00,20000.00"}]
+
+ ✓ test/sales.test.ts > products (§10.2, §12) > keeps the two amount option sets apart and refuses business loans and inactive products 69ms
+stdout | test/sales.test.ts > gate 1: a group of five with different amounts is saved and submitted > gives five member application numbers under one group reference
+[gate] group of five submitted:
+  NWA-2026-000001  NWA-2026-000001-01  10000.00
+  NWA-2026-000001  NWA-2026-000001-02  15000.00
+  NWA-2026-000001  NWA-2026-000001-03  20000.00
+  NWA-2026-000001  NWA-2026-000001-04  25000.00
+  NWA-2026-000001  NWA-2026-000001-05  30000.00
+
+ ✓ test/sales.test.ts > gate 1: a group of five with different amounts is saved and submitted > gives five member application numbers under one group reference 1077ms
+stdout | test/sales.test.ts > gate 2: allocation mismatch and missing leader are refused; the database refuses two leaders > lists every problem with the difference in rupees
+[gate] submit refused: {"status":422,"code":"submission_incomplete","errors":[{"field":"requested_total","message":"Member amounts add up to ₹95000.00, the group total is ₹100000.00: ₹5000.00 short"},{"field":"leader","message":"Choose the group leader"}]}
+
+stdout | test/sales.test.ts > gate 2: allocation mismatch and missing leader are refused; the database refuses two leaders > lists every problem with the difference in rupees
+[gate] database, second leader: duplicate key value violates unique constraint "ux_group_leader_active"
+
+ ✓ test/sales.test.ts > gate 2: allocation mismatch and missing leader are refused; the database refuses two leaders > lists every problem with the difference in rupees 1051ms
+stdout | test/sales.test.ts > gate 3: a check without consent is refused by the API > refuses a missing, wrong-purpose or withdrawn consent with 422 consent_required
+[gate] API, missing consent: 422 consent_required No such consent for this customer
+[gate] API, wrong purpose consent: 422 consent_required Needs pan_verification consent, not loan_processing
+[gate] API, other customer consent: 422 consent_required No such consent for this customer
+[gate] API, withdrawn consent: 422 consent_required This consent is withdrawn or expired
+
+ ✓ test/sales.test.ts > gate 3: a check without consent is refused by the API > refuses a missing, wrong-purpose or withdrawn consent with 422 consent_required 293ms
+ ✓ test/sales.test.ts > gate 3: a check without consent is refused by the API > records each provider attempt and refuses a second run while one is open 284ms
+stdout | test/sales.test.ts > gate 4: a returned application opens only the flagged fields > saves the flagged field, refuses the rest with 409 not_editable, and resubmits
+[gate] returned application, editable map: {"all":false,"application":["requested_total"],"members":{"4ffb2462-99f3-4b9b-9d65-8fd7b949326b":["requested_amount"]}} reason: DUMMY: member 2 amount is too high for the income
+
+stdout | test/sales.test.ts > gate 4: a returned application opens only the flagged fields > saves the flagged field, refuses the rest with 409 not_editable, and resubmits
+[gate] unflagged tenure_weeks: 409 not_editable [{"field":"tenure_weeks","message":"Not flagged for correction"}]
+
+stdout | test/sales.test.ts > gate 4: a returned application opens only the flagged fields > saves the flagged field, refuses the rest with 409 not_editable, and resubmits
+[gate] unflagged member 3 amount: 409 not_editable [{"field":"requested_amount","message":"Not flagged for correction","member_id":"fceabe28-8f32-4aa6-b08a-fc05160cda5b"}]
+
+stdout | test/sales.test.ts > gate 4: a returned application opens only the flagged fields > saves the flagged field, refuses the rest with 409 not_editable, and resubmits
+[gate] flagged member 2 amount: 200 {"allocated":"95000.00","requested_total":"100000.00","difference":"5000.00","version":6}
+
+stdout | test/sales.test.ts > gate 4: a returned application opens only the flagged fields > saves the flagged field, refuses the rest with 409 not_editable, and resubmits
+[gate] resubmitted: 200 verification_completed
+
+ ✓ test/sales.test.ts > gate 4: a returned application opens only the flagged fields > saves the flagged field, refuses the rest with 409 not_editable, and resubmits 859ms
+stdout | test/sales.test.ts > gate 5: an agent sees a verification’s status only > returns id, customer, type and status to the agent; the admin sees attempts and results
+[gate] agent JSON: {"data":{"id":"f7c76ff1-e4cb-4498-96a5-6d92c756ae6b","customer_id":"5a1ea601-eee6-40b4-81dc-19df1a962b2e","verification_type":"pan","status":"manual_review"}}
+[gate] admin JSON: {"data":{"id":"f7c76ff1-e4cb-4498-96a5-6d92c756ae6b","customer_id":"5a1ea601-eee6-40b4-81dc-19df1a962b2e","verification_type":"pan","subject_document_id":null,"consent_id":"a4f230b1-2baf-4202-8b08-f4d9e6e153ac","status":"manual_review","method":"provider_api","valid_until":null,"reviewed_by":null,"reviewed_at":null,"review_remarks":null,"created_at":"2026-12-18T09:23:00.806Z","updated_at":"2026-12-18T09:23:00.811Z","customer":{"id":"5a1ea601-eee6-40b4-81dc-19df1a962b2e","customer_code":"NWC-T50020","full_name":"DUMMY mock:name_mismatch Gate5","date_of_birth":"1990-01-01","branch_id":"c2095912-3857-4918-8b12-7501888c00b4"},"document":null,"consent":{"id":"a4f230b1-2baf-4202-8b08-f4d9e6e153ac","purpose":"pan_verification","granted_at":"2026-12-18T09:23:00.798Z","withdrawn_at":null,"expires_at":null},"attempts":[{"id":"e9790691-f068-4813-8dfb-51a2d8dfdebe","attempt_no":1,"provider":"mock-pan","is_mock":true,"provider_reference":"MOCK-PAN-f7c76ff1","outcome":"manual","name_match_score":"40.00","result_summary":{"mock":true,"label":"MOCK – NOT A REAL CHECK","scenario":"name_mismatch"},"error_code":null,"started_at":"2026-12-18T09:23:00.808Z","completed_at":"2026-12-18T09:23:00.810Z","initiated_by":"DUMMY Agent A"}]}}
+[gate] agent keys: id, customer_id, verification_type, status
+
+ ✓ test/sales.test.ts > gate 5: an agent sees a verification’s status only > returns id, customer, type and status to the agent; the admin sees attempts and results 161ms
+ ✓ test/sales.test.ts > gate 5: an agent sees a verification’s status only > sends a replaced document’s check back to pending (§8.1 rule 5) 162ms
+ ✓ test/sales.test.ts > scope (§4.3) > hides another agent’s groups, applications and checks with 404 166ms
+ ✓ test/sales.test.ts > scope (§4.3) > creates an individual application with its one borrower 157ms
+
+ Test Files  1 passed (1)
+      Tests  10 passed (10)
+   Start at  09:22:55
+   Duration  6.11s (transform 565ms, setup 0ms, import 1.00s, tests 5.01s, environment 0ms)
+

@@ -53,6 +53,22 @@ export const ERROR_TITLES = {
   dummy_layout: 'This is a DUMMY layout. Replace it with the signed-off layout before using it in production',
   template_not_draft: 'Only a draft version can be changed or activated',
   render_failed: 'The PDF could not be made. Try again, and tell the administrator if it keeps failing',
+  // Slice 5: groups, applications and verification (§27.12, §27.13, §27.16, §27.17)
+  name_in_use: 'Another group in this center already has this name',
+  active_loans: 'This group still has members with active loans',
+  already_member: 'This customer is already a member of the group',
+  new_leader_required: 'Choose a new leader in the same step',
+  not_a_member: 'Choose someone who is an active member of this group',
+  option_not_allowed: 'Choose one of the listed options for this product',
+  product_inactive: 'This product is not available yet',
+  not_editable: 'This cannot be changed now',
+  submission_incomplete: 'Some details are missing before this can be submitted',
+  invalid_transition: 'This application cannot move to that status',
+  already_processing: 'A check of this kind is already running',
+  provider_not_configured: 'This check is not switched on yet',
+  not_retryable: 'Only a failed or expired check can be tried again',
+  not_in_review: 'This check is not waiting for a decision',
+  reason_required: 'Give a reason and at least one item to fix',
 } as const;
 
 export type ErrorCode = keyof typeof ERROR_TITLES;
@@ -60,6 +76,8 @@ export type ErrorCode = keyof typeof ERROR_TITLES;
 export interface FieldError {
   field: string;
   message: string;
+  /** Set when the error belongs to one borrower on an application (§15.3: "with the field and the member"). */
+  member_id?: string;
 }
 
 export interface ProblemBody {
