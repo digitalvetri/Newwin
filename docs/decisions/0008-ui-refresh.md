@@ -41,3 +41,13 @@ week, `{ date, due, collected, future }`.
 `restore.sh` copied the decrypted files as root, so the CRM (uid 1000) could not add new uploads
 into restored folders (EACCES). The restore now gives the files to uid 1000, the same owner as
 `setup.sh`, and proves an upload would work by writing and removing a probe in a restored folder.
+The copy and the ownership change run as root inside the backup image, so an admin in the docker
+group (and the CI runner) can restore over a files disk already owned by uid 1000.
+
+## Found while testing: the rehearsal could pass with counts that differ
+`diff … && echo IDENTICAL` printed nothing on a difference but did not stop the script, so it still
+ended with REHEARSAL PASSED (rule 8). A difference now fails the rehearsal. The comparison counts
+ledger rows posted up to the "before" snapshot: the restored CRM's worker posts today's interest
+demand as soon as it starts (seen: 7 `interest_demand` rows), which is correct new work, not a
+difference in the restored data. The rehearsal also clears old change-log files from the stand-in
+second disk, which a `down -v` database would otherwise collide with.

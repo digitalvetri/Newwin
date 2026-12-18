@@ -186,11 +186,12 @@ say "database restored and promoted"
 
 # ---------- 5. uploaded files ----------
 before=$(find "$FILES_DISK/files" -type f | wc -l)
-cp -a --update=none "$WORK/files/." "$FILES_DISK/files/"
-# The decrypted copies belong to root; the API and worker run as uid 1000 (node) and must be able
-# to add new uploads into the restored folders. Same owner as setup.sh gives the files disk.
-docker run --rm -u 0 --network none -v "$(realpath "$FILES_DISK/files"):/files" "$BACKUP_IMAGE" chown -R 1000:1000 /files \
-  || die "could not give the restored files to the CRM's user (uid 1000)"
+# Copied as root inside the backup image (the admin running this need not be root), never over a
+# file already there. The API and worker run as uid 1000 (node) and must be able to add new uploads
+# into the restored folders: same owner as setup.sh gives the files disk.
+docker run --rm -u 0 --network none -v "$WORK/files:/src:ro" -v "$(realpath "$FILES_DISK/files"):/files" "$BACKUP_IMAGE" \
+  sh -ec 'cp -a --update=none /src/. /files/ && chown -R 1000:1000 /files' \
+  || die "could not copy the restored files to the files disk and give them to the CRM's user (uid 1000)"
 say "uploaded files: $(find "$FILES_DISK/files" -type f | wc -l) on disk ($before before), owned by uid 1000"
 
 # ---------- 6. start without the tunnel or the backup service ----------

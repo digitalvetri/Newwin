@@ -19,11 +19,19 @@ DCB="docker compose --env-file dev.env -f compose.yml -f compose.dev.yml --profi
 # Every profile, so a scan or other optional container started earlier is stopped too
 DALL=(docker compose --env-file dev.env -f compose.yml -f compose.dev.yml --profile '*')
 Q() { docker exec newwin-db-1 psql -U postgres -d newwin -Atc "$1"; }
+# Rows that existed at the cutoff (the "before" snapshot). The restored CRM's worker posts today's
+# interest demand as soon as it starts: new, correct ledger rows that are not part of the comparison.
 COUNTS="SELECT 'customers', count(*)::text FROM customers UNION ALL SELECT 'loans', count(*)::text FROM loans
-  UNION ALL SELECT 'payments', count(*)::text FROM payments UNION ALL SELECT 'loan_ledger', count(*)::text FROM loan_ledger
-  UNION ALL SELECT 'ledger debit-credit', coalesce(sum(debit) - sum(credit), 0)::text FROM loan_ledger
+  UNION ALL SELECT 'payments', count(*)::text FROM payments UNION ALL SELECT 'loan_ledger', count(*)::text FROM loan_ledger WHERE posted_at <= 'CUTOFF'
+  UNION ALL SELECT 'ledger debit-credit', coalesce(sum(debit) - sum(credit), 0)::text FROM loan_ledger WHERE posted_at <= 'CUTOFF'
   UNION ALL SELECT 'files', count(*)::text FROM files UNION ALL SELECT 'generated_documents', count(*)::text FROM generated_documents
   UNION ALL SELECT 'rehearsal rows', count(*)::text FROM audit_logs WHERE action LIKE 'rehearsal.%'"
+counts() { Q "${COUNTS//CUTOFF/$1}"; }
+# A difference stops the rehearsal: it never passes with counts that do not match (rule 8).
+same() { # before after label
+  diff "$1" "$2" || { echo "COUNTS DIFFER $3 (above): REHEARSAL FAILED" >&2; exit 1; }
+  echo "COUNTS IDENTICAL $3 (timeline $(Q 'SELECT timeline_id FROM pg_control_checkpoint()'))"
+}
 
 h "DUMMY keys for this run (two named people in production)"
 docker image inspect newwin-local/backup:dev >/dev/null 2>&1 || $DCB build backup
@@ -48,7 +56,8 @@ Q "SELECT pg_switch_wal()" >/dev/null
 docker exec newwin-backup-1 backup-run wal 2>&1 | show
 docker exec newwin-backup-1 backup-run files 2>&1 | show
 docker exec newwin-backup-1 backup-run check && echo "backup checks pass"
-Q "$COUNTS" | tee "$WORKDIR/before"
+CUT1=$(Q "SELECT now()")
+counts "$CUT1" | tee "$WORKDIR/before"
 docker exec newwin-worker-1 node dist/cli.js reconciliation
 echo "DRIVE STAND-IN:"; (cd .dev/drive-standin/DRIVE-STAND-IN && find . -type f | sort)
 
@@ -61,8 +70,8 @@ h "R2 destroy the database (compose down -v)"
 "${DALL[@]}" down -v 2>&1 | grep -i volume || true
 h "R3 restore with DUMMY key 2"
 restore 2
-Q "$COUNTS" >"$WORKDIR/after1"
-diff "$WORKDIR/before" "$WORKDIR/after1" && echo "COUNTS IDENTICAL after restore 1 (timeline $(Q 'SELECT timeline_id FROM pg_control_checkpoint()'))"
+counts "$CUT1" >"$WORKDIR/after1"
+same "$WORKDIR/before" "$WORKDIR/after1" "after restore 1"
 
 h "R4 backup on the restored system, 25 more rows, then destroy the database and empty the files disk"
 $DCB up -d --no-build --wait backup
@@ -70,15 +79,16 @@ docker exec newwin-backup-1 backup-run base 2>&1 | show
 Q "INSERT INTO audit_logs(action, entity_type, entity_id, reason) SELECT 'rehearsal.after-restore', 'rehearsal', g::text, 'DUMMY' FROM generate_series(1, 25) g"
 Q "SELECT pg_switch_wal()" >/dev/null
 docker exec newwin-backup-1 backup-run wal 2>&1 | show
-Q "$COUNTS" >"$WORKDIR/before2"
+CUT2=$(Q "SELECT now()")
+counts "$CUT2" >"$WORKDIR/before2"
 "${DALL[@]}" down -v 2>&1 | grep -i volume || true
 docker run --rm -v "$D/.dev/files-disk:/f" alpine sh -c 'rm -rf /f/files/* /f/files/.[!.]*' 2>/dev/null || find .dev/files-disk/files -mindepth 1 -delete
 echo "files on the files disk: $(find .dev/files-disk/files -type f | wc -l)"
 
 h "R5 restore with DUMMY key 1"
 restore 1
-Q "$COUNTS" >"$WORKDIR/after2"
-diff "$WORKDIR/before2" "$WORKDIR/after2" && echo "COUNTS IDENTICAL after restore 2 (timeline $(Q 'SELECT timeline_id FROM pg_control_checkpoint()'))"
+counts "$CUT2" >"$WORKDIR/after2"
+same "$WORKDIR/before2" "$WORKDIR/after2" "after restore 2"
 cat "$WORKDIR/after2"
 $DCB up -d --no-build --wait backup
 h "REHEARSAL PASSED"
