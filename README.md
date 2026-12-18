@@ -151,3 +151,15 @@ The policy used is DUMMY-FLAT v1 (flat, 12% a year, 52 periods, instalments to â
 | A payment while the pdf service is stopped posts; its receipt is rendered once the service is back | e2e (`docker stop newwin-pdf-1`, then `docker start`); `collections.test.ts` "pdf service being down" | `e2e-collection-360.txt`, `screenshots/06` |
 
 The receipt template is activated by the e2e as an admin would after checking it; every receipt layout is DUMMY. Settings for partial payments (Q-39), payment through the leader (Q-38) and the weekly contact limit (Q-41) are unconfirmed and refused in production. Change request: `docs/decisions/0005-collection.md`.
+
+## Slice 8 gate
+
+| Item | How it is checked | Evidence (`docs/evidence/slice-8`) |
+|---|---|---|
+| Every money KPI equals its report, difference 0.00 | `apps/api/test/reports.test.ts` "gate 1" for three filter sets (all loans, Agent B only, branch 1 group loans); the admin Playwright run reads the cards on screen and compares them with the reports, then the Agent B filter (kept in the URL) | `vitest-reports.txt`, `e2e-reports.txt`, `screenshots/01` and `02` |
+| A broken total shows "Does not reconcile" and blocks the final export | One principal allocation changed by â‚¹0.01 as the database owner with the append-only trigger disabled (test database, and the throwaway dev stack in the e2e), then put back: banner, final buttons disabled, `POST /reports/daily_collection/export` answers 409 `does_not_reconcile`, a draft export works | `vitest-reports.txt`, `e2e-reports.txt`, `screenshots/06`, `exports/export-daily-collection-DRAFT.pdf` |
+| Agent reports hold only the agent's data | Agent A and Agent B run their four reports; every loan in them is checked against the agent's scope (psql in the e2e); Disbursement and Financial Summary answer 403; the agent dashboard target equals the agent's Daily Collection | `vitest-reports.txt`, `e2e-reports.txt`, `screenshots/07` to `09` |
+| Exports: PDF with letterhead, filters, page numbers, generated-by; Excel with numbers, dates, a filters sheet and escaped formulas; audited, `financial`, not for Drive | `reports.test.ts` "exports" and "exports while the pdf service is down" (queued, then built by the 30 s retry); rule tests S8-1 and S8-2 (append-only export tables) | `vitest-reports.txt`, `rules-s8.txt`, `exports/` |
+
+Run the browser part on a fresh `pnpm dev:up` with `node tests/e2e/reports.mjs http://127.0.0.1:8080 docs/evidence/slice-8/screenshots`. The letterhead uses the lender name setting and says DUMMY when it is not set (Q-01). Statutory reports wait for the company's answer on the Tamil Nadu Act. Change request: `docs/decisions/0006-reports.md`. Full suite: `full-test.txt`.
+

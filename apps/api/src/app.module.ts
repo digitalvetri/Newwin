@@ -46,6 +46,10 @@ import { ReconciliationController } from './modules/reconciliation/reconciliatio
 import { IdempotencyService } from './common/idempotency.service';
 import { CollectionsController, OverdueController, ReceiptsController, ReversalsController } from './modules/collections/collections.controller';
 import { CollectionsService } from './modules/collections/collections.service';
+import { DashboardController, JobsController, ReportsController } from './modules/reports/reports.controller';
+import { DashboardService } from './modules/reports/dashboard.service';
+import { ExportsService } from './modules/reports/exports.service';
+import { ReportsService } from './modules/reports/reports.service';
 import { OverdueService } from './modules/collections/overdue.service';
 
 @Module({ controllers: [AuthController], providers: [AuthService] })
@@ -107,12 +111,16 @@ class DisbursementsModule {}
 @Module({ imports: [FilesModule, DocumentsModule], controllers: [CollectionsController, ReversalsController, ReceiptsController, OverdueController], providers: [CollectionsService, OverdueService, IdempotencyService] })
 class CollectionsModule {}
 
+/** Slice 8: dashboards, reports with reconciliation, PDF and Excel exports. */
+@Module({ imports: [FilesModule], controllers: [DashboardController, ReportsController, JobsController], providers: [DashboardService, ReportsService, ExportsService, PdfClient] })
+class ReportsModule {}
+
 @Module({})
 export class AppModule {
   static forRoot(config: AppConfig, db: Database): DynamicModule {
     return {
       module: AppModule,
-      imports: [CoreModule.forRoot(config, db), DiscoveryModule, AuthModule, UsersModule, OrganizationModule, AgentsModule, SettingsModule, FilesModule, CustomersModule, ConsentsModule, TemplatesModule, ProductsModule, GroupsModule, ApplicationsModule, VerificationsModule, PoliciesModule, DocumentsModule, ApprovalsModule, LoansModule, DisbursementsModule, CollectionsModule],
+      imports: [CoreModule.forRoot(config, db), DiscoveryModule, AuthModule, UsersModule, OrganizationModule, AgentsModule, SettingsModule, FilesModule, CustomersModule, ConsentsModule, TemplatesModule, ProductsModule, GroupsModule, ApplicationsModule, VerificationsModule, PoliciesModule, DocumentsModule, ApprovalsModule, LoansModule, DisbursementsModule, CollectionsModule, ReportsModule],
       providers: [
         { provide: APP_GUARD, useClass: AccessGuard },
         { provide: APP_FILTER, useClass: ProblemFilter },

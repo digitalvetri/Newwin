@@ -121,3 +121,14 @@ Each line says where it came from.
 - Receipt language: receipts render in English. Tamil receipt text waits for approved wording (rule 7).
 - Receipt templates (WEEKLY_RECEIPT, INDIVIDUAL_RECEIPT, BUSINESS_RECEIPT) are DUMMY layouts and drafts until an admin activates them. Until then a payment posts with its receipt number but no PDF, and printing answers 409 `template_not_active`.
 
+
+## Dashboards and reports (from Slice 8)
+
+- Charts (§6.2, `GET /dashboard/charts/{chart}`): R2.
+- Statutory reports (Cash Book, Ledger, Loan Register, Annual Statement; Forms X to XIII): only if the company confirms the Tamil Nadu Act applies. `docs/company-answers` has no answer yet, and the columns must come from the official forms.
+- The other nine reports of §22.1: Customer, Group, Center, Verification, Approval, Weekly Collection, Monthly Collection, Agent Performance, Branch Performance.
+- The customer filter of §22.2 (reports filter by group, PIN code and the others, not yet by customer).
+- Exports render in the API process (planned for the worker), and the page asks for the result instead of a notification (§22.4 "notify when ready").
+- Waived and written-off principal in the principal check stay ₹0.00 until waiver and write-off exist (Q-47).
+- Loans made through the normal flow get no `collection_assignments` row; an agent reaches them through their customers. Assigning a collector at disbursement is a company decision.
+- Live refresh of dashboard figures on committed events (§26.4, data flow 10): the page loads live figures when opened or when a filter changes.

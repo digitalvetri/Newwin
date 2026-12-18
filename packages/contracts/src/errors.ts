@@ -100,6 +100,9 @@ export const ERROR_TITLES = {
   not_reversible: 'Only a posted payment can be reversed',
   outside_contact_hours: 'This contact is outside the permitted hours; give a reason',
   document_not_ready: 'The document is not ready yet',
+  range_too_long: 'Choose a shorter date range',
+  unknown_report: 'There is no such report',
+  does_not_reconcile: 'The report does not reconcile, so it cannot be exported as final',
 } as const;
 
 export type ErrorCode = keyof typeof ERROR_TITLES;

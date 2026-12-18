@@ -14,7 +14,9 @@ import { DisbursementDetailPage, DisbursementsPage, LoanDetailPage, LoansPage, R
 import { AuditLogPage, ProfilePage, SystemSettingsPage, UsersPage } from './pages/admin';
 import { LoginPage, MfaSetupPage, ResetPasswordPage } from './pages/auth';
 import { CollectionPage, CollectPage, GroupSheetPage, PaymentDetailPage, PaymentsPage, ReceiptPage, TodayPage } from './pages/collection';
-import { MorePage, NotFoundPage, SlicePending } from './pages/common';
+import { MorePage, NotFoundPage } from './pages/common';
+import { DashboardPage } from './pages/dashboard';
+import { ReportsPage } from './pages/reports';
 import { FollowupPage, OverduePage } from './pages/overdue';
 import { BranchesPage, HolidaysPage, OrganizationPage } from './pages/organization';
 import { SessionProvider, useSession } from './session';
@@ -36,7 +38,7 @@ function App() {
       <Route path="/login" element={<LoginPage />} />
       <Route path="/mfa-setup" element={<MfaSetupPage />} />
       <Route path="/reset-password" element={<ResetPasswordPage />} />
-      <Route path="/" element={p(<SlicePending navKey="dashboard" />)} />
+      <Route path="/" element={p(<DashboardPage />, ['dashboard.view'])} />
       <Route path="/customers" element={p(<CustomersPage />, ['customer.read'])} />
       <Route path="/customers/new" element={p(<CustomerWizardPage />, ['customer.write'])} />
       <Route path="/customers/:id/register" element={p(<CustomerWizardPage />, ['customer.write'])} />
@@ -66,7 +68,8 @@ function App() {
       <Route path="/collection/receipts/:no" element={p(<ReceiptPage />, ['collection.read'])} />
       <Route path="/overdue" element={p(<OverduePage />, ['overdue.read'])} />
       <Route path="/overdue/loans/:id" element={p(<FollowupPage />, ['overdue.read'])} />
-      <Route path="/reports/*" element={p(<SlicePending navKey="reports" />)} />
+      <Route path="/reports" element={p(<ReportsPage />, ['report.run'])} />
+      <Route path="/reports/:code" element={p(<ReportsPage />, ['report.run'])} />
       <Route path="/agents" element={p(<AgentsPage />, ['agent.manage'])} />
       <Route path="/agents/assignments" element={p(<AssignmentsPage />, ['assignment.manage'])} />
       <Route path="/settings" element={<Navigate to="/settings/branches" replace />} />

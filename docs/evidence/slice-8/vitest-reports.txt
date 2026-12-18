@@ -1,0 +1,117 @@
+
+ RUN  v4.1.12 /home/user/newwin/apps/api
+
+{"time":"2026-12-18T11:51:33.731Z","level":"info","service":"pdf","msg":"rendered","bytes":55201,"ms":72}
+{"time":"2026-12-18T11:51:33.794Z","level":"info","service":"pdf","msg":"rendered","bytes":55203,"ms":87}
+{"time":"2026-12-18T11:51:33.848Z","level":"info","service":"pdf","msg":"rendered","bytes":55204,"ms":95}
+{"time":"2026-12-18T11:51:33.906Z","level":"info","service":"pdf","msg":"rendered","bytes":55303,"ms":110}
+{"time":"2026-12-18T11:51:33.954Z","level":"info","service":"pdf","msg":"rendered","bytes":55364,"ms":112}
+{"time":"2026-12-18T11:51:34.018Z","level":"info","service":"pdf","msg":"rendered","bytes":55242,"ms":128}
+{"time":"2026-12-18T11:51:34.055Z","level":"info","service":"pdf","msg":"rendered","bytes":55341,"ms":114}
+{"time":"2026-12-18T11:51:34.087Z","level":"info","service":"pdf","msg":"rendered","bytes":55326,"ms":92}
+stdout | test/reports.test.ts > gate 1: every money KPI equals its report > matches to the paisa for three filter sets
+[gate] KPI = report, all loans:
+        collection_target_today     5115.00  daily_collection.due_on_date            5115.00  difference 0.00
+        collected_today              500.00  daily_collection.net_collected           500.00  difference 0.00
+        total_disbursed            50000.00  disbursement.net_disbursed             50000.00  difference 0.00
+        principal_outstanding      43523.56  active_loan.principal_outstanding      43523.56  difference 0.00
+        principal_outstanding      43523.56  financial_summary.principal_closing    43523.56  difference 0.00
+        interest_outstanding         992.29  active_loan.interest_outstanding         992.29  difference 0.00
+        total_overdue               8707.00  overdue.overdue_amount                  8707.00  difference 0.00
+
+stdout | test/reports.test.ts > gate 1: every money KPI equals its report > matches to the paisa for three filter sets
+[gate] KPI = report, agent B only:
+        collection_target_today     2046.00  daily_collection.due_on_date            2046.00  difference 0.00
+        collected_today                0.00  daily_collection.net_collected             0.00  difference 0.00
+        total_disbursed            20000.00  disbursement.net_disbursed             20000.00  difference 0.00
+        principal_outstanding      19000.08  active_loan.principal_outstanding      19000.08  difference 0.00
+        principal_outstanding      19000.08  financial_summary.principal_closing    19000.08  difference 0.00
+        interest_outstanding         438.46  active_loan.interest_outstanding         438.46  difference 0.00
+        total_overdue               5115.00  overdue.overdue_amount                  5115.00  difference 0.00
+
+stdout | test/reports.test.ts > gate 1: every money KPI equals its report > matches to the paisa for three filter sets
+[gate] KPI = report, branch 1, group loans:
+        collection_target_today     5115.00  daily_collection.due_on_date            5115.00  difference 0.00
+        collected_today              500.00  daily_collection.net_collected           500.00  difference 0.00
+        total_disbursed            50000.00  disbursement.net_disbursed             50000.00  difference 0.00
+        principal_outstanding      43523.56  active_loan.principal_outstanding      43523.56  difference 0.00
+        principal_outstanding      43523.56  financial_summary.principal_closing    43523.56  difference 0.00
+        interest_outstanding         992.29  active_loan.interest_outstanding         992.29  difference 0.00
+        total_overdue               8707.00  overdue.overdue_amount                  8707.00  difference 0.00
+
+stdout | test/reports.test.ts > gate 3: agent reports hold only the agent’s loans > Agent B sees loans 4 and 5 only; Agent A never sees a loan outside their scope
+[gate] loans in the database 6; Agent A scope 6; Agent B scope 2: NWL-2026-000004,NWL-2026-000005
+
+stdout | test/reports.test.ts > gate 3: agent reports hold only the agent’s loans > Agent B sees loans 4 and 5 only; Agent A never sees a loan outside their scope
+[gate] agentA daily_collection  rows  9 loans NWL-2026-000001,NWL-2026-000002,NWL-2026-000003,NWL-2026-000004
+
+stdout | test/reports.test.ts > gate 3: agent reports hold only the agent’s loans > Agent B sees loans 4 and 5 only; Agent A never sees a loan outside their scope
+[gate] agentA active_loan       rows  5 loans NWL-2026-000001,NWL-2026-000002,NWL-2026-000003,NWL-2026-000004,NWL-2026-000005
+
+stdout | test/reports.test.ts > gate 3: agent reports hold only the agent’s loans > Agent B sees loans 4 and 5 only; Agent A never sees a loan outside their scope
+[gate] agentA overdue           rows  5 loans NWL-2026-000001,NWL-2026-000002,NWL-2026-000003,NWL-2026-000004,NWL-2026-000005
+
+stdout | test/reports.test.ts > gate 3: agent reports hold only the agent’s loans > Agent B sees loans 4 and 5 only; Agent A never sees a loan outside their scope
+[gate] agentA sales             rows  1 loans -
+
+stdout | test/reports.test.ts > gate 3: agent reports hold only the agent’s loans > Agent B sees loans 4 and 5 only; Agent A never sees a loan outside their scope
+[gate] agentB daily_collection  rows  1 loans NWL-2026-000004
+
+stdout | test/reports.test.ts > gate 3: agent reports hold only the agent’s loans > Agent B sees loans 4 and 5 only; Agent A never sees a loan outside their scope
+[gate] agentB active_loan       rows  2 loans NWL-2026-000004,NWL-2026-000005
+
+stdout | test/reports.test.ts > gate 3: agent reports hold only the agent’s loans > Agent B sees loans 4 and 5 only; Agent A never sees a loan outside their scope
+[gate] agentB overdue           rows  2 loans NWL-2026-000004,NWL-2026-000005
+
+stdout | test/reports.test.ts > gate 3: agent reports hold only the agent’s loans > Agent B sees loans 4 and 5 only; Agent A never sees a loan outside their scope
+[gate] agentB sales             rows  1 loans -
+
+ ✓ test/reports.test.ts > gate 1: every money KPI equals its report > matches to the paisa for three filter sets 199ms
+stdout | test/reports.test.ts > gate 3: agent reports hold only the agent’s loans > Agent B sees loans 4 and 5 only; Agent A never sees a loan outside their scope
+[gate] agentA dashboard target 5115.00 = report 5115.00; overdue 8707.00 = report 8707.00
+
+stdout | test/reports.test.ts > gate 3: agent reports hold only the agent’s loans > Agent B sees loans 4 and 5 only; Agent A never sees a loan outside their scope
+[gate] agentB dashboard target 2046.00 = report 2046.00; overdue 5115.00 = report 5115.00
+
+stdout | test/reports.test.ts > gate 3: agent reports hold only the agent’s loans > Agent B sees loans 4 and 5 only; Agent A never sees a loan outside their scope
+[gate] ranking due: DUMMY Agent A 20460.00, DUMMY Agent B 8184.00
+
+ ✓ test/reports.test.ts > gate 3: agent reports hold only the agent’s loans > Agent B sees loans 4 and 5 only; Agent A never sees a loan outside their scope 224ms
+stdout | test/reports.test.ts > exports > builds a final Excel file with numbers as numbers, a filters sheet, and escapes formulas
+[gate] Excel export: ready rows 9 classification financial drive_allowed false
+
+{"time":"2026-12-18T11:51:34.690Z","level":"info","service":"pdf","msg":"rendered","bytes":47170,"ms":48}
+stdout | test/reports.test.ts > exports > builds a PDF through the pdf service
+[gate] PDF export: ready %PDF- 47170 bytes
+
+ ✓ test/reports.test.ts > exports > builds a final Excel file with numbers as numbers, a filters sheet, and escapes formulas 99ms
+ ✓ test/reports.test.ts > exports > builds a PDF through the pdf service 84ms
+[31m[Nest] 19600  - [39m12/18/2026, 11:51:34 AM [31m  ERROR[39m [38;5;3m[Exports] [39m[31mexport 51cc5de2-7b07-4e03-8e5c-ff30aee7f991 not built: pdf service unavailable; stays queued[39m
+stdout | test/reports.test.ts > exports while the pdf service is down > stay queued, then are built by the retry once the service answers
+[gate] pdf down: job queued
+
+{"time":"2026-12-18T11:51:34.782Z","level":"info","service":"pdf","msg":"rendered","bytes":48034,"ms":51}
+stdout | test/reports.test.ts > exports while the pdf service is down > stay queued, then are built by the retry once the service answers
+[gate] pdf back, after the retry: job ready
+
+stdout | test/reports.test.ts > gate 2: a broken total does not reconcile > shows the difference and refuses the final export; a draft is allowed
+[gate] test database: allocation 9269143a-f139-44a4-b467-e92c9d5d4d4c changed from 999.92 by +0.01 with the append-only trigger disabled
+
+stdout | test/reports.test.ts > gate 2: a broken total does not reconcile > shows the difference and refuses the final export; a draft is allowed
+[gate] broken total: reconciliation {"opening_principal":"0.00","disbursed":"50000.00","disbursement_reversals":"0.00","principal_collected":"7153.37","principal_reversed":"676.92","waived":"0.00","written_off":"0.00","closing_principal":"43523.55","ledger_closing_principal":"43523.56","difference":"-0.01","matches":false}
+
+stdout | test/reports.test.ts > gate 2: a broken total does not reconcile > shows the difference and refuses the final export; a draft is allowed
+[gate] final export: 409 does_not_reconcile Difference ₹-0.01 between the report and the ledger; export a draft or correct the records first
+
+{"time":"2026-12-18T11:51:34.907Z","level":"info","service":"pdf","msg":"rendered","bytes":85158,"ms":56}
+stdout | test/reports.test.ts > gate 2: a broken total does not reconcile > shows the difference and refuses the final export; a draft is allowed
+[gate] draft export: 202 ready final false
+
+ ✓ test/reports.test.ts > exports while the pdf service is down > stay queued, then are built by the retry once the service answers 86ms
+ ✓ test/reports.test.ts > gate 2: a broken total does not reconcile > shows the difference and refuses the final export; a draft is allowed 159ms
+
+ Test Files  1 passed (1)
+      Tests  6 passed (6)
+   Start at  11:51:30
+   Duration  5.00s (transform 733ms, setup 0ms, import 1.34s, tests 3.57s, environment 0ms)
+

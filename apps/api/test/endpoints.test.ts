@@ -387,6 +387,14 @@ const CASES: Record<string, Case> = {
   'GET /api/v1/loans/:id/followups': { admin: () => ({ path: `/api/v1/loans/${NONE}/followups` }), adminStatus: 404, agent: () => ({ path: `/api/v1/loans/${NONE}/followups` }), agentStatus: 404 },
   'POST /api/v1/followups': { admin: () => ({ path: '/api/v1/followups', body: followupBody }), adminStatus: 404, agent: () => ({ path: '/api/v1/followups', body: followupBody }), agentStatus: 404 },
 
+  // Slice 8: dashboards, reports, exports, jobs.
+  'GET /api/v1/dashboard/summary': { admin: () => ({ path: '/api/v1/dashboard/summary' }), adminStatus: 200, agent: () => ({ path: '/api/v1/dashboard/summary' }), agentStatus: 200 },
+  'GET /api/v1/dashboard/widgets': { admin: () => ({ path: '/api/v1/dashboard/widgets' }), adminStatus: 200, agent: () => ({ path: '/api/v1/dashboard/widgets' }), agentStatus: 200 },
+  'GET /api/v1/dashboard/agent': { admin: () => ({ path: '/api/v1/dashboard/agent' }), adminStatus: 404, agent: () => ({ path: '/api/v1/dashboard/agent' }), agentStatus: 200 },
+  'GET /api/v1/reports/:code': { admin: () => ({ path: '/api/v1/reports/financial_summary' }), adminStatus: 200, agent: () => ({ path: '/api/v1/reports/financial_summary' }), agentStatus: 403 },
+  'POST /api/v1/reports/:code/export': { admin: () => ({ path: '/api/v1/reports/sales/export', body: { format: 'xlsx' } }), adminStatus: 202, agent: () => ({ path: '/api/v1/reports/disbursement/export', body: { format: 'xlsx' } }), agentStatus: 403 },
+  'GET /api/v1/jobs/:id': { admin: () => ({ path: `/api/v1/jobs/${NONE}` }), adminStatus: 404, agent: () => ({ path: `/api/v1/jobs/${NONE}` }), agentStatus: 404 },
+
   // Signing out is checked last for each role so the sessions above stay valid.
   'POST /api/v1/auth/logout': { admin: () => ({ path: '/api/v1/auth/logout', body: {} }), adminStatus: 204, agent: () => ({ path: '/api/v1/auth/logout', body: {} }), agentStatus: 204 },
 };

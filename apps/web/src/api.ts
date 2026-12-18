@@ -120,3 +120,9 @@ export async function openReceipt(receiptNo: string, duplicate: boolean): Promis
     }
   }
 }
+
+/** Opens a finished export (§27.25 GET /jobs/{id} gives a short-lived link). Returns an object URL the caller revokes. */
+export async function openDownload(url: string): Promise<string> {
+  const res = await raw('GET', url);
+  return URL.createObjectURL(await res.blob());
+}
