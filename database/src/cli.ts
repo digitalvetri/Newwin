@@ -5,6 +5,7 @@ import { seed } from '../seeds/seed.js';
 import { appEnv, ownerConfig, readSecret } from './connection.js';
 import { createAdmin } from './create-admin.js';
 import { migrate, setAppRolePassword } from './migrate.js';
+import { loadTemplates } from './templates.js';
 
 async function main(): Promise<void> {
   const [command, ...rest] = process.argv.slice(2);
@@ -30,6 +31,9 @@ async function main(): Promise<void> {
       case 'demo':
         await loadDemo(client, appEnv());
         break;
+      case 'templates':
+        await loadTemplates(client, appEnv());
+        break;
       case 'create-admin': {
         const { values } = parseArgs({
           args: rest,
@@ -43,7 +47,7 @@ async function main(): Promise<void> {
         break;
       }
       default:
-        throw new Error(`Unknown command ${JSON.stringify(command)}. Use migrate, seed, demo or create-admin.`);
+        throw new Error(`Unknown command ${JSON.stringify(command)}. Use migrate, seed, demo, templates or create-admin.`);
     }
   } finally {
     await client.end();

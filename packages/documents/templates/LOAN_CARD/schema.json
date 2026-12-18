@@ -1,0 +1,70 @@
+{
+  "fields": {
+    "document.document_no": {
+      "label": "Document no"
+    },
+    "document.template_label": {
+      "label": "Template label"
+    },
+    "lender.legal_name": {
+      "label": "Legal name"
+    },
+    "lender.registration_no": {
+      "label": "Registration no"
+    },
+    "lender.grievance_contact": {
+      "label": "Grievance contact"
+    },
+    "customer.customer_code": {
+      "label": "Customer code"
+    },
+    "customer.full_name": {
+      "label": "Full name"
+    },
+    "loan.loan_no": {
+      "label": "Loan no"
+    },
+    "loan.amount": {
+      "label": "Amount",
+      "type": "money"
+    },
+    "loan.interest_method": {
+      "label": "Interest method"
+    },
+    "loan.interest_rate": {
+      "label": "Interest rate"
+    },
+    "loan.disbursed_on": {
+      "label": "Disbursed on",
+      "type": "date"
+    },
+    "group.name": {
+      "label": "Name"
+    },
+    "center.name": {
+      "label": "Name"
+    },
+    "agent.name": {
+      "label": "Name"
+    },
+    "agent.code": {
+      "label": "Code"
+    },
+    "schedule": {
+      "label": "Schedule",
+      "type": "list"
+    },
+    "schedule[].instalment_no": {
+      "label": "Instalment no",
+      "type": "number"
+    },
+    "schedule[].due_date": {
+      "label": "Due date",
+      "type": "date"
+    },
+    "schedule[].total": {
+      "label": "Total",
+      "type": "money"
+    }
+  }
+}

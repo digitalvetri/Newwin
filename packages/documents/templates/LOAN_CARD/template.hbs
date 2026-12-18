@@ -1,0 +1,12 @@
+<div class="doc-head"><div><div class="lender">{{lender.legal_name}}</div><div class="reg">Registration No. {{lender.registration_no}}</div></div><div class="reg">{{document.document_no}}</div></div><div class="nw-dummy-banner">DUMMY LAYOUT – card format and Tamil wording to be supplied by the company (§23.1 [R], §23.5)</div>
+<h1>Loan card</h1>
+<table class="kv">
+<tr><th>Borrower</th><td>{{customer.full_name}} ({{customer.customer_code}})</td><th>Loan ID</th><td>{{loan.loan_no}}</td></tr>
+<tr><th>Group</th><td>{{group.name}}</td><th>Center</th><td>{{center.name}}</td></tr>
+<tr><th>Amount</th><td>{{inr loan.amount}}</td><th>Rate</th><td>{{loan.interest_method}}, {{loan.interest_rate}}% per year</td></tr>
+<tr><th>Disbursed on</th><td>{{date loan.disbursed_on}}</td><th>Agent</th><td>{{agent.name}} ({{agent.code}})</td></tr>
+</table>
+<h2>Repayments</h2>
+<table class="grid"><thead><tr><th>No.</th><th>Due date</th><th class="num">Due</th><th>Paid on</th><th class="num">Paid</th><th>Agent signature</th></tr></thead>
+<tbody>{{#each schedule}}<tr><td>{{instalment_no}}</td><td>{{date due_date}}</td><td class="num">{{inr total}}</td><td></td><td></td><td></td></tr>{{/each}}</tbody></table>
+<div class="grievance"><b>Grievance contact:</b> {{lender.grievance_contact}}</div><div class="foot">Template {{document.template_label}}</div>

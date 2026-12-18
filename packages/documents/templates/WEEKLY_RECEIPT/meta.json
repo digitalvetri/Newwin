@@ -1,0 +1,9 @@
+{
+  "code": "WEEKLY_RECEIPT",
+  "name": "Weekly Collection Receipt for group members (DUMMY layout, Q-43)",
+  "language": "en",
+  "page_setup": {
+    "size": "A5",
+    "margin_mm": 8
+  }
+}

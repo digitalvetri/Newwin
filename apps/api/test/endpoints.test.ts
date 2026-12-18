@@ -1,12 +1,12 @@
 /**
- * Slices 1 and 3 gate: every endpoint tested against both roles (§29.2, §32.4).
+ * Slices 1, 3 and 4 gate: every endpoint tested against both roles (§29.2, §32.4).
  * The CASES table must list every route in the catalogue; a new route without a case fails here.
  */
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { adminSession, agentSession, ownerQuery, startHarness, uploadFile, type Harness, type Session } from './harness';
+import { adminSession, agentSession, loadShippedTemplates, ownerQuery, startHarness, uploadFile, type Harness, type Session } from './harness';
 
 let h: Harness;
 let admin: Session;
@@ -186,6 +186,17 @@ const CASES: Record<string, Case> = {
   // The admin's file belongs to a customer outside Agent A's scope.
   'POST /api/v1/files/:id/view-link': { admin: () => ({ path: `/api/v1/files/${made.file}/view-link`, body: { purpose: 'Endpoint test' } }), adminStatus: 200, agent: () => ({ path: `/api/v1/files/${made.file}/view-link`, body: { purpose: 'Endpoint test' } }), agentStatus: 404 },
   'GET /api/v1/files/content/:token': { admin: () => ({ path: '/api/v1/files/content/bogus.token' }), adminStatus: 410, agent: () => ({ path: '/api/v1/files/content/bogus.token' }), agentStatus: 410 },
+  // ----- Slice 4: templates (§27.26), admin only. -----
+  'GET /api/v1/templates': { admin: () => ({ path: '/api/v1/templates?status=draft' }), adminStatus: 200, agent: () => ({ path: '/api/v1/templates' }), agentStatus: 403 },
+  'POST /api/v1/templates': {
+    admin: () => ({ path: '/api/v1/templates', body: { code: 'ENDPOINT_TEST', name: 'DUMMY endpoint test', language: 'en', html_body: '<p>{{customer.full_name}}</p>', css_body: '', field_schema: { fields: { 'customer.full_name': { label: 'Name' } } }, page_setup: { size: 'A4' } } }),
+    adminStatus: 201,
+    agent: () => ({ path: '/api/v1/templates', body: {} }),
+    agentStatus: 403,
+  },
+  'POST /api/v1/templates/:id/preview': { admin: () => ({ path: `/api/v1/templates/${made.template}/preview`, body: {} }), adminStatus: 200, agent: () => ({ path: `/api/v1/templates/${made.template}/preview`, body: {} }), agentStatus: 403 },
+  'GET /api/v1/templates/:id/preview-frame': { admin: () => ({ path: `/api/v1/templates/${made.template}/preview-frame` }), adminStatus: 200, agent: () => ({ path: `/api/v1/templates/${made.template}/preview-frame` }), agentStatus: 403 },
+  'POST /api/v1/templates/:id/activate': { admin: () => ({ path: `/api/v1/templates/${made.template}/activate`, body: {} }), adminStatus: 200, agent: () => ({ path: `/api/v1/templates/${made.template}/activate`, body: {} }), agentStatus: 403 },
 
   // Signing out is checked last for each role so the sessions above stay valid.
   'POST /api/v1/auth/logout': { admin: () => ({ path: '/api/v1/auth/logout', body: {} }), adminStatus: 204, agent: () => ({ path: '/api/v1/auth/logout', body: {} }), agentStatus: 204 },
@@ -210,6 +221,8 @@ beforeAll(async () => {
   if (up.put?.status !== 200) throw new Error(`fixture upload failed: ${JSON.stringify(up.put?.body ?? up.link.body)}`);
   made.file = up.put.body.data.file_id;
   await ownerQuery(h, "UPDATE files SET scan_status = 'clean' WHERE id = $1", [made.file]);
+  await loadShippedTemplates(h);
+  made.template = (await ownerQuery(h, "SELECT id FROM document_templates WHERE code = 'SANCTION_LETTER'"))[0].id;
 });
 afterAll(async () => h?.close());
 

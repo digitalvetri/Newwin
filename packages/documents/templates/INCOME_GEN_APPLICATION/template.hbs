@@ -1,0 +1,98 @@
+<div class="nw-dummy-banner">DUMMY LAYOUT – built from the §13 field list, not yet compared with the original form (Q-56)</div>
+<header class="app-head">
+  <div class="app-title">
+    <h1>NEWWIN WOMEN FOUNDATION – APPLICATION FOR INCOME GENERATION LOAN</h1>
+    <p>Application No. <b>{{application.application_no}}</b> · Date {{date application.application_date}} · {{#if document.agent_copy}}Agent copy (masked){{else}}Official copy{{/if}}</p>
+  </div>
+  <div class="app-photo">{{photo customer.photo}}</div>
+</header>
+
+<h2>A. Application identification</h2>
+<table class="kv">
+  <tr><th>City</th><td>{{branch.city}}</td><th>Branch</th><td>{{branch.name}}</td></tr>
+  <tr><th>Center Name</th><td>{{center.name}}</td><th>Customer ID</th><td>{{customer.customer_code}}</td></tr>
+  <tr><th>RC No.</th><td>{{group.rc_no}}</td><th>VC No.</th><td>{{group.vc_no}}</td></tr>
+  <tr><th>Aadhaar Card No.</th><td>{{masked identifiers.aadhaar}}</td><th>PAN Card No.</th><td>{{identifiers.pan}}</td></tr>
+  <tr><th>Cycle</th><td colspan="3">{{checkbox member.cycle_type "first"}}First Cycle {{checkbox member.cycle_type "repeat"}}Repeat Cycle</td></tr>
+</table>
+
+<h2>B. Personal details</h2>
+<table class="kv">
+  <tr><th>Borrower's Name</th><td colspan="3">{{customer.full_name}}</td></tr>
+  <tr><th>Date of Birth</th><td>{{date customer.date_of_birth}}</td><th>Age</th><td>{{customer.age}}</td></tr>
+  <tr><th>Marital Status</th><td colspan="3">{{checkbox customer.marital_status "married"}}Married {{checkbox customer.marital_status "divorced"}}Divorced {{checkbox customer.marital_status "widow"}}Widow {{checkbox customer.marital_status "single"}}Single</td></tr>
+  <tr><th>Religion</th><td colspan="3">{{#if demographics.collected}}{{demographics.religion}}{{/if}}<span class="note">Options to be read from the original form (Q-56). Printed empty while collection is off (Q-61).</span></td></tr>
+  <tr><th>Caste</th><td colspan="3">{{checkbox demographics.caste_category "sc"}}SC {{checkbox demographics.caste_category "st"}}ST {{checkbox demographics.caste_category "obc"}}OBC {{checkbox demographics.caste_category "general"}}General</td></tr>
+  <tr><th>Father's Name</th><td>{{customer.father_name}}</td><th>Father's Date of Birth</th><td>{{date customer.father_dob}}</td></tr>
+  <tr><th>Husband's Name</th><td>{{customer.spouse_name}}</td><th>Husband's Date of Birth</th><td>{{date customer.spouse_dob}}</td></tr>
+  <tr><th>Guarantor Name</th><td>{{guarantor.full_name}}</td><th>Guarantor Date of Birth</th><td>{{date guarantor.date_of_birth}}</td></tr>
+  <tr><th>Guarantor Relationship</th><td colspan="3">{{checkbox guarantor.relationship "husband"}}Husband {{checkbox guarantor.relationship "son"}}Son {{checkbox guarantor.relationship "daughter"}}Daughter {{checkbox guarantor.relationship "other"}}Other {{guarantor.relationship_other}}</td></tr>
+  <tr><th>Nominee Name</th><td>{{nominee.full_name}}</td><th>Nominee Relationship / Age</th><td>{{nominee.relationship}} / {{nominee.age}}</td></tr>
+</table>
+
+<h2>C. Present address</h2>
+<table class="kv">
+  <tr><th>Present Address</th><td colspan="3">{{address.door_no}}, {{address.street}}, {{address.area}}</td></tr>
+  <tr><th>Landmark</th><td>{{address.landmark}}</td><th>City</th><td>{{address.city}}</td></tr>
+  <tr><th>Village</th><td>{{address.village}}</td><th>State</th><td>{{address.state}}</td></tr>
+  <tr><th>PIN Code</th><td>{{address.pin_code}}</td><th>Residence Stability (years)</th><td>{{address.residence_years}}</td></tr>
+  <tr><th>Ownership Status</th><td>{{checkbox address.ownership_status "self_owned"}}Self-Owned {{checkbox address.ownership_status "rented"}}Rented {{checkbox address.ownership_status "parental"}}Parental</td><th>Mobile Number</th><td>{{customer.primary_mobile}}</td></tr>
+</table>
+
+<div class="two">
+  <section>
+    <h2>D. Housing conditions</h2>
+    <ul class="boxes">
+      <li>{{checkbox housing.pucca_tile_flooring true}}Pucca House with Tile Flooring</li>
+      <li>{{checkbox housing.pucca_cement_flooring true}}Pucca House with Cement Flooring</li>
+      <li>{{checkbox housing.patra_roof_wall true}}Patra Roof / Wall House</li>
+      <li>{{checkbox housing.pucca_with_slab true}}Pucca House with Slab</li>
+      <li>{{checkbox housing.toilet_available true}}Toilet Availability</li>
+    </ul>
+  </section>
+  <section>
+    <h2>E. Assets available in house</h2>
+    <ul class="boxes cols">
+      <li>{{checkbox assets.fridge true}}Fridge</li>
+      <li>{{checkbox assets.washing_machine true}}Washing Machine</li>
+      <li>{{checkbox assets.air_cooler true}}Air Cooler</li>
+      <li>{{checkbox assets.television true}}Television</li>
+      <li>{{checkbox assets.gas_cylinder true}}Gas Cylinder</li>
+      <li>{{checkbox assets.two_wheeler true}}Two-Wheeler</li>
+      <li>{{checkbox assets.auto_tempo true}}Auto / Tempo</li>
+      <li>{{checkbox assets.other_four_wheeler true}}Other Four-Wheeler</li>
+      <li>{{checkbox assets.land true}}Land Ownership</li>
+      <li>{{checkbox assets.shop true}}Shop Ownership</li>
+      <li>{{checkbox assets.other_property true}}Other Property</li>
+    </ul>
+    <p>Property Size in Square Feet: {{assets.size_sqft}}</p>
+  </section>
+</div>
+
+<h2>F. Loan required</h2>
+<p class="boxes-inline">{{#each loan.options}}<span class="opt">{{checkbox selected true}}{{inr amount}}</span>{{/each}}</p>
+{{#if loan.amount_not_on_form}}<p>Amount applied for: <b>{{inr loan.amount_applied}}</b></p>{{/if}}
+
+<h2>G. Family details</h2>
+<p>Number of Members in Family: <b>{{family.family_size}}</b> · Number of Earning Members: <b>{{family.earning_members}}</b> · Number of Dependent Members: <b>{{family.dependent_members}}</b></p>
+<table class="grid">
+  <thead><tr><th>S. No.</th><th>Name</th><th>Age</th><th>Relationship</th><th>Education</th><th>Occupation</th></tr></thead>
+  <tbody>{{#each family.members}}<tr><td>{{serial_no}}</td><td>{{name}}</td><td>{{age}}</td><td>{{relationship}}</td><td>{{education}}</td><td>{{occupation}}</td></tr>{{/each}}</tbody>
+</table>
+
+<h2>H. Family income criteria (legacy form values; not current policy)</h2>
+<table class="grid">
+  <tr><th>Rural</th><td>{{#each income.rural_bands}}<span class="opt">{{checkbox selected true}}{{label}}</span>{{/each}}</td></tr>
+  <tr><th>Urban</th><td>{{#each income.urban_bands}}<span class="opt">{{checkbox selected true}}{{label}}</span>{{/each}}</td></tr>
+</table>
+<p>Actual annual household income: <b>{{inr income.annual_household_income}}</b></p>
+
+<h2>I. Bank details</h2>
+<table class="kv">
+  <tr><th>Account Holder Name</th><td>{{bank.account_holder_name}}</td><th>Account Number</th><td>{{bank.account_number}}</td></tr>
+  <tr><th>Bank Name</th><td>{{bank.bank_name}}</td><th>IFSC Code</th><td>{{bank.ifsc}}</td></tr>
+  <tr><th>Branch Address</th><td colspan="3">{{bank.branch_address}}</td></tr>
+</table>
+
+<div class="signs">{{signature "borrower"}}{{signature "borrower_thumb"}}{{signature "group_leader"}}{{signature "contact_officer"}}</div>
+<footer class="doc-foot">{{lender.legal_name}} · Document {{document.document_no}} · Template {{document.template_label}}</footer>

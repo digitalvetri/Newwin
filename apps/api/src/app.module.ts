@@ -16,6 +16,9 @@ import { UsersController } from './modules/users/users.controller';
 import { UsersService } from './modules/users/users.service';
 import { ConsentsController } from './modules/consents/consents.controller';
 import { ConsentsService } from './modules/consents/consents.service';
+import { PdfClient } from './modules/templates/pdf.client';
+import { TemplatesController } from './modules/templates/templates.controller';
+import { TemplatesService } from './modules/templates/templates.service';
 import { CustomersController } from './modules/customers/customers.controller';
 import { CustomersService } from './modules/customers/customers.service';
 import { AadhaarMaskCheck } from './modules/files/aadhaar-check';
@@ -47,13 +50,16 @@ class CustomersModule {}
 @Module({ imports: [FilesModule], controllers: [ConsentsController], providers: [ConsentsService] })
 class ConsentsModule {}
 
-/** Modular monolith (§26.1, §26.3). Slice 1: auth, users, organization, agents, settings, audit. Slice 3: files, customers, consents. */
+@Module({ imports: [FilesModule], controllers: [TemplatesController], providers: [TemplatesService, PdfClient] })
+class TemplatesModule {}
+
+/** Modular monolith (§26.1, §26.3). Slice 1: auth, users, organization, agents, settings, audit. Slice 3: files, customers, consents. Slice 4: templates. */
 @Module({})
 export class AppModule {
   static forRoot(config: AppConfig, db: Database): DynamicModule {
     return {
       module: AppModule,
-      imports: [CoreModule.forRoot(config, db), DiscoveryModule, AuthModule, UsersModule, OrganizationModule, AgentsModule, SettingsModule, FilesModule, CustomersModule, ConsentsModule],
+      imports: [CoreModule.forRoot(config, db), DiscoveryModule, AuthModule, UsersModule, OrganizationModule, AgentsModule, SettingsModule, FilesModule, CustomersModule, ConsentsModule, TemplatesModule],
       providers: [
         { provide: APP_GUARD, useClass: AccessGuard },
         { provide: APP_FILTER, useClass: ProblemFilter },

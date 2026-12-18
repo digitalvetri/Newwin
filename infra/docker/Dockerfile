@@ -1,10 +1,12 @@
 # syntax=docker/dockerfile:1.7
-# One build, four images: api, worker, migrate, web (§26.1, §34.3). Versions are fixed; never "latest".
+# One build, five images: api, worker, migrate, pdf, web (§26.1, §34.3). Versions are fixed; never "latest".
 ARG NODE_IMAGE=node:22.23.0-bookworm-slim
 ARG CADDY_IMAGE=caddy:2.10.2-alpine
 # The API image needs Tesseract (Slice 3). Ubuntu 24.04 ships Tesseract 5.3.4, the version the
 # masking check was tested with; Node is copied in from the pinned Node image.
 ARG UBUNTU_IMAGE=ubuntu:24.04
+# The PDF renderer (Slice 4) uses Playwright's own image, so Chromium matches playwright-core exactly.
+ARG PLAYWRIGHT_IMAGE=mcr.microsoft.com/playwright:v1.63.0-noble
 
 FROM ${NODE_IMAGE} AS build
 ENV CI=true PNPM_HOME=/pnpm PATH=/pnpm:$PATH
@@ -16,15 +18,16 @@ COPY . .
 RUN --mount=type=secret,id=extra_ca,required=false \
     if [ -f /run/secrets/extra_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/extra_ca; fi; \
     pnpm install --frozen-lockfile
-RUN pnpm --filter @newwin/contracts --filter @newwin/integrations build \
- && pnpm --filter @newwin/api --filter @newwin/worker --filter @newwin/web build
+RUN pnpm --filter @newwin/contracts --filter @newwin/integrations --filter @newwin/documents build \
+ && pnpm --filter @newwin/api --filter @newwin/worker --filter @newwin/pdf --filter @newwin/web build
 # Production-only node_modules per image. Legacy deploy re-reads registry metadata for the
 # workspace packages, so it gets the same optional CA as the install step.
 RUN --mount=type=secret,id=extra_ca,required=false \
     if [ -f /run/secrets/extra_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/extra_ca; fi; \
     pnpm --filter @newwin/api deploy --prod --legacy --prefer-offline /out/api \
  && pnpm --filter @newwin/worker deploy --prod --legacy --prefer-offline /out/worker \
- && pnpm --filter @newwin/database deploy --prod --legacy --prefer-offline /out/database
+ && pnpm --filter @newwin/database deploy --prod --legacy --prefer-offline /out/database \
+ && pnpm --filter @newwin/pdf deploy --prod --legacy --prefer-offline /out/pdf
 
 FROM ${NODE_IMAGE} AS node-bin
 
@@ -54,6 +57,22 @@ COPY --from=build --chown=node:node /out/worker /app
 USER node
 HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=4 CMD ["node", "dist/healthcheck.js"]
 CMD ["node", "dist/main.js"]
+
+# PDF renderer (§23.2): Chromium with JavaScript off and every outside request aborted, on the
+# internal data network only. Noto Sans Tamil and Noto Serif Tamil come from fonts-noto-core (§23.5).
+FROM ${PLAYWRIGHT_IMAGE} AS pdf
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends fonts-noto-core \
+ && rm -rf /var/lib/apt/lists/* \
+ && fc-list | grep -q "Noto Sans Tamil" && fc-list | grep -q "Noto Serif Tamil"
+ENV NODE_ENV=production PORT=3100 PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+WORKDIR /app
+COPY --from=build --chown=pwuser:pwuser /out/pdf /app
+USER pwuser
+EXPOSE 3100
+HEALTHCHECK --interval=10s --timeout=5s --start-period=20s --retries=6 \
+  CMD ["node", "-e", "fetch('http://127.0.0.1:3100/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+CMD ["node", "dist/server.js"]
 
 # One-shot: applies migrations and seeds (and DUMMY demo data only when asked, never in production).
 FROM ${NODE_IMAGE} AS migrate

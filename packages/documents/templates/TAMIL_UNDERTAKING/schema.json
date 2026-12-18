@@ -1,0 +1,42 @@
+{
+  "fields": {
+    "document.document_no": {
+      "label": "Document no"
+    },
+    "document.template_label": {
+      "label": "Template label"
+    },
+    "document.date": {
+      "label": "Date",
+      "type": "date"
+    },
+    "customer.customer_code": {
+      "label": "Customer code"
+    },
+    "customer.full_name": {
+      "label": "Full name"
+    },
+    "application.application_no": {
+      "label": "Application no"
+    },
+    "loan.loan_no": {
+      "label": "Loan no"
+    },
+    "loan.amount": {
+      "label": "Amount",
+      "type": "money"
+    },
+    "group.name": {
+      "label": "Name"
+    },
+    "group.group_code": {
+      "label": "Group code"
+    },
+    "center.name": {
+      "label": "Name"
+    },
+    "branch.name": {
+      "label": "Name"
+    }
+  }
+}

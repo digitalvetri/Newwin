@@ -1,0 +1,30 @@
+{
+  "_label": "DUMMY sample data for previews and gate evidence. Not a real person.",
+  "document": {
+    "document_no": "DUMMY-DOC-000001",
+    "template_label": "DISBURSEMENT_ACK v1"
+  },
+  "lender": {
+    "legal_name": "DUMMY Lender Name (Q-12)",
+    "registration_no": "DUMMY-REG-0000 (Q-12)",
+    "grievance_contact": "DUMMY Grievance Officer, 9000000999 (setting grievance_contact, unconfirmed)"
+  },
+  "customer": {
+    "customer_code": "NWC-000042",
+    "full_name": "DUMMY Lakshmi Devi"
+  },
+  "group": {
+    "name": "DUMMY Group Malligai"
+  },
+  "loan": {
+    "loan_no": "NWL-2027-000001"
+  },
+  "disbursement": {
+    "amount": "10000.00",
+    "disbursed_at": "2027-01-05T05:00:00Z",
+    "mode": "bank_transfer",
+    "reference": "DUMMY-UTR-0001",
+    "by_name": "DUMMY Admin",
+    "by_code": "ADM-01"
+  }
+}

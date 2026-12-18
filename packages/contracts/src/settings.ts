@@ -159,6 +159,49 @@ export const SETTINGS = [
     min: 30,
     max: 100,
   },
+  {
+    key: 'lender_legal_name',
+    type: 'text',
+    value: null,
+    questionRef: 'Q-12',
+    description: 'Lender name printed on receipts, letters and loan cards (§23.6). DUMMY in development.',
+    requiredAtStartup: false,
+  },
+  {
+    key: 'lender_registration_no',
+    type: 'text',
+    value: null,
+    questionRef: 'Q-12',
+    description: 'Registration number printed on receipts and loan cards (§23.6, §30).',
+    requiredAtStartup: false,
+  },
+  {
+    key: 'grievance_contact',
+    type: 'text',
+    value: null,
+    questionRef: '§30',
+    description: 'Named grievance contact printed on every receipt and loan card (§30).',
+    requiredAtStartup: false,
+  },
+  {
+    key: 'legacy_income_bands',
+    type: 'json',
+    value: {
+      rural: [
+        { label: 'Up to ₹30,000', max: '30000.00' },
+        { label: '₹30,001–₹60,000', max: '60000.00' },
+        { label: '₹60,001–₹1,00,000', max: '100000.00' },
+      ],
+      urban: [
+        { label: 'Up to ₹70,000', max: '70000.00' },
+        { label: '₹70,001–₹1,20,000', max: '120000.00' },
+        { label: '₹1,20,001–₹1,60,000', max: '160000.00' },
+      ],
+    },
+    questionRef: '§13 H, Q-56',
+    description: 'Historic income bands printed on the application form for continuity. Not current RBI limits and not company policy; never used to decide anything.',
+    requiredAtStartup: false,
+  },
 ] as const satisfies readonly SettingDef[];
 
 export type SettingKey = (typeof SETTINGS)[number]['key'];

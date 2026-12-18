@@ -1,0 +1,17 @@
+<div class="doc-head"><div><div class="lender">{{lender.legal_name}}</div><div class="reg">Registration No. {{lender.registration_no}}</div></div><div class="reg">{{document.document_no}}</div></div><div class="nw-dummy-banner">DUMMY LAYOUT – format to be supplied by the company (Q-58); Tamil wording from the company (§23.5)</div>
+<h1>Loan Sanction Letter</h1>
+<table class="kv">
+<tr><th>Date</th><td>{{date sanction.date}}</td></tr>
+<tr><th>Borrower</th><td>{{customer.full_name}}</td></tr>
+<tr><th>Customer ID</th><td>{{customer.customer_code}}</td></tr>
+<tr><th>Application No.</th><td>{{application.application_no}}</td></tr>
+<tr><th>Product</th><td>{{loan.product_name}}</td></tr>
+<tr><th>Amount sanctioned</th><td>{{inr loan.amount}} ({{inr_words loan.amount}})</td></tr>
+<tr><th>Interest rate (annual, {{loan.interest_method}})</th><td>{{loan.interest_rate}}%</td></tr>
+<tr><th>Tenure</th><td>{{loan.tenure}} {{loan.frequency}} instalments</td></tr>
+<tr><th>Instalment amount</th><td>{{inr loan.instalment_amount}}</td></tr>
+<tr><th>First due date</th><td>{{date loan.first_due_date}}</td></tr>
+<tr><th>Processing fee</th><td>{{inr loan.processing_fee}}</td></tr>
+</table>
+<div>{{signature "authorised_signatory"}}{{signature "borrower"}}</div>
+<div class="grievance"><b>Grievance contact:</b> {{lender.grievance_contact}}</div><div class="foot">Template {{document.template_label}}</div>

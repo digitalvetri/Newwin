@@ -1,0 +1,52 @@
+{
+  "fields": {
+    "document.document_no": {
+      "label": "Document no"
+    },
+    "document.template_label": {
+      "label": "Template label"
+    },
+    "lender.legal_name": {
+      "label": "Legal name"
+    },
+    "lender.registration_no": {
+      "label": "Registration no"
+    },
+    "lender.grievance_contact": {
+      "label": "Grievance contact"
+    },
+    "customer.customer_code": {
+      "label": "Customer code"
+    },
+    "customer.full_name": {
+      "label": "Full name"
+    },
+    "loan.loan_no": {
+      "label": "Loan no"
+    },
+    "loan.amount": {
+      "label": "Amount",
+      "type": "money"
+    },
+    "loan.disbursed_on": {
+      "label": "Disbursed on",
+      "type": "date"
+    },
+    "loan.closed_on": {
+      "label": "Closed on",
+      "type": "date"
+    },
+    "loan.total_repaid": {
+      "label": "Total repaid",
+      "type": "money"
+    },
+    "loan.outstanding": {
+      "label": "Outstanding",
+      "type": "money"
+    },
+    "certificate.issued_on": {
+      "label": "Issued on",
+      "type": "date"
+    }
+  }
+}

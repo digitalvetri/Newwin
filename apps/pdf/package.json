@@ -1,0 +1,26 @@
+{
+  "name": "@newwin/pdf",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "PDF renderer (§23.2): Chromium turns server-made HTML into PDF. Runs on the internal data network only, with every outside request blocked.",
+  "main": "dist/server.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/server.js",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p test",
+    "lint": "tsc --noEmit && tsc --noEmit -p test",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "playwright-core": "1.63.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.9.0",
+    "vitest": "^4.0.0"
+  },
+  "files": [
+    "dist"
+  ]
+}

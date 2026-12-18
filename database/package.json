@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Numbered SQL migrations, seeds, demo data and database rule tests (§24, §31).",
+  "description": "Numbered SQL migrations, seeds, demo data and database rule tests (\u00a724, \u00a731).",
   "scripts": {
     "migrate": "tsx src/cli.ts migrate",
     "seed": "tsx src/cli.ts seed",
@@ -11,10 +11,12 @@
     "create-admin": "tsx src/cli.ts create-admin",
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "templates:load": "tsx src/cli.ts templates"
   },
   "dependencies": {
     "@newwin/contracts": "workspace:*",
+    "@newwin/documents": "workspace:*",
     "argon2": "^0.44.0",
     "pg": "^8.16.0",
     "tsx": "^4.20.0"

@@ -1,0 +1,14 @@
+# pdf container: no route to the internet
+$ docker inspect pdf networks
+newwin_data 
+newwin_data internal=true
+$ node fetch https://example.com
+FAILED: EAI_AGAIN
+exit 0
+$ node fetch http://1.1.1.1
+FAILED: ENETUNREACH
+exit 0
+$ getent hosts example.com
+exit 2
+$ fetch from api to pdf healthz (inside the data network)
+{"ok":true}

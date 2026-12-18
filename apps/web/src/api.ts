@@ -81,3 +81,25 @@ export async function openFile(fileId: string, purpose: string): Promise<string>
   const res = await raw('GET', link.data.url);
   return URL.createObjectURL(await res.blob());
 }
+
+/** Preview of a template version as a PDF (POST, JSON body). Returns an object URL the caller revokes. */
+export async function previewPdf(templateId: string): Promise<string> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (csrfToken) headers['X-CSRF-Token'] = csrfToken;
+  let res: Response;
+  try {
+    res = await fetch(`/api/v1/templates/${templateId}/preview`, { method: 'POST', headers, credentials: 'same-origin', body: JSON.stringify({ format: 'pdf' }), cache: 'no-store' });
+  } catch {
+    throw new ApiError({ code: 'network', title: 'Cannot reach the server. Check the connection and try again.', status: 0 });
+  }
+  if (!res.ok) {
+    let p: Partial<Problem> = {};
+    try {
+      p = await res.json();
+    } catch {
+      /* keep the generic title below */
+    }
+    throw new ApiError({ code: p.code ?? 'error', title: p.title ?? `Request failed (${res.status})`, status: res.status, detail: p.detail, request_id: p.request_id, errors: p.errors });
+  }
+  return URL.createObjectURL(await res.blob());
+}

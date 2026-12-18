@@ -1,0 +1,8 @@
+Noto Sans Tamil   EXACT: கெ கே கை கொ கோ கௌ
+Noto Sans Tamil   EXACT: க்ஷ ஸ்ரீ ம் ற்ற ன்ன
+Noto Sans Tamil   EXACT: கடன் தொகை ₹1,00,000.00 (NWL-2026-000001)
+Noto Serif Tamil  EXACT: கெ கே கை கொ கோ கௌ
+Noto Serif Tamil  SAME CODEPOINTS, EXTRA SPACE: க்ஷ ஸ்ரீ ம் ற் ற ன் ன
+                  want: க்ஷ ஸ்ரீ ம் ற்ற ன்ன
+                  got codepoints:  0B95 0BCD 0BB7 0020 0BB8 0BCD 0BB0 0BC0 0020 0BAE 0BCD 0020 0BB1 0BCD 0020 0BB1 0020 0BA9 0BCD 0020 0BA9
+Noto Serif Tamil  EXACT: கடன் தொகை ₹1,00,000.00 (NWL-2026-000001)

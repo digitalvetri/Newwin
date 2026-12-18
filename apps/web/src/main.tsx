@@ -6,6 +6,7 @@ import { AppShell } from './components/AppShell';
 import { ErrorState, Skeleton } from './components/ui';
 import { AgentsPage, AssignmentsPage } from './pages/agents';
 import { CustomerProfilePage, CustomersPage, CustomerWizardPage } from './pages/customers';
+import { TemplatesPage } from './pages/templates';
 import { AuditLogPage, ProfilePage, SystemSettingsPage, UsersPage } from './pages/admin';
 import { LoginPage, MfaSetupPage, ResetPasswordPage } from './pages/auth';
 import { MorePage, NotFoundPage, SlicePending } from './pages/common';
@@ -46,6 +47,7 @@ function App() {
       <Route path="/settings/holidays" element={p(<HolidaysPage />, ['settings.manage'])} />
       <Route path="/settings/system" element={p(<SystemSettingsPage />, ['settings.manage'])} />
       <Route path="/settings/audit" element={p(<AuditLogPage />, ['audit.read'])} />
+      <Route path="/settings/templates" element={p(<TemplatesPage />, ['template.manage'])} />
       <Route path="/profile" element={p(<ProfilePage />)} />
       <Route path="/more" element={p(<MorePage />)} />
       <Route path="*" element={p(<NotFoundPage />)} />

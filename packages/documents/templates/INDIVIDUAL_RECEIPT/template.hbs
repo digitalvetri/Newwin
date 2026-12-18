@@ -1,0 +1,18 @@
+<div class="doc-head"><div><div class="lender">{{lender.legal_name}}</div><div class="reg">Registration No. {{lender.registration_no}}</div></div><div class="reg">{{document.document_no}}</div></div><div class="nw-dummy-banner">DUMMY LAYOUT – receipt format and Tamil wording to be supplied by the company (Q-43, §23.5)</div>
+{{#if receipt.duplicate}}<div class="mark">DUPLICATE</div>{{/if}}{{#if receipt.void}}<div class="mark">VOID</div>{{/if}}
+<h1>Collection receipt No. {{receipt.receipt_no}}</h1>
+<table class="kv">
+<tr><th>Date and time</th><td>{{datetime receipt.received_at}}</td></tr>
+<tr><th>Borrower</th><td>{{customer.full_name}}</td></tr>
+<tr><th>Customer ID</th><td>{{customer.customer_code}}</td></tr>
+<tr><th>Loan ID</th><td>{{loan.loan_no}}</td></tr>
+
+<tr><th>Instalment</th><td>{{receipt.instalment_label}}</td></tr>
+<tr><th>Amount</th><td><b>{{inr receipt.amount}}</b> ({{inr_words receipt.amount}})</td></tr>
+<tr><th>Principal / Interest</th><td>{{inr receipt.principal}} / {{inr receipt.interest}}</td></tr>
+<tr><th>Mode and reference</th><td>{{receipt.mode}} {{receipt.reference}}</td></tr>
+<tr><th>Balance after this payment</th><td>{{inr receipt.balance}}</td></tr>
+<tr><th>Received by</th><td>{{agent.name}} ({{agent.code}})</td></tr>
+</table>
+<div>{{signature "agent"}}</div>
+<div class="grievance"><b>Grievance contact:</b> {{lender.grievance_contact}}</div><div class="foot">Template {{document.template_label}}</div>
