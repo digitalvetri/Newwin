@@ -1,0 +1,164 @@
+
+> new-win-crm@ build /home/user/newwin
+> pnpm -r --filter './packages/**' build && pnpm -r --filter './apps/**' build
+
+Scope: 4 of 10 workspace projects
+packages/contracts build$ tsup src/index.ts --format esm,cjs --dts --clean
+packages/documents build$ tsup src/index.ts --format esm,cjs --dts --clean --shims
+packages/finance-engine build$ tsup src/index.ts --format esm,cjs --dts --clean
+packages/integrations build$ tsup src/index.ts --format esm,cjs --dts --clean
+packages/contracts build: CLI Building entry: src/index.ts
+packages/contracts build: CLI Using tsconfig: tsconfig.json
+packages/contracts build: CLI tsup v8.5.1
+packages/finance-engine build: CLI Building entry: src/index.ts
+packages/finance-engine build: CLI Using tsconfig: tsconfig.json
+packages/finance-engine build: CLI tsup v8.5.1
+packages/finance-engine build: CLI Target: es2022
+packages/contracts build: CLI Target: es2022
+packages/documents build: CLI Building entry: src/index.ts
+packages/documents build: CLI Using tsconfig: tsconfig.json
+packages/documents build: CLI tsup v8.5.1
+packages/documents build: CLI Target: es2022
+packages/documents build: CLI Cleaning output folder
+packages/documents build: ESM Build start
+packages/documents build: CJS Build start
+packages/finance-engine build: CLI Cleaning output folder
+packages/finance-engine build: ESM Build start
+packages/finance-engine build: CJS Build start
+packages/contracts build: CLI Cleaning output folder
+packages/contracts build: ESM Build start
+packages/contracts build: CJS Build start
+packages/finance-engine build: CJS dist/index.cjs 19.36 KB
+packages/finance-engine build: CJS ⚡️ Build success in 66ms
+packages/finance-engine build: ESM dist/index.js 17.69 KB
+packages/finance-engine build: ESM ⚡️ Build success in 71ms
+packages/contracts build: ESM dist/index.js 61.32 KB
+packages/contracts build: ESM ⚡️ Build success in 70ms
+packages/contracts build: CJS dist/index.cjs 73.76 KB
+packages/contracts build: CJS ⚡️ Build success in 70ms
+packages/documents build: CJS dist/index.cjs 20.34 KB
+packages/documents build: CJS ⚡️ Build success in 82ms
+packages/documents build: ESM dist/index.js 16.83 KB
+packages/documents build: ESM ⚡️ Build success in 83ms
+packages/documents build: DTS Build start
+packages/contracts build: DTS Build start
+packages/finance-engine build: DTS Build start
+packages/integrations build: CLI Building entry: src/index.ts
+packages/integrations build: CLI Using tsconfig: tsconfig.json
+packages/integrations build: CLI tsup v8.5.1
+packages/integrations build: CLI Target: es2022
+packages/integrations build: CLI Cleaning output folder
+packages/integrations build: ESM Build start
+packages/integrations build: CJS Build start
+packages/integrations build: ESM dist/index.js 2.90 KB
+packages/integrations build: ESM ⚡️ Build success in 48ms
+packages/integrations build: CJS dist/index.cjs 4.23 KB
+packages/integrations build: CJS ⚡️ Build success in 50ms
+packages/integrations build: DTS Build start
+packages/finance-engine build: DTS ⚡️ Build success in 1238ms
+packages/finance-engine build: DTS dist/index.d.ts  10.91 KB
+packages/finance-engine build: DTS dist/index.d.cts 10.91 KB
+packages/finance-engine build: Done
+packages/documents build: DTS ⚡️ Build success in 1750ms
+packages/documents build: DTS dist/index.d.ts  8.18 KB
+packages/documents build: DTS dist/index.d.cts 8.18 KB
+packages/documents build: Done
+packages/integrations build: DTS ⚡️ Build success in 1370ms
+packages/integrations build: DTS dist/index.d.ts  4.22 KB
+packages/integrations build: DTS dist/index.d.cts 4.22 KB
+packages/integrations build: Done
+packages/contracts build: DTS ⚡️ Build success in 1905ms
+packages/contracts build: DTS dist/index.d.ts  72.58 KB
+packages/contracts build: DTS dist/index.d.cts 72.58 KB
+packages/contracts build: Done
+Scope: 4 of 10 workspace projects
+apps/api build$ tsc -p tsconfig.build.json && node scripts/copy-assets.mjs
+apps/pdf build$ tsc -p tsconfig.json
+apps/web build$ tsc --noEmit && vite build
+apps/worker build$ tsc -p tsconfig.json
+apps/worker build: Done
+apps/pdf build: Done
+apps/web build: vite v8.4.4 building client environment for production...
+apps/web build: transforming...
+apps/web build: ✓ 166 modules transformed.
+apps/web build: rendering chunks...
+apps/web build: computing gzip size...
+apps/web build: dist/index.html                                                    0.43 kB │ gzip:   0.27 kB
+apps/web build: dist/assets/noto-sans-tamil-latin-ext-400-normal-DcqX8bzT.woff2    6.58 kB
+apps/web build: dist/assets/noto-sans-tamil-latin-ext-600-normal-C6IvHLZe.woff2    6.62 kB
+apps/web build: dist/assets/noto-sans-tamil-latin-ext-400-normal-9ZDdQipz.woff     8.64 kB
+apps/web build: dist/assets/noto-sans-tamil-latin-ext-600-normal-70OeVqCb.woff     8.70 kB
+apps/web build: dist/assets/inter-vietnamese-wght-normal-DhWuCktV.woff2           10.30 kB
+apps/web build: dist/assets/noto-sans-tamil-latin-400-normal-Dkj4wjWb.woff2       10.69 kB
+apps/web build: dist/assets/noto-sans-tamil-latin-600-normal-Olp8itr_.woff2       10.75 kB
+apps/web build: dist/assets/inter-greek-ext-wght-normal-B3KD7d9_.woff2            11.33 kB
+apps/web build: dist/assets/noto-sans-tamil-latin-400-normal-1qF9FKsw.woff        13.53 kB
+apps/web build: dist/assets/noto-sans-tamil-latin-600-normal-B-l4EPsz.woff        13.54 kB
+apps/web build: dist/assets/noto-sans-tamil-tamil-400-normal-cIr4vgaa.woff2       14.55 kB
+apps/web build: dist/assets/noto-sans-tamil-tamil-600-normal-CL0EX-O6.woff2       15.59 kB
+apps/web build: dist/assets/inter-cyrillic-wght-normal-2agz58b6.woff2             18.78 kB
+apps/web build: dist/assets/inter-greek-wght-normal-Cya7PFu9.woff2                18.90 kB
+apps/web build: dist/assets/noto-sans-tamil-tamil-400-normal-Bt0_HtAo.woff        19.20 kB
+apps/web build: dist/assets/noto-sans-tamil-tamil-600-normal-Bi7KqQ7x.woff        20.14 kB
+apps/web build: dist/assets/inter-cyrillic-ext-wght-normal-msQlbvh4.woff2         25.98 kB
+apps/web build: dist/assets/inter-latin-wght-normal-B-_oQOMI.woff2                48.36 kB
+apps/web build: dist/assets/inter-latin-ext-wght-normal-D1UEuuI2.woff2            85.16 kB
+apps/web build: dist/assets/index-DjQVKC4t.css                                    38.04 kB │ gzip:   7.62 kB
+apps/web build: dist/assets/index-DtDl-h6T.js                                    665.27 kB │ gzip: 188.39 kB
+apps/web build: [plugin builtin:vite-reporter] 
+apps/web build: (!) Some chunks are larger than 500 kB after minification. Consider:
+apps/web build: - Using dynamic import() to code-split the application
+apps/web build: - Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+apps/web build: - Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+apps/web build: ✓ built in 454ms
+apps/web build: Done
+apps/api build: copy-assets: modules/auth/data
+apps/api build: Done
+
+> new-win-crm@ lint /home/user/newwin
+> pnpm -r lint
+
+Scope: 9 of 10 workspace projects
+apps/pdf lint$ tsc --noEmit && tsc --noEmit -p test
+packages/contracts lint$ tsc --noEmit
+packages/documents lint$ tsc --noEmit && tsc --noEmit -p test
+packages/finance-engine lint$ tsc --noEmit && node scripts/lint-purity.mjs
+packages/finance-engine lint: finance-engine purity: 14 files checked, no problems
+packages/finance-engine lint: Done
+packages/integrations lint$ tsc --noEmit
+packages/contracts lint: Done
+packages/integrations lint: Done
+packages/documents lint: Done
+apps/pdf lint: Done
+apps/web lint$ tsc --noEmit
+apps/worker lint$ tsc --noEmit
+database lint$ tsc --noEmit
+apps/worker lint: Done
+database lint: Done
+apps/web lint: Done
+apps/api lint$ tsc --noEmit && tsc --noEmit -p test && node scripts/lint-architecture.mjs
+apps/api lint: lint-architecture: 80 files checked, no problems
+apps/api lint: Done
+
+> new-win-crm@ typecheck /home/user/newwin
+> pnpm -r typecheck
+
+Scope: 9 of 10 workspace projects
+apps/pdf typecheck$ tsc --noEmit && tsc --noEmit -p test
+packages/contracts typecheck$ tsc --noEmit
+packages/documents typecheck$ tsc --noEmit && tsc --noEmit -p test
+packages/finance-engine typecheck$ tsc --noEmit && tsc --noEmit -p test
+packages/contracts typecheck: Done
+packages/integrations typecheck$ tsc --noEmit
+packages/integrations typecheck: Done
+packages/documents typecheck: Done
+packages/finance-engine typecheck: Done
+apps/pdf typecheck: Done
+apps/web typecheck$ tsc --noEmit
+apps/worker typecheck$ tsc --noEmit
+database typecheck$ tsc --noEmit
+apps/worker typecheck: Done
+database typecheck: Done
+apps/web typecheck: Done
+apps/api typecheck$ tsc --noEmit && tsc --noEmit -p test
+apps/api typecheck: Done

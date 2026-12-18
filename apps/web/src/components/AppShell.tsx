@@ -40,10 +40,14 @@ function SideNav({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: (
           {g.items.map((n) => {
             const label = isAgent && n.agentLabel ? n.agentLabel : n.label;
             const children = n.children?.filter((c) => c.anyOf.length === 0 || can(...c.anyOf)) ?? [];
+            // A heading whose own page the user may not open leads to its first page they may.
+            const to = n.pathAnyOf && !can(...n.pathAnyOf) && children[0] ? children[0].path : n.path;
+            // Sub-items are listed unless the only one is the heading's own page.
+            const listChildren = children.length > 1 || (children.length === 1 && children[0]!.path !== to);
             return (
               <div key={n.key}>
                 <NavLink
-                  to={n.path}
+                  to={to}
                   end={n.path === '/'}
                   onClick={onNavigate}
                   title={collapsed ? label : undefined}
@@ -58,7 +62,7 @@ function SideNav({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: (
                   <Icon name={n.key} />
                   {!collapsed && <span className="flex-1">{label}</span>}
                 </NavLink>
-                {!collapsed && children.length > 1 && (
+                {!collapsed && listChildren && (
                   <div className="ml-9 mt-1 flex flex-col border-l border-line pl-2">
                     {children.map((c) => (
                       <NavLink key={c.path} to={c.path} end onClick={onNavigate} className={({ isActive }) => cx('flex min-h-9 items-center rounded-[var(--radius-control)] px-3 text-sm', isActive ? 'font-semibold text-primary' : 'text-muted hover:text-ink')}>
