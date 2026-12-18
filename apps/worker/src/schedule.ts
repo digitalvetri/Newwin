@@ -1,5 +1,6 @@
 import type pg from 'pg';
 import { istNow } from './ist.js';
+import { runExpireVerifications } from './jobs/expire-verifications.js';
 import { runInterestDemand } from './jobs/interest-demand.js';
 import { runReconciliation } from './jobs/reconciliation.js';
 
@@ -17,6 +18,7 @@ export const RECONCILE_AT = 60;
  */
 export function makeScheduler(pool: pg.Pool, log: Log) {
   let interestDoneFor: string | null = null;
+  let expiryDoneFor: string | null = null;
   let busy = false;
   return async function tick(now = new Date()) {
     if (busy) return;
@@ -27,6 +29,12 @@ export function makeScheduler(pool: pg.Pool, log: Log) {
         const r = await runInterestDemand(pool, date);
         interestDoneFor = date;
         log('info', 'interest demand posted', { ...r });
+      }
+      // §9 daily job: verified checks past valid_until become expired (Q-54). Rerun-safe.
+      if (minutes >= INTEREST_AT && expiryDoneFor !== date) {
+        const r = await runExpireVerifications(pool, date);
+        expiryDoneFor = date;
+        log('info', 'verification expiry checked', { ...r });
       }
       if (minutes >= RECONCILE_AT) {
         const done = await pool.query(`SELECT 1 FROM reconciliation_runs WHERE run_date = $1 AND triggered_by = 'schedule' LIMIT 1`, [date]);

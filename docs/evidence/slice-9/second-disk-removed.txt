@@ -1,0 +1,21 @@
+# Development stand-in for gate test 6.5. The second disk is its own filesystem (tmpfs) under a shared
+# parent folder, as /srv/newwin/second-disk is on the office computer. 2026-12-18T13:02:13Z
+TARGET                                            FSTYPE PROPAGATION
+/home/user/newwin/infra/docker/.dev               ext4   shared
+`-/home/user/newwin/infra/docker/.dev/second-disk tmpfs  shared
+== disk mounted
+check exit=0
+== disk removed (umount on the computer)
+mount point on the first disk now holds: []
+INSERT 0 50
+second disk missing or not writable
+check exit=1
+CRM health while the disk is out: {"status":"ok"}
+first disk mount point still empty (nothing written there): []
+segments waiting in PostgreSQL: 1
+== heartbeat stand-in log
+2026-12-18T13:01:45Z ok all checks passed
+2026-12-18T13:06:46Z fail second disk missing or not writable
+== disk put back (mounted again)
+segments waiting in PostgreSQL: 0
+check exit=0

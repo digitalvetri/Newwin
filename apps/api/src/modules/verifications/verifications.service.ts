@@ -14,7 +14,8 @@ import { AuditService } from '../../common/audit.service';
 import { AppError, conflict, invalid, isUniqueViolation, notFound } from '../../common/errors';
 import { decodeOffsetCursor, pageResult } from '../../common/pagination';
 import { ScopeService } from '../../common/scope.service';
-import { DATABASE, type Database } from '../../db/database';
+import { DATABASE, type Database, type Executor } from '../../db/database';
+import { todayIst } from '../../common/dates';
 import { SettingsService } from '../settings/settings.service';
 import { ApplicationsService } from '../applications/applications.service';
 
@@ -227,7 +228,7 @@ export class VerificationsService {
   ) {
     const status = result.outcome === 'verified' ? 'verified' : result.outcome === 'manual' ? 'manual_review' : 'failed';
     await this.db.transaction().execute(async (trx) => {
-      const v = await trx.selectFrom('verifications').select(['id', 'customer_id']).where('id', '=', verificationId).forUpdate().executeTakeFirstOrThrow();
+      const v = await trx.selectFrom('verifications').select(['id', 'customer_id', 'verification_type']).where('id', '=', verificationId).forUpdate().executeTakeFirstOrThrow();
       const n = await trx.selectFrom('verification_attempts').select((eb) => eb.fn.max('attempt_no').as('n')).where('verification_id', '=', verificationId).executeTakeFirst();
       await trx
         .insertInto('verification_attempts')
@@ -246,10 +247,21 @@ export class VerificationsService {
           completed_at: new Date(),
         })
         .execute();
-      await trx.updateTable('verifications').set({ status, updated_at: new Date() }).where('id', '=', verificationId).execute();
+      await trx.updateTable('verifications').set({ status, valid_until: status === 'verified' ? await this.validUntil(trx, v.verification_type) : null, updated_at: new Date() }).where('id', '=', verificationId).execute();
       await this.audit.write(null, { action: 'verification.result', entityType: 'verification', entityId: verificationId, after: { status, outcome: result.outcome, mock: provider.isMock } }, trx);
       if (status === 'verified') await this.applications.refreshVerificationState(trx, [v.customer_id]);
     });
+  }
+
+  /**
+   * §9 "Expired: was verified; validity has ended [Q-54]". The period per check type is the
+   * verification_validity_days setting; a type without a confirmed period never expires.
+   */
+  private async validUntil(trx: Executor, type: string): Promise<string | null> {
+    const days = (await this.settings.get<Record<string, number | null>>('verification_validity_days', trx)) ?? {};
+    const n = days[type];
+    if (typeof n !== 'number' || !Number.isInteger(n) || n <= 0) return null;
+    return new Date(Date.parse(`${todayIst()}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
   }
 
   async review(ctx: RequestContext, id: string, b: z.infer<typeof verificationReviewRequest>) {
@@ -276,7 +288,7 @@ export class VerificationsService {
         .execute();
       const after = await trx
         .updateTable('verifications')
-        .set({ status: b.decision, reviewed_by: ctx.principal!.userId, reviewed_at: now, review_remarks: b.remarks, updated_at: now })
+        .set({ status: b.decision, valid_until: b.decision === 'verified' ? await this.validUntil(trx, v.verification_type) : null, reviewed_by: ctx.principal!.userId, reviewed_at: now, review_remarks: b.remarks, updated_at: now })
         .where('id', '=', id)
         .returningAll()
         .executeTakeFirstOrThrow();

@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-mkdir -p secrets .dev/second-disk/wal .dev/files-disk/files
+mkdir -p secrets .dev/second-disk/wal .dev/files-disk/files .dev/drive-standin
 # Development only: the containers run as different users (postgres 999, node 1000).
 chmod 0777 .dev/second-disk/wal .dev/files-disk/files
 

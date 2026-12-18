@@ -1,0 +1,115 @@
+
+===== R0 fresh stack, second-disk marker, backup service (12:34:37 UTC)
+ Container newwin-proxy-1 Healthy 
+{"time":"2026-12-18T12:35:09Z","level":"warn","service":"backup","msg":"off-site copies go to a local folder, not Google Drive: a stand-in for rehearsals only","remote":"/drive-standin/DRIVE-STAND-IN","stand_in":true}
+{"time":"2026-12-18T12:35:09Z","level":"info","service":"backup","msg":"backup service started","env":"development","remote":"/drive-standin/DRIVE-STAND-IN","nightly_at_ist":"01:30","public_keys":2}
+{"time":"2026-12-18T12:35:09Z","level":"info","service":"backup","msg":"settings and Compose files encrypted and copied off-site","file":"config-e070dcc08b936c90.tar.age"}
+{"time":"2026-12-18T12:35:09Z","level":"info","service":"backup","msg":"change log copied off-site","wal_files":1}
+{"time":"2026-12-18T12:35:10Z","level":"info","service":"backup","msg":"full backup encrypted and copied off-site","file":"base-20261218T123509Z.tar.age","bytes":4793786}
+{"time":"2026-12-18T12:35:10Z","level":"info","service":"backup","msg":"retention applied on the second disk","removed":0}
+{"time":"2026-12-18T12:35:10Z","level":"info","service":"backup","msg":"missing-file check","records":0,"missing":0}
+{"time":"2026-12-18T12:35:10Z","level":"info","service":"backup","msg":"age checks passed"}
+
+===== R1 business activity after the full backup (Slice 7 browser run: loans, payments, receipts, a reversal) and 500 marked rows (12:35:29 UTC)
+collection run exit=1
+INSERT 0 500
+{"time":"2026-12-18T12:38:05Z","level":"info","service":"backup","msg":"new files encrypted and copied off-site","file":"files-20261218T123805Z.tar.age","files":54}
+{"time":"2026-12-18T12:39:15Z","level":"warn","service":"backup","msg":"off-site copies go to a local folder, not Google Drive: a stand-in for rehearsals only","remote":"/drive-standin/DRIVE-STAND-IN","stand_in":true}
+check exit=0
+-- before:
+customers|12
+loans|6
+payments|27
+loan_ledger|44
+files|54
+rehearsal rows|500
+ledger debit-credit|46546.40
+receipts|27
+{"job":"reconciliation","run_id":"42905417-72e1-4359-b586-b45580cd3b5b","run_date":"2026-12-18","loans_checked":6,"findings":0}
+-- DRIVE STAND-IN holds:
+./DRIVE-STAND-IN/base/base-20261218T123509Z.tar.age
+./DRIVE-STAND-IN/config/config-e070dcc08b936c90.tar.age
+./DRIVE-STAND-IN/files/files-20261218T123805Z.tar.age
+./DRIVE-STAND-IN/wal/000000010000000000000001.age
+./DRIVE-STAND-IN/wal/000000010000000000000002.age
+./DRIVE-STAND-IN/wal/000000010000000000000003.00000028.backup.age
+./DRIVE-STAND-IN/wal/000000010000000000000003.age
+./DRIVE-STAND-IN/wal/000000010000000000000004.age
+./HEARTBEAT-NIGHTLY-STAND-IN.log
+./HEARTBEAT-STAND-IN.log
+./HEARTBEAT-WAL-STAND-IN.log
+
+===== R2 destroy: compose down -v (database volume deleted) (12:39:16 UTC)
+ Volume newwin_db_data Removing 
+ Volume newwin_db_data Removed 
+no newwin volumes left
+
+===== R3 restore 1, key of DUMMY keyholder 2 (12:39:17 UTC)
+[restore] copying from folder /home/user/newwin/infra/docker/.dev/drive-standin/DRIVE-STAND-IN
+[restore] copied: 1 full, 5 change log, 1 file archives, 1 settings copies
+[restore] full backup: base-20261218T123509Z.tar.age
+[restore] decrypted: 5 change log files, 54 uploaded files, settings config-e070dcc08b936c90.tar.age
+[restore] replaying the change log
+[restore] postgres: 2026-12-18 12:39:19.380 UTC [35] LOG:  redo done at 0/41D2788 system usage: CPU: user: 0.00 s, system: 0.00 s, elapsed: 0.03 s
+[restore] postgres: 2026-12-18 12:39:19.380 UTC [35] LOG:  last completed transaction was at log time 2026-12-18 12:38:05.426995+00
+[restore] postgres: 2026-12-18 12:39:19.400 UTC [35] LOG:  selected new timeline ID: 2
+[restore] database restored and promoted
+[restore] uploaded files: 54 on disk (54 before)
+[restore] CRM started (tunnel and backup service not started)
+[restore] reconciliation: {"job":"reconciliation","run_id":"c8c3215d-96ca-4565-b95e-49679d15de87","run_date":"2026-12-18","loans_checked":6,"findings":0}
+[restore] health: 200 {"status":"ok"}
+[restore] rows: customers|12
+[restore] rows: loans|6
+[restore] rows: payments|27
+[restore] rows: loan_ledger|44
+[restore] rows: files|54
+[restore] rows: audit_logs|778
+[restore] file records without their file: 0
+[restore] RESTORE COMPLETE. Next: runbook step 9 (backup service) and step 10 (tunnel, once the old office is confirmed off)
+restore exit=0
+COUNTS IDENTICAL after restore 1
+timeline: 2
+
+===== R4 backup service on the restored system; a new full backup on the new timeline (12:39:53 UTC)
+{"time":"2026-12-18T12:40:04Z","level":"info","service":"backup","msg":"full backup encrypted and copied off-site","file":"base-20261218T124003Z.tar.age","bytes":4988394}
+INSERT 0 25
+{"time":"2026-12-18T12:41:14Z","level":"warn","service":"backup","msg":"off-site copies go to a local folder, not Google Drive: a stand-in for rehearsals only","remote":"/drive-standin/DRIVE-STAND-IN","stand_in":true}
+check exit=0
+rows after restore 1|25
+
+===== R5 destroy again, and the files disk too (moved aside) (12:41:14 UTC)
+ Volume newwin_db_data Removing 
+ Volume newwin_db_data Removed 
+files on the files disk: 0
+
+===== R6 restore 2, key of DUMMY keyholder 1 (12:41:15 UTC)
+[restore] copying from folder /home/user/newwin/infra/docker/.dev/drive-standin/DRIVE-STAND-IN
+[restore] copied: 2 full, 12 change log, 1 file archives, 1 settings copies
+[restore] full backup: base-20261218T124003Z.tar.age
+[restore] decrypted: 12 change log files, 54 uploaded files, settings config-e070dcc08b936c90.tar.age
+[restore] replaying the change log
+[restore] postgres: 2026-12-18 12:41:18.133 UTC [35] LOG:  redo done at 0/800A348 system usage: CPU: user: 0.00 s, system: 0.00 s, elapsed: 0.02 s
+[restore] postgres: 2026-12-18 12:41:18.133 UTC [35] LOG:  last completed transaction was at log time 2026-12-18 12:40:04.12238+00
+[restore] postgres: 2026-12-18 12:41:18.158 UTC [35] LOG:  selected new timeline ID: 3
+[restore] database restored and promoted
+[restore] uploaded files: 54 on disk (0 before)
+[restore] CRM started (tunnel and backup service not started)
+[restore] reconciliation: {"job":"reconciliation","run_id":"61233c3d-617d-487c-890c-e4de813821ae","run_date":"2026-12-18","loans_checked":6,"findings":0}
+[restore] health: 200 {"status":"ok"}
+[restore] rows: customers|12
+[restore] rows: loans|6
+[restore] rows: payments|27
+[restore] rows: loan_ledger|44
+[restore] rows: files|54
+[restore] rows: audit_logs|803
+[restore] file records without their file: 0
+[restore] RESTORE COMPLETE. Next: runbook step 9 (backup service) and step 10 (tunnel, once the old office is confirmed off)
+restore exit=0
+COUNTS IDENTICAL after restore 2
+timeline: 3
+{"time":"2026-12-18T12:43:07Z","level":"warn","service":"backup","msg":"off-site copies go to a local folder, not Google Drive: a stand-in for rehearsals only","remote":"/drive-standin/DRIVE-STAND-IN","stand_in":true}
+check exit=0
+-- heartbeat stand-in log (last 5):
+2026-12-18T12:35:10Z ok all checks passed
+2026-12-18T12:39:53Z ok all checks passed
+2026-12-18T12:41:52Z ok all checks passed

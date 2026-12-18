@@ -149,11 +149,11 @@ export function DisbursementDetailPage() {
   );
 }
 
-function EvidenceLink({ fileId }: { fileId: string }) {
+export function EvidenceLink({ fileId, label = 'Open evidence', purpose = 'Disbursement evidence' }: { fileId: string; label?: string; purpose?: string }) {
   const [err, setErr] = useState<string | null>(null);
   return (
     <p>
-      <button className="text-primary underline" onClick={async () => { try { window.open(await openFile(fileId, 'Disbursement evidence'), '_blank'); } catch (e) { setErr(toApiError(e).problem.title); } }}>Open evidence</button>
+      <button className="text-primary underline" onClick={async () => { try { window.open(await openFile(fileId, purpose), '_blank'); } catch (e) { setErr(toApiError(e).problem.title); } }}>{label}</button>
       {err && <span className="ml-2 text-danger">{err}</span>}
     </p>
   );
@@ -301,6 +301,7 @@ interface LoanDetail {
   processing_fee: string; effective_annual_rate_pct: string; rounding_unit: string; rounding_mode: string; holiday_rule: string; prepayment_rule: unknown;
   balances: { principal_outstanding: string; interest_due_unpaid: string; fees_due_unpaid: string; penalty_due_unpaid: string; advance_held: string };
   next_due: { instalment_no: number; due_date: string; amount: string } | null;
+  closure: { closure_type: string; closed_at: string; certificate: { id: string; document_no: string; status: string; file_id: string | null; error_message: string | null } | null; reason: string | null } | null;
 }
 
 const LOAN_TABS = [
@@ -330,6 +331,7 @@ export function LoanDetailPage() {
         <Stat label="Interest due, unpaid" value={rupees(x.balances.interest_due_unpaid)} />
         <Stat label="Next due" value={x.next_due ? `${rupees(x.next_due.amount)} on ${x.next_due.due_date}` : '—'} />
       </div>
+      {x.closure && <ClosureCard c={x.closure} onReload={l.reload} />}
       <Card className="mb-4">
         <p className="text-sm">
           Terms frozen at sanction: {x.policy_code} v{x.policy_version} {x.is_dummy_policy && <DummyLabel />} · {x.method} {Number(x.annual_rate_pct)}% a year · {x.periods_per_year} periods · {x.tenure_weeks} weeks · fee {rupees(x.processing_fee)} · effective {Number(x.effective_annual_rate_pct).toFixed(2)}% a year · instalments rounded to {rupees(x.rounding_unit)} {x.rounding_mode.replace('_', ' ')} · {x.holiday_rule.replace(/_/g, ' ')}
@@ -342,6 +344,29 @@ export function LoanDetailPage() {
       {tab === 'documents' && <DocumentsTab loanId={x.id} />}
       {tab === 'disbursement' && <DisbursementTab loan={x} onChanged={l.reload} />}
     </>
+  );
+}
+
+/** §18.7: a closed loan shows how it closed, the zero balance, and its no-dues certificate. */
+function ClosureCard({ c, onReload }: { c: NonNullable<LoanDetail['closure']>; onReload: () => void }) {
+  const cert = c.certificate;
+  // A queued certificate renders in the background; look again shortly.
+  useEffect(() => {
+    if (cert?.status !== 'queued') return;
+    const t = setTimeout(onReload, 2000);
+    return () => clearTimeout(t);
+  }, [cert?.status]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <Card className="mb-4">
+      <div className="flex flex-wrap items-center gap-3 text-sm">
+        <StatusBadge status={`Closed · ${c.closure_type}`} tone="green" />
+        <span>Closed on {fmtDateTime(c.closed_at)}</span>
+        <span>Balance <span className="tabular font-semibold">{rupees('0.00')}</span></span>
+        {cert?.status === 'ready' && cert.file_id && <EvidenceLink fileId={cert.file_id} label="No-dues certificate" purpose="No-dues certificate" />}
+        {cert && cert.status !== 'ready' && <span className="text-muted">No-dues certificate {cert.document_no}: {cert.status}{cert.error_message ? ` (${cert.error_message})` : ''}</span>}
+        {!cert && c.reason && <span role="alert" className="text-warning">{c.reason}</span>}
+      </div>
+    </Card>
   );
 }
 
@@ -406,7 +431,7 @@ function LedgerTab({ loanId }: { loanId: string }) {
   );
 }
 
-interface GenDoc { id: string; document_no: string; status: string; error_message: string | null; file_id: string | null; generated_at: string; template_code: string; template_version: number; signed_copies: { id: string; signer_role: string; signer_name: string; signature_method: string; file_id: string; signed_on: string }[] }
+interface GenDoc { id: string; document_no: string; status: string; error_message: string | null; voided_at: string | null; void_reason: string | null; file_id: string | null; generated_at: string; template_code: string; template_version: number; signed_copies: { id: string; signer_role: string; signer_name: string; signature_method: string; file_id: string; signed_on: string }[] }
 
 function DocumentsTab({ loanId }: { loanId: string }) {
   const { can } = useSession();
@@ -436,7 +461,7 @@ function DocumentsTab({ loanId }: { loanId: string }) {
           empty={<EmptyState title="No documents">Generate the application form and terms statement, print them, and upload the signed copies before disbursement.</EmptyState>}
           columns={[
             { key: 'doc', label: 'Document', render: (r) => <>{r.template_code.replace(/_/g, ' ').toLowerCase()} v{r.template_version} <span className="font-mono text-xs text-muted">{r.document_no}</span></> },
-            { key: 'status', label: 'Status', render: (r) => <><StatusBadge status={r.status} tone={r.status === 'ready' ? 'green' : r.status === 'failed' ? 'red' : 'blue'} />{r.error_message && <span className="block text-xs text-danger">{r.error_message}</span>}</> },
+            { key: 'status', label: 'Status', render: (r) => (r.voided_at ? <><StatusBadge status="void" tone="red" /><span className="block text-xs text-muted">{r.void_reason}</span></> : <><StatusBadge status={r.status} tone={r.status === 'ready' ? 'green' : r.status === 'failed' ? 'red' : 'blue'} />{r.error_message && <span className="block text-xs text-danger">{r.error_message}</span>}</>) },
             { key: 'when', label: 'Generated', render: (r) => fmtDateTime(r.generated_at) },
             { key: 'signed', label: 'Signed copies', render: (r) => (r.signed_copies.length ? r.signed_copies.map((s) => `${s.signer_role.replace('_', ' ')} (${s.signature_method.replace('_', ' ')}, ${s.signed_on})`).join('; ') : '—') },
             { key: 'act', label: '', render: (r) => (r.status === 'ready' ? <span className="flex gap-2">{r.file_id && <EvidenceLink fileId={r.file_id} />}<Button onClick={() => setSigning(r)}>Upload signed copy</Button></span> : null) },

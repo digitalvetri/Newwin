@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1.7
-# One build, five images: api, worker, migrate, pdf, web (§26.1, §34.3). Versions are fixed; never "latest".
+# One build, six images: api, worker, migrate, pdf, web, backup (§26.1, §34.3). Versions are fixed; never "latest".
 ARG NODE_IMAGE=node:22.23.0-bookworm-slim
 ARG CADDY_IMAGE=caddy:2.10.2-alpine
 # The API image needs Tesseract (Slice 3). Ubuntu 24.04 ships Tesseract 5.3.4, the version the
@@ -87,3 +87,18 @@ COPY infra/docker/Caddyfile /etc/caddy/Caddyfile
 COPY --from=build /repo/apps/web/dist /srv
 EXPOSE 80
 HEALTHCHECK --interval=10s --timeout=5s --retries=6 CMD ["wget", "-qO-", "http://127.0.0.1/proxy-health"]
+
+# Backup service (Slice 9, §34.4): pg_basebackup and psql 16 (the database's major version; Ubuntu
+# 24.04 ships PostgreSQL 16), age to encrypt to the two named people's public keys, rclone to copy
+# to the Google Shared Drive.
+FROM ${UBUNTU_IMAGE} AS backup
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends postgresql-client-16 age rclone jq curl ca-certificates tzdata \
+ && rm -rf /var/lib/apt/lists/* \
+ && pg_basebackup --version | grep -q " 16\." \
+ && age --version && rclone version | head -1
+COPY infra/backup/lib.sh /usr/local/lib/newwin-backup/lib.sh
+COPY infra/backup/backup-run infra/backup/backup-loop /usr/local/bin/
+CMD ["backup-loop"]
+HEALTHCHECK --interval=60s --timeout=10s --start-period=30s --start-interval=5s --retries=3 \
+  CMD ["sh", "-c", "test -f \"${BACKUP_DIR:-/backup}/.newwin-second-disk\""]

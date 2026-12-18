@@ -163,3 +163,19 @@ The receipt template is activated by the e2e as an admin would after checking it
 
 Run the browser part on a fresh `pnpm dev:up` with `node tests/e2e/reports.mjs http://127.0.0.1:8080 docs/evidence/slice-8/screenshots`. The letterhead uses the lender name setting and says DUMMY when it is not set (Q-01). Statutory reports wait for the company's answer on the Tamil Nadu Act. Change request: `docs/decisions/0006-reports.md`. Full suite: `full-test.txt`.
 
+
+## Slice 9 gate
+
+The repository part is checked here. The parts that need Google, Cloudflare and the office computer are done by the company, following `infra/office-server/README.md`, and their output is added to `docs/evidence/slice-9` when it arrives.
+
+| Item | How it is checked | Evidence (`docs/evidence/slice-9`) | State |
+|---|---|---|---|
+| Encrypted full backup, change log and files in the Shared Drive | Backup service (`infra/backup`): base backup, change log every minute, files and config hourly, all encrypted with age to two public keys; production refuses a non-Drive remote, a DUMMY Drive secret or fewer than two keys. Locally the target is a folder labelled DRIVE STAND-IN | `backup-alerts-local.txt`, `restore-rehearsal.txt` | Repo part done; Drive pending the company's step 1–2 and 5 |
+| Full restore on a second computer from Drive only, reconciliation clean | `infra/office-server/restore.sh` rehearsed twice per run (key 2, then key 1 after the files disk was emptied): row counts identical, reconciliation findings 0. CI runs the same rehearsal (`rehearse-restore.sh`) | `restore-rehearsal.txt`, `rehearse-restore-script.txt` | Rehearsal passed on the stand-in, which does not count; real restore pending step 6 |
+| Alerts: internet unplugged, backup stopped, second disk missing | Backup `check` fails on disk missing, change log behind or failing, base older than 26 h; Healthchecks.io heartbeats; UptimeRobot on `/api/v1/healthz` | `backup-alerts-local.txt`, `second-disk-removed.txt` | Local checks pass; real alerts pending steps 4–5 |
+| Restart after a power cut, CRM back by itself | `newwin.service`, Compose `restart: unless-stopped`, NUT shutdown, BIOS power-on (README step 5) | — | Pending step 5 |
+| Port scan of the office address shows nothing open | ufw deny incoming, Cloudflare tunnel only (README step 5) | — | Pending step 5 |
+| Scenarios E1, E2, E3, E5–E9 | `apps/api/test/scenarios.test.ts`, one `[gate]` line each | `scenarios.txt`, `full-test.txt`, `screenshots/` | Passed |
+| §30.7 launch checklist signed, or each item marked blocked | `docs/launch-checklist.md` | — | Pending step 7 |
+
+Release, rollback and smoke test: `infra/office-server/release.sh`, `smoke-test.sh` (`smoke-test-dev.txt`). Runbooks: `docs/runbooks`. Change request: `docs/decisions/0007-ops-closure.md`. One `tests/e2e/collection-360.mjs` run in the sandbox timed out waiting for a follow-up label after every data step had completed; the run before it passed.

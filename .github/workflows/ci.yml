@@ -4,6 +4,7 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_call: # release.yml runs the same checks before publishing images
 
 permissions:
   contents: read
@@ -115,6 +116,14 @@ jobs:
           pdftotext /tmp/run1/TAMIL_RENDER_CHECK.pdf - | tee /tmp/tamil.txt
           for s in 'கெ கே கை கொ கோ கௌ' 'கடன் தொகை ₹1,00,000.00 (NWL-2026-000001)'; do grep -c -F "$s" /tmp/tamil.txt | grep -qx 2 || { echo "missing twice: $s"; exit 1; }; done
           grep -q -F 'க்ஷ ஸ்ரீ ம் ற்ற ன்ன' /tmp/tamil.txt
+      - name: Backup and restore rehearsal (Slice 9) - DUMMY keys, local DRIVE STAND-IN folder
+        run: bash infra/office-server/rehearse-restore.sh
+      - name: Backup service refuses DUMMY settings in production (rule 6)
+        run: |
+          for args in "-e BACKUP_REMOTE=/drive-standin/x -e HEARTBEAT_URL=https://hc.example/x" "-e BACKUP_REMOTE=drive:x -e HEARTBEAT_URL=x"; do
+            set +e; docker run --rm -e APP_ENV=production -e AGE_PUBLIC_KEYS=age1h8g3lhkgnvcz4jgngrvrh6kwwnr53tk0pvrdqhe0t0r2j25qx5dsuz5wae,age10rtm456kuama5yynxc7pdfa5j86ty977350yjafteyqdwy4de43qgfy47w $args newwin-local/backup:dev backup-run check; code=$?; set -e
+            echo "exit code $code"; test "$code" -eq 1
+          done
       - name: Logs on failure
         if: failure()
         run: docker compose --env-file infra/docker/dev.env -f infra/docker/compose.yml -f infra/docker/compose.dev.yml logs --no-color --tail 200

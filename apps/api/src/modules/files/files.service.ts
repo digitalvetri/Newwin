@@ -144,6 +144,7 @@ export class FilesService {
       UNION SELECT customer_id FROM consent_records WHERE evidence_file_id = ${fileId}
       UNION SELECT customer_id FROM guarantors WHERE document_file_id = ${fileId}
       UNION SELECT l.customer_id FROM generated_documents g JOIN loans l ON l.id = g.loan_id WHERE g.file_id = ${fileId}
+      UNION SELECT m.customer_id FROM generated_documents g JOIN application_members m ON m.id = g.application_member_id WHERE g.file_id = ${fileId} AND g.loan_id IS NULL
       UNION SELECT l.customer_id FROM signed_documents s JOIN generated_documents g ON g.id = s.generated_document_id JOIN loans l ON l.id = g.loan_id WHERE s.file_id = ${fileId}`.execute(db);
     for (const o of owners.rows) {
       if ((await this.scope.customerAccess(principal, o.customer_id, db)) === 'full') return file;

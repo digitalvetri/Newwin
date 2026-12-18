@@ -85,18 +85,18 @@ class ProductsModule {}
 @Module({ imports: [FilesModule], controllers: [GroupsController], providers: [GroupsService] })
 class GroupsModule {}
 
-@Module({ controllers: [ApplicationsController], providers: [ApplicationsService], exports: [ApplicationsService] })
-class ApplicationsModule {}
-
-@Module({ imports: [ApplicationsModule], controllers: [VerificationsController], providers: [VerificationsService], exports: [VerificationsService] })
-class VerificationsModule {}
-
 /** Modular monolith (§26.1, §26.3). Slice 1: auth, users, organization, agents, settings, audit. Slice 3: files, customers, consents. Slice 4: templates. Slice 5: groups, applications, verifications. Slice 6: policies, approvals, loans, disbursements, documents, reconciliation. */
 @Module({ imports: [FilesModule], controllers: [PoliciesController], providers: [PoliciesService] })
 class PoliciesModule {}
 
 @Module({ imports: [FilesModule], controllers: [DocumentsController], providers: [DocumentsService, PdfClient], exports: [DocumentsService] })
 class DocumentsModule {}
+
+@Module({ imports: [DocumentsModule], controllers: [ApplicationsController], providers: [ApplicationsService], exports: [ApplicationsService] })
+class ApplicationsModule {}
+
+@Module({ imports: [ApplicationsModule], controllers: [VerificationsController], providers: [VerificationsService], exports: [VerificationsService] })
+class VerificationsModule {}
 
 @Module({ imports: [DocumentsModule], controllers: [ApprovalsController], providers: [ApprovalsService] })
 class ApprovalsModule {}

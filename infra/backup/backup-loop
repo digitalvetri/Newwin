@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# The backup service's main process (§34.4). Checked every minute:
+#   change log (WAL)   every minute: encrypt new segments, copy off-site; heartbeat HEARTBEAT_WAL_URL
+#   uploaded files     hourly
+#   settings, Compose  at start and hourly, copied only when they changed (each release)
+#   full database      nightly at NIGHTLY_AT (IST, default 01:30, after the 01:00 reconciliation),
+#                      or at once if the last one is older than a day; then retention and the
+#                      missing-file check; heartbeat HEARTBEAT_NIGHTLY_URL
+#   age checks         every 5 minutes; all well pings HEARTBEAT_URL, any problem pings HEARTBEAT_URL/fail
+# The outside monitor alerts when pings stop (computer off, internet down) or a fail arrives.
+# A step that fails is logged with its reason, alerted, and tried again on the next tick (rule 8).
+# shellcheck source=lib.sh
+source /usr/local/lib/newwin-backup/lib.sh
+
+NIGHTLY_AT=${NIGHTLY_AT:-01:30}
+RECIPIENTS=$(recipients_file)
+check_settings
+log info "backup service started" "$(jq -cn --arg e "$APP_ENV" --arg r "$BACKUP_REMOTE" --arg n "$NIGHTLY_AT" --argjson k "$(wc -l <"$RECIPIENTS")" '{env:$e, remote:$r, nightly_at_ist:$n, public_keys:$k}')"
+
+export BACKUP_LOOP_CHILD=1
+last_hour="" last_check=0 stopping=0
+trap 'stopping=1' TERM INT
+
+ist_hm() { TZ=Asia/Kolkata date +%H:%M; }
+ist_date() { TZ=Asia/Kolkata date +%F; }
+
+run() { # step [heartbeat-url]
+  local out
+  if out=$(backup-run "$1" 2>&1); then
+    [[ -n $out ]] && printf '%s\n' "$out" >&2
+    [[ -n ${2:-} ]] && ping "$2" ok "$1 ok"
+    return 0
+  fi
+  printf '%s\n' "$out" >&2
+  log error "backup step failed" "$(jq -cn --arg s "$1" '{step:$s, alert:"step_failed"}')"
+  [[ -n ${2:-} ]] && ping "$2" fail "$1 failed: $(tail -c 300 <<<"$out")"
+  return 1
+}
+
+run config || true
+while [[ $stopping -eq 0 ]]; do
+  hour=$(date -u +%Y%m%d%H)
+  run wal "${HEARTBEAT_WAL_URL:-}" || true
+
+  if [[ $hour != "$last_hour" ]]; then
+    run files || true
+    run config || true
+    run remote-space || true
+    last_hour=$hour
+  fi
+
+  base_due=0
+  if disk_present; then
+    last_base=$(minutes_since "$BACKUP_DIR/state/base.last-ok")
+    done_today=0
+    [[ -f $BACKUP_DIR/state/base.last-ok && $(TZ=Asia/Kolkata date -r "$BACKUP_DIR/state/base.last-ok" +%F) == "$(ist_date)" ]] && done_today=1
+    if [[ $last_base -ge 1440 ]] || [[ $done_today -eq 0 && ! $(ist_hm) < $NIGHTLY_AT ]]; then base_due=1; fi
+  fi
+  if [[ $base_due -eq 1 ]]; then
+    if run base; then
+      run retention || true
+      if run missing-files; then ping "${HEARTBEAT_NIGHTLY_URL:-}" ok "nightly ok"; else ping "${HEARTBEAT_NIGHTLY_URL:-}" fail "records with missing files"; fi
+    else
+      ping "${HEARTBEAT_NIGHTLY_URL:-}" fail "full backup failed"
+    fi
+  fi
+
+  now=$(date +%s)
+  if [[ $((now - last_check)) -ge 300 ]]; then
+    if problems=$(backup-run check 2>/dev/null); then
+      ping "${HEARTBEAT_URL:-}" ok "all checks passed"
+      log info "age checks passed"
+    else
+      ping "${HEARTBEAT_URL:-}" fail "$problems"
+      log error "age checks found problems" "$(jq -cn --arg p "$problems" '{problems:($p | split("\n")), alert:"backup_check"}')"
+    fi
+    last_check=$now
+  fi
+
+  for _ in $(seq 60); do [[ $stopping -eq 1 ]] && break; sleep 1; done
+done
+log info "backup service stopped"

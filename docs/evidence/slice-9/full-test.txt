@@ -1,0 +1,191 @@
+
+> new-win-crm@ test /home/user/newwin
+> pnpm -r test
+
+Scope: 9 of 10 workspace projects
+apps/pdf test$ vitest run
+packages/contracts test$ vitest run
+packages/documents test$ vitest run
+packages/finance-engine test$ vitest run --coverage
+apps/pdf test:  RUN  v4.1.12 /home/user/newwin/apps/pdf
+packages/documents test:  RUN  v4.1.12 /home/user/newwin/packages/documents
+packages/contracts test:  RUN  v4.1.12 /home/user/newwin/packages/contracts
+packages/finance-engine test:  RUN  v4.1.12 /home/user/newwin/packages/finance-engine
+packages/finance-engine test:       Coverage enabled with v8
+packages/documents test:  Test Files  1 passed (1)
+packages/documents test:       Tests  58 passed (58)
+packages/documents test:    Start at  13:12:20
+packages/documents test:    Duration  604ms (transform 144ms, setup 0ms, import 229ms, tests 192ms, environment 0ms)
+packages/contracts test:  Test Files  1 passed (1)
+packages/contracts test:       Tests  6 passed (6)
+packages/contracts test:    Start at  13:12:20
+packages/contracts test:    Duration  595ms (transform 268ms, setup 0ms, import 483ms, tests 9ms, environment 0ms)
+packages/documents test: Done
+packages/integrations test$ vitest run
+packages/contracts test: Done
+packages/integrations test:  RUN  v4.1.12 /home/user/newwin/packages/integrations
+packages/integrations test:  Test Files  2 passed (2)
+packages/integrations test:       Tests  7 passed (7)
+packages/integrations test:    Start at  13:12:21
+packages/integrations test:    Duration  211ms (transform 57ms, setup 0ms, import 81ms, tests 9ms, environment 0ms)
+packages/integrations test: Done
+apps/pdf test: {"time":"2026-12-18T13:12:21.474Z","level":"info","service":"pdf","msg":"rendered","bytes":5947,"ms":61}
+apps/pdf test:  Test Files  1 passed (1)
+apps/pdf test:       Tests  4 passed (4)
+apps/pdf test:    Start at  13:12:20
+apps/pdf test:    Duration  1.38s (transform 110ms, setup 0ms, import 755ms, tests 524ms, environment 0ms)
+apps/pdf test: Done
+packages/finance-engine test:  Test Files  3 passed (3)
+packages/finance-engine test:       Tests  58 passed (58)
+packages/finance-engine test:    Start at  13:12:20
+packages/finance-engine test:    Duration  11.97s (transform 554ms, setup 0ms, import 934ms, tests 11.37s, environment 0ms)
+packages/finance-engine test:  % Coverage report from v8
+packages/finance-engine test: ---------------|---------|----------|---------|---------|-------------------
+packages/finance-engine test: File           | % Stmts | % Branch | % Funcs | % Lines | Uncovered Line #s 
+packages/finance-engine test: ---------------|---------|----------|---------|---------|-------------------
+packages/finance-engine test: All files      |     100 |      100 |     100 |     100 |                   
+packages/finance-engine test:  closure.ts    |     100 |      100 |     100 |     100 |                   
+packages/finance-engine test:  dates.ts      |     100 |      100 |     100 |     100 |                   
+packages/finance-engine test:  decimal.ts    |     100 |      100 |     100 |     100 |                   
+packages/finance-engine test:  ear.ts        |     100 |      100 |     100 |     100 |                   
+packages/finance-engine test:  errors.ts     |     100 |      100 |     100 |     100 |                   
+packages/finance-engine test:  fees.ts       |     100 |      100 |     100 |     100 |                   
+packages/finance-engine test:  group.ts      |     100 |      100 |     100 |     100 |                   
+packages/finance-engine test:  holidays.ts   |     100 |      100 |     100 |     100 |                   
+packages/finance-engine test:  index.ts      |       0 |        0 |       0 |       0 |                   
+packages/finance-engine test:  loan-state.ts |     100 |      100 |     100 |     100 |                   
+packages/finance-engine test:  rounding.ts   |     100 |      100 |     100 |     100 |                   
+packages/finance-engine test:  schedule.ts   |     100 |      100 |     100 |     100 |                   
+packages/finance-engine test:  terms.ts      |     100 |      100 |     100 |     100 |                   
+packages/finance-engine test:  validate.ts   |     100 |      100 |     100 |     100 |                   
+packages/finance-engine test: ---------------|---------|----------|---------|---------|-------------------
+packages/finance-engine test: =============================== Coverage summary ===============================
+packages/finance-engine test: Statements   : 100% ( 260/260 )
+packages/finance-engine test: Branches     : 100% ( 106/106 )
+packages/finance-engine test: Functions    : 100% ( 70/70 )
+packages/finance-engine test: Lines        : 100% ( 218/218 )
+packages/finance-engine test: ================================================================================
+packages/finance-engine test: Done
+apps/worker test$ vitest run
+database test$ vitest run
+apps/worker test:  RUN  v4.1.12 /home/user/newwin/apps/worker
+database test:  RUN  v4.1.12 /home/user/newwin/database
+apps/worker test:  Test Files  3 passed (3)
+apps/worker test:       Tests  11 passed (11)
+apps/worker test:    Start at  13:12:32
+apps/worker test:    Duration  1.89s (transform 249ms, setup 0ms, import 521ms, tests 2.41s, environment 0ms)
+apps/worker test: Done
+database test:  Test Files  2 passed (2)
+database test:       Tests  53 passed (53)
+database test:    Start at  13:12:32
+database test:    Duration  2.36s (transform 170ms, setup 0ms, import 388ms, tests 1.74s, environment 0ms)
+database test: Done
+apps/api test$ vitest run
+apps/api test:  RUN  v4.1.12 /home/user/newwin/apps/api
+apps/api test: {"time":"2026-12-18T13:12:42.551Z","level":"warn","msg":"account locked after failed sign-ins","user_id":"adc138e2-ec4b-40b2-b03d-9a28d4a2ad68","request_id":"fdf056c8-61a6-461e-b032-95db74e9d042"}
+apps/api test: {"time":"2026-12-18T13:12:48.732Z","level":"info","service":"pdf","msg":"rendered","bytes":91431,"ms":112}
+apps/api test: {"time":"2026-12-18T13:12:49.109Z","level":"info","service":"pdf","msg":"rendered","bytes":54676,"ms":82}
+apps/api test: {"time":"2026-12-18T13:12:49.361Z","level":"info","service":"pdf","msg":"rendered","bytes":46584,"ms":68}
+apps/api test: {"time":"2026-12-18T13:12:49.375Z","level":"info","service":"pdf","msg":"rendered","bytes":54675,"ms":83}
+apps/api test: {"time":"2026-12-18T13:12:49.743Z","level":"info","service":"pdf","msg":"rendered","bytes":54800,"ms":80}
+apps/api test: {"time":"2026-12-18T13:12:49.759Z","level":"info","service":"pdf","msg":"rendered","bytes":46492,"ms":94}
+apps/api test: {"time":"2026-12-18T13:12:50.063Z","level":"info","service":"pdf","msg":"rendered","bytes":91509,"ms":89}
+apps/api test: {"time":"2026-12-18T13:12:50.521Z","level":"info","service":"pdf","msg":"rendered","bytes":91439,"ms":92}
+apps/api test: {"time":"2026-12-18T13:12:50.657Z","level":"info","service":"pdf","msg":"rendered","bytes":91438,"ms":84}
+apps/api test: {"time":"2026-12-18T13:12:51.689Z","level":"info","service":"pdf","msg":"rendered","bytes":91438,"ms":110}
+apps/api test: {"time":"2026-12-18T13:12:51.701Z","level":"info","service":"pdf","msg":"rendered","bytes":91532,"ms":101}
+apps/api test: {"time":"2026-12-18T13:12:51.781Z","level":"info","service":"pdf","msg":"rendered","bytes":91597,"ms":179}
+apps/api test: {"time":"2026-12-18T13:12:51.783Z","level":"info","service":"pdf","msg":"rendered","bytes":91443,"ms":180}
+apps/api test: {"time":"2026-12-18T13:12:51.857Z","level":"info","service":"pdf","msg":"rendered","bytes":91537,"ms":253}
+apps/api test: {"time":"2026-12-18T13:12:52.093Z","level":"info","service":"pdf","msg":"rendered","bytes":55335,"ms":131}
+apps/api test: {"time":"2026-12-18T13:12:52.135Z","level":"info","service":"pdf","msg":"rendered","bytes":55306,"ms":125}
+apps/api test: {"time":"2026-12-18T13:12:52.189Z","level":"info","service":"pdf","msg":"rendered","bytes":55775,"ms":108}
+apps/api test: {"time":"2026-12-18T13:12:52.231Z","level":"info","service":"pdf","msg":"rendered","bytes":55335,"ms":78}
+apps/api test: {"time":"2026-12-18T13:12:52.305Z","level":"info","service":"pdf","msg":"rendered","bytes":55426,"ms":87}
+apps/api test: {"time":"2026-12-18T13:12:52.379Z","level":"info","service":"pdf","msg":"rendered","bytes":55859,"ms":93}
+apps/api test: {"time":"2026-12-18T13:12:52.449Z","level":"info","service":"pdf","msg":"rendered","bytes":55315,"ms":91}
+apps/api test: {"time":"2026-12-18T13:12:52.526Z","level":"info","service":"pdf","msg":"rendered","bytes":55258,"ms":113}
+apps/api test: {"time":"2026-12-18T13:12:52.577Z","level":"info","service":"pdf","msg":"rendered","bytes":55720,"ms":99}
+apps/api test: {"time":"2026-12-18T13:12:52.859Z","level":"info","service":"pdf","msg":"rendered","bytes":55711,"ms":84}
+apps/api test: {"time":"2026-12-18T13:12:53.064Z","level":"info","service":"pdf","msg":"rendered","bytes":55250,"ms":98}
+apps/api test: {"time":"2026-12-18T13:12:53.197Z","level":"info","service":"pdf","msg":"rendered","bytes":55236,"ms":80}
+apps/api test: {"time":"2026-12-18T13:12:57.610Z","level":"info","service":"pdf","msg":"rendered","bytes":55431,"ms":121}
+apps/api test: {"time":"2026-12-18T13:12:57.620Z","level":"info","service":"pdf","msg":"rendered","bytes":55215,"ms":128}
+apps/api test: {"time":"2026-12-18T13:12:57.715Z","level":"info","service":"pdf","msg":"rendered","bytes":55473,"ms":222}
+apps/api test: {"time":"2026-12-18T13:12:57.725Z","level":"info","service":"pdf","msg":"rendered","bytes":55214,"ms":232}
+apps/api test: {"time":"2026-12-18T13:12:57.885Z","level":"info","service":"pdf","msg":"rendered","bytes":55344,"ms":77}
+apps/api test: {"time":"2026-12-18T13:12:57.976Z","level":"info","service":"pdf","msg":"rendered","bytes":55307,"ms":73}
+apps/api test: {"time":"2026-12-18T13:12:58.103Z","level":"info","service":"pdf","msg":"rendered","bytes":55396,"ms":148}
+apps/api test: {"time":"2026-12-18T13:12:58.512Z","level":"info","service":"pdf","msg":"rendered","bytes":55355,"ms":111}
+apps/api test: {"time":"2026-12-18T13:12:58.537Z","level":"info","service":"pdf","msg":"rendered","bytes":55179,"ms":107}
+apps/api test: {"time":"2026-12-18T13:12:58.614Z","level":"info","service":"pdf","msg":"rendered","bytes":54906,"ms":174}
+apps/api test: {"time":"2026-12-18T13:12:58.656Z","level":"info","service":"pdf","msg":"rendered","bytes":54912,"ms":207}
+apps/api test: {"time":"2026-12-18T13:12:58.716Z","level":"info","service":"pdf","msg":"rendered","bytes":54905,"ms":259}
+apps/api test: {"time":"2026-12-18T13:12:58.791Z","level":"info","service":"pdf","msg":"rendered","bytes":55042,"ms":330}
+apps/api test: {"time":"2026-12-18T13:12:58.852Z","level":"info","service":"pdf","msg":"rendered","bytes":54904,"ms":390}
+apps/api test: {"time":"2026-12-18T13:12:58.943Z","level":"info","service":"pdf","msg":"rendered","bytes":55042,"ms":478}
+apps/api test: {"time":"2026-12-18T13:12:58.976Z","level":"info","service":"pdf","msg":"rendered","bytes":54907,"ms":502}
+apps/api test: {"time":"2026-12-18T13:12:59.071Z","level":"info","service":"pdf","msg":"rendered","bytes":54992,"ms":596}
+apps/api test: {"time":"2026-12-18T13:12:59.110Z","level":"info","service":"pdf","msg":"rendered","bytes":55570,"ms":635}
+apps/api test: {"time":"2026-12-18T13:12:59.195Z","level":"info","service":"pdf","msg":"rendered","bytes":55043,"ms":674}
+apps/api test: {"time":"2026-12-18T13:12:59.254Z","level":"info","service":"pdf","msg":"rendered","bytes":55321,"ms":760}
+apps/api test: {"time":"2026-12-18T13:12:59.346Z","level":"info","service":"pdf","msg":"rendered","bytes":55043,"ms":766}
+apps/api test: {"time":"2026-12-18T13:12:59.373Z","level":"info","service":"pdf","msg":"rendered","bytes":55041,"ms":760}
+apps/api test: {"time":"2026-12-18T13:12:59.481Z","level":"info","service":"pdf","msg":"rendered","bytes":55041,"ms":803}
+apps/api test: {"time":"2026-12-18T13:12:59.501Z","level":"info","service":"pdf","msg":"rendered","bytes":55041,"ms":780}
+apps/api test: {"time":"2026-12-18T13:12:59.603Z","level":"info","service":"pdf","msg":"rendered","bytes":55042,"ms":838}
+apps/api test: {"time":"2026-12-18T13:12:59.638Z","level":"info","service":"pdf","msg":"rendered","bytes":55043,"ms":812}
+apps/api test: {"time":"2026-12-18T13:12:59.715Z","level":"info","service":"pdf","msg":"rendered","bytes":55129,"ms":831}
+apps/api test: {"time":"2026-12-18T13:12:59.773Z","level":"info","service":"pdf","msg":"rendered","bytes":55400,"ms":477}
+apps/api test: {"time":"2026-12-18T13:12:59.835Z","level":"info","service":"pdf","msg":"rendered","bytes":55170,"ms":472}
+apps/api test: {"time":"2026-12-18T13:12:59.901Z","level":"info","service":"pdf","msg":"rendered","bytes":54954,"ms":472}
+apps/api test: {"time":"2026-12-18T13:12:59.942Z","level":"info","service":"pdf","msg":"rendered","bytes":55319,"ms":353}
+apps/api test: {"time":"2026-12-18T13:13:00.056Z","level":"info","service":"pdf","msg":"rendered","bytes":55431,"ms":125}
+apps/api test: {"time":"2026-12-18T13:13:00.076Z","level":"info","service":"pdf","msg":"rendered","bytes":55312,"ms":98}
+apps/api test: {"time":"2026-12-18T13:13:00.152Z","level":"error","msg":"pdf service unreachable","error":"fetch failed"}
+apps/api test: [31m[Nest] 10923  - [39m12/18/2026, 1:13:00 PM [31m  ERROR[39m [38;5;3m[Documents] [39m[31mdocument 9c919b9f-2ae1-4f2b-bb51-a396c4077858 not rendered (attempt 1): pdf service unavailable; stays queued[39m
+apps/api test: {"time":"2026-12-18T13:13:00.231Z","level":"info","service":"pdf","msg":"rendered","bytes":55077,"ms":57}
+apps/api test: {"time":"2026-12-18T13:13:00.330Z","level":"info","service":"pdf","msg":"rendered","bytes":55914,"ms":49}
+apps/api test: {"time":"2026-12-18T13:13:11.418Z","level":"info","service":"pdf","msg":"rendered","bytes":55201,"ms":123}
+apps/api test: {"time":"2026-12-18T13:13:11.490Z","level":"info","service":"pdf","msg":"rendered","bytes":55203,"ms":117}
+apps/api test: {"time":"2026-12-18T13:13:11.598Z","level":"info","service":"pdf","msg":"rendered","bytes":55204,"ms":145}
+apps/api test: {"time":"2026-12-18T13:13:11.674Z","level":"info","service":"pdf","msg":"rendered","bytes":55303,"ms":154}
+apps/api test: {"time":"2026-12-18T13:13:11.733Z","level":"info","service":"pdf","msg":"rendered","bytes":55364,"ms":120}
+apps/api test: {"time":"2026-12-18T13:13:11.789Z","level":"info","service":"pdf","msg":"rendered","bytes":55242,"ms":130}
+apps/api test: {"time":"2026-12-18T13:13:11.846Z","level":"info","service":"pdf","msg":"rendered","bytes":55333,"ms":123}
+apps/api test: {"time":"2026-12-18T13:13:11.902Z","level":"info","service":"pdf","msg":"rendered","bytes":55318,"ms":91}
+apps/api test: {"time":"2026-12-18T13:13:12.964Z","level":"info","service":"pdf","msg":"rendered","bytes":47172,"ms":99}
+apps/api test: [31m[Nest] 12484  - [39m12/18/2026, 1:13:13 PM [31m  ERROR[39m [38;5;3m[Exports] [39m[31mexport bc6742f8-725b-4abc-93fd-588c06a9855f not built: pdf service unavailable; stays queued[39m
+apps/api test: {"time":"2026-12-18T13:13:13.107Z","level":"info","service":"pdf","msg":"rendered","bytes":48034,"ms":76}
+apps/api test: {"time":"2026-12-18T13:13:13.287Z","level":"info","service":"pdf","msg":"rendered","bytes":85158,"ms":78}
+apps/api test: {"time":"2026-12-18T13:13:17.438Z","level":"info","service":"pdf","msg":"rendered","bytes":91530,"ms":124}
+apps/api test: {"time":"2026-12-18T13:13:17.467Z","level":"info","service":"pdf","msg":"rendered","bytes":91526,"ms":157}
+apps/api test: {"time":"2026-12-18T13:13:17.576Z","level":"info","service":"pdf","msg":"rendered","bytes":91526,"ms":259}
+apps/api test: {"time":"2026-12-18T13:13:17.616Z","level":"info","service":"pdf","msg":"rendered","bytes":91528,"ms":294}
+apps/api test: {"time":"2026-12-18T13:13:17.699Z","level":"info","service":"pdf","msg":"rendered","bytes":91529,"ms":376}
+apps/api test: {"time":"2026-12-18T13:13:17.921Z","level":"info","service":"pdf","msg":"rendered","bytes":50053,"ms":94}
+apps/api test: {"time":"2026-12-18T13:13:17.930Z","level":"info","service":"pdf","msg":"rendered","bytes":49788,"ms":106}
+apps/api test: {"time":"2026-12-18T13:13:18.025Z","level":"info","service":"pdf","msg":"rendered","bytes":49956,"ms":197}
+apps/api test: {"time":"2026-12-18T13:13:18.040Z","level":"info","service":"pdf","msg":"rendered","bytes":49870,"ms":212}
+apps/api test: {"time":"2026-12-18T13:13:18.216Z","level":"info","service":"pdf","msg":"rendered","bytes":91525,"ms":92}
+apps/api test: {"time":"2026-12-18T13:13:18.249Z","level":"info","service":"pdf","msg":"rendered","bytes":51260,"ms":94}
+apps/api test: {"time":"2026-12-18T13:13:18.663Z","level":"info","service":"pdf","msg":"rendered","bytes":48399,"ms":96}
+apps/api test: {"time":"2026-12-18T13:13:18.849Z","level":"info","service":"pdf","msg":"rendered","bytes":51363,"ms":77}
+apps/api test: {"time":"2026-12-18T13:13:18.856Z","level":"info","service":"pdf","msg":"rendered","bytes":91530,"ms":113}
+apps/api test: {"time":"2026-12-18T13:13:19.134Z","level":"info","service":"pdf","msg":"rendered","bytes":48534,"ms":87}
+apps/api test: {"time":"2026-12-18T13:13:26.803Z","level":"warn","msg":"upload refused: unmasked Aadhaar-like number in image","request_id":"a2d129f6-50a0-4100-b0f0-bf1c4eb1c7cb","matches":1}
+apps/api test: {"time":"2026-12-18T13:13:27.025Z","level":"warn","msg":"upload refused: unmasked Aadhaar-like number in image","request_id":"3e4a01f2-79c4-40ea-8b15-fc48292adf8c","matches":1}
+apps/api test: {"time":"2026-12-18T13:13:27.231Z","level":"warn","msg":"upload refused: unmasked Aadhaar-like number in image","request_id":"6c3accf6-e783-4425-824f-8de7072f24f4","matches":1}
+apps/api test: {"time":"2026-12-18T13:13:31.244Z","level":"info","service":"pdf","msg":"rendered","bytes":116459,"ms":112}
+apps/api test: {"time":"2026-12-18T13:13:31.296Z","level":"error","msg":"pdf service unreachable","error":"fetch failed"}
+apps/api test: {"time":"2026-12-18T13:13:31.434Z","level":"info","service":"pdf","msg":"rendered","bytes":116459,"ms":88}
+apps/api test: {"time":"2026-12-18T13:13:31.524Z","level":"info","service":"pdf","msg":"rendered","bytes":116459,"ms":79}
+apps/api test: {"time":"2026-12-18T13:13:31.670Z","level":"info","service":"pdf","msg":"rendered","bytes":56269,"ms":65}
+apps/api test: {"time":"2026-12-18T13:13:31.744Z","level":"info","service":"pdf","msg":"rendered","bytes":56269,"ms":68}
+apps/api test: {"time":"2026-12-18T13:13:31.888Z","level":"info","service":"pdf","msg":"rendered","bytes":61361,"ms":74}
+apps/api test: {"time":"2026-12-18T13:13:31.967Z","level":"info","service":"pdf","msg":"rendered","bytes":61361,"ms":70}
+apps/api test:  Test Files  10 passed (10)
+apps/api test:       Tests  107 passed (107)
+apps/api test:    Start at  13:12:35
+apps/api test:    Duration  59.41s (transform 1.35s, setup 0ms, import 9.43s, tests 48.70s, environment 1ms)
+apps/api test: Done

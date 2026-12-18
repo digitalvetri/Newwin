@@ -14,7 +14,7 @@ import { decodeOffsetCursor, pageResult } from '../../common/pagination';
 import { requireRecentReauth } from '../../common/reauth';
 import { ScopeService } from '../../common/scope.service';
 import { DATABASE, type Database, type Executor } from '../../db/database';
-import { DocumentsService, type QueuedReceipt } from '../documents/documents.service';
+import { DocumentsService, type QueuedDocument, type QueuedReceipt } from '../documents/documents.service';
 import { FilesService } from '../files/files.service';
 import { SettingsService } from '../settings/settings.service';
 
@@ -35,6 +35,19 @@ export interface PaymentResult {
   principal_outstanding: string;
   outstanding_after: string | null;
   receipt_document: { id: string | null; status: string; reason?: string } | null;
+  /** §18.7: 'closed' when this payment cleared everything; then the no-dues certificate. */
+  loan_status: string;
+  closure_document: { id: string | null; status: string; reason?: string } | null;
+}
+
+interface Posted {
+  receipt: QueuedReceipt;
+  closure: QueuedDocument | null;
+}
+
+/** Documents a fresh payment queued, to render after commit. */
+function queuedIds(r: PaymentResult): string[] {
+  return [r.receipt_document, r.closure_document].filter((d) => d?.id && d.status === 'queued').map((d) => d!.id!);
 }
 
 interface Instalment {
@@ -205,7 +218,7 @@ export class CollectionsService {
   async record(ctx: RequestContext, key: string, b: PaymentInput) {
     if (!(await this.scope.loanVisible(ctx.principal!, b.loan_id))) throw notFound();
     const r = await this.recordSafely(ctx, 'collection.record', key, b);
-    if (!r.replayed && r.data.receipt_document?.id) this.documents.renderQueued([r.data.receipt_document.id]);
+    if (!r.replayed) this.documents.renderQueued(queuedIds(r.data));
     return { ...r.data, replayed: r.replayed };
   }
 
@@ -268,9 +281,15 @@ export class CollectionsService {
       .returning('id')
       .executeTakeFirstOrThrow();
     await this.audit.write(ctx, { action: 'payment.record', entityType: 'payment', entityId: p.id, after: { payment_no: paymentNo, loan: loan.loan_no, amount: money(b.amount), mode: b.payment_mode, reference: b.transaction_reference ?? null, value_date: valueDate, batch_id: b.batch_id ?? null } }, trx);
-    let doc: QueuedReceipt | null = null;
-    if (cash) doc = await this.post(trx, ctx, p.id, loan, valueDate);
-    return { ...(await this.result(trx, p.id)), receipt_document: doc && { id: doc.id, status: doc.status, ...(doc.reason ? { reason: doc.reason } : {}) } };
+    let posted: Posted | null = null;
+    if (cash) posted = await this.post(trx, ctx, p.id, loan, valueDate);
+    const doc = posted?.receipt ?? null;
+    const closure = posted?.closure ?? null;
+    return {
+      ...(await this.result(trx, p.id)),
+      receipt_document: doc && { id: doc.id, status: doc.status, ...(doc.reason ? { reason: doc.reason } : {}) },
+      ...(closure ? { closure_document: { id: closure.id, status: closure.status, ...(closure.reason ? { reason: closure.reason } : {}) } } : {}),
+    };
   }
 
   private async lockLoan(trx: Executor, loanId: string) {
@@ -317,7 +336,7 @@ export class CollectionsService {
    * Posts a payment that is already saved: interest demands up to its date, allocations, ledger
    * credits, instalment cache, receipt. Call with the loan row locked.
    */
-  private async post(trx: Executor, ctx: RequestContext, paymentId: string, loan: { id: string; branch_id: string }, valueDate: string): Promise<QueuedReceipt> {
+  private async post(trx: Executor, ctx: RequestContext, paymentId: string, loan: { id: string; branch_id: string }, valueDate: string): Promise<Posted> {
     const me = ctx.principal!.userId;
     const pay = await trx.selectFrom('payments').select(['amount', 'payment_no']).where('id', '=', paymentId).executeTakeFirstOrThrow();
     // The nightly job posts these too; ON CONFLICT makes either order safe (T-15).
@@ -378,7 +397,46 @@ export class CollectionsService {
     await this.audit.write(ctx, { action: 'payment.post', entityType: 'payment', entityId: paymentId, after: { receipt_no: receiptNo, value_date: valueDate, allocations: parts.map((p) => ({ instalment: p.instalment.instalment_no, component: p.component, amount: p.amount.toFixed(2) })), outstanding_after: bal.owed } }, trx);
     const doc = await this.documents.queueReceipt(trx, ctx, paymentId);
     if (doc.id) await trx.updateTable('collection_receipts').set({ generated_document_id: doc.id }).where('id', '=', receipt.id).execute();
-    return doc;
+    const closure = await this.closeIfPaid(trx, ctx, loan.id, paymentId);
+    return { receipt: doc, closure };
+  }
+
+  /**
+   * §18.7 scheduled closure: when principal, due interest, fees and penalties are all zero and no
+   * instalment is left owing, the loan closes in the same transaction as the payment that cleared
+   * it, and the no-dues certificate is queued. Early closure and settlement stay blocked (Q-35, Q-47).
+   */
+  private async closeIfPaid(trx: Executor, ctx: RequestContext, loanId: string, paymentId: string): Promise<QueuedDocument | null> {
+    const bal = await this.balances(trx, loanId);
+    if (!new Decimal(bal.owed).isZero()) return null;
+    const open = (await this.instalments(trx, loanId)).filter((i) => owed(i).gt(0));
+    if (open.length) return null;
+    const now = new Date();
+    await trx.updateTable('loans').set({ status: 'closed', closed_at: now, closure_type: 'scheduled', version: sql<number>`version + 1` }).where('id', '=', loanId).where('status', '=', 'active').execute();
+    await this.audit.write(ctx, { action: 'loan.close', entityType: 'loan', entityId: loanId, before: { status: 'active' }, after: { status: 'closed', closure_type: 'scheduled', closed_at: now.toISOString(), by_payment: paymentId, balances: bal } }, trx);
+    const cert = await this.documents.queue(trx, ctx, 'CLOSURE_CERTIFICATE', loanId);
+    if (cert.status === 'not_generated') {
+      // Rule 8: the loan is closed; the missing certificate is said, recorded and alerted, not hidden.
+      await this.audit.write(ctx, { action: 'document.not_generated', entityType: 'loan', entityId: loanId, after: { template: 'CLOSURE_CERTIFICATE', reason: cert.reason } }, trx);
+      await this.alertAdmins(trx, 'closure_certificate_not_generated', { loan_id: loanId, reason: cert.reason }, null);
+    }
+    return cert;
+  }
+
+  /**
+   * A reversal un-paid a closed loan: it reopens to active (closed_at and closure_type cleared) and
+   * every closure certificate is voided. Both steps are audited.
+   */
+  private async reopenIfUnpaid(trx: Executor, ctx: RequestContext, loanId: string, reason: string): Promise<boolean> {
+    const loan = await trx.selectFrom('loans').select(['status', 'closed_at', 'closure_type']).where('id', '=', loanId).executeTakeFirstOrThrow();
+    if (loan.status !== 'closed') return false;
+    const bal = await this.balances(trx, loanId);
+    if (new Decimal(bal.owed).isZero() && !(await this.instalments(trx, loanId)).some((i) => owed(i).gt(0))) return false;
+    const now = new Date();
+    await trx.updateTable('loans').set({ status: 'active', closed_at: null, closure_type: null, version: sql<number>`version + 1` }).where('id', '=', loanId).execute();
+    await this.audit.write(ctx, { action: 'loan.reopen', entityType: 'loan', entityId: loanId, before: { status: 'closed', closed_at: (loan.closed_at as Date).toISOString(), closure_type: loan.closure_type }, after: { status: 'active', balances: bal }, reason }, trx);
+    await this.documents.voidClosureCertificates(trx, ctx, loanId, `Loan reopened: ${reason}`);
+    return true;
   }
 
   /** repayment_instalments paid columns are a cache of the allocations (T-14). */
@@ -416,6 +474,19 @@ export class CollectionsService {
       .orderBy('i.instalment_no')
       .execute();
     const doc = p.generated_document_id ? await db.selectFrom('generated_documents').select(['id', 'status']).where('id', '=', p.generated_document_id).executeTakeFirst() : null;
+    const loan = await db.selectFrom('loans').select('status').where('id', '=', p.loan_id).executeTakeFirstOrThrow();
+    const cert =
+      loan.status === 'closed'
+        ? await db
+            .selectFrom('generated_documents as g')
+            .innerJoin('document_templates as t', 't.id', 'g.template_id')
+            .select(['g.id', 'g.status'])
+            .where('g.loan_id', '=', p.loan_id)
+            .where('t.code', '=', 'CLOSURE_CERTIFICATE')
+            .where('g.voided_at', 'is', null)
+            .orderBy('g.generated_at', 'desc')
+            .executeTakeFirst()
+        : null;
     return {
       payment_id: p.id,
       payment_no: p.payment_no,
@@ -427,6 +498,8 @@ export class CollectionsService {
       principal_outstanding: (await this.balances(db, p.loan_id)).principal,
       outstanding_after: p.outstanding_after === null ? null : money(p.outstanding_after),
       receipt_document: doc ? { id: doc.id, status: doc.status } : null,
+      loan_status: loan.status,
+      closure_document: cert ? { id: cert.id, status: cert.status } : null,
     };
   }
 
@@ -451,7 +524,7 @@ export class CollectionsService {
       try {
         if (!(await this.scope.loanVisible(ctx.principal!, l.loan_id))) throw notFound();
         const r = await this.recordSafely(ctx, 'collection.group-line', l.client_uuid, { ...l, collected_at: b.collected_at, batch_id: b.batch_id });
-        if (!r.replayed && r.data.receipt_document?.id) docs.push(r.data.receipt_document.id);
+        if (!r.replayed) docs.push(...queuedIds(r.data));
         results.push({ loan_id: l.loan_id, client_uuid: l.client_uuid, status: r.data.status, payment_id: r.data.payment_id, payment_no: r.data.payment_no, receipt_no: r.data.receipt_no, replayed: r.replayed });
       } catch (err) {
         if (!(err instanceof AppError)) throw err;
@@ -532,7 +605,7 @@ export class CollectionsService {
       const p = await trx.selectFrom('payments').select(['id', 'status', 'amount', 'collected_at', 'payment_no']).where('id', '=', id).forUpdate().executeTakeFirstOrThrow();
       if (p.status !== 'pending_confirmation') throw new AppError(409, 'not_pending', { detail: `This payment is ${p.status}` });
       await trx.insertInto('payment_confirmations').values({ payment_id: id, decision: b.decision, remarks: b.remarks ?? null, decided_by: ctx.principal!.userId }).execute();
-      let doc: QueuedReceipt | null = null;
+      let doc: Posted | null = null;
       if (b.decision === 'posted') {
         if (loan.status !== 'active') throw new AppError(409, 'loan_not_active', { detail: `The loan is ${loan.status}; reject this payment instead` });
         const valueDate = todayIst(p.collected_at as Date);
@@ -545,8 +618,8 @@ export class CollectionsService {
       await this.audit.write(ctx, { action: b.decision === 'posted' ? 'payment.confirm' : 'payment.reject', entityType: 'payment', entityId: id, before: { status: 'pending_confirmation' }, after: { status: b.decision, remarks: b.remarks ?? null } }, trx);
       return { doc, result: await this.result(trx, id) };
     });
-    if (out.doc?.id) this.documents.renderQueued([out.doc.id]);
-    return { id, status: b.decision, receipt_no: out.result.receipt_no, allocations: out.result.allocations, principal_outstanding: out.result.principal_outstanding };
+    this.documents.renderQueued([out.doc?.receipt.id, out.doc?.closure?.id].filter((x): x is string => !!x));
+    return { id, status: b.decision, receipt_no: out.result.receipt_no, allocations: out.result.allocations, principal_outstanding: out.result.principal_outstanding, loan_status: out.result.loan_status };
   }
 
   // ---------- Reversal (§19.6) ----------
@@ -621,8 +694,9 @@ export class CollectionsService {
       await this.rebuildPaid(trx, p.loan_id);
       await trx.updateTable('collection_receipts').set({ voided_at: now, void_reason: `Payment reversed: ${x.reason}`.slice(0, 500) }).where('payment_id', '=', p.id).where('voided_at', 'is', null).execute();
       const after = await this.balances(trx, p.loan_id);
+      const reopened = await this.reopenIfUnpaid(trx, ctx, p.loan_id, `payment ${p.payment_no} reversed: ${x.reason}`.slice(0, 500));
       await this.audit.write(ctx, { action: 'payment.reverse', entityType: 'payment', entityId: p.id, before: { status: 'posted', balances: before }, after: { status: 'reversed', reversal_id: reversalId, balances: after } }, trx);
-      return { id: reversalId, status: 'approved', payment_status: 'reversed', principal_outstanding: after.principal, outstanding: after.owed };
+      return { id: reversalId, status: 'approved', payment_status: 'reversed', principal_outstanding: after.principal, outstanding: after.owed, loan_reopened: reopened };
     });
   }
 

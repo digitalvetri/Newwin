@@ -1,0 +1,24 @@
+== restore refuses while the CRM runs
+[restore] STOPPED: NEW WIN containers are running here: newwin-proxy-1 newwin-api-1 newwin-worker-1 newwin-db-1 newwin-pdf-1. Stop them first (docker compose down, without -v)
+== restore refuses without --old-office-stopped
+[restore] STOPPED: confirm the old office computer is off or its tunnel stopped, then pass --old-office-stopped
+== production refuses DUMMY settings
+{"time":"2026-12-18T12:27:53Z","level":"error","service":"backup","msg":"production backs up to the Google Shared Drive (BACKUP_REMOTE=drive:...); '/drive-standin/x' refused"}
+{"time":"2026-12-18T12:27:53Z","level":"error","service":"backup","msg":"production needs the public keys of two named people (§34.4); found 1"}
+== second disk missing
+{"time":"2026-12-18T12:28:09Z","level":"warn","service":"backup","msg":"off-site copies go to a local folder, not Google Drive: a stand-in for rehearsals only","remote":"/drive-standin/DRIVE-STAND-IN","stand_in":true}
+second disk missing
+check exit=1
+{"time":"2026-12-18T12:28:09Z","level":"warn","service":"backup","msg":"off-site copies go to a local folder, not Google Drive: a stand-in for rehearsals only","remote":"/drive-standin/DRIVE-STAND-IN","stand_in":true}
+{"time":"2026-12-18T12:28:09Z","level":"error","service":"backup","msg":"second disk missing: /backup/.newwin-second-disk not found; nothing is written to the first disk","alert":"second_disk_missing"}
+wal exit=1
+2026-12-18T12:27:54Z fail no change log has been archived yet
+2026-12-18T12:28:09Z fail second disk missing
+== healthy check
+check exit=0
+== archive_command failing (wal folder made read-only)
+database change log copy is failing (archive_command)
+check exit=1
+== after the folder is writable again
+database change log copy is failing (archive_command)
+check exit=1

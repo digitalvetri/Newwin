@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Internet failover (§34.3 "wired, plus mobile data that takes over automatically").
+# Every 30 seconds (newwin-netwatch.timer): if the wired line answers, it carries the traffic;
+# if it does not, the mobile-data line does, until the wired line answers again.
+# It only changes the default route's metric; netplan keeps both lines configured.
+set -u
+: "${WIRED_IF:?set in /etc/newwin/netwatch.env}" "${MOBILE_IF:?set in /etc/newwin/netwatch.env}"
+probe() { curl -fsS -m 6 --interface "$1" -o /dev/null https://www.cloudflare.com/cdn-cgi/trace; }
+gw() { ip -4 route show default dev "$1" | awk '{for(i=1;i<=NF;i++) if($i=="via") print $(i+1)}' | head -1; }
+setmetric() { # interface metric
+  local g; g=$(gw "$1"); [[ -n $g ]] || return 0
+  ip -4 route show default dev "$1" | grep -q "metric $2" && return 0
+  ip -4 route del default dev "$1" 2>/dev/null
+  ip -4 route add default via "$g" dev "$1" metric "$2"
+  logger -t newwin-netwatch "default route via $1 now metric $2"
+}
+if probe "$WIRED_IF"; then
+  setmetric "$WIRED_IF" 100; setmetric "$MOBILE_IF" 600
+elif probe "$MOBILE_IF"; then
+  logger -t newwin-netwatch "wired line not answering: using mobile data"
+  setmetric "$WIRED_IF" 900; setmetric "$MOBILE_IF" 100
+else
+  logger -t newwin-netwatch "no line answers: the outside monitor will alert"
+fi
