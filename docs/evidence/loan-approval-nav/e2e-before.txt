@@ -1,0 +1,6 @@
+[nav] signing in Admin 2 and setting up TOTP
+[gate] before: sidebar links: Dashboard | Verification | Customers | Sales | Loan Approval | Queue | Interest policies | Disbursement | Disbursements | Loans | Reconciliation | Collection | Today | Payments | Overdue Management | Reports | Field Agents | Agents | Assignments | Settings | Organization | Branches and centers | Users | Holidays | System settings | Document templates | Audit log | Profile
+[gate] before: "Loan Approval" opened /approval with 1 application row(s); heading "Approval queue"
+[gate] before: phone menu "Loan Approval" opened /approval
+[gate] before: horizontal overflow at 360 px: 0 px
+[nav] PASSED

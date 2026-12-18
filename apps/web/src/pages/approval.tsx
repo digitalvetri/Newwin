@@ -16,7 +16,7 @@ export function ApprovalQueuePage() {
   const q = useLoad(() => api<List<QueueRow>>('GET', '/approvals/queue?limit=100'), []);
   return (
     <>
-      <PageHeader title="Approval queue" crumbs={['Approval']}>Applications with checks done or under review, oldest first.</PageHeader>
+      <PageHeader title="Loan Approval" crumbs={['Loan Approval']}>Applications with checks done or under review, oldest first.</PageHeader>
       {q.loading ? <Skeleton /> : q.error ? <ErrorState error={q.error} onRetry={q.reload} /> : (
         <DataTable
           rows={q.data?.data ?? []}
@@ -104,7 +104,7 @@ export function ApprovalWorkspacePage() {
 
   return (
     <>
-      <PageHeader title={`Application ${w.application_no}`} crumbs={['Approval', w.application_no]}>
+      <PageHeader title={`Application ${w.application_no}`} crumbs={['Loan Approval', w.application_no]}>
         <StatusBadge status={w.status} tone={w.status === 'approved' ? 'green' : w.status === 'rejected' ? 'red' : 'blue'} /> · {w.product_name} · {w.group_name ? `${w.group_name} (${w.group_code})` : 'Individual'} · {w.branch_name} · agent {w.agent_name} · waiting {w.waiting_days} days
       </PageHeader>
       {w.warnings.length > 0 && (
@@ -260,7 +260,7 @@ export function PoliciesPage() {
   const set = (k: keyof typeof EMPTY) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
   return (
     <>
-      <PageHeader title="Interest policies" crumbs={['Approval', 'Interest policies']}>
+      <PageHeader title="Interest policies" crumbs={['Loan Approval', 'Interest policies']}>
         A policy is drafted, then approved with the signed approval document and a fresh password check. An approved policy is never edited: draft a new version. Production refuses DUMMY policies.
       </PageHeader>
       {list.loading ? <Skeleton /> : list.error ? <ErrorState error={list.error} onRetry={list.reload} /> : (
