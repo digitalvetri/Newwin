@@ -947,6 +947,25 @@ export interface RepaymentSchedules {
   version_no: number;
 }
 
+export interface ReportExportResults {
+  error_message: string | null;
+  export_id: string;
+  file_id: string | null;
+  finished_at: Generated<Timestamp>;
+  row_count: number | null;
+  status: string;
+}
+
+export interface ReportExports {
+  filters: Json;
+  final: boolean;
+  format: string;
+  id: Generated<string>;
+  report_code: string;
+  requested_at: Generated<Timestamp>;
+  requested_by: string;
+}
+
 export interface RolePermissions {
   permission_code: string;
   role_id: string;
@@ -1140,6 +1159,8 @@ export interface DB {
   reconciliation_runs: ReconciliationRuns;
   repayment_instalments: RepaymentInstalments;
   repayment_schedules: RepaymentSchedules;
+  report_export_results: ReportExportResults;
+  report_exports: ReportExports;
   role_permissions: RolePermissions;
   roles: Roles;
   settings: Settings;

@@ -272,10 +272,10 @@ describe('limited application user (migration 0002, §34.3)', () => {
 });
 
 describe('schema shape', () => {
-  it('has the 71 tables of §24.3, plus application_correction_items (0004), the two reconciliation tables (0005) and payment_confirmations (0006), and the two views', async () => {
+  it('has the 71 tables of §24.3, plus application_correction_items (0004), the two reconciliation tables (0005) and payment_confirmations (0006), the two report export tables (0007), and the two views', async () => {
     const t = await c.query(`SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'`);
     const v = await c.query(`SELECT count(*)::int AS n FROM information_schema.views WHERE table_schema='public'`);
-    expect(t.rows[0].n).toBe(75);
+    expect(t.rows[0].n).toBe(77);
     expect(v.rows[0].n).toBe(2);
     const added = await c.query(`SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='application_correction_items'`);
     expect(added.rowCount).toBe(1);
@@ -473,5 +473,29 @@ describe('Slice 7 rules (migration 0006): the database refuses each attempt', ()
       const k = await one(`INSERT INTO payment_confirmations (payment_id, decision, decided_by) VALUES ($1,'rejected',$2) RETURNING id`, [p, ids.admin]);
       await c.query(`UPDATE payment_confirmations SET decision = 'posted' WHERE id = $1`, [k]);
     }, /payment_confirmations is append-only/);
+  });
+});
+
+describe('Slice 8 rules (migration 0007): the database refuses each attempt', () => {
+  const exp = () => one(`INSERT INTO report_exports (report_code, format, final, filters, requested_by) VALUES ('daily_collection','xlsx',true,'{}',$1) RETURNING id`, [ids.admin]);
+
+  it('S8-1. change or delete a report export, or its result', async () => {
+    await blocked(async () => c.query(`UPDATE report_exports SET final = false WHERE id = $1`, [await exp()]), /report_exports is append-only/);
+    await blocked(async () => c.query(`DELETE FROM report_exports WHERE id = $1`, [await exp()]), /report_exports is append-only/);
+    await blocked(async () => {
+      const e = await exp();
+      await c.query(`INSERT INTO report_export_results (export_id, status, error_message) VALUES ($1,'failed','DUMMY')`, [e]);
+      await c.query(`UPDATE report_export_results SET status = 'ready' WHERE export_id = $1`, [e]);
+    }, /report_export_results is append-only/);
+  });
+
+  it('S8-2. a ready result without its file, or a second result for one export', async () => {
+    await blocked(async () => c.query(`INSERT INTO report_export_results (export_id, status, row_count) VALUES ($1,'ready',3)`, [await exp()]), /check constraint/);
+    await blocked(async () => {
+      const e = await exp();
+      await c.query(`INSERT INTO report_export_results (export_id, status, error_message) VALUES ($1,'failed','DUMMY')`, [e]);
+      await c.query(`INSERT INTO report_export_results (export_id, status, error_message) VALUES ($1,'failed','DUMMY again')`, [e]);
+    }, /duplicate key/);
+    await blocked(async () => c.query(`INSERT INTO report_exports (report_code, format, final, filters, requested_by) VALUES ('cash_book','pdf',true,'{}',$1)`, [ids.admin]), /check constraint/);
   });
 });
