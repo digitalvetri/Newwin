@@ -1,0 +1,796 @@
+import { Inject, Injectable } from '@nestjs/common';
+import type { collectionDueQuery, confirmPaymentRequest, groupCollectionRequest, paymentListQuery, paymentRequest, printLinkRequest, reversalDecisionRequest, reversalListQuery, reversalRequest } from '@newwin/contracts';
+import Decimal from 'decimal.js';
+import { sql } from 'kysely';
+import { randomUUID } from 'node:crypto';
+import type { z } from 'zod';
+import type { Principal, RequestContext } from '../../common/access';
+import { AuditService } from '../../common/audit.service';
+import { todayIst } from '../../common/dates';
+import { AppError, invalid, isUniqueViolation, notFound } from '../../common/errors';
+import { IdempotencyService } from '../../common/idempotency.service';
+import { nextYearlyNumber } from '../../common/numbers';
+import { decodeOffsetCursor, pageResult } from '../../common/pagination';
+import { requireRecentReauth } from '../../common/reauth';
+import { ScopeService } from '../../common/scope.service';
+import { DATABASE, type Database, type Executor } from '../../db/database';
+import { DocumentsService, type QueuedReceipt } from '../documents/documents.service';
+import { FilesService } from '../files/files.service';
+import { SettingsService } from '../settings/settings.service';
+
+const money = (v: unknown) => new Decimal(String(v ?? 0)).toFixed(2);
+/** A collection may be entered a few minutes ahead of the server clock (phone clocks drift), never later. */
+const CLOCK_SKEW_MS = 5 * 60_000;
+
+type PaymentInput = z.infer<typeof paymentRequest> & { paid_through_leader?: boolean; batch_id?: string };
+
+export interface PaymentResult {
+  payment_id: string;
+  payment_no: string;
+  loan_id: string;
+  status: 'posted' | 'pending_confirmation';
+  value_date: string;
+  receipt_no: string | null;
+  allocations: { instalment_no: number | null; component: string; amount: string }[];
+  principal_outstanding: string;
+  outstanding_after: string | null;
+  receipt_document: { id: string | null; status: string; reason?: string } | null;
+}
+
+interface Instalment {
+  id: string;
+  instalment_no: number;
+  due_date: string;
+  principal_due: string;
+  interest_due: string;
+  principal_paid: string;
+  interest_paid: string;
+}
+
+const owed = (i: Instalment) => new Decimal(i.principal_due).minus(i.principal_paid).plus(i.interest_due).minus(i.interest_paid);
+
+/**
+ * §19 collection. One payment per member (never a lump sum); cash posts at once, UPI and bank
+ * transfers wait for an admin who has seen the money (§19.5). Posting follows §19.2 in one
+ * transaction: idempotency key, loan locked, missing interest demands posted, allocated oldest
+ * instalment first in the loan's frozen component order, ledger credits, instalment cache rebuilt
+ * from allocations, receipt number. The database checks payment = allocations = ledger at commit.
+ * The receipt PDF is rendered after commit; if the pdf service is down it stays queued and is
+ * retried, and the payment stands.
+ */
+@Injectable()
+export class CollectionsService {
+  constructor(
+    @Inject(DATABASE) private readonly db: Database,
+    private readonly scope: ScopeService,
+    private readonly audit: AuditService,
+    private readonly settings: SettingsService,
+    private readonly idempotency: IdempotencyService,
+    private readonly documents: DocumentsService,
+    private readonly files: FilesService,
+  ) {}
+
+  private loanScope(principal: Principal, column = 'l.id') {
+    const s = this.scope.of(principal);
+    return s.kind === 'agent' ? sql`AND ${sql.ref(column)} IN (SELECT id FROM (${this.scope.loansOf(s.agentId)}) sc)` : sql``;
+  }
+
+  // ---------- Who is due, group sheet ----------
+
+  async due(principal: Principal, q: z.infer<typeof collectionDueQuery>) {
+    const date = q.date ?? todayIst();
+    const page = decodeOffsetCursor(q.cursor, q.limit);
+    const filters = sql`
+      ${q.group_id ? sql`AND l.group_id = ${q.group_id}` : sql``}
+      ${q.loan_type ? sql`AND l.loan_type = ${q.loan_type}` : sql``}
+      ${q.agent_id ? sql`AND EXISTS (SELECT 1 FROM collection_assignments ca WHERE ca.loan_id = l.id AND ca.agent_id = ${q.agent_id} AND ca.effective_to IS NULL)` : sql``}
+      ${this.loanScope(principal)}`;
+    const base = sql`
+      FROM loans l
+      JOIN repayment_schedules s ON s.loan_id = l.id AND s.is_current
+      JOIN repayment_instalments i ON i.schedule_id = s.id
+      JOIN customers c ON c.id = l.customer_id
+      LEFT JOIN groups g ON g.id = l.group_id
+      WHERE l.status = 'active' AND i.due_date <= ${date} AND i.principal_paid + i.interest_paid < i.total_due ${filters}`;
+    const total = await sql<{ n: string }>`SELECT count(DISTINCT l.id) AS n ${base}`.execute(this.db);
+    const rows = await sql<Record<string, unknown>>`
+      SELECT l.id AS loan_id, l.loan_no, l.loan_type, c.id AS customer_id, c.customer_code, c.full_name AS customer, g.id AS group_id, g.name AS "group",
+             sum(CASE WHEN i.due_date = ${date} THEN i.total_due - i.principal_paid - i.interest_paid ELSE 0 END)::text AS due_today,
+             sum(CASE WHEN i.due_date < ${date} THEN i.total_due - i.principal_paid - i.interest_paid ELSE 0 END)::text AS arrears,
+             max(i.instalment_no) AS instalment_no, min(i.due_date)::text AS oldest_due_date,
+             (SELECT coalesce(sum(p.amount), 0)::text FROM payments p WHERE p.loan_id = l.id AND p.status = 'pending_confirmation') AS pending_confirmation
+      ${base}
+      GROUP BY l.id, c.id, g.id
+      ORDER BY g.name NULLS LAST, c.full_name, l.loan_no
+      LIMIT ${page.limit} OFFSET ${page.offset}`.execute(this.db);
+    return pageResult(
+      rows.rows.map((r) => ({ ...r, due_today: money(r.due_today), arrears: money(r.arrears), pending_confirmation: money(r.pending_confirmation), total_due: money(new Decimal(String(r.due_today)).plus(String(r.arrears))) })),
+      page,
+      Number(total.rows[0]?.n ?? 0),
+    );
+  }
+
+  /** §19.3 sheet for one meeting date: what each member owed that day and what was collected. */
+  async sheet(principal: Principal, groupId: string, date = todayIst()) {
+    if (!(await this.scope.groupVisible(principal, groupId))) throw notFound();
+    const g = await this.db
+      .selectFrom('groups as g')
+      .innerJoin('branches as b', 'b.id', 'g.branch_id')
+      .innerJoin('centers as ce', 'ce.id', 'g.center_id')
+      .leftJoin('group_leaders as gl', (j) => j.onRef('gl.group_id', '=', 'g.id').on('gl.effective_to', 'is', null))
+      .leftJoin('group_members as gm', 'gm.id', 'gl.group_member_id')
+      .leftJoin('customers as lc', 'lc.id', 'gm.customer_id')
+      .select(['g.id', 'g.name', 'g.group_code', 'g.main_location', 'g.photo_file_id', 'b.name as branch', 'ce.name as center', 'lc.full_name as leader'])
+      .where('g.id', '=', groupId)
+      .executeTakeFirstOrThrow();
+    const agent = await sql<{ full_name: string }>`
+      SELECT u.full_name FROM agent_assignments a JOIN users u ON u.id = a.agent_id
+       WHERE a.effective_to IS NULL AND (a.group_id = ${groupId} OR a.center_id = (SELECT center_id FROM groups WHERE id = ${groupId}))
+       ORDER BY (a.group_id IS NOT NULL) DESC LIMIT 1`.execute(this.db);
+    const members = await sql<Record<string, string | number | null>>`
+      SELECT l.id AS loan_id, l.loan_no, c.id AS customer_id, c.customer_code, c.full_name AS name, l.sanctioned_amount::text AS sanctioned, coalesce(l.disbursed_amount, 0)::text AS disbursed,
+             (SELECT count(*) FROM repayment_instalments x WHERE x.schedule_id = s.id)::int AS instalments,
+             coalesce(sum(i.total_due - i.principal_paid - i.interest_paid) FILTER (WHERE i.due_date <= ${date}), 0)::text AS outstanding_to_date,
+             coalesce(sum(i.principal_due - i.principal_paid) FILTER (WHERE i.due_date <= ${date}), 0)::text AS principal_to_date,
+             coalesce(sum(i.interest_due - i.interest_paid) FILTER (WHERE i.due_date <= ${date}), 0)::text AS interest_to_date,
+             coalesce(sum(i.total_due - i.principal_paid - i.interest_paid) FILTER (WHERE i.due_date < ${date}), 0)::text AS arrears,
+             coalesce(sum(i.total_due - i.principal_paid - i.interest_paid), 0)::text AS outstanding,
+             max(i.instalment_no) FILTER (WHERE i.due_date <= ${date}) AS week,
+             (SELECT coalesce(sum(p.amount), 0)::text FROM payments p WHERE p.loan_id = l.id AND p.status = 'posted' AND (p.collected_at AT TIME ZONE 'Asia/Kolkata')::date = ${date}) AS posted_today,
+             (SELECT coalesce(sum(p.amount), 0)::text FROM payments p WHERE p.loan_id = l.id AND p.status = 'pending_confirmation' AND (p.collected_at AT TIME ZONE 'Asia/Kolkata')::date = ${date}) AS pending_today
+        FROM loans l
+        JOIN customers c ON c.id = l.customer_id
+        JOIN repayment_schedules s ON s.loan_id = l.id AND s.is_current
+        JOIN repayment_instalments i ON i.schedule_id = s.id
+       WHERE l.group_id = ${groupId} AND l.status = 'active' ${this.loanScope(principal)}
+       GROUP BY l.id, c.id, s.id
+       ORDER BY c.full_name, l.loan_no`.execute(this.db);
+    const rows = members.rows.map((m) => {
+      // What the member owed at the start of the day = still owed + what was posted today.
+      const due = new Decimal(String(m.outstanding_to_date)).plus(String(m.posted_today));
+      const paid = new Decimal(String(m.posted_today)).plus(String(m.pending_today));
+      const status = due.isZero() ? 'nothing_due' : paid.gte(due) ? 'paid' : paid.gt(0) ? 'partially_paid' : new Decimal(String(m.arrears)).gt(0) ? 'overdue' : 'due_today';
+      return {
+        loan_id: m.loan_id,
+        loan_no: m.loan_no,
+        customer_id: m.customer_id,
+        customer_code: m.customer_code,
+        name: m.name,
+        week: m.week,
+        due: due.toFixed(2),
+        principal_due: money(m.principal_to_date),
+        interest_due: money(m.interest_to_date),
+        arrears: money(m.arrears),
+        paid: paid.toFixed(2),
+        pending_confirmation: money(m.pending_today),
+        remaining: money(m.outstanding_to_date),
+        outstanding: money(m.outstanding),
+        status,
+        _sanctioned: m.sanctioned,
+        _disbursed: m.disbursed,
+        _instalments: m.instalments,
+      };
+    });
+    const sum = (f: (r: (typeof rows)[number]) => unknown) => money(rows.reduce((t, r) => t.plus(String(f(r))), new Decimal(0)));
+    return {
+      group_id: g.id,
+      group_code: g.group_code,
+      name: g.name,
+      branch: g.branch,
+      center: g.center,
+      leader: g.leader,
+      main_location: g.main_location,
+      agent: agent.rows[0]?.full_name ?? null,
+      has_photo: Boolean(g.photo_file_id),
+      date,
+      week: rows.reduce<number | null>((w, r) => (r.week !== null && Number(r.week) > (w ?? 0) ? Number(r.week) : w), null),
+      duration_weeks: rows[0]?._instalments ?? null,
+      total_members: rows.length,
+      total_sanctioned: sum((r) => r._sanctioned),
+      total_disbursed: sum((r) => r._disbursed),
+      principal_due: sum((r) => r.principal_due),
+      interest_due: sum((r) => r.interest_due),
+      total_due: sum((r) => r.due),
+      collected: sum((r) => r.paid),
+      short: money(Decimal.max(0, new Decimal(sum((r) => r.due)).minus(sum((r) => r.paid)))),
+      outstanding: sum((r) => r.outstanding),
+      paid_through_leader_allowed: await this.settings.get<boolean>('paid_through_leader_allowed'),
+      members: rows.map(({ _sanctioned, _disbursed, _instalments, ...r }) => r),
+    };
+  }
+
+  // ---------- Recording ----------
+
+  /** POST /collections: one payment, retry-safe by Idempotency-Key and by client_uuid. */
+  async record(ctx: RequestContext, key: string, b: PaymentInput) {
+    if (!(await this.scope.loanVisible(ctx.principal!, b.loan_id))) throw notFound();
+    const r = await this.recordSafely(ctx, 'collection.record', key, b);
+    if (!r.replayed && r.data.receipt_document?.id) this.documents.renderQueued([r.data.receipt_document.id]);
+    return { ...r.data, replayed: r.replayed };
+  }
+
+  private async recordSafely(ctx: RequestContext, endpoint: string, key: string, b: PaymentInput): Promise<{ replayed: boolean; data: PaymentResult }> {
+    this.checkInput(b);
+    // The phone sent the same entry again under another key: answer with the first result.
+    const sameEntry = async () => {
+      const prior = await this.db.selectFrom('payments').select(['id', 'loan_id', 'amount', 'collected_by']).where('client_uuid', '=', b.client_uuid).executeTakeFirst();
+      if (!prior) return null;
+      if (prior.loan_id !== b.loan_id || money(prior.amount) !== money(b.amount) || prior.collected_by !== ctx.principal!.userId) throw new AppError(422, 'idempotency_mismatch', { detail: 'This entry ID was already used for a different payment' });
+      return { replayed: true, data: await this.result(this.db, prior.id) };
+    };
+    const seen = await sameEntry();
+    if (seen) return seen;
+    try {
+      return await this.idempotency.run(ctx, endpoint, key, b, (trx) => this.create(trx, ctx, b));
+    } catch (err) {
+      if (isUniqueViolation(err, 'payments_client_uuid_key')) {
+        const raced = await sameEntry();
+        if (raced) return raced;
+      }
+      if (isUniqueViolation(err, 'ux_payment_txn_ref')) throw new AppError(409, 'reference_in_use', { detail: 'This UPI or bank reference is already recorded on this loan' });
+      throw err;
+    }
+  }
+
+  private checkInput(b: PaymentInput) {
+    if (b.payment_mode !== 'cash' && !b.transaction_reference) throw new AppError(422, 'reference_required', { errors: [{ field: 'transaction_reference', message: 'Enter the UTR or reference of the transfer' }] });
+    if (new Date(b.collected_at).getTime() > Date.now() + CLOCK_SKEW_MS) throw invalid('collected_at', 'Cannot be in the future');
+  }
+
+  private async create(trx: Executor, ctx: RequestContext, b: PaymentInput): Promise<PaymentResult> {
+    const me = ctx.principal!.userId;
+    const loan = await this.lockLoan(trx, b.loan_id);
+    if (b.paid_through_leader) {
+      if (loan.loan_type !== 'group') throw invalid('paid_through_leader', 'Only for group loans');
+      if (!(await this.settings.get<boolean>('paid_through_leader_allowed', trx))) throw invalid('paid_through_leader', 'Payment through the group leader is not allowed (Q-38)');
+    }
+    const valueDate = todayIst(new Date(b.collected_at));
+    await this.checkAmount(trx, loan.id, new Decimal(b.amount), valueDate, null);
+    const paymentNo = await nextYearlyNumber(trx, 'payment', 'NWP');
+    const cash = b.payment_mode === 'cash';
+    const p = await trx
+      .insertInto('payments')
+      .values({
+        payment_no: paymentNo,
+        client_uuid: b.client_uuid,
+        loan_id: loan.id,
+        collection_batch_id: b.batch_id ?? null,
+        amount: money(b.amount),
+        payment_mode: b.payment_mode,
+        transaction_reference: b.transaction_reference ?? null,
+        paid_by_name: b.paid_by_name ?? null,
+        paid_through_leader: b.paid_through_leader ?? false,
+        collected_by: me,
+        collected_at: new Date(b.collected_at),
+        status: cash ? 'posted' : 'pending_confirmation',
+        remarks: b.remarks ?? null,
+      })
+      .returning('id')
+      .executeTakeFirstOrThrow();
+    await this.audit.write(ctx, { action: 'payment.record', entityType: 'payment', entityId: p.id, after: { payment_no: paymentNo, loan: loan.loan_no, amount: money(b.amount), mode: b.payment_mode, reference: b.transaction_reference ?? null, value_date: valueDate, batch_id: b.batch_id ?? null } }, trx);
+    let doc: QueuedReceipt | null = null;
+    if (cash) doc = await this.post(trx, ctx, p.id, loan, valueDate);
+    return { ...(await this.result(trx, p.id)), receipt_document: doc && { id: doc.id, status: doc.status, ...(doc.reason ? { reason: doc.reason } : {}) } };
+  }
+
+  private async lockLoan(trx: Executor, loanId: string) {
+    const loan = await trx.selectFrom('loans').select(['id', 'loan_no', 'loan_type', 'status', 'branch_id']).where('id', '=', loanId).forUpdate().executeTakeFirst();
+    if (!loan) throw notFound();
+    if (loan.status !== 'active') throw new AppError(409, 'loan_not_active', { detail: `Payments are taken only on an active loan; this one is ${loan.status}` });
+    return loan;
+  }
+
+  private async instalments(trx: Executor, loanId: string): Promise<Instalment[]> {
+    const rows = await trx
+      .selectFrom('repayment_instalments as i')
+      .innerJoin('repayment_schedules as s', (j) => j.onRef('s.id', '=', 'i.schedule_id').on('s.is_current', '=', true))
+      .select(['i.id', 'i.instalment_no', 'i.due_date', 'i.principal_due', 'i.interest_due', 'i.principal_paid', 'i.interest_paid'])
+      .where('i.loan_id', '=', loanId)
+      .orderBy('i.instalment_no')
+      .execute();
+    return rows.map((r) => ({ ...r, due_date: String(r.due_date).slice(0, 10) }));
+  }
+
+  /**
+   * The excess-payment policy is not set (Q-45), so a payment may not exceed what is due on its
+   * date, less payments still waiting for confirmation. Partial payment follows the
+   * partial_payment_allowed setting (Q-39).
+   */
+  private async checkAmount(trx: Executor, loanId: string, amount: Decimal, valueDate: string, excludePaymentId: string | null) {
+    const due = (await this.instalments(trx, loanId)).filter((i) => i.due_date <= valueDate).reduce((t, i) => t.plus(owed(i)), new Decimal(0));
+    let pendingQ = trx.selectFrom('payments').select((eb) => eb.fn.coalesce(eb.fn.sum<string>('amount'), sql<string>`0`).as('n')).where('loan_id', '=', loanId).where('status', '=', 'pending_confirmation');
+    if (excludePaymentId) pendingQ = pendingQ.where('id', '!=', excludePaymentId);
+    const pending = new Decimal(String((await pendingQ.executeTakeFirstOrThrow()).n));
+    const room = Decimal.max(0, due.minus(pending));
+    if (amount.gt(room)) {
+      throw new AppError(422, 'amount_exceeds_due', {
+        detail: `Due on ${valueDate}: ₹${due.toFixed(2)}${pending.gt(0) ? `, of which ₹${pending.toFixed(2)} is already waiting for confirmation` : ''}. The policy for paying more (Q-45) is not set, so at most ₹${room.toFixed(2)} can be taken`,
+        errors: [{ field: 'amount', message: `At most ₹${room.toFixed(2)}` }],
+      });
+    }
+    if (amount.lt(room) && !(await this.settings.get<boolean>('partial_payment_allowed', trx))) {
+      throw new AppError(422, 'partial_not_allowed', { errors: [{ field: 'amount', message: `Collect the full ₹${room.toFixed(2)}` }] });
+    }
+  }
+
+  /**
+   * Posts a payment that is already saved: interest demands up to its date, allocations, ledger
+   * credits, instalment cache, receipt. Call with the loan row locked.
+   */
+  private async post(trx: Executor, ctx: RequestContext, paymentId: string, loan: { id: string; branch_id: string }, valueDate: string): Promise<QueuedReceipt> {
+    const me = ctx.principal!.userId;
+    const pay = await trx.selectFrom('payments').select(['amount', 'payment_no']).where('id', '=', paymentId).executeTakeFirstOrThrow();
+    // The nightly job posts these too; ON CONFLICT makes either order safe (T-15).
+    await sql`
+      INSERT INTO loan_ledger (loan_id, posting_id, entry_type, component, debit, value_date, instalment_id, narration, posted_by)
+      SELECT i.loan_id, gen_random_uuid(), 'interest_demand', 'interest', i.interest_due, i.due_date, i.id,
+             'Interest due, instalment ' || i.instalment_no || ' (posted with payment ' || ${pay.payment_no} || ')', ${me}
+        FROM repayment_instalments i JOIN repayment_schedules s ON s.id = i.schedule_id AND s.is_current
+       WHERE i.loan_id = ${loan.id} AND i.due_date <= ${valueDate} AND i.interest_due > 0
+       ORDER BY i.instalment_no
+      ON CONFLICT (instalment_id) WHERE entry_type = 'interest_demand' DO NOTHING`.execute(trx);
+
+    const terms = await trx.selectFrom('loan_terms').select('allocation_order').where('loan_id', '=', loan.id).executeTakeFirstOrThrow();
+    // Penalties and fees per instalment do not exist yet (later slices); interest and principal follow the frozen order.
+    const order = terms.allocation_order.filter((c): c is 'interest' | 'principal' => c === 'interest' || c === 'principal');
+    let left = new Decimal(pay.amount);
+    const parts: { instalment: Instalment; component: 'interest' | 'principal'; amount: Decimal }[] = [];
+    for (const i of (await this.instalments(trx, loan.id)).filter((x) => x.due_date <= valueDate)) {
+      for (const c of order) {
+        const open = new Decimal(c === 'interest' ? i.interest_due : i.principal_due).minus(c === 'interest' ? i.interest_paid : i.principal_paid);
+        const take = Decimal.min(left, open);
+        if (take.gt(0)) {
+          parts.push({ instalment: i, component: c, amount: take });
+          left = left.minus(take);
+        }
+      }
+    }
+    if (left.gt(0)) throw new AppError(422, 'amount_exceeds_due', { detail: `₹${left.toFixed(2)} is more than is due on ${valueDate} (Q-45)` });
+    const postingId = randomUUID();
+    for (const part of parts) {
+      await trx.insertInto('payment_allocations').values({ payment_id: paymentId, instalment_id: part.instalment.id, component: part.component, amount: part.amount.toFixed(2) }).execute();
+      await trx
+        .insertInto('loan_ledger')
+        .values({
+          loan_id: loan.id,
+          posting_id: postingId,
+          entry_type: 'payment',
+          component: part.component,
+          credit: part.amount.toFixed(2),
+          value_date: valueDate,
+          instalment_id: part.instalment.id,
+          payment_id: paymentId,
+          narration: `Payment ${pay.payment_no}, instalment ${part.instalment.instalment_no} ${part.component}`,
+          posted_by: me,
+        })
+        .execute();
+    }
+    await this.rebuildPaid(trx, loan.id);
+
+    const branch = await trx.selectFrom('branches').select('code').where('id', '=', loan.branch_id).executeTakeFirstOrThrow();
+    const receiptNo = await nextYearlyNumber(trx, `receipt:${branch.code}`, `NWR-${branch.code}`);
+    const bal = await this.balances(trx, loan.id);
+    const receipt = await trx
+      .insertInto('collection_receipts')
+      .values({ receipt_no: receiptNo, payment_id: paymentId, language: 'en', outstanding_after: bal.owed })
+      .returning('id')
+      .executeTakeFirstOrThrow();
+    await this.audit.write(ctx, { action: 'payment.post', entityType: 'payment', entityId: paymentId, after: { receipt_no: receiptNo, value_date: valueDate, allocations: parts.map((p) => ({ instalment: p.instalment.instalment_no, component: p.component, amount: p.amount.toFixed(2) })), outstanding_after: bal.owed } }, trx);
+    const doc = await this.documents.queueReceipt(trx, ctx, paymentId);
+    if (doc.id) await trx.updateTable('collection_receipts').set({ generated_document_id: doc.id }).where('id', '=', receipt.id).execute();
+    return doc;
+  }
+
+  /** repayment_instalments paid columns are a cache of the allocations (T-14). */
+  private async rebuildPaid(trx: Executor, loanId: string) {
+    await sql`
+      UPDATE repayment_instalments i SET
+        principal_paid = coalesce((SELECT sum(a.amount) FROM payment_allocations a WHERE a.instalment_id = i.id AND a.component = 'principal'), 0),
+        interest_paid  = coalesce((SELECT sum(a.amount) FROM payment_allocations a WHERE a.instalment_id = i.id AND a.component = 'interest'), 0)
+      WHERE i.loan_id = ${loanId}`.execute(trx);
+  }
+
+  private async balances(db: Executor, loanId: string) {
+    const b = await db
+      .selectFrom('v_loan_balances')
+      .select(['principal_outstanding', 'interest_due_unpaid', 'fees_due_unpaid', 'penalty_due_unpaid'])
+      .where('loan_id', '=', loanId)
+      .executeTakeFirstOrThrow();
+    const owed = new Decimal(String(b.principal_outstanding)).plus(String(b.interest_due_unpaid)).plus(String(b.fees_due_unpaid)).plus(String(b.penalty_due_unpaid));
+    return { principal: money(b.principal_outstanding), interest: money(b.interest_due_unpaid), owed: owed.toFixed(2) };
+  }
+
+  private async result(db: Executor, paymentId: string): Promise<PaymentResult> {
+    const p = await db
+      .selectFrom('payments as p')
+      .leftJoin('collection_receipts as r', 'r.payment_id', 'p.id')
+      .select(['p.id', 'p.payment_no', 'p.loan_id', 'p.status', 'p.collected_at', 'r.receipt_no', 'r.outstanding_after', 'r.generated_document_id'])
+      .where('p.id', '=', paymentId)
+      .executeTakeFirstOrThrow();
+    const alloc = await db
+      .selectFrom('payment_allocations as a')
+      .leftJoin('repayment_instalments as i', 'i.id', 'a.instalment_id')
+      .select(['i.instalment_no', 'a.component', 'a.amount'])
+      .where('a.payment_id', '=', paymentId)
+      .where('a.amount', '>', '0')
+      .orderBy('i.instalment_no')
+      .execute();
+    const doc = p.generated_document_id ? await db.selectFrom('generated_documents').select(['id', 'status']).where('id', '=', p.generated_document_id).executeTakeFirst() : null;
+    return {
+      payment_id: p.id,
+      payment_no: p.payment_no,
+      loan_id: p.loan_id,
+      status: p.status as PaymentResult['status'],
+      value_date: todayIst(p.collected_at as Date),
+      receipt_no: p.receipt_no,
+      allocations: alloc.map((a) => ({ instalment_no: a.instalment_no, component: a.component, amount: money(a.amount) })),
+      principal_outstanding: (await this.balances(db, p.loan_id)).principal,
+      outstanding_after: p.outstanding_after === null ? null : money(p.outstanding_after),
+      receipt_document: doc ? { id: doc.id, status: doc.status } : null,
+    };
+  }
+
+  /**
+   * POST /collections/group (§19.3): one payment per paying member, joined by the batch id. The
+   * counted total must match; each line then posts on its own, so one failure does not stop the
+   * rest. Members who paid nothing get no payment, only a follow-up with the reason.
+   */
+  async recordGroup(ctx: RequestContext, b: z.infer<typeof groupCollectionRequest>) {
+    if (!(await this.scope.groupVisible(ctx.principal!, b.group_id))) throw notFound();
+    const lines = b.lines.reduce((t, l) => t.plus(l.amount), new Decimal(0));
+    if (!lines.eq(b.confirmed_total)) throw new AppError(422, 'total_mismatch', { detail: `The lines add up to ₹${lines.toFixed(2)}, but the counted total is ₹${new Decimal(b.confirmed_total).toFixed(2)}`, errors: [{ field: 'confirmed_total', message: `Lines total ₹${lines.toFixed(2)}` }] });
+    const ids = [...b.lines.map((l) => l.loan_id), ...b.unpaid.map((u) => u.loan_id)];
+    if (new Set(ids).size !== ids.length) throw invalid('lines', 'Each member appears once');
+    const members = ids.length ? await this.db.selectFrom('loans').select('id').where('group_id', '=', b.group_id).where('id', 'in', ids).execute() : [];
+    const outside = ids.filter((id) => !members.some((m) => m.id === id));
+    if (outside.length) throw invalid('lines', `Not loans of this group: ${outside.join(', ')}`);
+
+    const results: Record<string, unknown>[] = [];
+    const docs: string[] = [];
+    for (const l of b.lines) {
+      try {
+        if (!(await this.scope.loanVisible(ctx.principal!, l.loan_id))) throw notFound();
+        const r = await this.recordSafely(ctx, 'collection.group-line', l.client_uuid, { ...l, collected_at: b.collected_at, batch_id: b.batch_id });
+        if (!r.replayed && r.data.receipt_document?.id) docs.push(r.data.receipt_document.id);
+        results.push({ loan_id: l.loan_id, client_uuid: l.client_uuid, status: r.data.status, payment_id: r.data.payment_id, payment_no: r.data.payment_no, receipt_no: r.data.receipt_no, replayed: r.replayed });
+      } catch (err) {
+        if (!(err instanceof AppError)) throw err;
+        results.push({ loan_id: l.loan_id, client_uuid: l.client_uuid, status: 'failed', code: err.code, detail: err.message });
+      }
+    }
+    const unpaid: Record<string, unknown>[] = [];
+    for (const u of b.unpaid) {
+      try {
+        // Sending the sheet again must not log the same contact twice.
+        const prior = await this.db.selectFrom('followups').select('id').where('loan_id', '=', u.loan_id).where('contacted_at', '=', new Date(b.collected_at)).where('outcome', '=', u.reason).where('agent_id', '=', ctx.principal!.userId).executeTakeFirst();
+        if (prior) {
+          unpaid.push({ loan_id: u.loan_id, status: 'recorded', followup_id: prior.id, replayed: true });
+          continue;
+        }
+        const f = await this.recordFollowup(ctx, { loan_id: u.loan_id, channel: 'meeting', contacted_at: b.collected_at, outcome: u.reason, notes: u.notes ?? 'Paid nothing at the group meeting', promised_date: u.promised_date }, { fromSheet: true });
+        unpaid.push({ loan_id: u.loan_id, status: 'recorded', followup_id: f.id });
+      } catch (err) {
+        if (!(err instanceof AppError)) throw err;
+        unpaid.push({ loan_id: u.loan_id, status: 'failed', code: err.code, detail: err.message });
+      }
+    }
+    this.documents.renderQueued(docs);
+    const failed = results.filter((r) => r.status === 'failed').length + unpaid.filter((u) => u.status === 'failed').length;
+    return { status: failed ? 207 : 201, data: { batch_id: b.batch_id, posted: results.filter((r) => r.status === 'posted').length, pending_confirmation: results.filter((r) => r.status === 'pending_confirmation').length, failed, results, unpaid } };
+  }
+
+  // ---------- Lists and confirmation ----------
+
+  async list(principal: Principal, q: z.infer<typeof paymentListQuery>) {
+    const page = decodeOffsetCursor(q.cursor, q.limit);
+    const filters = sql`
+      ${q.status ? sql`AND p.status = ${q.status}` : sql``}
+      ${q.mode ? sql`AND p.payment_mode = ${q.mode}` : sql``}
+      ${q.loan_id ? sql`AND p.loan_id = ${q.loan_id}` : sql``}
+      ${q.agent_id ? sql`AND p.collected_by = ${q.agent_id}` : sql``}
+      ${q.batch_id ? sql`AND p.collection_batch_id = ${q.batch_id}` : sql``}
+      ${q.from ? sql`AND (p.collected_at AT TIME ZONE 'Asia/Kolkata')::date >= ${q.from}` : sql``}
+      ${q.to ? sql`AND (p.collected_at AT TIME ZONE 'Asia/Kolkata')::date <= ${q.to}` : sql``}
+      ${this.loanScope(principal, 'p.loan_id')}`;
+    const base = sql`FROM payments p JOIN loans l ON l.id = p.loan_id JOIN customers c ON c.id = l.customer_id JOIN users u ON u.id = p.collected_by LEFT JOIN groups g ON g.id = l.group_id LEFT JOIN collection_receipts r ON r.payment_id = p.id WHERE true ${filters}`;
+    const total = await sql<{ n: string }>`SELECT count(*) AS n ${base}`.execute(this.db);
+    const rows = await sql<Record<string, unknown>>`
+      SELECT p.id, p.payment_no, p.amount::text, p.payment_mode, p.transaction_reference, p.status, p.collected_at, p.received_at, p.paid_through_leader, p.collection_batch_id,
+             (p.collected_at AT TIME ZONE 'Asia/Kolkata')::date::text AS value_date,
+             l.id AS loan_id, l.loan_no, c.full_name AS customer, c.customer_code, g.name AS "group", u.full_name AS collected_by_name, p.collected_by,
+             r.receipt_no, r.voided_at,
+             (SELECT x.id FROM payment_reversals x WHERE x.payment_id = p.id AND x.status = 'requested') AS open_reversal_id,
+             CASE WHEN p.transaction_reference IS NOT NULL THEN (SELECT json_build_object('count', count(*), 'total', sum(o.amount)::text) FROM payments o WHERE o.payment_mode = p.payment_mode AND o.transaction_reference = p.transaction_reference AND o.status <> 'rejected') END AS same_reference
+      ${base}
+      ORDER BY p.collected_at DESC, p.payment_no DESC
+      LIMIT ${page.limit} OFFSET ${page.offset}`.execute(this.db);
+    return pageResult(rows.rows.map((r) => ({ ...r, amount: money(r.amount) })), page, Number(total.rows[0]?.n ?? 0));
+  }
+
+  async get(principal: Principal, id: string) {
+    const p = await this.db.selectFrom('payments').select(['id', 'loan_id']).where('id', '=', id).executeTakeFirst();
+    if (!p || !(await this.scope.loanVisible(principal, p.loan_id))) throw notFound();
+    const row = ((await this.list(principal, { loan_id: p.loan_id, limit: 100 })).data as Record<string, unknown>[]).find((r) => r.id === id) ?? {};
+    const reversals = await this.db
+      .selectFrom('payment_reversals as x')
+      .innerJoin('users as u', 'u.id', 'x.requested_by')
+      .leftJoin('users as d', 'd.id', 'x.decided_by')
+      .select(['x.id', 'x.status', 'x.reason', 'x.requested_at', 'u.full_name as requested_by', 'x.decided_at', 'd.full_name as decided_by', 'x.decision_remarks'])
+      .where('x.payment_id', '=', id)
+      .orderBy('x.requested_at')
+      .execute();
+    const confirmation = await this.db.selectFrom('payment_confirmations as k').innerJoin('users as u', 'u.id', 'k.decided_by').select(['k.decision', 'k.remarks', 'k.decided_at', 'u.full_name as decided_by']).where('k.payment_id', '=', id).executeTakeFirst();
+    return { ...row, ...(await this.result(this.db, id)), reversals, confirmation: confirmation ?? null };
+  }
+
+  /** §19.5: an admin who has seen the money on the statement posts it; otherwise rejects it (no effect). */
+  async confirm(ctx: RequestContext, id: string, b: z.infer<typeof confirmPaymentRequest>) {
+    const p0 = await this.db.selectFrom('payments').select(['id', 'loan_id']).where('id', '=', id).executeTakeFirst();
+    if (!p0 || !(await this.scope.loanVisible(ctx.principal!, p0.loan_id))) throw notFound();
+    const out = await this.db.transaction().execute(async (trx) => {
+      const loan = await trx.selectFrom('loans').select(['id', 'loan_no', 'status', 'branch_id']).where('id', '=', p0.loan_id).forUpdate().executeTakeFirstOrThrow();
+      const p = await trx.selectFrom('payments').select(['id', 'status', 'amount', 'collected_at', 'payment_no']).where('id', '=', id).forUpdate().executeTakeFirstOrThrow();
+      if (p.status !== 'pending_confirmation') throw new AppError(409, 'not_pending', { detail: `This payment is ${p.status}` });
+      await trx.insertInto('payment_confirmations').values({ payment_id: id, decision: b.decision, remarks: b.remarks ?? null, decided_by: ctx.principal!.userId }).execute();
+      let doc: QueuedReceipt | null = null;
+      if (b.decision === 'posted') {
+        if (loan.status !== 'active') throw new AppError(409, 'loan_not_active', { detail: `The loan is ${loan.status}; reject this payment instead` });
+        const valueDate = todayIst(p.collected_at as Date);
+        await this.checkAmount(trx, loan.id, new Decimal(p.amount), valueDate, id);
+        await trx.updateTable('payments').set({ status: 'posted' }).where('id', '=', id).execute();
+        doc = await this.post(trx, ctx, id, loan, valueDate);
+      } else {
+        await trx.updateTable('payments').set({ status: 'rejected' }).where('id', '=', id).execute();
+      }
+      await this.audit.write(ctx, { action: b.decision === 'posted' ? 'payment.confirm' : 'payment.reject', entityType: 'payment', entityId: id, before: { status: 'pending_confirmation' }, after: { status: b.decision, remarks: b.remarks ?? null } }, trx);
+      return { doc, result: await this.result(trx, id) };
+    });
+    if (out.doc?.id) this.documents.renderQueued([out.doc.id]);
+    return { id, status: b.decision, receipt_no: out.result.receipt_no, allocations: out.result.allocations, principal_outstanding: out.result.principal_outstanding };
+  }
+
+  // ---------- Reversal (§19.6) ----------
+
+  async requestReversal(ctx: RequestContext, paymentId: string, b: z.infer<typeof reversalRequest>) {
+    const p = await this.db.selectFrom('payments').select(['id', 'loan_id', 'status', 'payment_no']).where('id', '=', paymentId).executeTakeFirst();
+    if (!p || !(await this.scope.loanVisible(ctx.principal!, p.loan_id))) throw notFound();
+    if (p.status !== 'posted') throw new AppError(409, 'not_reversible', { detail: `Only a posted payment can be reversed; this one is ${p.status}` });
+    if (b.evidence_file_id && !(await this.files.visible(ctx.principal!, b.evidence_file_id))) throw invalid('evidence_file_id', 'Upload the file first');
+    try {
+      return await this.db.transaction().execute(async (trx) => {
+        const row = await trx.insertInto('payment_reversals').values({ payment_id: paymentId, reason: b.reason, evidence_file_id: b.evidence_file_id ?? null, requested_by: ctx.principal!.userId }).returning(['id', 'status']).executeTakeFirstOrThrow();
+        await this.audit.write(ctx, { action: 'payment.reversal_request', entityType: 'payment', entityId: paymentId, reason: b.reason, after: { reversal_id: row.id } }, trx);
+        await this.alertAdmins(trx, 'reversal_requested', { reversal_id: row.id, payment_no: p.payment_no }, ctx.principal!.userId);
+        return row;
+      });
+    } catch (err) {
+      if (isUniqueViolation(err, 'ux_reversal_open')) throw new AppError(409, 'reversal_open');
+      throw err;
+    }
+  }
+
+  async listReversals(principal: Principal, q: z.infer<typeof reversalListQuery>) {
+    const page = decodeOffsetCursor(q.cursor, q.limit);
+    const base = sql`FROM payment_reversals x JOIN payments p ON p.id = x.payment_id JOIN loans l ON l.id = p.loan_id JOIN customers c ON c.id = l.customer_id JOIN users u ON u.id = x.requested_by LEFT JOIN users d ON d.id = x.decided_by
+      WHERE true ${q.status ? sql`AND x.status = ${q.status}` : sql``} ${this.loanScope(principal, 'p.loan_id')}`;
+    const total = await sql<{ n: string }>`SELECT count(*) AS n ${base}`.execute(this.db);
+    const rows = await sql<Record<string, unknown>>`
+      SELECT x.id, x.status, x.reason, x.requested_at, x.requested_by AS requested_by_id, u.full_name AS requested_by, x.decided_at, d.full_name AS decided_by, x.decision_remarks,
+             p.id AS payment_id, p.payment_no, p.amount::text AS amount, p.payment_mode, p.status AS payment_status, l.id AS loan_id, l.loan_no, c.full_name AS customer
+      ${base} ORDER BY x.requested_at DESC LIMIT ${page.limit} OFFSET ${page.offset}`.execute(this.db);
+    return pageResult(rows.rows, page, Number(total.rows[0]?.n ?? 0));
+  }
+
+  /**
+   * A different admin, re-checked within five minutes, decides. Approval writes equal and opposite
+   * allocations and ledger debits, marks the payment reversed, rebuilds the instalment cache and
+   * voids the receipt with its number kept. The correct payment is entered as a new one.
+   */
+  async decideReversal(ctx: RequestContext, reversalId: string, b: z.infer<typeof reversalDecisionRequest>) {
+    const me = ctx.principal!.userId;
+    const x0 = await this.db.selectFrom('payment_reversals as x').innerJoin('payments as p', 'p.id', 'x.payment_id').select(['x.id', 'x.requested_by', 'p.loan_id']).where('x.id', '=', reversalId).executeTakeFirst();
+    if (!x0 || !(await this.scope.loanVisible(ctx.principal!, x0.loan_id))) throw notFound();
+    if (x0.requested_by === me) throw new AppError(403, 'same_person', { detail: 'Another admin must decide a reversal you asked for' });
+    await requireRecentReauth(this.db, ctx.principal!);
+    return this.db.transaction().execute(async (trx) => {
+      await trx.selectFrom('loans').select('id').where('id', '=', x0.loan_id).forUpdate().executeTakeFirstOrThrow();
+      const x = await trx.selectFrom('payment_reversals').select(['id', 'status', 'payment_id', 'reason']).where('id', '=', reversalId).forUpdate().executeTakeFirstOrThrow();
+      if (x.status !== 'requested') throw new AppError(409, 'invalid_transition', { detail: `This request is already ${x.status}` });
+      const p = await trx.selectFrom('payments').select(['id', 'status', 'payment_no', 'loan_id']).where('id', '=', x.payment_id).forUpdate().executeTakeFirstOrThrow();
+      const now = new Date();
+      await trx.updateTable('payment_reversals').set({ status: b.decision, decided_by: me, decided_at: now, decision_remarks: b.remarks ?? null }).where('id', '=', reversalId).execute();
+      if (b.decision === 'rejected') {
+        await this.audit.write(ctx, { action: 'payment.reversal_reject', entityType: 'payment', entityId: p.id, after: { reversal_id: reversalId, remarks: b.remarks ?? null } }, trx);
+        return { id: reversalId, status: 'rejected', payment_status: p.status };
+      }
+      if (p.status !== 'posted') throw new AppError(409, 'not_reversible', { detail: `The payment is ${p.status}` });
+      const before = await this.balances(trx, p.loan_id);
+      const allocs = await trx.selectFrom('payment_allocations').select(['id', 'instalment_id', 'component', 'amount']).where('payment_id', '=', p.id).where('amount', '>', '0').execute();
+      for (const a of allocs) {
+        await trx.insertInto('payment_allocations').values({ payment_id: p.id, instalment_id: a.instalment_id, component: a.component, amount: new Decimal(a.amount).neg().toFixed(2), reverses_allocation_id: a.id }).execute();
+      }
+      const credits = await trx.selectFrom('loan_ledger').select(['id', 'component', 'credit', 'instalment_id']).where('payment_id', '=', p.id).where('entry_type', '=', 'payment').execute();
+      const postingId = randomUUID();
+      for (const c of credits) {
+        await trx
+          .insertInto('loan_ledger')
+          .values({ loan_id: p.loan_id, posting_id: postingId, entry_type: 'payment_reversal', component: c.component, debit: money(c.credit), value_date: todayIst(now), instalment_id: c.instalment_id, payment_id: p.id, reverses_entry_id: c.id, narration: `Reversal of payment ${p.payment_no}: ${x.reason}`.slice(0, 500), posted_by: me })
+          .execute();
+      }
+      await trx.updateTable('payments').set({ status: 'reversed' }).where('id', '=', p.id).execute();
+      await this.rebuildPaid(trx, p.loan_id);
+      await trx.updateTable('collection_receipts').set({ voided_at: now, void_reason: `Payment reversed: ${x.reason}`.slice(0, 500) }).where('payment_id', '=', p.id).where('voided_at', 'is', null).execute();
+      const after = await this.balances(trx, p.loan_id);
+      await this.audit.write(ctx, { action: 'payment.reverse', entityType: 'payment', entityId: p.id, before: { status: 'posted', balances: before }, after: { status: 'reversed', reversal_id: reversalId, balances: after } }, trx);
+      return { id: reversalId, status: 'approved', payment_status: 'reversed', principal_outstanding: after.principal, outstanding: after.owed };
+    });
+  }
+
+  private async alertAdmins(trx: Executor, template: string, payload: Record<string, unknown>, except: string | null) {
+    const admins = await trx
+      .selectFrom('users as u')
+      .innerJoin('user_roles as ur', 'ur.user_id', 'u.id')
+      .innerJoin('roles as r', 'r.id', 'ur.role_id')
+      .select('u.id')
+      .distinct()
+      .where('r.base_role', '=', 'ADMIN')
+      .where('u.status', '=', 'active')
+      .execute();
+    const to = admins.filter((a) => a.id !== except);
+    if (to.length) await trx.insertInto('notifications').values(to.map((a) => ({ user_id: a.id, channel: 'in_app', template_code: template, payload: JSON.stringify(payload) }))).execute();
+  }
+
+  // ---------- Receipts (§23.6, §27.23) ----------
+
+  private async receiptRow(principal: Principal, receiptNo: string) {
+    const r = await this.db
+      .selectFrom('collection_receipts as r')
+      .innerJoin('payments as p', 'p.id', 'r.payment_id')
+      .innerJoin('loans as l', 'l.id', 'p.loan_id')
+      .innerJoin('customers as c', 'c.id', 'l.customer_id')
+      .innerJoin('users as u', 'u.id', 'p.collected_by')
+      .leftJoin('groups as g', 'g.id', 'l.group_id')
+      .leftJoin('generated_documents as d', 'd.id', 'r.generated_document_id')
+      .select([
+        'r.id',
+        'r.receipt_no',
+        'r.issued_at',
+        'r.outstanding_after',
+        'r.voided_at',
+        'r.void_reason',
+        'r.generated_document_id',
+        'p.id as payment_id',
+        'p.payment_no',
+        'p.amount',
+        'p.payment_mode',
+        'p.transaction_reference',
+        'p.collected_at',
+        'p.status as payment_status',
+        'l.id as loan_id',
+        'l.loan_no',
+        'c.customer_code',
+        'c.full_name as customer',
+        'g.name as group',
+        'u.full_name as collected_by',
+        'd.status as document_status',
+        'd.error_message as document_error',
+        'd.file_id',
+      ])
+      .where('r.receipt_no', '=', receiptNo)
+      .executeTakeFirst();
+    if (!r || !(await this.scope.loanVisible(principal, r.loan_id))) throw notFound();
+    return r;
+  }
+
+  async receipt(principal: Principal, receiptNo: string) {
+    const r = await this.receiptRow(principal, receiptNo);
+    const res = await this.result(this.db, r.payment_id);
+    const { file_id: _f, generated_document_id: _g, ...rest } = r;
+    return { ...rest, amount: money(r.amount), outstanding_after: money(r.outstanding_after), allocations: res.allocations, value_date: res.value_date };
+  }
+
+  /**
+   * A link to the receipt PDF. The first print is the original; a reprint asks for `duplicate`
+   * and gets a copy marked DUPLICATE; a reversed payment's receipt is always marked VOID. A copy
+   * that is not rendered yet answers 409 document_not_ready (the client asks again shortly).
+   */
+  async printLink(ctx: RequestContext, receiptNo: string, b: z.infer<typeof printLinkRequest>) {
+    const r = await this.receiptRow(ctx.principal!, receiptNo);
+    const variant = { duplicate: b.duplicate, void: r.voided_at !== null };
+    let doc: { id: string; status: string; file_id: string | null; error_message: string | null } | undefined;
+    if (!variant.duplicate && !variant.void && r.generated_document_id) {
+      doc = { id: r.generated_document_id, status: r.document_status!, file_id: r.file_id, error_message: r.document_error };
+    } else {
+      doc = await this.db
+        .selectFrom('generated_documents')
+        .select(['id', 'status', 'file_id', 'error_message'])
+        .where('payment_id', '=', r.payment_id)
+        .where(sql<boolean>`(data_snapshot->'receipt'->>'duplicate')::boolean = ${variant.duplicate} AND (data_snapshot->'receipt'->>'void')::boolean = ${variant.void}`)
+        .where('status', '!=', 'failed')
+        .orderBy('generated_at', 'desc')
+        .executeTakeFirst();
+    }
+    if (!doc) {
+      const q = await this.db.transaction().execute(async (trx) => {
+        const queued = await this.documents.queueReceipt(trx, ctx, r.payment_id, variant);
+        if (queued.id && !r.generated_document_id && !variant.duplicate && !variant.void) await trx.updateTable('collection_receipts').set({ generated_document_id: queued.id }).where('id', '=', r.id).execute();
+        return queued;
+      });
+      if (!q.id) throw new AppError(409, 'template_not_active', { detail: q.reason });
+      this.documents.renderQueued([q.id]);
+      throw new AppError(409, 'document_not_ready', { detail: `Preparing the ${variant.void ? 'VOID' : variant.duplicate ? 'DUPLICATE' : 'receipt'} copy; try again in a few seconds` });
+    }
+    if (doc.status === 'failed') throw new AppError(409, 'document_not_ready', { detail: `The receipt could not be rendered: ${doc.error_message ?? 'unknown error'}` });
+    if (doc.status !== 'ready' || !doc.file_id) throw new AppError(409, 'document_not_ready', { detail: doc.error_message ?? 'The receipt is being prepared; try again in a few seconds' });
+    const link = await this.files.issueViewLink(ctx, doc.file_id, `receipt ${receiptNo}${variant.void ? ' VOID' : variant.duplicate ? ' DUPLICATE' : ''}`);
+    return { ...link, receipt_no: receiptNo, copy: variant.void ? 'void' : variant.duplicate ? 'duplicate' : 'original' };
+  }
+
+  // ---------- Follow-ups (§20.3, §20.4) ----------
+
+  async recordFollowup(
+    ctx: RequestContext,
+    b: { loan_id: string; channel: string; contacted_at: string; outcome: string; promised_amount?: string; promised_date?: string; next_followup_at?: string; notes?: string; outside_hours_reason?: string },
+    opts: { fromSheet?: boolean } = {},
+  ) {
+    if (!(await this.scope.loanVisible(ctx.principal!, b.loan_id))) throw notFound();
+    const at = new Date(b.contacted_at);
+    if (at.getTime() > Date.now() + CLOCK_SKEW_MS) throw invalid('contacted_at', 'Cannot be in the future');
+    if (b.promised_date && b.promised_date < todayIst(at)) throw invalid('promised_date', 'Cannot be before the contact');
+    const hours = await this.settings.get<{ from: string; to: string }>('contact_hours');
+    const ist = new Date(at.getTime() + 330 * 60_000).toISOString().slice(11, 16);
+    const outside = ist < hours.from || ist >= hours.to;
+    if (outside && !b.outside_hours_reason) {
+      throw new AppError(422, 'outside_contact_hours', { detail: `Contacts are allowed from ${hours.from} to ${hours.to} IST; this one is at ${ist}. Give a reason to record it; admins are told`, errors: [{ field: 'outside_hours_reason', message: 'Say why the contact was outside the permitted hours' }] });
+    }
+    const warnings: string[] = [];
+    const limit = await this.settings.getOrNull<number>('contacts_per_week_limit');
+    const week = await this.db
+      .selectFrom('followups')
+      .select((eb) => eb.fn.countAll<string>().as('n'))
+      .where('loan_id', '=', b.loan_id)
+      .where('contacted_at', '>', new Date(at.getTime() - 7 * 86_400_000))
+      .where('contacted_at', '<=', at)
+      .executeTakeFirstOrThrow();
+    const count = Number(week.n) + 1;
+    if (limit === null) {
+      if (count > 2) warnings.push(`${count} contacts with this borrower in 7 days. The weekly limit is not set yet (Q-41)`);
+    } else if (count > limit) warnings.push(`${count} contacts with this borrower in 7 days; the limit is ${limit}`);
+    return this.db.transaction().execute(async (trx) => {
+      const row = await trx
+        .insertInto('followups')
+        .values({
+          loan_id: b.loan_id,
+          agent_id: ctx.principal!.userId,
+          channel: b.channel,
+          contacted_at: at,
+          outcome: b.outcome,
+          promised_amount: b.promised_amount ? money(b.promised_amount) : null,
+          promised_date: b.promised_date ?? null,
+          next_followup_at: b.next_followup_at ? new Date(b.next_followup_at) : null,
+          notes: b.notes ?? null,
+          outside_hours_reason: b.outside_hours_reason ?? null,
+        })
+        .returning('id')
+        .executeTakeFirstOrThrow();
+      await this.audit.write(ctx, { action: 'followup.record', entityType: 'loan', entityId: b.loan_id, after: { followup_id: row.id, channel: b.channel, outcome: b.outcome, outside_hours: outside, from_sheet: opts.fromSheet ?? false } }, trx);
+      if (outside) await this.alertAdmins(trx, 'contact_outside_hours', { followup_id: row.id, loan_id: b.loan_id, at: b.contacted_at, reason: b.outside_hours_reason }, null);
+      if (b.outcome === 'hardship') await this.alertAdmins(trx, 'borrower_hardship', { followup_id: row.id, loan_id: b.loan_id }, null);
+      return { id: row.id, outside_hours: outside, warnings };
+    });
+  }
+
+  async followups(principal: Principal, loanId: string, q: { limit: number; cursor?: string }) {
+    if (!(await this.scope.loanVisible(principal, loanId))) throw notFound();
+    const page = decodeOffsetCursor(q.cursor, q.limit);
+    const base = this.db.selectFrom('followups as f').innerJoin('users as u', 'u.id', 'f.agent_id').where('f.loan_id', '=', loanId);
+    const total = Number((await base.select((eb) => eb.fn.countAll<string>().as('n')).executeTakeFirstOrThrow()).n);
+    const rows = await base
+      .select(['f.id', 'f.channel', 'f.outcome', 'f.contacted_at', 'f.promised_amount', 'f.promised_date', 'f.next_followup_at', 'f.notes', 'f.outside_hours_reason', 'u.full_name as recorded_by', 'f.created_at'])
+      .orderBy('f.contacted_at', 'desc')
+      .limit(page.limit)
+      .offset(page.offset)
+      .execute();
+    return pageResult(rows.map((r) => ({ ...r, promised_amount: r.promised_amount === null ? null : money(r.promised_amount), promised_date: r.promised_date === null ? null : String(r.promised_date).slice(0, 10) })), page, total);
+  }
+}

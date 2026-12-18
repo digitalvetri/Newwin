@@ -4,7 +4,7 @@ import type { RequestContext } from '../../common/access';
 import { AuditService } from '../../common/audit.service';
 import { AppError } from '../../common/errors';
 import { CONFIG, type AppConfig } from '../../config/config';
-import { DATABASE, type Database } from '../../db/database';
+import { DATABASE, type Database, type Executor } from '../../db/database';
 
 export class UnconfirmedSettingError extends AppError {
   constructor(key: string, questionRef: string | null) {
@@ -25,8 +25,9 @@ export class SettingsService {
     private readonly audit: AuditService,
   ) {}
 
-  async get<T>(key: SettingKey): Promise<T> {
-    const row = await this.db.selectFrom('settings').select(['value', 'is_confirmed', 'question_ref']).where('key', '=', key).executeTakeFirst();
+  /** Inside a transaction pass it as `db`, so the read does not wait for a second pool connection. */
+  async get<T>(key: SettingKey, db: Executor = this.db): Promise<T> {
+    const row = await db.selectFrom('settings').select(['value', 'is_confirmed', 'question_ref']).where('key', '=', key).executeTakeFirst();
     if (!row) throw new Error(`Setting ${key} is missing; run the seeds`);
     if (!row.is_confirmed && this.config.env === 'production') throw new UnconfirmedSettingError(key, row.question_ref);
     if (row.value === null) throw new UnconfirmedSettingError(key, row.question_ref);
@@ -37,8 +38,8 @@ export class SettingsService {
    * Like get, but an unset value outside production is null so the caller can warn and go on
    * (for example group size, Q-33). Production still refuses anything unconfirmed.
    */
-  async getOrNull<T>(key: SettingKey): Promise<T | null> {
-    const row = await this.db.selectFrom('settings').select(['value', 'is_confirmed', 'question_ref']).where('key', '=', key).executeTakeFirst();
+  async getOrNull<T>(key: SettingKey, db: Executor = this.db): Promise<T | null> {
+    const row = await db.selectFrom('settings').select(['value', 'is_confirmed', 'question_ref']).where('key', '=', key).executeTakeFirst();
     if (!row) throw new Error(`Setting ${key} is missing; run the seeds`);
     if (!row.is_confirmed && this.config.env === 'production') throw new UnconfirmedSettingError(key, row.question_ref);
     return (row.value ?? null) as T | null;

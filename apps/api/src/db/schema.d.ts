@@ -489,6 +489,10 @@ export interface Followups {
   next_followup_at: Timestamp | null;
   notes: string | null;
   outcome: string;
+  /**
+   * Required when the contact was outside the permitted hours (§20.4); admins are alerted.
+   */
+  outside_hours_reason: string | null;
   promised_amount: Numeric | null;
   promised_date: string | null;
 }
@@ -496,6 +500,10 @@ export interface Followups {
 export interface GeneratedDocuments {
   application_id: string | null;
   application_member_id: string | null;
+  /**
+   * Render attempts so far. A queued document is retried until it is ready or fails for a reason other than reachability.
+   */
+  attempts: Generated<number>;
   data_snapshot: Json;
   document_no: string;
   error_message: string | null;
@@ -503,6 +511,7 @@ export interface GeneratedDocuments {
   generated_at: Generated<Timestamp>;
   generated_by: string;
   id: Generated<string>;
+  last_attempt_at: Timestamp | null;
   loan_id: string | null;
   payment_id: string | null;
   status: Generated<string>;
@@ -842,6 +851,15 @@ export interface PaymentAllocations {
   reverses_allocation_id: string | null;
 }
 
+export interface PaymentConfirmations {
+  decided_at: Generated<Timestamp>;
+  decided_by: string;
+  decision: string;
+  id: Generated<string>;
+  payment_id: string;
+  remarks: string | null;
+}
+
 export interface PaymentReversals {
   decided_at: Timestamp | null;
   decided_by: string | null;
@@ -1114,6 +1132,7 @@ export interface DB {
   number_sequences: NumberSequences;
   organizations: Organizations;
   payment_allocations: PaymentAllocations;
+  payment_confirmations: PaymentConfirmations;
   payment_reversals: PaymentReversals;
   payments: Payments;
   permissions: Permissions;

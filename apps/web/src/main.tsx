@@ -13,7 +13,9 @@ import { ApprovalQueuePage, ApprovalWorkspacePage, PoliciesPage } from './pages/
 import { DisbursementDetailPage, DisbursementsPage, LoanDetailPage, LoansPage, ReconciliationPage } from './pages/disbursement';
 import { AuditLogPage, ProfilePage, SystemSettingsPage, UsersPage } from './pages/admin';
 import { LoginPage, MfaSetupPage, ResetPasswordPage } from './pages/auth';
+import { CollectionPage, CollectPage, GroupSheetPage, PaymentDetailPage, PaymentsPage, ReceiptPage, TodayPage } from './pages/collection';
 import { MorePage, NotFoundPage, SlicePending } from './pages/common';
+import { FollowupPage, OverduePage } from './pages/overdue';
 import { BranchesPage, HolidaysPage, OrganizationPage } from './pages/organization';
 import { SessionProvider, useSession } from './session';
 
@@ -55,9 +57,16 @@ function App() {
       <Route path="/disbursement/loans/:id" element={p(<LoanDetailPage />, ['loan.read'])} />
       <Route path="/disbursement/reconciliation" element={p(<ReconciliationPage />, ['disbursement.authorise'])} />
       <Route path="/disbursement/:id" element={p(<DisbursementDetailPage />, ['disbursement.read'])} />
-      {(['collection', 'overdue', 'reports'] as const).map((k) => (
-        <Route key={k} path={`/${k}/*`} element={p(<SlicePending navKey={k} />)} />
-      ))}
+      <Route path="/collection" element={p(<CollectionPage />, ['collection.read', 'collection.record'])} />
+      <Route path="/collection/today" element={p(<TodayPage />, ['collection.record'])} />
+      <Route path="/collection/groups/:id" element={p(<GroupSheetPage />, ['collection.record'])} />
+      <Route path="/collection/loans/:id" element={p(<CollectPage />, ['collection.record'])} />
+      <Route path="/collection/payments" element={p(<PaymentsPage />, ['collection.read'])} />
+      <Route path="/collection/payments/:id" element={p(<PaymentDetailPage />, ['collection.read'])} />
+      <Route path="/collection/receipts/:no" element={p(<ReceiptPage />, ['collection.read'])} />
+      <Route path="/overdue" element={p(<OverduePage />, ['overdue.read'])} />
+      <Route path="/overdue/loans/:id" element={p(<FollowupPage />, ['overdue.read'])} />
+      <Route path="/reports/*" element={p(<SlicePending navKey="reports" />)} />
       <Route path="/agents" element={p(<AgentsPage />, ['agent.manage'])} />
       <Route path="/agents/assignments" element={p(<AssignmentsPage />, ['assignment.manage'])} />
       <Route path="/settings" element={<Navigate to="/settings/branches" replace />} />

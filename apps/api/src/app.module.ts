@@ -44,6 +44,9 @@ import { PoliciesController } from './modules/policies/policies.controller';
 import { PoliciesService } from './modules/policies/policies.service';
 import { ReconciliationController } from './modules/reconciliation/reconciliation.controller';
 import { IdempotencyService } from './common/idempotency.service';
+import { CollectionsController, OverdueController, ReceiptsController, ReversalsController } from './modules/collections/collections.controller';
+import { CollectionsService } from './modules/collections/collections.service';
+import { OverdueService } from './modules/collections/overdue.service';
 
 @Module({ controllers: [AuthController], providers: [AuthService] })
 class AuthModule {}
@@ -100,12 +103,16 @@ class LoansModule {}
 @Module({ imports: [FilesModule, DocumentsModule], controllers: [DisbursementsController], providers: [DisbursementsService, IdempotencyService] })
 class DisbursementsModule {}
 
+/** Slice 7: collection, receipts, reversals, overdue and follow-ups. */
+@Module({ imports: [FilesModule, DocumentsModule], controllers: [CollectionsController, ReversalsController, ReceiptsController, OverdueController], providers: [CollectionsService, OverdueService, IdempotencyService] })
+class CollectionsModule {}
+
 @Module({})
 export class AppModule {
   static forRoot(config: AppConfig, db: Database): DynamicModule {
     return {
       module: AppModule,
-      imports: [CoreModule.forRoot(config, db), DiscoveryModule, AuthModule, UsersModule, OrganizationModule, AgentsModule, SettingsModule, FilesModule, CustomersModule, ConsentsModule, TemplatesModule, ProductsModule, GroupsModule, ApplicationsModule, VerificationsModule, PoliciesModule, DocumentsModule, ApprovalsModule, LoansModule, DisbursementsModule],
+      imports: [CoreModule.forRoot(config, db), DiscoveryModule, AuthModule, UsersModule, OrganizationModule, AgentsModule, SettingsModule, FilesModule, CustomersModule, ConsentsModule, TemplatesModule, ProductsModule, GroupsModule, ApplicationsModule, VerificationsModule, PoliciesModule, DocumentsModule, ApprovalsModule, LoansModule, DisbursementsModule, CollectionsModule],
       providers: [
         { provide: APP_GUARD, useClass: AccessGuard },
         { provide: APP_FILTER, useClass: ProblemFilter },

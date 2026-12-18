@@ -90,6 +90,16 @@ export const ERROR_TITLES = {
   template_not_active: 'This document template is not active yet',
   not_signable: 'This document is not ready to be signed',
   calendar_unconfirmed: 'The working-day calendar is not confirmed yet',
+  loan_not_active: 'Payments can be recorded only on an active loan',
+  amount_exceeds_due: 'The amount is more than is due to date',
+  partial_not_allowed: 'Only the full amount due can be accepted',
+  reference_required: 'Enter the UPI or bank reference',
+  total_mismatch: 'The counted total does not match the lines',
+  not_pending: 'This payment is not waiting for confirmation',
+  reversal_open: 'A reversal is already requested for this payment',
+  not_reversible: 'Only a posted payment can be reversed',
+  outside_contact_hours: 'This contact is outside the permitted hours; give a reason',
+  document_not_ready: 'The document is not ready yet',
 } as const;
 
 export type ErrorCode = keyof typeof ERROR_TITLES;

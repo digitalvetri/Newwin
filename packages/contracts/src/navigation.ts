@@ -45,7 +45,17 @@ export const NAVIGATION: readonly NavItem[] = [
       { label: 'Reconciliation', path: '/disbursement/reconciliation', anyOf: ['disbursement.authorise'], adminOnly: true },
     ],
   },
-  { key: 'collection', label: 'Collection', path: '/collection', anyOf: ['collection.read', 'collection.record'], slice: 7 },
+  {
+    key: 'collection',
+    label: 'Collection',
+    path: '/collection',
+    anyOf: ['collection.read', 'collection.record'],
+    slice: 7,
+    children: [
+      { label: 'Today', path: '/collection/today', anyOf: ['collection.record'] },
+      { label: 'Payments', path: '/collection/payments', anyOf: ['collection.read'] },
+    ],
+  },
   { key: 'overdue', label: 'Overdue Management', agentLabel: 'Overdue', path: '/overdue', anyOf: ['overdue.read'], slice: 7 },
   {
     key: 'agents',

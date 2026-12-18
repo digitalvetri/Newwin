@@ -1,0 +1,52 @@
+[slice7] setup: five DUMMY loans active, first instalment due today 2026-12-18: NWL-2026-000001, NWL-2026-000002, NWL-2026-000003, NWL-2026-000004, NWL-2026-000005
+[gate] instalment 1 due today per loan:
+NWL-2026-000001 | 2026-12-18 | 1023.00
+NWL-2026-000002 | 2026-12-18 | 1023.00
+NWL-2026-000003 | 2026-12-18 | 1023.00
+NWL-2026-000004 | 2026-12-18 | 1023.00
+NWL-2026-000005 | 2026-12-18 | 1023.00
+[slice7] screenshot docs/evidence/slice-7/screenshots/01-agent-today-360.png
+[slice7] screenshot docs/evidence/slice-7/screenshots/02-group-sheet-before-360.png
+[slice7] screenshot docs/evidence/slice-7/screenshots/03-group-sheet-filled-360.png
+[slice7] screenshot docs/evidence/slice-7/screenshots/04-group-sheet-saved-360.png
+[gate] payments (loan | amount | mode | status):
+NWL-2026-000001 | 1023.00 | cash | posted
+NWL-2026-000002 | 1023.00 | cash | posted
+NWL-2026-000003 | 600.00 | cash | posted
+NWL-2026-000005 | 1023.00 | cash | posted
+[gate] counts: payments 4, receipts 4, follow-ups 1 (promise_to_pay 2026-12-21)
+[gate] receipt PDFs (receipt | document status):
+NWR-BR-01-2026-000001 | ready
+NWR-BR-01-2026-000002 | ready
+NWR-BR-01-2026-000003 | ready
+NWR-BR-01-2026-000004 | ready
+[gate] receipt NWR-BR-01-2026-000001 print opened: … (blob URL of the PDF)
+[slice7] screenshot docs/evidence/slice-7/screenshots/05-receipt-360.png
+[gate] same request twice: 201 NWP-2026-000005, then 201 NWP-2026-000005; payments with that client_uuid: 1
+[gate] 20 parallel ₹20.00 payments: statuses {"201":20}
+[gate] member 4 balance before 100.00 paid, 10130.77 still owed; after 500.00 paid, 9730.77 still owed
+[gate] member 4 reconciliation: 500.00 posted | 500.00 allocated | 500.00 ledger | 500.00 instalments
+[slice7] pdf service stopped
+[slice7] screenshot docs/evidence/slice-7/screenshots/06-payment-posted-pdf-down-360.png
+[gate] pdf stopped: payment NWP-2026-000026 posted; receipt NWR-BR-01-2026-000026: queued | attempts 1 | pdf service unavailable (attempt 1); retrying
+[slice7] pdf service started again
+[gate] receipt NWR-BR-01-2026-000026 after the pdf service came back (55 s): ready | attempts 2 |
+[slice7] screenshot docs/evidence/slice-7/screenshots/07-upi-waiting-360.png
+[slice7] screenshot docs/evidence/slice-7/screenshots/08-admin-waiting-confirmation.png
+[gate] UPI payment after confirmation: posted | receipt NWR-BR-01-2026-000027 | confirmed by DUMMY Admin
+[slice7] screenshot docs/evidence/slice-7/screenshots/09-admin-upi-confirmed.png
+[slice7] screenshot docs/evidence/slice-7/screenshots/10-reversal-asked-requester-view.png
+[gate] requester decides own reversal: 403 same_person "Another admin must decide a reversal you asked for"
+[slice7] screenshot docs/evidence/slice-7/screenshots/11-reversal-approved-receipt-void.png
+[gate] member 1 balance before reversal 1023.00 paid, 9207.77 still owed; after 0.00 paid, 10230.77 still owed
+[gate] member 1 payment reversed | receipt NWR-BR-01-2026-000001 voided true
+[gate] member 1 ledger (entry | credit | debit):
+payment | 23.08 | 0.00
+payment | 999.92 | 0.00
+payment_reversal | 0.00 | 23.08
+payment_reversal | 0.00 | 999.92
+[gate] member 1 reconciliation: 0 posted | 0 allocated | 0.00 ledger | 0.00 instalments
+[slice7] screenshot docs/evidence/slice-7/screenshots/12-overdue-360.png
+[slice7] screenshot docs/evidence/slice-7/screenshots/13-followup-history-360.png
+[slice7] screenshot docs/evidence/slice-7/screenshots/14-admin-overdue-by-agent.png
+[slice7] done

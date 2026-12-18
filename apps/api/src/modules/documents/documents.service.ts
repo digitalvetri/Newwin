@@ -1,4 +1,4 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import type { GeneratableTemplate, generatedDocumentListQuery, signedCopyRequest } from '@newwin/contracts';
 import { renderHtml, type FieldSchema, type PageSetup, type TemplateVersion } from '@newwin/documents';
 import Decimal from 'decimal.js';
@@ -10,12 +10,25 @@ import { todayIst } from '../../common/dates';
 import { AppError, conflict, notFound } from '../../common/errors';
 import { nextYearlyNumber } from '../../common/numbers';
 import { ScopeService } from '../../common/scope.service';
+import { CONFIG, type AppConfig } from '../../config/config';
 import { DATABASE, type Database, type Executor } from '../../db/database';
 import { FileStorage } from '../files/file-storage';
 import { FilesService } from '../files/files.service';
 import { build, feeAmount, loadPolicy, workingCalendar, type PolicyRow } from '../loans/terms';
 import { SettingsService } from '../settings/settings.service';
-import { PdfClient } from '../templates/pdf.client';
+import { PdfClient, PdfUnavailable } from '../templates/pdf.client';
+
+const RETRY_EVERY_MS = 30_000;
+/** About an hour of 30 s retries; after that the document is marked failed (rule 8). */
+const MAX_ATTEMPTS = 120;
+
+export interface QueuedReceipt {
+  template_code: 'WEEKLY_RECEIPT' | 'INDIVIDUAL_RECEIPT' | 'BUSINESS_RECEIPT';
+  id: string | null;
+  document_no: string | null;
+  status: 'queued' | 'not_generated';
+  reason?: string;
+}
 
 export interface QueuedDocument {
   template_code: GeneratableTemplate;
@@ -32,9 +45,11 @@ export interface QueuedDocument {
  * document, one row per signer.
  */
 @Injectable()
-export class DocumentsService {
+export class DocumentsService implements OnModuleInit, OnModuleDestroy {
   private readonly log = new Logger('Documents');
   private readonly running = new Set<Promise<void>>();
+  private readonly inFlight = new Set<string>();
+  private timer: NodeJS.Timeout | null = null;
 
   constructor(
     @Inject(DATABASE) private readonly db: Database,
@@ -44,7 +59,38 @@ export class DocumentsService {
     private readonly files: FilesService,
     private readonly storage: FileStorage,
     private readonly pdf: PdfClient,
+    @Inject(CONFIG) private readonly config: AppConfig,
   ) {}
+
+  onModuleInit() {
+    if (this.config.env === 'test') return; // tests call retryQueued themselves
+    this.timer = setInterval(() => void this.retryQueued().catch((e) => this.log.error(`retry loop failed: ${(e as Error).message}`)), RETRY_EVERY_MS);
+    this.timer.unref();
+  }
+
+  onModuleDestroy() {
+    if (this.timer) clearInterval(this.timer);
+  }
+
+  /**
+   * Re-renders documents still queued because the pdf service was unavailable (or because the
+   * process stopped before rendering). Runs every 30 s; returns how many it picked up.
+   */
+  async retryQueued(olderThanMs = RETRY_EVERY_MS): Promise<number> {
+    const cutoff = new Date(Date.now() - olderThanMs);
+    const rows = await this.db
+      .selectFrom('generated_documents')
+      .select('id')
+      .where('status', '=', 'queued')
+      .where('generated_at', '<', cutoff)
+      .where((w) => w.or([w('last_attempt_at', 'is', null), w('last_attempt_at', '<', cutoff)]))
+      .orderBy('generated_at')
+      .limit(20)
+      .execute();
+    const ids = rows.map((r) => r.id).filter((id) => !this.inFlight.has(id));
+    this.renderQueued(ids);
+    return ids.length;
+  }
 
   /** Tests wait for background renders with this. */
   async drain() {
@@ -81,15 +127,115 @@ export class DocumentsService {
     return { template_code: code, id: row.id, document_no: row.document_no, status: 'queued' };
   }
 
+  /**
+   * A receipt for a posted payment (§23.6): WEEKLY_RECEIPT for group loans, INDIVIDUAL_RECEIPT or
+   * BUSINESS_RECEIPT otherwise. `variant` marks a reprint DUPLICATE or a reversed receipt VOID.
+   */
+  async queueReceipt(trx: Executor, ctx: RequestContext, paymentId: string, variant: { duplicate: boolean; void: boolean } = { duplicate: false, void: false }): Promise<QueuedReceipt> {
+    const p = await trx
+      .selectFrom('payments as p')
+      .innerJoin('collection_receipts as r', 'r.payment_id', 'p.id')
+      .innerJoin('loans as l', 'l.id', 'p.loan_id')
+      .innerJoin('customers as c', 'c.id', 'l.customer_id')
+      .innerJoin('users as u', 'u.id', 'p.collected_by')
+      .leftJoin('agent_profiles as ap', 'ap.user_id', 'p.collected_by')
+      .leftJoin('groups as g', 'g.id', 'l.group_id')
+      .leftJoin('businesses as b', 'b.id', 'l.business_id')
+      .select([
+        'p.id',
+        'p.amount',
+        'p.payment_mode',
+        'p.transaction_reference',
+        'p.collected_at',
+        'l.id as loan_id',
+        'l.loan_no',
+        'l.loan_type',
+        'l.application_id',
+        'l.application_member_id',
+        'c.customer_code',
+        'c.full_name',
+        'u.full_name as agent_name',
+        'ap.agent_code',
+        'g.name as group_name',
+        'g.group_code',
+        'b.name as business_name',
+        'r.receipt_no',
+        'r.outstanding_after',
+      ])
+      .where('p.id', '=', paymentId)
+      .executeTakeFirstOrThrow();
+    const code = p.loan_type === 'group' ? 'WEEKLY_RECEIPT' : p.loan_type === 'business' ? 'BUSINESS_RECEIPT' : 'INDIVIDUAL_RECEIPT';
+    const template = await trx.selectFrom('document_templates').select(['id', 'version']).where('code', '=', code).where('status', '=', 'active').executeTakeFirst();
+    if (!template) return { template_code: code, id: null, document_no: null, status: 'not_generated', reason: `No active ${code} template; an admin activates one under Templates` };
+    const split = await trx
+      .selectFrom('payment_allocations as a')
+      .leftJoin('repayment_instalments as i', 'i.id', 'a.instalment_id')
+      .select(['a.component', 'a.amount', 'i.instalment_no'])
+      .where('a.payment_id', '=', paymentId)
+      .where('a.amount', '>', '0')
+      .execute();
+    const sumOf = (c: string) => split.filter((x) => x.component === c).reduce((t, x) => t.plus(x.amount), new Decimal(0)).toFixed(2);
+    const nos = split.map((x) => x.instalment_no).filter((n): n is number => n !== null);
+    const count = await trx.selectFrom('repayment_instalments as i').innerJoin('repayment_schedules as s', (j) => j.onRef('s.id', '=', 'i.schedule_id').on('s.is_current', '=', true)).select((eb) => eb.fn.countAll<string>().as('n')).where('i.loan_id', '=', p.loan_id).executeTakeFirstOrThrow();
+    const lo = nos.length ? Math.min(...nos) : null;
+    const hi = nos.length ? Math.max(...nos) : null;
+    const documentNo = await nextYearlyNumber(trx, 'document', 'NWD');
+    const data = {
+      document: { document_no: documentNo, template_label: `${code} v${template.version}` },
+      lender: await this.lender(trx),
+      customer: { customer_code: p.customer_code, full_name: p.full_name },
+      loan: { loan_no: p.loan_no },
+      ...(p.loan_type === 'group' ? { group: { name: p.group_name, group_code: p.group_code } } : {}),
+      ...(p.loan_type === 'business' ? { business: { name: p.business_name } } : {}),
+      receipt: {
+        receipt_no: p.receipt_no,
+        duplicate: variant.duplicate,
+        void: variant.void,
+        received_at: (p.collected_at as Date).toISOString(),
+        instalment_label: lo === null ? '' : `${lo === hi ? lo : `${lo}–${hi}`} of ${Number(count.n)}`,
+        amount: new Decimal(p.amount).toFixed(2),
+        principal: sumOf('principal'),
+        interest: sumOf('interest'),
+        mode: p.payment_mode,
+        reference: p.transaction_reference ?? '',
+        balance: new Decimal(p.outstanding_after).toFixed(2),
+      },
+      agent: { name: p.agent_name, code: p.agent_code },
+    };
+    const row = await trx
+      .insertInto('generated_documents')
+      .values({
+        document_no: documentNo,
+        template_id: template.id,
+        loan_id: p.loan_id,
+        application_id: p.application_id,
+        application_member_id: p.application_member_id,
+        payment_id: paymentId,
+        data_snapshot: JSON.stringify(data),
+        status: 'queued',
+        generated_by: ctx.principal!.userId,
+      })
+      .returning(['id', 'document_no'])
+      .executeTakeFirstOrThrow();
+    await this.audit.write(ctx, { action: 'document.queue', entityType: 'generated_document', entityId: row.id, after: { template: `${code} v${template.version}`, payment_id: paymentId, receipt_no: p.receipt_no, ...variant } }, trx);
+    return { template_code: code, id: row.id, document_no: row.document_no, status: 'queued' };
+  }
+
   /** Call only after the queuing transaction has committed. */
   renderQueued(ids: string[]) {
     for (const id of ids) {
-      const job = this.render(id).finally(() => this.running.delete(job));
+      if (this.inFlight.has(id)) continue;
+      this.inFlight.add(id);
+      const job = this.render(id).finally(() => {
+        this.running.delete(job);
+        this.inFlight.delete(id);
+      });
       this.running.add(job);
     }
   }
 
   private async render(id: string): Promise<void> {
+    let attempts = 0;
     try {
       const d = await this.db
         .selectFrom('generated_documents as g')
@@ -98,6 +244,12 @@ export class DocumentsService {
         .where('g.id', '=', id)
         .executeTakeFirstOrThrow();
       if (d.status !== 'queued') return;
+      attempts = (await this.db
+        .updateTable('generated_documents')
+        .set((eb) => ({ attempts: eb('attempts', '+', 1), last_attempt_at: new Date() }))
+        .where('id', '=', id)
+        .returning('attempts')
+        .executeTakeFirstOrThrow()).attempts;
       const t: TemplateVersion = {
         code: d.code,
         version: d.version,
@@ -136,6 +288,12 @@ export class DocumentsService {
         throw e;
       }
     } catch (e) {
+      if (e instanceof PdfUnavailable && attempts < MAX_ATTEMPTS) {
+        // Not the document's fault: it stays queued, visibly, and the retry loop tries again.
+        this.log.error(`document ${id} not rendered (attempt ${attempts}): pdf service unavailable; stays queued`);
+        await this.db.updateTable('generated_documents').set({ error_message: `pdf service unavailable (attempt ${attempts}); retrying` }).where('id', '=', id).where('status', '=', 'queued').execute();
+        return;
+      }
       const message = e instanceof AppError ? e.code : (e as Error).message;
       this.log.error(`document ${id} failed to render: ${message}`);
       await this.db.updateTable('generated_documents').set({ status: 'failed', error_message: message.slice(0, 500) }).where('id', '=', id).where('status', '=', 'queued').execute();
@@ -145,11 +303,11 @@ export class DocumentsService {
 
   // ---------- Snapshots ----------
 
-  private async lender() {
+  private async lender(db: Executor = this.db) {
     return {
-      legal_name: await this.settings.getOrNull<string>('lender_legal_name'),
-      registration_no: await this.settings.getOrNull<string>('lender_registration_no'),
-      grievance_contact: await this.settings.getOrNull<string>('grievance_contact'),
+      legal_name: await this.settings.getOrNull<string>('lender_legal_name', db),
+      registration_no: await this.settings.getOrNull<string>('lender_registration_no', db),
+      grievance_contact: await this.settings.getOrNull<string>('grievance_contact', db),
     };
   }
 
@@ -195,7 +353,7 @@ export class DocumentsService {
       const rows = current ?? preview?.schedule.instalments.map((i) => ({ instalment_no: i.number, due_date: i.dueDate, principal: i.principal, interest: i.interest, total: i.total, balance: i.principalLeft })) ?? [];
       const totalInterest = rows.reduce((s, r) => s.plus(r.interest), new Decimal(0));
       const terms = await trx.selectFrom('loan_terms').select(['effective_annual_rate_pct', 'processing_fee']).where('loan_id', '=', loanId).executeTakeFirstOrThrow();
-      const base = { document, lender: await this.lender(), customer, application: { application_no: l.application_no } };
+      const base = { document, lender: await this.lender(trx), customer, application: { application_no: l.application_no } };
       if (code === 'SANCTION_LETTER') {
         return {
           ...base,
@@ -241,7 +399,7 @@ export class DocumentsService {
       if (!d) throw new AppError(409, 'invalid_transition', { detail: 'The acknowledgement is generated after a successful disbursement' });
       return {
         document,
-        lender: await this.lender(),
+        lender: await this.lender(trx),
         customer,
         group: { name: l.group_name },
         loan: { loan_no: l.loan_no },
@@ -294,7 +452,7 @@ export class DocumentsService {
     const dob = String(m.date_of_birth).slice(0, 10);
     return {
       document: { ...document, agent_copy: false },
-      lender: { legal_name: (await this.lender()).legal_name },
+      lender: { legal_name: (await this.lender(trx)).legal_name },
       application: { application_no: m.application_no, application_date: todayIst((m.submitted_at ?? m.created_at) as Date) },
       branch: { name: m.branch_name, city: m.branch_city },
       center: { name: m.center_name },

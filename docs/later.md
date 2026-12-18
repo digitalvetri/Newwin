@@ -96,11 +96,28 @@ Each line says where it came from.
 - Final sanction letter and disbursement acknowledgement formats (Q-58, Q-59): both are DUMMY layouts.
 - Which signed documents are required before disbursement (Q-57, Q-60): `disbursement_required_signed_documents` is unconfirmed; the Tamil undertaking joins it once Q-57 is answered.
 - Approval amount limit per approver (Q-64): `approval_amount_limit` is unconfirmed and applies no limit.
-- Generated PDFs render in the API process after the transaction commits (planned for the worker). If the API restarts while a document is `queued`, it stays queued: a sweep that re-queues or fails stale rows belongs in the worker.
+- Generated PDFs render in the API process after the transaction commits (planned for the worker). ~~If the API restarts while a document is `queued`, it stays queued~~: closed in Slice 7, the API retries queued documents every 30 s (decision 0005).
 - A system user for postings made by jobs: interest demands are posted in the name of the user who created the schedule (the disbursing admin), because the ledger requires a user.
 - Income limit check and bureau warnings in the approval workspace (§16.2): need the confirmed income limits and real bureau results.
 - Fee rounding: a percent fee is rounded to the paisa in the policy's rounding mode; confirm with the company.
 - Interest rounding mode within an instalment (§18.4 uses half up): confirm with the company.
 - `weekly_off_days` for due dates is not applied; only holidays are, through the policy's holiday rule.
 - Reversal: interest demands already posted are waived with `waiver` credits, and the loan is cancelled. Confirm the accounting treatment with the company's accountant.
-- Reconciliation checks 3 and 4 of §33.3 (payments and cash): Slice 7.
+- Reconciliation checks 3 and 4 of §33.3 (payments and cash): still open after Slice 7. Check 3 needs a design for comparing payments with allocations and the ledger in the reconciliation run; check 4 needs cash handover, which is left out of Slice 7.
+
+## Collection and overdue (from Slice 7)
+
+- Offline collection on the phone (§19.6): the API already takes a `client_uuid` per payment, so a queued payment that is sent twice is recorded once.
+- Cash handover from agent to branch and its reconciliation (§19.7).
+- Automatic reminders (SMS or WhatsApp) before and after a due date (§20.3).
+- Group summary statement (Q-43): the GROUP_STATEMENT template stays a draft.
+- Loan closure and the closure certificate.
+- Waiver and write-off (Q-47).
+- Home-visit suggestion for long overdue loans.
+- Grievances (R2).
+- How far back a payment may be dated: a company decision. Today any past time is accepted and a future time is refused; the business date is the IST date of `collected_at`.
+- Money above what is due (Q-45): refused with 422 `amount_exceeds_due` until the policy is set.
+- Contact limit per week (Q-41): `contacts_per_week_limit` is not set, so the API only warns.
+- Receipt language: receipts render in English. Tamil receipt text waits for approved wording (rule 7).
+- Receipt templates (WEEKLY_RECEIPT, INDIVIDUAL_RECEIPT, BUSINESS_RECEIPT) are DUMMY layouts and drafts until an admin activates them. Until then a payment posts with its receipt number but no PDF, and printing answers 409 `template_not_active`.
+
