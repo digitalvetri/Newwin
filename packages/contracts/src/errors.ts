@@ -46,6 +46,13 @@ export const ERROR_TITLES = {
   file_not_ready: 'This file is still being checked or failed its check',
   file_unusable: 'This file cannot be used here',
   customer_merged: 'This record was merged into another customer. Open the kept record',
+  unsafe_html: 'The template contains something that is not allowed',
+  unknown_field: 'The template uses a field it does not declare',
+  pending_text: 'The template still contains PENDING text. Replace it with the confirmed wording first',
+  confirmation_required: 'Attach the source scan and the name of the person who confirmed the text',
+  dummy_layout: 'This is a DUMMY layout. Replace it with the signed-off layout before using it in production',
+  template_not_draft: 'Only a draft version can be changed or activated',
+  render_failed: 'The PDF could not be made. Try again, and tell the administrator if it keeps failing',
 } as const;
 
 export type ErrorCode = keyof typeof ERROR_TITLES;

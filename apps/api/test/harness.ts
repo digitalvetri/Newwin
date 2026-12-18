@@ -8,6 +8,7 @@ import request from 'supertest';
 import { DEMO, DEMO_PASSWORD, loadDemo, type DemoIds } from '../../../database/demo/demo';
 import { setAppRolePassword } from '../../../database/src/migrate';
 import { freshDatabase } from '../../../database/tests/helpers';
+import { loadTemplates } from '../../../database/src/templates';
 import { buildApp, type BuiltApp } from '../src/app.factory';
 import type { AppConfig } from '../src/config/config';
 import { base32Decode, totp } from '../src/modules/auth/crypto';
@@ -25,6 +26,8 @@ export function testConfig(overrides: Partial<AppConfig> = {}): Omit<AppConfig, 
     argon2: { memoryCost: 19456, timeCost: 2 },
     files: { dir: mkdtempSync(join(tmpdir(), 'newwin-files-')) },
     ocr: { command: process.env.OCR_COMMAND ?? 'tesseract', timeoutMs: 20000 },
+    // No pdf service unless a test starts one (startPdfService); port 9 refuses, so a render fails loudly.
+    pdf: { url: process.env.PDF_SERVICE_URL ?? 'http://127.0.0.1:9', timeoutMs: 30000 },
     ...overrides,
   };
 }
@@ -128,4 +131,33 @@ export async function uploadFile(s: Session, bytes: Buffer, opts: { name?: strin
   if (link.status !== 200) return { link, put: null };
   const put = await s.agent.put(link.body.data.upload_url).set('X-CSRF-Token', s.csrf).set('Content-Type', 'application/octet-stream').send(bytes);
   return { link, put };
+}
+
+/** The real pdf service (apps/pdf) on a free local port, with the Chromium Playwright provides. */
+export async function startPdfService(): Promise<{ url: string; close: () => Promise<void> }> {
+  const { Renderer } = await import('../../pdf/src/renderer');
+  const { makeServer } = await import('../../pdf/src/server');
+  const renderer = new Renderer({ concurrency: 2, timeoutMs: 30000 });
+  await renderer.start();
+  const server = makeServer(renderer);
+  await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
+  const { port } = server.address() as import('node:net').AddressInfo;
+  return {
+    url: `http://127.0.0.1:${port}`,
+    close: async () => {
+      server.close();
+      await renderer.stop();
+    },
+  };
+}
+
+/** Loads the shipped templates as drafts, as `pnpm templates:load` does. */
+export async function loadShippedTemplates(h: Harness) {
+  const client = new pg.Client({ connectionString: h.ownerUrl });
+  await client.connect();
+  try {
+    return await loadTemplates(client, 'test', () => undefined);
+  } finally {
+    await client.end();
+  }
 }

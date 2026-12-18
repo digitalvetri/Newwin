@@ -1,0 +1,202 @@
+{
+  "_label": "DUMMY sample data for previews and gate evidence. Not a real person.",
+  "document": {
+    "agent_copy": false,
+    "document_no": "DUMMY-DOC-000001",
+    "template_label": "INCOME_GEN_APPLICATION v1"
+  },
+  "lender": {
+    "legal_name": "DUMMY Lender Name (Q-12)"
+  },
+  "application": {
+    "application_no": "NWA-2027-000123",
+    "application_date": "2027-01-04"
+  },
+  "branch": {
+    "city": "DUMMYCITY Madurai",
+    "name": "DUMMY Branch BR-01"
+  },
+  "center": {
+    "name": "DUMMY Center Anna Nagar"
+  },
+  "group": {
+    "rc_no": "RC-DUMMY-77",
+    "vc_no": "VC-DUMMY-88"
+  },
+  "identifiers": {
+    "aadhaar": "XXXXXXXX0124",
+    "pan": "XXXXX1234X"
+  },
+  "member": {
+    "cycle_type": "first"
+  },
+  "customer": {
+    "customer_code": "NWC-000042",
+    "full_name": "DUMMY Lakshmi Devi",
+    "date_of_birth": "1990-01-01",
+    "age": 37,
+    "marital_status": "married",
+    "father_name": "DUMMY Father Raman",
+    "father_dob": "1960-03-15",
+    "spouse_name": "DUMMY Husband Kumar",
+    "spouse_dob": "1987-07-20",
+    "primary_mobile": "9000000101",
+    "photo": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+  },
+  "demographics": {
+    "collected": false,
+    "religion": null,
+    "caste_category": null
+  },
+  "guarantor": {
+    "full_name": "DUMMY Guarantor Kumar",
+    "date_of_birth": "1987-07-20",
+    "relationship": "husband",
+    "relationship_other": null
+  },
+  "nominee": {
+    "full_name": "DUMMY Nominee Priya",
+    "relationship": "Daughter",
+    "age": 19
+  },
+  "address": {
+    "door_no": "12A",
+    "street": "DUMMY Temple Street",
+    "area": "DUMMY Area Ward 5",
+    "landmark": "Near DUMMY Water Tank",
+    "city": "DUMMYCITY Madurai",
+    "village": "DUMMY Village Melur",
+    "state": "Tamil Nadu",
+    "pin_code": "625001",
+    "residence_years": 8,
+    "ownership_status": "rented"
+  },
+  "housing": {
+    "pucca_tile_flooring": false,
+    "pucca_cement_flooring": true,
+    "patra_roof_wall": false,
+    "pucca_with_slab": false,
+    "toilet_available": true
+  },
+  "assets": {
+    "fridge": true,
+    "washing_machine": false,
+    "air_cooler": false,
+    "television": true,
+    "gas_cylinder": true,
+    "two_wheeler": true,
+    "auto_tempo": false,
+    "other_four_wheeler": false,
+    "land": false,
+    "shop": false,
+    "other_property": false,
+    "size_sqft": 450
+  },
+  "loan": {
+    "options": [
+      {
+        "amount": "5000.00",
+        "selected": false
+      },
+      {
+        "amount": "7000.00",
+        "selected": false
+      },
+      {
+        "amount": "10000.00",
+        "selected": false
+      },
+      {
+        "amount": "12000.00",
+        "selected": false
+      },
+      {
+        "amount": "15000.00",
+        "selected": false
+      },
+      {
+        "amount": "20000.00",
+        "selected": false
+      }
+    ],
+    "amount_not_on_form": true,
+    "amount_applied": "25000.00"
+  },
+  "family": {
+    "family_size": 4,
+    "earning_members": 2,
+    "dependent_members": 2,
+    "members": [
+      {
+        "serial_no": 1,
+        "name": "DUMMY Lakshmi Devi",
+        "age": 37,
+        "relationship": "Self",
+        "education": "10th",
+        "occupation": "Tailoring"
+      },
+      {
+        "serial_no": 2,
+        "name": "DUMMY Husband Kumar",
+        "age": 39,
+        "relationship": "Husband",
+        "education": "12th",
+        "occupation": "Driver"
+      },
+      {
+        "serial_no": 3,
+        "name": "DUMMY Nominee Priya",
+        "age": 19,
+        "relationship": "Daughter",
+        "education": "College",
+        "occupation": "Student"
+      },
+      {
+        "serial_no": 4,
+        "name": "DUMMY Son Arun",
+        "age": 14,
+        "relationship": "Son",
+        "education": "9th",
+        "occupation": "Student"
+      }
+    ]
+  },
+  "income": {
+    "rural_bands": [
+      {
+        "label": "Up to ₹30,000",
+        "selected": false
+      },
+      {
+        "label": "₹30,001–₹60,000",
+        "selected": false
+      },
+      {
+        "label": "₹60,001–₹1,00,000",
+        "selected": false
+      }
+    ],
+    "urban_bands": [
+      {
+        "label": "Up to ₹70,000",
+        "selected": false
+      },
+      {
+        "label": "₹70,001–₹1,20,000",
+        "selected": true
+      },
+      {
+        "label": "₹1,20,001–₹1,60,000",
+        "selected": false
+      }
+    ],
+    "annual_household_income": "96000.00"
+  },
+  "bank": {
+    "account_holder_name": "DUMMY Lakshmi Devi",
+    "account_number": "XXXXXXXX0124",
+    "bank_name": "DUMMY Bank of Test",
+    "branch_address": "DUMMY Bank Branch, Main Road",
+    "ifsc": "DUMY0000123"
+  }
+}

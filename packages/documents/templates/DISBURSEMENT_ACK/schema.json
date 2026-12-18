@@ -1,0 +1,50 @@
+{
+  "fields": {
+    "document.document_no": {
+      "label": "Document no"
+    },
+    "document.template_label": {
+      "label": "Template label"
+    },
+    "lender.legal_name": {
+      "label": "Legal name"
+    },
+    "lender.registration_no": {
+      "label": "Registration no"
+    },
+    "lender.grievance_contact": {
+      "label": "Grievance contact"
+    },
+    "customer.customer_code": {
+      "label": "Customer code"
+    },
+    "customer.full_name": {
+      "label": "Full name"
+    },
+    "group.name": {
+      "label": "Name"
+    },
+    "loan.loan_no": {
+      "label": "Loan no"
+    },
+    "disbursement.amount": {
+      "label": "Amount",
+      "type": "money"
+    },
+    "disbursement.disbursed_at": {
+      "label": "Disbursed at"
+    },
+    "disbursement.mode": {
+      "label": "Mode"
+    },
+    "disbursement.reference": {
+      "label": "Reference"
+    },
+    "disbursement.by_name": {
+      "label": "By name"
+    },
+    "disbursement.by_code": {
+      "label": "By code"
+    }
+  }
+}

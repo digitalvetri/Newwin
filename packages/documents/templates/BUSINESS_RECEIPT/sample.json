@@ -1,0 +1,39 @@
+{
+  "_label": "DUMMY sample data for previews and gate evidence. Not a real person.",
+  "document": {
+    "document_no": "DUMMY-DOC-000001",
+    "template_label": "BUSINESS_RECEIPT v1"
+  },
+  "lender": {
+    "legal_name": "DUMMY Lender Name (Q-12)",
+    "registration_no": "DUMMY-REG-0000 (Q-12)",
+    "grievance_contact": "DUMMY Grievance Officer, 9000000999 (setting grievance_contact, unconfirmed)"
+  },
+  "customer": {
+    "customer_code": "NWC-000042",
+    "full_name": "DUMMY Lakshmi Devi"
+  },
+  "loan": {
+    "loan_no": "NWL-2027-000001"
+  },
+  "business": {
+    "name": "DUMMY Tailoring Unit"
+  },
+  "receipt": {
+    "receipt_no": "NWR-2027-000001",
+    "duplicate": false,
+    "void": false,
+    "received_at": "2027-01-11T04:35:00Z",
+    "instalment_label": "1 of 10",
+    "amount": "1100.00",
+    "principal": "950.00",
+    "interest": "150.00",
+    "mode": "cash",
+    "reference": "",
+    "balance": "9900.00"
+  },
+  "agent": {
+    "name": "DUMMY Agent A",
+    "code": "AG-01"
+  }
+}

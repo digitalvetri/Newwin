@@ -1,0 +1,33 @@
+{
+  "_label": "DUMMY sample data for previews and gate evidence. Not a real person.",
+  "document": {
+    "document_no": "DUMMY-DOC-000001",
+    "template_label": "SANCTION_LETTER v1"
+  },
+  "lender": {
+    "legal_name": "DUMMY Lender Name (Q-12)",
+    "registration_no": "DUMMY-REG-0000 (Q-12)",
+    "grievance_contact": "DUMMY Grievance Officer, 9000000999 (setting grievance_contact, unconfirmed)"
+  },
+  "sanction": {
+    "date": "2027-01-05"
+  },
+  "customer": {
+    "customer_code": "NWC-000042",
+    "full_name": "DUMMY Lakshmi Devi"
+  },
+  "application": {
+    "application_no": "NWA-2027-000123"
+  },
+  "loan": {
+    "product_name": "DUMMY Group Loan",
+    "amount": "10000.00",
+    "interest_method": "flat",
+    "interest_rate": "DUMMY 24.00",
+    "tenure": 10,
+    "frequency": "weekly",
+    "instalment_amount": "1100.00",
+    "first_due_date": "2027-01-11",
+    "processing_fee": "0.00"
+  }
+}

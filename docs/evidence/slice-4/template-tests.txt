@@ -1,0 +1,19 @@
+ ✓ test/templates.test.ts > loading by script > loads every template as a draft and changes nothing when run again
+ ✓ test/templates.test.ts > loading by script > lists versions with their blockers for an admin; an agent gets 403
+ ✓ test/templates.test.ts > create: HTML is checked, scripts and outside links refused (422 unsafe_html) > refuses a script, an outside image and an unknown helper, naming each
+ ✓ test/templates.test.ts > create: HTML is checked, scripts and outside links refused (422 unsafe_html) > makes version 1, then 2, of a code
+ ✓ test/templates.test.ts > create: HTML is checked, scripts and outside links refused (422 unsafe_html) > previews a field the schema does not declare as 422 unknown_field
+ ✓ test/templates.test.ts > preview with DUMMY data > returns watermarked HTML, and a PDF from the pdf service
+ ✓ test/templates.test.ts > preview with DUMMY data > serves the screen frame with its own CSP: inline styles, no scripts, sandboxed
+ ✓ test/templates.test.ts > preview with DUMMY data > a PDF service that cannot be reached is 502 render_failed, never a silent blank
+[gate] same data, same version:
+ ✓ test/templates.test.ts > gate: same data and template version produce the same text twice > two renders of every shipped template: identical HTML; identical PDF text
+[gate] TAMIL_UNDERTAKING v1 activate -> 422 pending_text
+[gate] TAMIL_UNDERTAKING v2 (no PENDING text, no scan) activate -> 422 confirmation_required
+[gate] direct database activation without scan and confirmer -> new row for relation "document_templates" violates check constraint "document_templates_check1"
+ ✓ test/templates.test.ts > gate: undertaking activation is refused while its text is pending > refuses with 422 pending_text while the shipped PENDING blocks remain
+ ✓ test/templates.test.ts > gate: undertaking activation is refused while its text is pending > without PENDING text it still needs the source scan and the confirmer (422 confirmation_required)
+ ✓ test/templates.test.ts > activation and versions (§23.4) > activating a version retires the one before; an active version cannot be activated again
+ ✓ test/templates.test.ts > activation and versions (§23.4) > the §33.6 rendering check is never activated
+ ✓ test/templates.test.ts > activation and versions (§23.4) > production refuses a DUMMY layout (422 dummy_layout)
+      Tests  14 passed (14)

@@ -41,7 +41,7 @@ export const NAVIGATION: readonly NavItem[] = [
     key: 'settings',
     label: 'Settings',
     path: '/settings',
-    anyOf: ['settings.manage', 'branch.manage', 'user.manage', 'audit.read'],
+    anyOf: ['settings.manage', 'branch.manage', 'user.manage', 'audit.read', 'template.manage'],
     slice: 1,
     children: [
       { label: 'Organization', path: '/settings/organization', anyOf: ['settings.manage'] },
@@ -49,6 +49,7 @@ export const NAVIGATION: readonly NavItem[] = [
       { label: 'Users', path: '/settings/users', anyOf: ['user.manage'] },
       { label: 'Holidays', path: '/settings/holidays', anyOf: ['settings.manage'] },
       { label: 'System settings', path: '/settings/system', anyOf: ['settings.manage'] },
+      { label: 'Document templates', path: '/settings/templates', anyOf: ['template.manage'] },
       { label: 'Audit log', path: '/settings/audit', anyOf: ['audit.read'] },
     ],
   },

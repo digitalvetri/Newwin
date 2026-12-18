@@ -1,0 +1,10 @@
+{
+  "code": "TAMIL_RENDER_CHECK",
+  "name": "Tamil rendering check (§33.6). Test strings only, not company wording",
+  "language": "ta",
+  "page_setup": {
+    "size": "A4",
+    "margin_mm": 12
+  },
+  "test_only": true
+}

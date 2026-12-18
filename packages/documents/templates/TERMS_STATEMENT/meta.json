@@ -1,0 +1,9 @@
+{
+  "code": "TERMS_STATEMENT",
+  "name": "Loan terms and key facts (DUMMY layout)",
+  "language": "en",
+  "page_setup": {
+    "size": "A4",
+    "margin_mm": 12
+  }
+}

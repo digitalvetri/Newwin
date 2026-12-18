@@ -1,0 +1,29 @@
+{
+  "_label": "DUMMY sample data for previews and gate evidence. Not a real person.",
+  "document": {
+    "document_no": "DUMMY-DOC-000001",
+    "template_label": "TAMIL_UNDERTAKING v1",
+    "date": "2027-01-04"
+  },
+  "customer": {
+    "customer_code": "NWC-000042",
+    "full_name": "DUMMY Lakshmi Devi"
+  },
+  "application": {
+    "application_no": "NWA-2027-000123"
+  },
+  "loan": {
+    "loan_no": "",
+    "amount": "10000.00"
+  },
+  "group": {
+    "name": "DUMMY Group Malligai",
+    "group_code": "GRP-DUMMY-07"
+  },
+  "center": {
+    "name": "DUMMY Center Anna Nagar"
+  },
+  "branch": {
+    "name": "DUMMY Branch BR-01"
+  }
+}

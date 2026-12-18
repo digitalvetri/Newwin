@@ -1,0 +1,13 @@
+# same data + same template version, rendered twice (run1, run2)
+BUSINESS_RECEIPT         html 629008ba8851f906 629008ba8851f906  pdf-text 7f6b3c176d2e8c71 7f6b3c176d2e8c71  SAME
+CLOSURE_CERTIFICATE      html 883bc32233838b7c 883bc32233838b7c  pdf-text 117128b6acab977b 117128b6acab977b  SAME
+DISBURSEMENT_ACK         html 0c2c48fc29b75c73 0c2c48fc29b75c73  pdf-text 78504c517327cb10 78504c517327cb10  SAME
+GROUP_STATEMENT          html 676291a28bb3a07d 676291a28bb3a07d  pdf-text cc29a38d266ae380 cc29a38d266ae380  SAME
+INCOME_GEN_APPLICATION   html 66dd3ab77dde3799 66dd3ab77dde3799  pdf-text 225cb22831da012b 225cb22831da012b  SAME
+INDIVIDUAL_RECEIPT       html 0de12b336b5ddb75 0de12b336b5ddb75  pdf-text 1328dd5311a7ca3b 1328dd5311a7ca3b  SAME
+LOAN_CARD                html 558a353219dbb594 558a353219dbb594  pdf-text 01a7ef6297bea0a6 01a7ef6297bea0a6  SAME
+SANCTION_LETTER          html 42fb568e17b5fe9f 42fb568e17b5fe9f  pdf-text f0d6e41c8be8486b f0d6e41c8be8486b  SAME
+TAMIL_RENDER_CHECK       html 4d1637d8d8a5d1fc 4d1637d8d8a5d1fc  pdf-text 4d933de0b0d385bf 4d933de0b0d385bf  SAME
+TAMIL_UNDERTAKING        html 6c2127bdf884168e 6c2127bdf884168e  pdf-text f87d59f9f302c042 f87d59f9f302c042  SAME
+TERMS_STATEMENT          html ee47c2ca612cc49e ee47c2ca612cc49e  pdf-text eb21431ea75e68de eb21431ea75e68de  SAME
+WEEKLY_RECEIPT           html 27d1634426e75c6f 27d1634426e75c6f  pdf-text f1506a8233c03b06 f1506a8233c03b06  SAME

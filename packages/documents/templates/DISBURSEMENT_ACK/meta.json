@@ -1,0 +1,9 @@
+{
+  "code": "DISBURSEMENT_ACK",
+  "name": "Disbursement Acknowledgement (DUMMY layout, Q-59)",
+  "language": "en",
+  "page_setup": {
+    "size": "A4",
+    "margin_mm": 12
+  }
+}

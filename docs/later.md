@@ -55,3 +55,20 @@ Each line says where it came from.
 - Withdrawing a consent records the withdrawal; stopping the checks that depend on it lands with the verification slice.
 - Real consent notices (Q-53). Slice 3 runs on DUMMY-v1 notice versions held in the unconfirmed setting `consent_notice_versions`; production refuses to start with them.
 - Document verification (approve or reject): documents stay `pending` until the verification slice.
+
+## Documents (from Slice 4)
+
+- `POST /documents/generate`, `GET /documents/{id}` and signed copies (§27): they need applications, loans and payments, so they land with Slices 5 to 7.
+- Side-by-side sign-off of the application PDF with the original paper form (Q-56). Until then the layout carries the "DUMMY LAYOUT" banner and production refuses to activate it. The religion options are also read from that form (Q-56, Q-61).
+- A Tamil reader approves a printed page of the §33.6 rendering check on the company's own printer (§33.6). Slice 4 shows it on screen and as an image only.
+- Serif copy-paste: in Noto Serif Tamil, `pdftotext` inserts spaces inside ற்ற and ன்ன (the code points are right and in order; Noto Sans Tamil extracts exactly). Check copy-paste in the viewers the company uses before choosing the serif face for borrower documents.
+- The real undertaking text: 13 blocks stay `PENDING VERIFIED TRANSCRIPTION` until a verified transcription, the source scan and the confirmer are supplied (Q-57, §14). Field positions on the undertaking are also pending.
+- Sanction letter, disbursement acknowledgement and receipt formats (Q-58, Q-59, Q-43, §23.5). All are DUMMY layouts now.
+- Lender legal name and registration number (Q-12) and the grievance contact (§30) are unconfirmed settings; documents print DUMMY values until they are set.
+- Tamil wording for borrower-facing documents (rule 7): only from verified, company-supplied text.
+- Amounts in Tamil words.
+- GROUP_SUMMARY and verification summary templates (§13.1: CRM-only data goes there).
+- A template editor screen. Slice 4 loads versions by script (`pnpm --filter @newwin/database templates:load`) and the screen only lists, previews and activates.
+- Recording that a version was previewed before it is activated.
+- The family table running onto an extra page when it is long (§13 G) is handled by normal page flow; a check with a real long family is still to do.
+

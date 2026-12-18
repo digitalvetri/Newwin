@@ -1,0 +1,75 @@
+{
+  "fields": {
+    "document.document_no": {
+      "label": "Document no"
+    },
+    "document.template_label": {
+      "label": "Template label"
+    },
+    "lender.legal_name": {
+      "label": "Legal name"
+    },
+    "lender.registration_no": {
+      "label": "Registration no"
+    },
+    "lender.grievance_contact": {
+      "label": "Grievance contact"
+    },
+    "group.name": {
+      "label": "Name"
+    },
+    "group.group_code": {
+      "label": "Group code"
+    },
+    "center.name": {
+      "label": "Name"
+    },
+    "agent.name": {
+      "label": "Name"
+    },
+    "agent.code": {
+      "label": "Code"
+    },
+    "statement.meeting_date": {
+      "label": "Meeting date",
+      "type": "date"
+    },
+    "statement.total_due": {
+      "label": "Total due",
+      "type": "money"
+    },
+    "statement.total_paid": {
+      "label": "Total paid",
+      "type": "money"
+    },
+    "statement.total_balance": {
+      "label": "Total balance",
+      "type": "money"
+    },
+    "members": {
+      "label": "Members",
+      "type": "list"
+    },
+    "members[].full_name": {
+      "label": "Full name"
+    },
+    "members[].customer_code": {
+      "label": "Customer code"
+    },
+    "members[].loan_no": {
+      "label": "Loan no"
+    },
+    "members[].due": {
+      "label": "Due",
+      "type": "money"
+    },
+    "members[].paid": {
+      "label": "Paid",
+      "type": "money"
+    },
+    "members[].balance": {
+      "label": "Balance",
+      "type": "money"
+    }
+  }
+}

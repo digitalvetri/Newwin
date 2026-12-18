@@ -1,0 +1,9 @@
+{
+  "code": "GROUP_STATEMENT",
+  "name": "Group Collection Statement (DUMMY layout)",
+  "language": "en",
+  "page_setup": {
+    "size": "A4",
+    "margin_mm": 12
+  }
+}

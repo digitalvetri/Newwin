@@ -1,0 +1,11 @@
+.app-head{display:flex;justify-content:space-between;gap:4mm;align-items:flex-start}
+.app-title p{margin:0}
+.kv th{width:22%;font-weight:600;background:#f2f2f2}
+.grid th{background:#f2f2f2}
+.two{display:flex;gap:6mm}.two section{flex:1}
+.boxes{list-style:none;padding:0;margin:0}.boxes li{margin:0.6mm 0}
+.boxes.cols{columns:2}
+.opt{display:inline-block;margin-right:4mm}
+.note{display:block;font-size:7.5pt;color:#444}
+.signs{margin-top:4mm}
+.doc-foot{margin-top:4mm;font-size:7.5pt;border-top:0.2mm solid #000;padding-top:1mm}

@@ -1,0 +1,79 @@
+{
+  "fields": {
+    "document.document_no": {
+      "label": "Document no"
+    },
+    "document.template_label": {
+      "label": "Template label"
+    },
+    "lender.legal_name": {
+      "label": "Legal name"
+    },
+    "lender.registration_no": {
+      "label": "Registration no"
+    },
+    "lender.grievance_contact": {
+      "label": "Grievance contact"
+    },
+    "customer.customer_code": {
+      "label": "Customer code"
+    },
+    "customer.full_name": {
+      "label": "Full name"
+    },
+    "loan.loan_no": {
+      "label": "Loan no"
+    },
+    "group.name": {
+      "label": "Name"
+    },
+    "group.group_code": {
+      "label": "Group code"
+    },
+    "receipt.receipt_no": {
+      "label": "Receipt no"
+    },
+    "receipt.duplicate": {
+      "label": "Duplicate",
+      "type": "boolean"
+    },
+    "receipt.void": {
+      "label": "Void",
+      "type": "boolean"
+    },
+    "receipt.received_at": {
+      "label": "Received at"
+    },
+    "receipt.instalment_label": {
+      "label": "Instalment label"
+    },
+    "receipt.amount": {
+      "label": "Amount",
+      "type": "money"
+    },
+    "receipt.principal": {
+      "label": "Principal",
+      "type": "money"
+    },
+    "receipt.interest": {
+      "label": "Interest",
+      "type": "money"
+    },
+    "receipt.mode": {
+      "label": "Mode"
+    },
+    "receipt.reference": {
+      "label": "Reference"
+    },
+    "receipt.balance": {
+      "label": "Balance",
+      "type": "money"
+    },
+    "agent.name": {
+      "label": "Name"
+    },
+    "agent.code": {
+      "label": "Code"
+    }
+  }
+}

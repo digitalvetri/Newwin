@@ -1,24 +1,26 @@
 # New Win Microfinance CRM
 
 Source of truth: [docs/NEW_WIN_MICROFINANCE_CRM.md](docs/NEW_WIN_MICROFINANCE_CRM.md). Working rules: [CLAUDE.md](CLAUDE.md).
-Current slice: **3, Customers, files and consent** (Appendix C). Slices 1 and 2 are merged.
+Current slice: **4, Document engine and official forms** (Appendix C). Slices 1 to 3 are merged.
 
 ## Layout
 
 | Path | What |
 |---|---|
-| `apps/api` | NestJS API (`/api/v1`): auth, admin TOTP, sessions, access guard, scope, audit, organization, agents, settings, customers, files, consents |
+| `apps/api` | NestJS API (`/api/v1`): auth, admin TOTP, sessions, access guard, scope, audit, organization, agents, settings, customers, files, consents, document templates |
 | `apps/web` | React app shell for admin and agent |
+| `apps/pdf` | PDF service: HTML to PDF in Chromium with JavaScript off and every outside request blocked; on the internal data network only |
 | `apps/worker` | Background worker: heartbeat, and virus scan of uploads (ClamAV; a labelled mock in development) |
 | `packages/contracts` | Zod request and response schemas shared by API and web |
 | `packages/finance-engine` | Pure repayment engine (§18): schedules, rounding, holidays, allocation, overdue, closure quote, effective rate. No database, network or clock |
+| `packages/documents` | Template engine (§23): restricted Handlebars, safety and field checks, and the shipped templates (`templates/<CODE>/`) |
 | `packages/integrations` | Provider interfaces; mocks are labelled and refused in production |
 | `database` | SQL migrations (0001 is §24.3 verbatim), seed, DUMMY demo data, rule tests |
 | `infra/docker` | Dockerfile, Caddyfile, `compose.yml` (§34.3) and `compose.dev.yml` |
 | `docs/decisions` | Decisions and change requests |
 | `docs/later.md` | Ideas kept out of the current slice |
 | `docs/evidence` | Gate screenshots |
-| `tests/e2e` | Browser gate scripts against the running stack (360 px registration) |
+| `tests/e2e` | Browser gate scripts against the running stack (360 px registration, document templates screen) |
 | `tests/security` | Personal-data scan of the database dump and container logs |
 
 ## Run it
@@ -30,7 +32,14 @@ pnpm dev:up
 ```
 
 Then open http://127.0.0.1:8080. `dev-up.sh` makes development secrets and folders, builds the
-images, runs migrations, seed and DUMMY demo data, and waits until every service is healthy.
+images, runs migrations, seed and DUMMY demo data, loads the document templates as drafts, and
+waits until every service is healthy.
+
+Templates are loaded again (a new draft version only where a file changed) with:
+
+```bash
+pnpm --filter @newwin/database templates:load
+```
 
 ```bash
 pnpm dev:down
@@ -87,3 +96,23 @@ TEST_PG_URL=postgres://postgres:testpass@127.0.0.1:55432/postgres pnpm build && 
 | Registration on a 360 px screen, draft closed and resumed | `node tests/e2e/registration-360.mjs http://127.0.0.1:8080 docs/evidence/slice-3` against `pnpm dev:up` |
 | No 12-digit Aadhaar or plain PAN in database or logs | `bash tests/security/pii-scan.sh` against the running stack |
 | Infected upload is caught | CI job `stack` scans EICAR with the real ClamAV image |
+
+## Slice 4 gate
+
+| Item | How it is checked | Evidence |
+|---|---|---|
+| Application PDF beside a checklist of every §13 field | `packages/documents/scripts/application-checklist.ts` reads the rendered DUMMY sample (values from the PDF text, tick boxes from the HTML) | `docs/evidence/slice-4/application.pdf`, `application-page-*.png`, `application-checklist.md` |
+| Tamil rendering sample (§33.6) as an image | `TAMIL_RENDER_CHECK` (test only, never activated) rendered in the pdf container, then `pdftoppm` and `pdftotext` | `tamil-render-1.png`, `tamil-render.pdf`, `tamil-text-check.txt` |
+| Undertaking activation refused while its text is pending | `apps/api/test/templates.test.ts`, describe "gate: undertaking activation …" (422 pending_text, then 422 confirmation_required, then the database check) | `template-tests.txt` |
+| Same data and template version give the same text twice | Test "gate: same data and template version …"; CI renders every template twice in the stack | `determinism.txt` |
+| Admin screen: list, sandboxed preview, PDF preview, undertaking blocked (360 px and desktop) | `node tests/e2e/templates-screen.mjs http://127.0.0.1:8080 docs/evidence/slice-4/screen` against a fresh `pnpm dev:up` | `screen/*.png` |
+| PDF container has no internet | `pdf` sits only on the internal `data` network; fetch and DNS from inside fail | `pdf-no-internet.txt` |
+
+Render the samples yourself against the running stack:
+
+```bash
+docker compose --env-file infra/docker/dev.env -f infra/docker/compose.yml -f infra/docker/compose.dev.yml exec api node dist/cli/render-samples.js /tmp/samples
+```
+
+Still needs people (docs/later.md): sign-off against the paper form (Q-56), a Tamil reader on the company printer, and the real undertaking text (Q-57).
+

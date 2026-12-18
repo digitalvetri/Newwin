@@ -1,8 +1,8 @@
 # Development override for compose.yml (§34.1 "Local"). Start with: infra/docker/dev-up.sh
 # - builds the images instead of pulling them from the registry
-# - adds a one-shot "migrate" service that migrates, seeds and loads DUMMY demo data
+# - adds a one-shot "migrate" service that migrates, seeds, loads DUMMY demo data and the template drafts
 # - publishes the proxy on 127.0.0.1 only, through an extra non-internal network
-# - parks services whose images arrive in later slices (pdf, tunnel, backup)
+# - parks services whose images arrive in later slices (tunnel, backup)
 # - ClamAV (scan) starts only with --profile scan: it downloads signatures from the internet
 x-build: &build
   context: ../..
@@ -11,7 +11,7 @@ services:
   migrate:
     image: ${REGISTRY:?set}/migrate:${TAG:?set}
     build: { <<: *build, target: migrate }
-    entrypoint: ["sh", "-c", "node_modules/.bin/tsx src/cli.ts migrate && node_modules/.bin/tsx src/cli.ts demo"]
+    entrypoint: ["sh", "-c", "node_modules/.bin/tsx src/cli.ts migrate && node_modules/.bin/tsx src/cli.ts demo && node_modules/.bin/tsx src/cli.ts templates"]
     environment:
       APP_ENV: development
       PGHOST: db
@@ -34,7 +34,8 @@ services:
     networks: [web, devnet]
     ports: ["127.0.0.1:${DEV_PORT:-8080}:80"]
     depends_on: { api: { condition: service_healthy } }
-  pdf: { profiles: [later-slices] }
+  pdf:
+    build: { <<: *build, target: pdf }
   scan: { profiles: [scan] }
   tunnel: { profiles: [later-slices] }
   backup: { profiles: [later-slices] }

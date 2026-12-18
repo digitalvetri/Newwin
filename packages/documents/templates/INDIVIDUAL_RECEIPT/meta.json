@@ -1,0 +1,9 @@
+{
+  "code": "INDIVIDUAL_RECEIPT",
+  "name": "Individual Loan Collection Receipt (DUMMY layout, Q-43)",
+  "language": "en",
+  "page_setup": {
+    "size": "A5",
+    "margin_mm": 8
+  }
+}

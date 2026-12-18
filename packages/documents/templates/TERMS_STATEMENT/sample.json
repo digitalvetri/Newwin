@@ -1,0 +1,56 @@
+{
+  "_label": "DUMMY sample data for previews and gate evidence. Not a real person.",
+  "document": {
+    "document_no": "DUMMY-DOC-000001",
+    "template_label": "TERMS_STATEMENT v1"
+  },
+  "lender": {
+    "legal_name": "DUMMY Lender Name (Q-12)",
+    "registration_no": "DUMMY-REG-0000 (Q-12)",
+    "grievance_contact": "DUMMY Grievance Officer, 9000000999 (setting grievance_contact, unconfirmed)"
+  },
+  "customer": {
+    "customer_code": "NWC-000042",
+    "full_name": "DUMMY Lakshmi Devi"
+  },
+  "application": {
+    "application_no": "NWA-2027-000123"
+  },
+  "loan": {
+    "amount": "10000.00",
+    "interest_method": "flat",
+    "interest_rate": "DUMMY 24.00",
+    "effective_annual_rate": "DUMMY 44.00",
+    "total_fees": "0.00",
+    "total_interest": "1000.00",
+    "total_payable": "11000.00",
+    "tenure": 10,
+    "frequency": "weekly"
+  },
+  "schedule": [
+    {
+      "instalment_no": 1,
+      "due_date": "2027-01-11",
+      "principal": "950.00",
+      "interest": "150.00",
+      "total": "1100.00",
+      "balance": "9050.00"
+    },
+    {
+      "instalment_no": 2,
+      "due_date": "2027-01-18",
+      "principal": "964.25",
+      "interest": "135.75",
+      "total": "1100.00",
+      "balance": "8085.75"
+    },
+    {
+      "instalment_no": 3,
+      "due_date": "2027-01-25",
+      "principal": "978.71",
+      "interest": "121.29",
+      "total": "1100.00",
+      "balance": "7107.04"
+    }
+  ]
+}

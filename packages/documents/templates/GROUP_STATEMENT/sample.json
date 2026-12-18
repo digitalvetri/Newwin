@@ -1,0 +1,47 @@
+{
+  "_label": "DUMMY sample data for previews and gate evidence. Not a real person.",
+  "document": {
+    "document_no": "DUMMY-DOC-000001",
+    "template_label": "GROUP_STATEMENT v1"
+  },
+  "lender": {
+    "legal_name": "DUMMY Lender Name (Q-12)",
+    "registration_no": "DUMMY-REG-0000 (Q-12)",
+    "grievance_contact": "DUMMY Grievance Officer, 9000000999 (setting grievance_contact, unconfirmed)"
+  },
+  "group": {
+    "name": "DUMMY Group Malligai",
+    "group_code": "GRP-DUMMY-07"
+  },
+  "center": {
+    "name": "DUMMY Center Anna Nagar"
+  },
+  "agent": {
+    "name": "DUMMY Agent A",
+    "code": "AG-01"
+  },
+  "statement": {
+    "meeting_date": "2027-01-11",
+    "total_due": "2200.00",
+    "total_paid": "2200.00",
+    "total_balance": "19800.00"
+  },
+  "members": [
+    {
+      "full_name": "DUMMY Lakshmi Devi",
+      "customer_code": "NWC-000042",
+      "loan_no": "NWL-2027-000001",
+      "due": "1100.00",
+      "paid": "1100.00",
+      "balance": "9900.00"
+    },
+    {
+      "full_name": "DUMMY Meena",
+      "customer_code": "NWC-000043",
+      "loan_no": "NWL-2027-000002",
+      "due": "1100.00",
+      "paid": "1100.00",
+      "balance": "9900.00"
+    }
+  ]
+}

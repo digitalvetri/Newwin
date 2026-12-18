@@ -1,0 +1,9 @@
+{
+  "code": "SANCTION_LETTER",
+  "name": "Loan Sanction Letter (DUMMY layout, Q-58)",
+  "language": "en",
+  "page_setup": {
+    "size": "A4",
+    "margin_mm": 12
+  }
+}

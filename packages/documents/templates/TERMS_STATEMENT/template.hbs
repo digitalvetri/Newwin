@@ -1,0 +1,18 @@
+<div class="doc-head"><div><div class="lender">{{lender.legal_name}}</div><div class="reg">Registration No. {{lender.registration_no}}</div></div><div class="reg">{{document.document_no}}</div></div><div class="nw-dummy-banner">DUMMY LAYOUT – key facts format and Tamil wording to be supplied by the company (§23.1 [R], §23.5)</div>
+<h1>Loan terms and key facts</h1>
+<table class="kv">
+<tr><th>Borrower</th><td>{{customer.full_name}} ({{customer.customer_code}})</td></tr>
+<tr><th>Application No.</th><td>{{application.application_no}}</td></tr>
+<tr><th>Loan amount</th><td>{{inr loan.amount}}</td></tr>
+<tr><th>Interest method and rate</th><td>{{loan.interest_method}}, {{loan.interest_rate}}% per year</td></tr>
+<tr><th>Effective annual rate</th><td>{{loan.effective_annual_rate}}%</td></tr>
+<tr><th>Fees and charges</th><td>{{inr loan.total_fees}}</td></tr>
+<tr><th>Total interest</th><td>{{inr loan.total_interest}}</td></tr>
+<tr><th>Total amount payable</th><td>{{inr loan.total_payable}}</td></tr>
+<tr><th>Number and frequency of instalments</th><td>{{loan.tenure}}, {{loan.frequency}}</td></tr>
+</table>
+<h2>Repayment schedule</h2>
+<table class="grid"><thead><tr><th>No.</th><th>Due date</th><th class="num">Principal</th><th class="num">Interest</th><th class="num">Instalment</th><th class="num">Balance</th></tr></thead>
+<tbody>{{#each schedule}}<tr><td>{{instalment_no}}</td><td>{{date due_date}}</td><td class="num">{{inr principal}}</td><td class="num">{{inr interest}}</td><td class="num">{{inr total}}</td><td class="num">{{inr balance}}</td></tr>{{/each}}</tbody></table>
+<div>{{signature "borrower"}}{{signature "borrower_thumb"}}</div>
+<div class="grievance"><b>Grievance contact:</b> {{lender.grievance_contact}}</div><div class="foot">Template {{document.template_label}}</div>
