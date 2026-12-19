@@ -153,6 +153,70 @@ function Kpi({ label, value, title, to, big, hint, delta }: { label: string; val
 
 const CHART_COLOURS = ['#d2042d', '#ff7a8a', '#ffd1d8', '#2a5fa5', '#1e7a46'];
 
+const DAY = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+/**
+ * This week's collections, Monday to Sunday. The hatched capsule is what was scheduled for the
+ * day, the solid one what was collected (net of reversals). Future days show the dues only.
+ */
+export function WeekChart({ week, today, caption }: { week: WeekDay[]; today: string; caption: string }) {
+  const max = Math.max(1, ...week.flatMap((d) => [Number(d.due), Number(d.collected ?? 0)]));
+  const total = (k: 'due' | 'collected') => week.reduce((a, d) => a + Number(d[k] ?? 0), 0);
+  return (
+    <figure>
+      <div className="flex h-48 items-end justify-between gap-2 sm:gap-3" aria-hidden>
+        {week.map((d, i) => {
+          const due = (Number(d.due) / max) * 100;
+          const got = (Number(d.collected ?? 0) / max) * 100;
+          const isToday = d.date === today;
+          return (
+            <div key={d.date} className="flex h-full flex-1 flex-col items-center justify-end gap-2" title={`${d.date}: due ${rupees(d.due)}${d.future ? '' : `, collected ${rupees(d.collected ?? '0')}`}`}>
+              <div className="relative flex h-full w-full max-w-12 items-end justify-center">
+                <div className="hatch absolute bottom-0 w-full rounded-full border border-line" style={{ height: `${Math.max(due, 6)}%` }} />
+                {!d.future && got > 0 && <div className={cx('absolute bottom-0 w-full rounded-full', isToday ? 'bg-primary' : 'bg-primary/75')} style={{ height: `${Math.max(got, 6)}%` }} />}
+              </div>
+              <span className={cx('text-xs', isToday ? 'rounded-full bg-primary-soft px-2 font-semibold text-primary' : 'text-muted')}>{DAY[i]}</span>
+            </div>
+          );
+        })}
+      </div>
+      <figcaption className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-muted">
+        <span className="flex items-center gap-1.5"><span className="size-3 rounded-full bg-primary" aria-hidden /> Collected {rupees(total('collected'))}</span>
+        <span className="flex items-center gap-1.5"><span className="hatch size-3 rounded-full border border-line" aria-hidden /> Due {rupees(total('due'))}</span>
+      </figcaption>
+      <table className="sr-only">
+        <caption>{caption}</caption>
+        <thead><tr><th scope="col">Day</th><th scope="col">Due</th><th scope="col">Collected</th></tr></thead>
+        <tbody>
+          {week.map((d) => (
+            <tr key={d.date}><th scope="row">{d.date}</th><td>₹{d.due}</td><td>{d.future ? 'not yet' : `₹${d.collected}`}</td></tr>
+          ))}
+        </tbody>
+      </table>
+    </figure>
+  );
+}
+
+/** Collected against due today, as a ring. Over 100 % (arrears paid) shows the real figure; the ring stops full. */
+export function ProgressRing({ collected, due, label }: { collected: string; due: string; label: string }) {
+  const d = Number(due);
+  const pct = d > 0 ? (Number(collected) / d) * 100 : 0;
+  const r = 52;
+  const c = 2 * Math.PI * r;
+  return (
+    <div className="flex flex-col items-center" role="img" aria-label={`${label}: ${d > 0 ? `${Math.round(pct)} percent` : 'nothing due'}`}>
+      <svg viewBox="0 0 128 128" className="size-36" aria-hidden>
+        <circle cx="64" cy="64" r={r} fill="none" stroke="var(--color-primary-soft)" strokeWidth="14" />
+        {pct > 0 && <circle cx="64" cy="64" r={r} fill="none" stroke="var(--color-primary)" strokeWidth="14" strokeLinecap="round" strokeDasharray={`${(Math.min(pct, 100) / 100) * c} ${c}`} transform="rotate(-90 64 64)" />}
+        <text x="64" y="66" textAnchor="middle" dominantBaseline="middle" className="fill-ink text-[26px] font-semibold tabular">{d > 0 ? `${Math.round(pct)}%` : '—'}</text>
+      </svg>
+      <p className="mt-2 text-center text-sm text-muted">
+        <b className="text-ink tabular">{rupees(collected)}</b> of <span className="tabular">{rupees(due)}</span>
+      </p>
+    </div>
+  );
+}
+
 function WeeklyBarChart({ data }: { data: { day: string; amount: number }[] }) {
   const max = Math.max(1, ...data.map((d) => d.amount));
   return (
