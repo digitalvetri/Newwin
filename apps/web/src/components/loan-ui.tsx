@@ -123,7 +123,7 @@ export function FilePick({ label, classification, accept, onUploaded, hint, opti
         />
       </Field>
       {busy && <p className="text-xs text-muted">Uploading…</p>}
-      {name && !busy && <p className="text-xs text-success">Uploaded {name}. It is checked for viruses before use.</p>}
+      {name && !busy && <p className="text-xs text-success">Uploaded {name}. Saving waits a few seconds for its virus check.</p>}
       <FormError error={error} />
     </div>
   );

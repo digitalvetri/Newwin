@@ -213,9 +213,15 @@ Each line says where it came from.
   a holiday list must come back.
 - Receipts: no receipt document is printed now; decide whether the company wants one.
 - Expense receipts can be viewed but not replaced; a wrong receipt means correcting the entry.
-- Templates API (create, preview, activate) has no screen now; remove it if it stays unused.
+- Templates API: the application form is viewed and switched on from the Disbursement tab (decision
+  0018). Creating templates still has no screen.
 
 ## From decision 0015 (Loan products screen)
 - Creating new loan products (`POST /products`): the three seeded ones cover today's work.
 - Individual loan amounts are still not known [Q-22]; the company must give them before that product can be turned on.
 - Real interest rate, method and processing fee [Q-23, Q-24, Q-25] are needed before real loans.
+
+## From decision 0018 (guided Disbursement)
+- The Documents tab still offers three forms that decision 0014 removed (terms statement, sanction
+  letter, disbursement acknowledgement); their buttons only answer "no active template".
+- A prepared payment cannot be cancelled before it is authorised.

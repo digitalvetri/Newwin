@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
-import { api, type List } from '../api';
+import { afterScan, api, type List } from '../api';
 import { addDays, DummyLabel, FilePick, istToday, rupees, useSensitive } from '../components/loan-ui';
 import { Button, Card, DataTable, EmptyState, ErrorState, Field, fieldErrors, fmtDateTime, FormError, Input, PageHeader, Select, Skeleton, StatusBadge, useLoad } from '../components/ui';
 import { useSession } from '../session';
@@ -354,7 +354,7 @@ function ApprovePolicy({ policy, onDone, onCancel }: { policy: PolicyRow; onDone
       <FormError error={act.error} />
       {act.prompt}
       <div className="mt-3 flex gap-2">
-        <Button variant="primary" busy={act.busy} onClick={() => void act.run(async () => { await api('POST', `/policies/${policy.id}/approve`, { effective_from: from, ...(fileId ? { approval_document_file_id: fileId } : {}) }); await onDone(); })}>Approve</Button>
+        <Button variant="primary" busy={act.busy} onClick={() => void act.run(async () => { await afterScan(() => api('POST', `/policies/${policy.id}/approve`, { effective_from: from, ...(fileId ? { approval_document_file_id: fileId } : {}) })); await onDone(); })}>Approve</Button>
         <Button variant="ghost" onClick={onCancel}>Cancel</Button>
       </div>
     </Card>

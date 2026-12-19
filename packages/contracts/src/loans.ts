@@ -128,6 +128,8 @@ export const disbursementListQuery = z.strictObject({
   ...page,
 });
 
+/** Not in §27.20 (decision 0018): what the guided Disbursement screen needs before preparing. */
+export const disbursementReadinessQuery = z.strictObject({ loan_id: uuid });
 export const disbursementPrepareRequest = z.strictObject({
   loan_id: uuid,
   net_amount: moneyString,

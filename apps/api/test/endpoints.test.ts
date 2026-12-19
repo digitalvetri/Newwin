@@ -373,6 +373,7 @@ const CASES: Record<string, Case> = {
   'GET /api/v1/loans/:id/schedule': { admin: () => ({ path: `/api/v1/loans/${NONE}/schedule` }), adminStatus: 404, agent: () => ({ path: `/api/v1/loans/${NONE}/schedule` }), agentStatus: 404 },
   'GET /api/v1/loans/:id/closure-quote': { admin: () => ({ path: `/api/v1/loans/${NONE}/closure-quote` }), adminStatus: 404, agent: () => ({ path: `/api/v1/loans/${NONE}/closure-quote` }), agentStatus: 404 },
   'GET /api/v1/disbursements': { admin: () => ({ path: '/api/v1/disbursements' }), adminStatus: 200, agent: () => ({ path: '/api/v1/disbursements' }), agentStatus: 200 },
+  'GET /api/v1/disbursements/readiness': { admin: () => ({ path: `/api/v1/disbursements/readiness?loan_id=${NONE}` }), adminStatus: 404, agent: () => ({ path: `/api/v1/disbursements/readiness?loan_id=${NONE}` }), agentStatus: 403 },
   'GET /api/v1/disbursements/:id': { admin: () => ({ path: `/api/v1/disbursements/${NONE}` }), adminStatus: 404, agent: () => ({ path: `/api/v1/disbursements/${NONE}` }), agentStatus: 404 },
   'POST /api/v1/disbursements': { admin: () => ({ path: '/api/v1/disbursements', body: prepareBody }), adminStatus: 404, agent: () => ({ path: '/api/v1/disbursements', body: prepareBody }), agentStatus: 403 },
   'POST /api/v1/disbursements/:id/authorise': { admin: () => ({ path: `/api/v1/disbursements/${NONE}/authorise`, body: { confirm_amount: '100.00' } }), adminStatus: 403, agent: () => ({ path: `/api/v1/disbursements/${NONE}/authorise`, body: { confirm_amount: '100.00' } }), agentStatus: 403 },

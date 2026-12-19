@@ -103,6 +103,18 @@ export async function uploadFile(blob: Blob, fileName: string, classification: '
   return json.data.file_id;
 }
 
+/** Saves something that uses a fresh upload: waits for the virus check (it runs every 10 seconds), then gives up with the server's answer. */
+export async function afterScan<T>(save: () => Promise<T>): Promise<T> {
+  for (let i = 0; ; i++) {
+    try {
+      return await save();
+    } catch (e) {
+      if (!(e instanceof ApiError) || e.problem.code !== 'file_not_ready' || i >= 12) throw e;
+      await new Promise((ok) => setTimeout(ok, 1500));
+    }
+  }
+}
+
 /** Opens a private file through a 60-second link; the caller revokes the object URL when done. */
 export async function openFile(fileId: string, purpose: string): Promise<string> {
   const link = await api<{ data: { url: string } }>('POST', `/files/${fileId}/view-link`, { purpose });

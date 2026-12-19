@@ -135,7 +135,65 @@ export class DisbursementsService {
       .orderBy('x.attempt_no')
       .execute();
     const sanctioner = await this.db.selectFrom('approvals').select('decided_by').where('application_id', '=', d.application_id).executeTakeFirst();
-    return { ...d, approved_amount: money(d.approved_amount), net_amount: money(d.net_amount), sanctioned_by: sanctioner?.decided_by ?? null, attempts: attempts.map((a) => ({ ...a, amount: money(a.amount) })) };
+    const separate = await this.settings.get<boolean>('separate_approver_and_disburser');
+    const authorisers = d.status === 'pending' ? await this.authorisers(separate ? [d.prepared_by, sanctioner?.decided_by] : []) : [];
+    return { ...d, approved_amount: money(d.approved_amount), net_amount: money(d.net_amount), sanctioned_by: sanctioner?.decided_by ?? null, separate_people: separate, authorisers, attempts: attempts.map((a) => ({ ...a, amount: money(a.amount) })) };
+  }
+
+  /** Names of active users who may authorise, leaving out those the separation rule (Q-64) excludes. */
+  private async authorisers(excluded: (string | null | undefined)[]): Promise<string[]> {
+    const out = excluded.filter((x): x is string => !!x);
+    let q = this.db
+      .selectFrom('users as u')
+      .select('u.full_name')
+      .where('u.status', '=', 'active')
+      .where((eb) =>
+        eb.exists(
+          eb.selectFrom('user_roles as ur').innerJoin('role_permissions as rp', 'rp.role_id', 'ur.role_id').select('ur.user_id').whereRef('ur.user_id', '=', 'u.id').where('rp.permission_code', '=', 'disbursement.authorise'),
+        ),
+      );
+    if (out.length) q = q.where('u.id', 'not in', out);
+    return (await q.orderBy('u.full_name').execute()).map((r) => r.full_name);
+  }
+
+  /** The fee the frozen policy deducts, and the net left to pay. Prepare checks against the same figures. */
+  private async split(db: Executor, loanId: string, sanctioned: string) {
+    const terms = await db.selectFrom('loan_terms').select('interest_policy_id').where('loan_id', '=', loanId).executeTakeFirstOrThrow();
+    const policy = (await loadPolicy(db, terms.interest_policy_id))!;
+    const approved = new Decimal(sanctioned);
+    const fee = policy.processing_fee_collection === 'deducted' ? new Decimal(feeAmount(policy, approved.toFixed(2))) : new Decimal(0);
+    return { policy, approved, fee };
+  }
+
+  /** Decision 0018: what the guided screen shows before and while a loan is paid. Reads only. */
+  async readiness(principal: Principal, loanId: string) {
+    if (!(await this.scope.loanVisible(principal, loanId))) throw notFound();
+    const loan = await this.db.selectFrom('loans').select(['id', 'application_id', 'customer_id', 'sanctioned_amount']).where('id', '=', loanId).executeTakeFirstOrThrow();
+    const [required, separate] = await Promise.all([this.settings.get<string[]>('disbursement_required_signed_documents'), this.settings.get<boolean>('separate_approver_and_disburser')]);
+    const { policy, approved, fee } = await this.split(this.db, loanId, loan.sanctioned_amount);
+    const missing = await this.documents.unsigned(this.db, loanId, required);
+    const templates = required.length
+      ? await this.db.selectFrom('document_templates').select(['id', 'code', 'version', 'name', 'status']).where('code', 'in', required).where('status', 'in', ['draft', 'active']).orderBy('version', 'desc').execute()
+      : [];
+    const sanction = await this.db.selectFrom('approvals as a').innerJoin('users as u', 'u.id', 'a.decided_by').select(['a.decided_by', 'u.full_name']).where('a.application_id', '=', loan.application_id).executeTakeFirst();
+    const banks = await this.db.selectFrom('customer_bank_accounts').select(['id', 'bank_name', 'account_last4', 'ifsc', 'is_primary']).where('customer_id', '=', loan.customer_id).where('retired_at', 'is', null).orderBy('is_primary', 'desc').execute();
+    return {
+      sanctioned_amount: money(approved),
+      fee_deducted: fee.toFixed(2),
+      net_amount: approved.minus(fee).toFixed(2),
+      policy: `${policy.code} v${policy.version}`,
+      documents: required.map((code) => {
+        const active = templates.find((t) => t.code === code && t.status === 'active');
+        const draft = active ? undefined : templates.find((t) => t.code === code);
+        return { code, signed: !missing.includes(code), template_active: !!active, draft: draft ? { id: draft.id, version: draft.version, name: draft.name } : null };
+      }),
+      separate_people: separate,
+      sanctioned_by: sanction?.decided_by ?? null,
+      sanctioned_by_name: sanction?.full_name ?? null,
+      /** Who could authorise if the person asking prepares the instruction. */
+      authorisers: await this.authorisers(separate ? [principal.userId, sanction?.decided_by] : []),
+      bank_accounts: banks,
+    };
   }
 
   // ---------- Prepare ----------
@@ -152,10 +210,7 @@ export class DisbursementsService {
         const missing = await this.documents.unsigned(trx, b.loan_id, required);
         if (missing.length) throw new AppError(409, 'documents_unsigned', { detail: `Upload the signed ${missing.join(', ')} first`, errors: missing.map((m) => ({ field: 'documents', message: `${m} has no signed copy` })) });
 
-        const terms = await trx.selectFrom('loan_terms').select('interest_policy_id').where('loan_id', '=', b.loan_id).executeTakeFirstOrThrow();
-        const policy = (await loadPolicy(trx, terms.interest_policy_id))!;
-        const approved = new Decimal(loan.sanctioned_amount);
-        const fee = policy.processing_fee_collection === 'deducted' ? new Decimal(feeAmount(policy, approved.toFixed(2))) : new Decimal(0);
+        const { policy, approved, fee } = await this.split(trx, b.loan_id, loan.sanctioned_amount);
         const deducted = b.deductions.reduce((s, x) => s.plus(x.amount), new Decimal(0));
         const net = new Decimal(b.net_amount);
         if (!deducted.eq(fee) || !net.plus(deducted).eq(approved)) {

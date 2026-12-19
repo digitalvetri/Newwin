@@ -112,7 +112,7 @@ export class DocumentsService implements OnModuleInit, OnModuleDestroy {
    */
   async queue(trx: Executor, ctx: RequestContext, code: LoanDocumentCode, loanId: string): Promise<QueuedDocument> {
     const template = await trx.selectFrom('document_templates').select(['id', 'version']).where('code', '=', code).where('status', '=', 'active').executeTakeFirst();
-    if (!template) return { template_code: code, id: null, document_no: null, status: 'not_generated', reason: `No active ${code} template: the company prints only the application and the loan card (decision 0014)` };
+    if (!template) return { template_code: code, id: null, document_no: null, status: 'not_generated', reason: code === 'INCOME_GEN_APPLICATION' ? 'The application form is not switched on yet: an admin does it from step 1 of the Disbursement tab' : `No active ${code} template: the company prints only the application and the loan card (decision 0014)` };
     const documentNo = await nextYearlyNumber(trx, 'document', 'NWD');
     const loan = await trx.selectFrom('loans').select(['application_id', 'application_member_id']).where('id', '=', loanId).executeTakeFirstOrThrow();
     const data = await this.snapshot(trx, code, loanId, { document_no: documentNo, template_label: `${code} v${template.version}` });
@@ -144,7 +144,7 @@ export class DocumentsService implements OnModuleInit, OnModuleDestroy {
     const template = await trx.selectFrom('document_templates').select(['id', 'version']).where('code', '=', code).where('status', '=', 'active').executeTakeFirst();
     const members = await trx.selectFrom('application_members').select(['id', 'customer_id']).where('application_id', '=', applicationId).where('member_status', '!=', 'removed').orderBy('member_application_no').execute();
     if (!template) {
-      const reason = `No active ${code} template; an admin activates one under Templates`;
+      const reason = `No active ${code} template; an admin switches it on from a sanctioned loan’s Disbursement tab (decision 0018)`;
       await this.audit.write(ctx, { action: 'document.not_generated', entityType: 'application', entityId: applicationId, after: { template: code, reason } }, trx);
       return members.map(() => ({ template_code: code, id: null, document_no: null, status: 'not_generated', reason }));
     }
