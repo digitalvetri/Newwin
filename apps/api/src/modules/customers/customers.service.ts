@@ -740,7 +740,7 @@ export class CustomersService {
         .where('m.customer_id', '=', id)
         .orderBy('a.created_at', 'desc')
         .execute(),
-      this.db.selectFrom('loans').select(['id', 'loan_no', 'status', 'sanctioned_at', 'activated_at', 'closed_at']).where('customer_id', '=', id).orderBy('sanctioned_at', 'desc').execute(),
+      this.db.selectFrom('loans').select(['id', 'loan_no', 'status', 'sanctioned_amount', 'sanctioned_at', 'activated_at', 'closed_at']).where('customer_id', '=', id).orderBy('sanctioned_at', 'desc').execute(),
       this.db.selectFrom('verifications').select(['id', 'verification_type', 'status', 'created_at']).where('customer_id', '=', id).orderBy('created_at', 'desc').execute(),
       this.db
         .selectFrom('audit_logs as l')

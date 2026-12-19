@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, openFile } from '../api';
+import { readyForm } from '../components/customer-forms';
 import { rupees, useSensitive } from '../components/loan-ui';
 import { Button, Card, cx, ErrorState, Field, fieldErrors, FormError, Input, Select, Skeleton, StatusBadge, useLoad } from '../components/ui';
 import { useSession } from '../session';
@@ -160,19 +161,7 @@ function PrintForm({ doc, loan, onChanged }: { doc: RequiredDoc; loan: LoanDetai
     const tab = window.open('about:blank', '_blank');
     void act.run(async () => {
       try {
-        const find = async () => (await api<{ data: GenDoc[] }>('GET', `/documents/generated?loan_id=${loan.id}`)).data.filter((g) => g.template_code === doc.code && !g.voided_at);
-        let form = (await find()).find((g) => g.status === 'ready');
-        if (!form) {
-          const made = (await api<{ data: { id: string } }>('POST', '/documents/generate', { template_code: doc.code, loan_id: loan.id })).data.id;
-          for (let i = 0; i < 20 && !form; i++) {
-            await new Promise((ok) => setTimeout(ok, 1000));
-            const g = (await find()).find((y) => y.id === made);
-            if (g?.status === 'failed') throw new Error(`The form could not be made: ${g.error_message ?? 'no reason recorded'}`);
-            if (g?.status === 'ready') form = g;
-          }
-        }
-        if (!form?.file_id) throw new Error('The form is taking longer than usual. Try Print again in a minute.');
-        const url = await openFile(form.file_id, 'Print the form for signing');
+        const url = await openFile(await readyForm(loan.id, doc.code), 'Print the form for signing');
         if (tab) tab.location.href = url;
         else setBlocked(url);
       } catch (e) {

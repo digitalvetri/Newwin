@@ -327,6 +327,14 @@ describe('gate 3: disbursement needs evidence; a failed transfer is retried as a
 
   it('prints the disbursement date on the loan card as the IST day the money went out', async () => {
     const loanId = state.loans![0]!.id;
+    // Decision 0021: the customer's page lists each loan with its amount, for the two downloads.
+    const [own] = await ownerQuery(h, 'SELECT customer_id, sanctioned_amount::text AS amount FROM loans WHERE id = $1', [loanId]);
+    const history = await admin.agent.get(`/api/v1/customers/${own.customer_id}/history`);
+    expect(history.body.data.loans).toEqual(expect.arrayContaining([expect.objectContaining({ id: loanId, status: 'active', sanctioned_amount: own.amount })]));
+    // Another agent reaches neither the list nor either document (rule 4).
+    for (const path of [`/customers/${own.customer_id}/history`, `/customers/${own.customer_id}/documents/application-form.pdf`, `/loans/${loanId}/documents/loan-card.pdf`, `/documents/generated?loan_id=${loanId}`]) {
+      expect([path, (await agentB.agent.get(`/api/v1${path}`)).status]).toEqual([path, 404]);
+    }
     const [row] = await ownerQuery(h, "SELECT to_char(activated_at AT TIME ZONE 'Asia/Kolkata', 'DD-MM-YYYY') AS d FROM loans WHERE id = $1", [loanId]);
     const res = await admin.agent.get(`/api/v1/loans/${loanId}/documents/loan-card.pdf`).buffer(true).parse((r, cb) => {
       const chunks: Buffer[] = [];

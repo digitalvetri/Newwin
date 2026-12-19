@@ -2,6 +2,7 @@ import { CHECK_NAME, neededConsents, requiredChecks } from './loan-checks';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { api, ApiError, openFile, uploadFile, type List } from '../api';
+import { CustomerForms } from '../components/customer-forms';
 import { DocumentUploader } from '../components/DocumentUploader';
 import { Button, Card, cx, DataTable, EmptyState, ErrorState, Field, fieldErrors, fmtDateTime, FormError, Input, PageHeader, Select, Skeleton, StatusBadge, useLoad } from '../components/ui';
 import { useSession } from '../session';
@@ -773,6 +774,10 @@ export function CustomerProfilePage() {
           ]} />
         </ProfileSection>
 
+        <ProfileSection title="Forms to download" customerId={p.id}>
+          <CustomerForms customerId={p.id} customerCode={p.customer_code} registered={!incomplete} />
+        </ProfileSection>
+
         <ProfileSection title="Personal details" editStep={!incomplete ? 'personal' : null} customerId={p.id}>
           <Facts rows={[['Name', p.full_name], ['Tamil name', p.full_name_ta ?? '—'], ['Date of birth', p.date_of_birth], ['Gender', p.gender ?? '—'], ['Marital status', p.marital_status ?? '—'], ['Father / guardian', p.father_name ?? '—'], ['Spouse', p.spouse_name ?? '—'], ['Occupation', p.occupation ?? '—'], ['Education', p.education ?? '—'], ['Alternate mobile', p.alternate_mobile ? maskPhone(p.alternate_mobile) : '—'], ['Email', p.email ?? '—']]} />
         </ProfileSection>
@@ -818,15 +823,6 @@ export function CustomerProfilePage() {
           <>
             <PanCaptureCard p={p} onDone={() => void profile.reload()} />
             <CreditReportCard p={p} />
-            <Card>
-              <div className="flex items-center justify-between gap-3">
-                <div>
-                  <h3 className="text-base font-semibold">Loan application form</h3>
-                  <p className="text-sm text-muted">Filled with the details captured during registration. Prints as 2 pages: the application and the Tamil terms.</p>
-                </div>
-                <a className="min-h-11 rounded-full bg-primary px-5 py-2 text-sm font-semibold text-white hover:bg-[var(--color-primary-hover)]" href={`/api/v1/customers/${p.id}/documents/application-form.pdf`} target="_blank" rel="noreferrer">Download</a>
-              </div>
-            </Card>
           </>
         )}
 
