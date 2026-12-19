@@ -7,7 +7,7 @@ import { useSubmit } from './organization';
 
 interface Setting { key: string; value: unknown; value_type: string; is_confirmed: boolean; question_ref: string | null; description: string | null }
 
-const show = (v: unknown) => (v === null || v === undefined ? <span className="text-muted">Not set</span> : <span className="font-mono">{typeof v === 'string' ? v : JSON.stringify(v)}</span>);
+const show = (v: unknown) => (v === null || v === undefined ? <span className="text-muted">Not set</span> : <span className="break-all font-mono">{typeof v === 'string' ? v : JSON.stringify(v)}</span>);
 
 export function SystemSettingsPage() {
   const list = useLoad(() => api<{ data: Setting[] }>('GET', '/settings').then((r) => r.data));
@@ -27,11 +27,11 @@ export function SystemSettingsPage() {
           rowKey={(s) => s.key}
           empty={<EmptyState title="No settings">Run the database seed.</EmptyState>}
           columns={[
-            { key: 'key', label: 'Setting', render: (s) => (<div><p className="font-mono text-xs">{s.key}</p><p className="text-xs text-muted">{s.description}</p></div>) },
+            { key: 'key', label: 'Setting', render: (s) => (<div><p className="break-all font-mono text-xs">{s.key}</p><p className="text-xs text-muted">{s.description}</p></div>) },
             { key: 'value', label: 'Value', render: (s) => show(s.value) },
             { key: 'state', label: 'State', render: (s) => (s.is_confirmed ? <StatusBadge status="confirmed" tone="green" /> : <UnconfirmedBadge questionRef={s.question_ref} />) },
             { key: 'live', label: 'Needed to go live', render: (s) => (required.has(s.key) ? 'Yes' : 'No') },
-            { key: 'edit', label: '', render: (s) => <Button variant="ghost" onClick={() => setEditing(s)}>Change</Button> },
+            { key: 'edit', label: '', render: (s) => <Button aria-label={`Change ${s.key}`} onClick={() => { setEditing(s); window.scrollTo({ top: 0 }); }}>Change</Button> },
           ]}
         />
       )}
