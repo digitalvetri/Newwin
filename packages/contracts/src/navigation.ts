@@ -20,7 +20,6 @@ export interface NavItem {
 
 export const NAVIGATION: readonly NavItem[] = [
   { key: 'dashboard', label: 'Dashboard', agentLabel: 'My dashboard', path: '/', anyOf: ['dashboard.view'], slice: 8 },
-  { key: 'verification', label: 'Verification', agentLabel: 'My verifications', path: '/verification', anyOf: ['verification.read'], slice: 5 },
   { key: 'customers', label: 'Customers', agentLabel: 'My customers', path: '/customers', anyOf: ['customer.read'], slice: 3 },
   { key: 'sales', label: 'Sales', path: '/sales', anyOf: ['application.read', 'application.write'], slice: 5 },
   {
@@ -41,7 +40,6 @@ export const NAVIGATION: readonly NavItem[] = [
     anyOf: ['disbursement.prepare', 'disbursement.authorise', 'loan.read'],
     slice: 6,
     children: [
-      { label: 'Disbursements', path: '/disbursement', anyOf: ['disbursement.prepare', 'disbursement.authorise'], adminOnly: true },
       { label: 'Loans', path: '/disbursement/loans', anyOf: ['loan.read'] },
       { label: 'Reconciliation', path: '/disbursement/reconciliation', anyOf: ['disbursement.authorise'], adminOnly: true },
     ],
@@ -52,33 +50,21 @@ export const NAVIGATION: readonly NavItem[] = [
     path: '/collection',
     anyOf: ['collection.read', 'collection.record'],
     slice: 7,
-    children: [
-      { label: 'Today', path: '/collection/today', anyOf: ['collection.record'] },
-      { label: 'Payments', path: '/collection/payments', anyOf: ['collection.read'] },
-    ],
+    children: [],
   },
   { key: 'overdue', label: 'Overdue Management', agentLabel: 'Overdue', path: '/overdue', anyOf: ['overdue.read'], slice: 7 },
-  {
-    key: 'agents',
-    label: 'Field Agents',
-    path: '/agents',
-    anyOf: ['agent.manage', 'assignment.manage'],
-    slice: 1,
-    children: [
-      { label: 'Agents', path: '/agents', anyOf: ['agent.manage'] },
-      { label: 'Assignments', path: '/agents/assignments', anyOf: ['assignment.manage'] },
-    ],
-  },
   { key: 'reports', label: 'Reports', path: '/reports', anyOf: ['report.run'], slice: 8 },
   {
     key: 'settings',
     label: 'Settings',
     path: '/settings',
-    anyOf: ['settings.manage', 'branch.manage', 'user.manage', 'audit.read', 'template.manage'],
+    anyOf: ['settings.manage', 'branch.manage', 'user.manage', 'audit.read', 'template.manage', 'agent.manage', 'assignment.manage'],
     slice: 1,
     children: [
       { label: 'Organization', path: '/settings/organization', anyOf: ['settings.manage'] },
       { label: 'Branches and centers', path: '/settings/branches', anyOf: ['branch.manage'] },
+      { label: 'Field agents', path: '/agents', anyOf: ['agent.manage'] },
+      { label: 'Agent assignments', path: '/agents/assignments', anyOf: ['assignment.manage'] },
       { label: 'Users', path: '/settings/users', anyOf: ['user.manage'] },
       { label: 'Holidays', path: '/settings/holidays', anyOf: ['settings.manage'] },
       { label: 'System settings', path: '/settings/system', anyOf: ['settings.manage'] },

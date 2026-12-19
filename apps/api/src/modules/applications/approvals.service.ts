@@ -112,7 +112,6 @@ export class ApprovalsService {
         'a.product_id',
         'p.name as product_name',
         'p.code as product_code',
-        'p.required_verifications',
         'p.default_interest_policy_id',
         'u.full_name as agent_name',
         'b.name as branch_name',
@@ -160,21 +159,7 @@ export class ApprovalsService {
       .where('m.member_status', '!=', 'removed')
       .orderBy('m.member_application_no')
       .execute();
-    const checks = await this.db
-      .selectFrom('verifications as v')
-      .select([
-        'v.id',
-        'v.customer_id',
-        'v.verification_type',
-        'v.status',
-        'v.method',
-        'v.valid_until',
-        'v.updated_at',
-        sql<boolean>`EXISTS (SELECT 1 FROM verification_attempts x WHERE x.verification_id = v.id AND x.is_mock)`.as('is_mock'),
-      ])
-      .where('v.customer_id', 'in', members.length ? members.map((m) => m.customer_id) : ['00000000-0000-0000-0000-000000000000'])
-      .orderBy('v.updated_at', 'desc')
-      .execute();
+    const checks: { id: string; customer_id: string; verification_type: string; status: string; method: string | null; valid_until: string | null; updated_at: Date; is_mock: boolean }[] = [];
     const history = await this.db
       .selectFrom('approval_history as h')
       .innerJoin('users as u', 'u.id', 'h.actor_id')
@@ -224,7 +209,7 @@ export class ApprovalsService {
    */
   async warnings(db: Executor, appId: string, principal: Principal, proposal: { policy: PolicyRow; weeks: number; amounts: Map<string, string> } | null): Promise<Warning[]> {
     const out: Warning[] = [];
-    const app = await db.selectFrom('loan_applications as a').innerJoin('loan_products as p', 'p.id', 'a.product_id').select(['a.id', 'a.branch_id', 'p.required_verifications']).where('a.id', '=', appId).executeTakeFirstOrThrow();
+    const app = await db.selectFrom('loan_applications as a').innerJoin('loan_products as p', 'p.id', 'a.product_id').select(['a.id', 'a.branch_id']).where('a.id', '=', appId).executeTakeFirstOrThrow();
     const members = await db
       .selectFrom('application_members as m')
       .innerJoin('customers as c', 'c.id', 'm.customer_id')
@@ -234,10 +219,6 @@ export class ApprovalsService {
       .where('m.member_status', '!=', 'removed')
       .execute();
     for (const m of members) {
-      for (const type of app.required_verifications) {
-        const v = await db.selectFrom('verifications').select('status').where('customer_id', '=', m.customer_id).where('verification_type', '=', type).orderBy('updated_at', 'desc').executeTakeFirst();
-        if (v && ['failed', 'rejected', 'expired'].includes(v.status)) out.push({ code: 'check_not_passed', message: `${m.full_name}: ${type.replace(/_/g, ' ')} check is ${v.status}`, member_id: m.id });
-      }
       const other = await db
         .selectFrom('loans')
         .select(['loan_no', 'status'])

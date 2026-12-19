@@ -15,11 +15,13 @@ export function AgentsPage() {
   const [adding, setAdding] = useState(false);
   const [invite, setInvite] = useState<string | null>(null);
   const [deactivating, setDeactivating] = useState<Agent | null>(null);
+  const [editing, setEditing] = useState<Agent | null>(null);
   const branchName = (id: string) => branches.data?.find((b) => b.id === id)?.code ?? '—';
+  const busy = adding || deactivating || editing;
 
   return (
     <>
-      <PageHeader title="Field agents" crumbs={['Field Agents']} actions={!adding ? <Button variant="primary" onClick={() => setAdding(true)}>Add agent</Button> : undefined} />
+      <PageHeader title="Field agents" crumbs={['Field Agents']} actions={!busy ? <Button variant="primary" onClick={() => setAdding(true)}>Add agent</Button> : undefined} />
       {invite && (
         <Card className="mb-6 border-warning/40">
           <p className="font-medium">Messages are not set up, so give this one-time invite code to the agent in person.</p>
@@ -29,6 +31,7 @@ export function AgentsPage() {
         </Card>
       )}
       {adding && branches.data && <AgentForm branches={branches.data} onDone={(token) => { setAdding(false); if (token) setInvite(token); void agents.reload(); }} />}
+      {editing && branches.data && <AgentEditForm agent={editing} branches={branches.data} onDone={() => { setEditing(null); void agents.reload(); }} />}
       {deactivating && <DeactivateForm agent={deactivating} onDone={() => { setDeactivating(null); void agents.reload(); }} />}
       {agents.loading ? <Skeleton /> : agents.error ? <ErrorState error={agents.error} onRetry={agents.reload} /> : (
         <DataTable
@@ -43,11 +46,41 @@ export function AgentsPage() {
             { key: 'assign', label: 'Assignments', align: 'right', render: (a) => a.open_assignments },
             { key: 'cust', label: 'Customers', align: 'right', render: (a) => a.active_customers },
             { key: 'status', label: 'Status', render: (a) => <StatusBadge status={a.status} /> },
+            { key: 'edit', label: '', render: (a) => (a.status !== 'deactivated' ? <Button variant="ghost" onClick={() => setEditing(a)}>Edit</Button> : null) },
             { key: 'act', label: '', render: (a) => (a.status !== 'deactivated' ? <Button variant="ghost" onClick={() => setDeactivating(a)}>Deactivate</Button> : null) },
           ]}
         />
       )}
     </>
+  );
+}
+
+function AgentEditForm({ agent, branches, onDone }: { agent: Agent; branches: { id: string; code: string; name: string }[]; onDone: () => void }) {
+  const [f, setF] = useState({ full_name: agent.full_name, branch_id: agent.branch_id });
+  const s = useSubmit(
+    () => api('PATCH', `/agents/${agent.id}`, {
+      ...(f.full_name !== agent.full_name ? { full_name: f.full_name } : {}),
+      ...(f.branch_id !== agent.branch_id ? { branch_id: f.branch_id } : {}),
+    }),
+    onDone,
+  );
+  const fe = fieldErrors(s.error);
+  return (
+    <Card className="mb-6">
+      <form onSubmit={s.submit} className="grid gap-4 md:grid-cols-2" noValidate>
+        <div className="md:col-span-2"><FormError error={s.error} /></div>
+        <Field label="Full name" required error={fe.full_name}><Input value={f.full_name} onChange={(e) => setF({ ...f, full_name: e.target.value })} autoFocus /></Field>
+        <Field label="Branch" required error={fe.branch_id}>
+          <Select value={f.branch_id} onChange={(e) => setF({ ...f, branch_id: e.target.value })}>
+            {branches.map((b) => <option key={b.id} value={b.id}>{b.code} · {b.name}</option>)}
+          </Select>
+        </Field>
+        <div className="flex gap-2 md:col-span-2">
+          <Button variant="primary" type="submit" busy={s.busy}>Save</Button>
+          <Button type="button" onClick={onDone}>Cancel</Button>
+        </div>
+      </form>
+    </Card>
   );
 }
 

@@ -8,7 +8,6 @@ import { AgentsPage, AssignmentsPage } from './pages/agents';
 import { CustomerProfilePage, CustomersPage, CustomerWizardPage } from './pages/customers';
 import { TemplatesPage } from './pages/templates';
 import { ApplicationPage, GroupPage, GroupsPage, GroupWizard, IndividualWizard, SalesPage } from './pages/sales';
-import { VerificationDetailPage, VerificationPage } from './pages/verification';
 import { ApprovalQueuePage, ApprovalWorkspacePage, PoliciesPage } from './pages/approval';
 import { DisbursementDetailPage, DisbursementsPage, LoanDetailPage, LoansPage, ReconciliationPage } from './pages/disbursement';
 import { AuditLogPage, ProfilePage, SystemSettingsPage, UsersPage } from './pages/admin';
@@ -49,8 +48,6 @@ function App() {
       <Route path="/sales/applications/:id" element={p(<ApplicationPage />, ['application.read'])} />
       <Route path="/sales/groups" element={p(<GroupsPage />, ['group.read'])} />
       <Route path="/sales/groups/:id" element={p(<GroupPage />, ['group.read'])} />
-      <Route path="/verification" element={p(<VerificationPage />, ['verification.read'])} />
-      <Route path="/verification/:id" element={p(<VerificationDetailPage />, ['verification.read'])} />
       <Route path="/approval" element={p(<ApprovalQueuePage />, ['approval.decide'])} />
       <Route path="/approval/policies" element={p(<PoliciesPage />, ['policy.manage'])} />
       <Route path="/approval/:id" element={p(<ApprovalWorkspacePage />, ['approval.decide'])} />

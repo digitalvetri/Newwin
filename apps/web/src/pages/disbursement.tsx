@@ -322,7 +322,7 @@ export function LoanDetailPage() {
   const x = l.data!;
   return (
     <>
-      <PageHeader title={`Loan ${x.loan_no}`} crumbs={['Loans', x.loan_no]}>
+      <PageHeader title={`Loan ${x.loan_no}`} crumbs={['Loans', x.loan_no]} actions={<a className="min-h-11 rounded-[8px] bg-primary px-4 py-2 text-sm font-medium text-white" href={`/api/v1/loans/${x.id}/documents/loan-card.pdf`} target="_blank" rel="noreferrer">Download loan card</a>}>
         <LoanStatus status={x.status} /> · <Link className="text-primary underline" to={`/customers/${x.customer_id}`}>{x.full_name}</Link> <span className="font-mono text-xs">{x.customer_code}</span>{x.group_name && ` · ${x.group_name}`} · {x.product_name} · application {x.application_no}
       </PageHeader>
       <div className="mb-4 grid gap-3 md:grid-cols-4">

@@ -30,8 +30,6 @@ import { GroupsController } from './modules/groups/groups.controller';
 import { GroupsService } from './modules/groups/groups.service';
 import { ApplicationsController } from './modules/applications/applications.controller';
 import { ApplicationsService } from './modules/applications/applications.service';
-import { VerificationsController } from './modules/verifications/verifications.controller';
-import { VerificationsService } from './modules/verifications/verifications.service';
 import { ApprovalsController } from './modules/applications/approvals.controller';
 import { ApprovalsService } from './modules/applications/approvals.service';
 import { DisbursementsController } from './modules/disbursements/disbursements.controller';
@@ -95,8 +93,6 @@ class DocumentsModule {}
 @Module({ imports: [DocumentsModule], controllers: [ApplicationsController], providers: [ApplicationsService], exports: [ApplicationsService] })
 class ApplicationsModule {}
 
-@Module({ imports: [ApplicationsModule], controllers: [VerificationsController], providers: [VerificationsService], exports: [VerificationsService] })
-class VerificationsModule {}
 
 @Module({ imports: [DocumentsModule], controllers: [ApprovalsController], providers: [ApprovalsService] })
 class ApprovalsModule {}
@@ -120,7 +116,7 @@ export class AppModule {
   static forRoot(config: AppConfig, db: Database): DynamicModule {
     return {
       module: AppModule,
-      imports: [CoreModule.forRoot(config, db), DiscoveryModule, AuthModule, UsersModule, OrganizationModule, AgentsModule, SettingsModule, FilesModule, CustomersModule, ConsentsModule, TemplatesModule, ProductsModule, GroupsModule, ApplicationsModule, VerificationsModule, PoliciesModule, DocumentsModule, ApprovalsModule, LoansModule, DisbursementsModule, CollectionsModule, ReportsModule],
+      imports: [CoreModule.forRoot(config, db), DiscoveryModule, AuthModule, UsersModule, OrganizationModule, AgentsModule, SettingsModule, FilesModule, CustomersModule, ConsentsModule, TemplatesModule, ProductsModule, GroupsModule, ApplicationsModule, PoliciesModule, DocumentsModule, ApprovalsModule, LoansModule, DisbursementsModule, CollectionsModule, ReportsModule],
       providers: [
         { provide: APP_GUARD, useClass: AccessGuard },
         { provide: APP_FILTER, useClass: ProblemFilter },

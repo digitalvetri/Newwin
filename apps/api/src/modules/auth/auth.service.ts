@@ -87,7 +87,7 @@ export class AuthService {
       await this.audit.write({ ...ctx, principal: { userId: user.id } as Principal }, { action: 'auth.login', entityType: 'user', entityId: user.id, after: { mfa: false } }, trx);
       return s;
     });
-    const mfaSetupRequired = access.baseRole === 'ADMIN' || (await this.sessions.agentMfaRequired());
+    const mfaSetupRequired = await this.sessions.agentMfaRequired();
     return {
       kind: 'session' as const,
       session: signedIn,

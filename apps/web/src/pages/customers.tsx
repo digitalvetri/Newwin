@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
-import { api, ApiError, openFile, type List } from '../api';
+import { api, ApiError, openFile, uploadFile, type List } from '../api';
 import { DocumentUploader } from '../components/DocumentUploader';
 import { Button, Card, cx, DataTable, EmptyState, ErrorState, Field, fieldErrors, fmtDateTime, FormError, Input, PageHeader, Select, Skeleton, StatusBadge, useLoad } from '../components/ui';
 import { useSession } from '../session';
@@ -30,10 +30,10 @@ interface Profile {
 type Step = 'basics' | 'personal' | 'consent' | 'address' | 'identity' | 'household' | 'nominee';
 const STEPS: { key: Step; label: string }[] = [
   { key: 'basics', label: 'Basic details' },
+  { key: 'identity', label: 'Aadhaar' },
   { key: 'personal', label: 'Personal' },
   { key: 'consent', label: 'Consent' },
   { key: 'address', label: 'Address' },
-  { key: 'identity', label: 'Identity and photo' },
   { key: 'household', label: 'Household and income' },
   { key: 'nominee', label: 'Nominee and bank' },
 ];
@@ -73,6 +73,17 @@ export function CustomersPage() {
             { key: 'center', label: 'Center', render: (c) => c.center ?? '—' },
             { key: 'loans', label: 'Active loans', align: 'right', render: (c) => c.active_loans },
             { key: 'status', label: 'Status', render: (c) => <StatusBadge status={c.status} /> },
+            ...(can('customer.write') ? [{ key: 'deact', label: '', render: (c: CustomerRow) => c.status === 'active' && c.active_loans === 0 ? (
+              <Button variant="danger" onClick={async (e) => {
+                e.preventDefault(); e.stopPropagation();
+                if (!confirm(`Deactivate customer ${c.customer_code}? They can be reactivated later.`)) return;
+                try {
+                  const cur = await api<{ data: { version: number } }>('GET', `/customers/${c.id}`).then((r) => r.data);
+                  await api('PATCH', `/customers/${c.id}`, { version: cur.version, status: 'inactive' });
+                  void list.reload();
+                } catch (err) { alert((err as Error).message); }
+              }}>Deactivate</Button>
+            ) : c.active_loans > 0 ? <span className="text-xs text-muted">has active loans</span> : null }] : []),
           ]}
         />
       )}
@@ -103,9 +114,11 @@ export function CustomerWizardPage() {
     if (id) void reload(id);
   }, [id]);
 
-  const step: Step = !id ? 'basics' : ((params.get('step') as Step | null) ?? profile?.readiness.first_incomplete ?? 'nominee');
+  const stepLocked = (_s: Step) => false;
+  const step: Step = !id
+    ? 'basics'
+    : ((params.get('step') as Step | null) ?? profile?.readiness.first_incomplete ?? 'nominee');
   const go = (s: Step) => setParams({ step: s });
-  // On a phone the step row scrolls sideways; keep the current step in view.
   useEffect(() => {
     document.querySelector('[aria-current="step"]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
   }, [step, profile]);
@@ -128,16 +141,18 @@ export function CustomerWizardPage() {
       <ol aria-label="Registration steps" className="mb-4 flex gap-1 overflow-x-auto text-xs">
         {STEPS.map((s, i) => {
           const done = profile?.readiness.steps.find((r) => r.step === s.key)?.done;
+          const locked = stepLocked(s.key);
           return (
             <li key={s.key} className="shrink-0">
               <button
                 type="button"
-                disabled={!id}
+                disabled={!id || locked}
                 aria-current={s.key === step ? 'step' : undefined}
                 onClick={() => go(s.key)}
-                className={cx('min-h-11 rounded-full border px-3', s.key === step ? 'border-primary bg-primary text-white' : done ? 'border-success text-success' : 'border-line text-muted')}
+                title={locked ? 'Finish Aadhaar verification first' : undefined}
+                className={cx('min-h-11 rounded-full border px-3', s.key === step ? 'border-primary bg-primary text-white' : locked ? 'border-line text-muted opacity-50' : done ? 'border-success text-success' : 'border-line text-muted')}
               >
-                {i + 1}. {s.label}{done ? ' ✓' : ''}
+                {i + 1}. {s.label}{done ? ' ✓' : locked ? ' 🔒' : ''}
               </button>
             </li>
           );
@@ -146,12 +161,16 @@ export function CustomerWizardPage() {
       <p className="mb-2 text-sm text-muted">Step {idx + 1} of {STEPS.length}</p>
       <Card>
         {step === 'basics' && <BasicsStep onCreated={(newId) => navigate(`/customers/${newId}/register?step=personal`)} />}
-        {profile && step === 'personal' && <PersonalStep p={profile} onSaved={next} />}
-        {profile && step === 'consent' && <ConsentStep p={profile} onSaved={next} />}
-        {profile && step === 'address' && <AddressStep p={profile} onSaved={next} />}
-        {profile && step === 'identity' && <IdentityStep p={profile} onSaved={next} onChanged={() => void reload(profile.id)} />}
-        {profile && step === 'household' && <HouseholdStep p={profile} onSaved={next} />}
-        {profile && step === 'nominee' && <NomineeStep p={profile} onSaved={next} />}
+        {profile && (
+          <>
+            {step === 'personal' && <PersonalStep p={profile} onSaved={next} />}
+            {step === 'consent' && <ConsentStep p={profile} onSaved={next} />}
+            {step === 'address' && <AddressStep p={profile} onSaved={next} />}
+            {step === 'identity' && <IdentityStep p={profile} onSaved={next} onChanged={() => void reload(profile.id)} />}
+            {step === 'household' && <HouseholdStep p={profile} onSaved={next} />}
+            {step === 'nominee' && <NomineeStep p={profile} onSaved={next} />}
+          </>
+        )}
       </Card>
       {profile && (
         <div className="mt-4 flex justify-between">
@@ -403,40 +422,72 @@ function AddressStep({ p, onSaved }: { p: Profile; onSaved: () => Promise<void> 
   );
 }
 
+
 function IdentityStep({ p, onSaved, onChanged }: { p: Profile; onSaved: () => Promise<void>; onChanged: () => void }) {
-  const current = (t: string) => p.identifiers.find((i) => i.type === t && i.current)?.masked;
-  const [f, setF] = useState({ aadhaar: '', pan: '', voter_id: '' });
   const has = (t: string) => p.documents.some((d) => d.document_type === t);
-  const s = useSave(onSaved);
-  const attach = (document_type: string) => async (file_id: string) => {
-    await api('POST', `/customers/${p.id}/documents`, { document_type, file_id });
-    onChanged();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<ApiError | null>(null);
+  const [f, setF] = useState({ aadhaar: '', pan: '' });
+
+  const pick = (document_type: 'aadhaar_front' | 'aadhaar_back' | 'pan') => async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setBusy(true); setError(null);
+    try {
+      const file_id = await uploadFile(file, file.name, 'identity');
+      await api('POST', `/customers/${p.id}/documents`, { document_type, file_id });
+      onChanged();
+    } catch (err) { setError(toApiError(err)); } finally { setBusy(false); e.target.value = ''; }
   };
-  const submit = (e: FormEvent) => {
+
+  const saveIdentifiers = async (e: React.FormEvent) => {
     e.preventDefault();
-    void s.run(async () => {
-      for (const t of ['aadhaar', 'pan', 'voter_id'] as const) if (f[t].trim()) await api('PUT', `/customers/${p.id}/identifiers`, { id_type: t, value: f[t] });
-    });
+    setBusy(true); setError(null);
+    try {
+      if (f.aadhaar.trim()) await api('PUT', `/customers/${p.id}/identifiers`, { id_type: 'aadhaar', value: f.aadhaar.trim() });
+      if (f.pan.trim()) await api('PUT', `/customers/${p.id}/identifiers`, { id_type: 'pan', value: f.pan.trim().toUpperCase() });
+      await onSaved();
+    } catch (err) { setError(toApiError(err)); } finally { setBusy(false); }
   };
+
+  const current = (t: string) => p.identifiers.find((i) => i.type === t && i.current)?.masked;
+
   return (
-    <form onSubmit={submit} noValidate>
-      <FormError error={s.error} />
-      <div className="grid gap-4 md:grid-cols-3">
-        <Field label="Aadhaar: last four digits only" required={!current('aadhaar')} error={s.fe.value} hint={current('aadhaar') ? `Saved: ${current('aadhaar')}` : 'Never type the full number'}>
+    <form className="space-y-5" onSubmit={saveIdentifiers} noValidate>
+      <FormError error={error} />
+      <div className="grid gap-4 md:grid-cols-2">
+        <Field label="Aadhaar: last four digits only" hint={current('aadhaar') ? `Saved: ${current('aadhaar')}` : 'Never type the full number'}>
           <Input inputMode="numeric" maxLength={4} autoComplete="off" value={f.aadhaar} onChange={(e) => setF({ ...f, aadhaar: e.target.value.replace(/\D/g, '') })} />
         </Field>
-        <Field label="PAN" hint={current('pan') ? `Saved: ${current('pan')}` : 'If the customer has one'}><Input autoComplete="off" maxLength={10} value={f.pan} onChange={(e) => setF({ ...f, pan: e.target.value.toUpperCase() })} /></Field>
-        <Field label="Voter ID" hint={current('voter_id') ? `Saved: ${current('voter_id')}` : 'Optional'}><Input autoComplete="off" value={f.voter_id} onChange={(e) => setF({ ...f, voter_id: e.target.value.toUpperCase() })} /></Field>
+        <Field label="PAN" hint={current('pan') ? `Saved: ${current('pan')}` : 'If the customer has one'}>
+          <Input autoComplete="off" maxLength={10} value={f.pan} onChange={(e) => setF({ ...f, pan: e.target.value.toUpperCase() })} />
+        </Field>
       </div>
-      <div className="mt-4 grid gap-3 md:grid-cols-2">
-        {has('aadhaar_front') ? <p className="text-sm text-success">Aadhaar front saved.</p> : <DocumentUploader label="Aadhaar front" classification="identity" mask onUploaded={attach('aadhaar_front')} />}
-        {has('aadhaar_back') ? <p className="text-sm text-success">Aadhaar back saved.</p> : <DocumentUploader label="Aadhaar back" classification="identity" mask onUploaded={attach('aadhaar_back')} />}
-        {!has('pan') && <DocumentUploader label="PAN card (optional)" classification="identity" mask={false} onUploaded={attach('pan')} />}
-        {p.photo_file_id ? <p className="text-sm text-success">Photograph saved.</p> : (
-          <DocumentUploader label="Customer photograph" classification="photo" mask={false} onUploaded={async (id) => { await api('PATCH', `/customers/${p.id}`, { photo_file_id: id, version: p.version }); onChanged(); }} />
-        )}
+      <div className="grid gap-3 md:grid-cols-2">
+        <Field label="Aadhaar front">
+          {has('aadhaar_front') ? <p className="text-sm text-success">Saved.</p> : (
+            <input type="file" accept="image/jpeg,image/png,application/pdf" disabled={busy} className="block min-h-11 w-full text-sm file:mr-3 file:min-h-11 file:rounded-[8px] file:border file:border-line file:bg-surface file:px-3" onChange={pick('aadhaar_front')} />
+          )}
+        </Field>
+        <Field label="Aadhaar back">
+          {has('aadhaar_back') ? <p className="text-sm text-success">Saved.</p> : (
+            <input type="file" accept="image/jpeg,image/png,application/pdf" disabled={busy} className="block min-h-11 w-full text-sm file:mr-3 file:min-h-11 file:rounded-[8px] file:border file:border-line file:bg-surface file:px-3" onChange={pick('aadhaar_back')} />
+          )}
+        </Field>
+        <Field label="PAN card (optional)">
+          {has('pan') ? <p className="text-sm text-success">Saved.</p> : (
+            <input type="file" accept="image/jpeg,image/png,application/pdf" disabled={busy} className="block min-h-11 w-full text-sm file:mr-3 file:min-h-11 file:rounded-[8px] file:border file:border-line file:bg-surface file:px-3" onChange={pick('pan')} />
+          )}
+        </Field>
+        <Field label="Customer photograph">
+          {p.photo_file_id ? <p className="text-sm text-success">Saved.</p> : (
+            <DocumentUploader label="Customer photograph" classification="photo" mask={false} onUploaded={async (id) => { await api('PATCH', `/customers/${p.id}`, { photo_file_id: id, version: p.version }); onChanged(); }} />
+          )}
+        </Field>
       </div>
-      <StepButtons busy={s.busy} />
+      <div className="flex justify-end">
+        <Button variant="primary" type="submit" busy={busy}>Continue</Button>
+      </div>
     </form>
   );
 }
@@ -550,13 +601,11 @@ function NomineeStep({ p, onSaved }: { p: Profile; onSaved: () => Promise<void> 
 
 // ---------- Profile (§9.2) ----------
 
-const TABS = ['Overview', 'Personal', 'Address', 'Documents', 'Household', 'Nominee and guarantor', 'Financial', 'History'] as const;
 
 export function CustomerProfilePage() {
   const { id } = useParams();
   const { can } = useSession();
   const profile = useLoad(() => loadProfile(id!), [id]);
-  const [tab, setTab] = useState<(typeof TABS)[number]>('Overview');
   if (profile.loading) return <Skeleton />;
   if (profile.error) return <ErrorState error={profile.error} onRetry={profile.reload} />;
   const p = profile.data!;
@@ -569,41 +618,93 @@ export function CustomerProfilePage() {
       <PageHeader title={p.full_name} crumbs={['Customers', p.customer_code]} actions={incomplete && can('customer.write') ? <Link to={`/customers/${p.id}/register`}><Button variant="primary">Continue registration</Button></Link> : undefined}>
         <span className="font-mono">{p.customer_code}</span> · {p.age} years · {p.center_name ?? '—'}
       </PageHeader>
-      <div role="tablist" className="mb-4 flex gap-1 overflow-x-auto">
-        {TABS.map((t) => (
-          <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={cx('min-h-11 shrink-0 rounded-card px-3 text-sm', tab === t ? 'bg-primary-soft font-medium text-primary' : 'text-muted')}>{t}</button>
-        ))}
-      </div>
-      <Card>
-        {tab === 'Overview' && (
+
+      <div className="space-y-4">
+        <ProfileSection title="Basics" editStep={!incomplete ? 'basics' : null} customerId={p.id}>
           <Facts rows={[
             ['Customer ID', p.customer_code], ['Status', <StatusBadge key="s" status={p.status} />], ['Mobile', maskPhone(p.primary_mobile)], ['Branch', p.branch_name], ['Center', p.center_name ?? '—'],
             ['Identifiers', p.identifiers.filter((i) => i.current).map((i) => `${i.type.replace('_', ' ')} ${i.masked}`).join(' · ') || '—'],
             ['Registration', incomplete ? `Unfinished: ${STEPS.find((s) => s.key === incomplete)?.label}` : 'Complete'],
           ]} />
-        )}
-        {tab === 'Personal' && <Facts rows={[['Name', p.full_name], ['Tamil name', p.full_name_ta ?? '—'], ['Date of birth', p.date_of_birth], ['Gender', p.gender ?? '—'], ['Marital status', p.marital_status ?? '—'], ['Occupation', p.occupation ?? '—'], ['Education', p.education ?? '—'], ['Alternate mobile', p.alternate_mobile ? maskPhone(p.alternate_mobile) : '—'], ['Email', p.email ?? '—']]} />}
-        {tab === 'Address' && (p.addresses.length ? (
-          <ul className="space-y-2 text-sm">{p.addresses.map((a) => <li key={a.id} className={cx(!a.is_current && 'text-muted')}>{[a.door_number, a.street, a.area, a.city, a.pin_code].filter(Boolean).join(', ')} {a.is_current ? '(current)' : '(past)'} {a.latitude ? '· GPS recorded' : ''}</li>)}</ul>
-        ) : <EmptyState title="No address yet" />)}
-        {tab === 'Documents' && <DocumentsTab p={p} />}
-        {tab === 'Household' && (
+        </ProfileSection>
+
+        <ProfileSection title="Personal details" editStep={!incomplete ? 'personal' : null} customerId={p.id}>
+          <Facts rows={[['Name', p.full_name], ['Tamil name', p.full_name_ta ?? '—'], ['Date of birth', p.date_of_birth], ['Gender', p.gender ?? '—'], ['Marital status', p.marital_status ?? '—'], ['Father / guardian', p.father_name ?? '—'], ['Spouse', p.spouse_name ?? '—'], ['Occupation', p.occupation ?? '—'], ['Education', p.education ?? '—'], ['Alternate mobile', p.alternate_mobile ? maskPhone(p.alternate_mobile) : '—'], ['Email', p.email ?? '—']]} />
+        </ProfileSection>
+
+        <ProfileSection title="Address" editStep={!incomplete ? 'address' : null} customerId={p.id}>
+          {p.addresses.length ? (
+            <ul className="space-y-2 text-sm">{p.addresses.map((a) => <li key={a.id} className={cx(!a.is_current && 'text-muted')}>{[a.door_number, a.street, a.area, a.city, a.pin_code].filter(Boolean).join(', ')} {a.is_current ? '(current)' : '(past)'} {a.latitude ? '· GPS recorded' : ''}</li>)}</ul>
+          ) : <EmptyState title="No address yet" />}
+        </ProfileSection>
+
+        <ProfileSection title="Documents" editStep={!incomplete ? 'identity' : null} customerId={p.id}>
+          <DocumentsTab p={p} />
+        </ProfileSection>
+
+        <ProfileSection title="Household" editStep={!incomplete ? 'household' : null} customerId={p.id}>
+          <Facts rows={p.family.map((m) => [`${m.serial_no}. ${m.full_name}`, `${m.relationship}${m.age !== null ? `, ${m.age}` : ''}${m.is_earning ? ', earns' : ''}`])} />
+          <p className="mt-3 text-sm">Assets: {p.assets.map((a) => a.asset_type.replace(/_/g, ' ')).join(', ') || '—'}</p>
+        </ProfileSection>
+
+        <ProfileSection title="Nominee and guarantor" editStep={!incomplete ? 'nominee' : null} customerId={p.id}>
+          <Facts rows={[
+            ...p.nominees.map((n) => [`Nominee${n.is_current ? '' : ' (past)'}`, `${n.full_name}, ${n.relationship}, ${n.age_at_capture}`] as [string, ReactNode]),
+            ...p.guarantors.map((g) => ['Guarantor', `${g.full_name}, ${g.relationship}`] as [string, ReactNode]),
+          ]} />
+        </ProfileSection>
+
+        <ProfileSection title="Financial" editStep={!incomplete ? 'household' : null} customerId={p.id}>
+          <Facts rows={[
+            ...p.income_assessments.map((i) => [`Assessed ${fmtDateTime(i.assessed_at)}`, `Household ₹${i.household_annual_income} a year · own ₹${i.customer_monthly_income ?? '—'} a month · obligations ₹${i.existing_monthly_obligations}`] as [string, ReactNode]),
+            ...p.bank_accounts.map((b) => [b.is_primary ? 'Primary bank' : 'Bank', `${b.bank_name} · XXXX${b.account_last4} · ${b.ifsc}`] as [string, ReactNode]),
+          ]} />
+        </ProfileSection>
+
+        <ProfileSection title="Consents" editStep={!incomplete ? 'consent' : null} customerId={p.id}>
+          <Facts rows={p.consents.map((c) => [c.purpose.replace(/_/g, ' '), `${c.withdrawn_at ? 'withdrawn' : 'given'} ${fmtDateTime(c.withdrawn_at ?? c.granted_at)} · ${c.notice_version}`] as [string, ReactNode])} />
+        </ProfileSection>
+
+        {incomplete ? (
+          <Card className="border-warning/40 bg-warning/5">
+            <p className="text-sm text-muted">Finish registration — PAN capture and the application form download become available once the wizard is complete.</p>
+          </Card>
+        ) : (
           <>
-            <Facts rows={p.family.map((m) => [`${m.serial_no}. ${m.full_name}`, `${m.relationship}${m.age !== null ? `, ${m.age}` : ''}${m.is_earning ? ', earns' : ''}`])} />
-            <p className="mt-3 text-sm">Assets: {p.assets.map((a) => a.asset_type.replace(/_/g, ' ')).join(', ') || '—'}</p>
+            <PanCaptureCard p={p} onDone={() => void profile.reload()} />
+            <CreditReportCard p={p} />
+            <Card>
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-base font-semibold">Loan application form</h3>
+                  <p className="text-sm text-muted">Filled with the details captured during registration. Prints as 2 pages: the application and the Tamil terms.</p>
+                </div>
+                <a className="min-h-11 rounded-full bg-primary px-5 py-2 text-sm font-semibold text-white hover:bg-[var(--color-primary-hover)]" href={`/api/v1/customers/${p.id}/documents/application-form.pdf`} target="_blank" rel="noreferrer">Download</a>
+              </div>
+            </Card>
           </>
         )}
-        {tab === 'Nominee and guarantor' && <Facts rows={[...p.nominees.map((n) => [`Nominee${n.is_current ? '' : ' (past)'}`, `${n.full_name}, ${n.relationship}, ${n.age_at_capture}`] as [string, string]), ...p.guarantors.map((g) => ['Guarantor', `${g.full_name}, ${g.relationship}`] as [string, string])]} />}
-        {tab === 'Financial' && (
-          <Facts rows={[
-            ...p.income_assessments.map((i) => [`Assessed ${fmtDateTime(i.assessed_at)}`, `Household ₹${i.household_annual_income} a year · own ₹${i.customer_monthly_income ?? '—'} a month · obligations ₹${i.existing_monthly_obligations}`] as [string, string]),
-            ...p.bank_accounts.map((b) => [b.is_primary ? 'Primary bank' : 'Bank', `${b.bank_name} · XXXX${b.account_last4} · ${b.ifsc}`] as [string, string]),
-            ...p.consents.map((c) => [`Consent: ${c.purpose.replace(/_/g, ' ')}`, `${c.withdrawn_at ? 'withdrawn' : 'given'} ${fmtDateTime(c.withdrawn_at ?? c.granted_at)} · ${c.notice_version}`] as [string, string]),
-          ]} />
-        )}
-        {tab === 'History' && <HistoryTab id={p.id} />}
-      </Card>
+
+        <ProfileSection title="History" customerId={p.id}>
+          <HistoryTab id={p.id} />
+        </ProfileSection>
+      </div>
     </>
+  );
+}
+
+function ProfileSection({ title, editStep, customerId, children }: { title: string; editStep?: Step | null; customerId: string; children: ReactNode }) {
+  const { can } = useSession();
+  return (
+    <Card>
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <h2 className="text-base font-semibold">{title}</h2>
+        {editStep && can('customer.write') && (
+          <Link to={`/customers/${customerId}/register?step=${editStep}`} className="min-h-11 rounded-[8px] border border-line px-3 py-2 text-xs text-primary hover:bg-primary-soft">Edit</Link>
+        )}
+      </div>
+      {children}
+    </Card>
   );
 }
 
@@ -647,6 +748,206 @@ function DocumentsTab({ p }: { p: Profile }) {
         </div>
       )}
     </>
+  );
+}
+
+interface PanMatchResult {
+  identifier: { id_type: 'pan'; masked: string };
+  match: {
+    name_match: 'match' | 'partial' | 'mismatch';
+    dob_match: 'match' | 'mismatch';
+    father_name_match: 'match' | 'partial' | 'mismatch' | 'skipped';
+    verdict: 'match' | 'review_needed' | 'mismatch';
+    reasons: string[];
+  };
+}
+
+function PanCaptureCard({ p, onDone }: { p: Profile; onDone: () => void }) {
+  const { can } = useSession();
+  const panSaved = p.identifiers.some((i) => i.type === 'pan' && i.current);
+  const [open, setOpen] = useState(!panSaved);
+  const [f, setF] = useState({
+    pan_number: '',
+    name_on_pan: p.full_name,
+    date_of_birth_on_pan: p.date_of_birth,
+    father_name_on_pan: p.father_name ?? '',
+  });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<ApiError | null>(null);
+  const [result, setResult] = useState<PanMatchResult['match'] | null>(null);
+  const currentPan = p.identifiers.find((i) => i.type === 'pan' && i.current)?.masked;
+
+  const submit = async () => {
+    setBusy(true); setError(null); setResult(null);
+    try {
+      const r = await api<{ data: PanMatchResult }>('POST', `/customers/${p.id}/pan-capture`, {
+        pan_number: f.pan_number.trim().toUpperCase(),
+        name_on_pan: f.name_on_pan.trim(),
+        date_of_birth_on_pan: f.date_of_birth_on_pan,
+        ...(f.father_name_on_pan.trim() ? { father_name_on_pan: f.father_name_on_pan.trim() } : {}),
+      });
+      setResult(r.data.match);
+      onDone();
+    } catch (err) { setError(toApiError(err)); }
+    finally { setBusy(false); }
+  };
+
+  const tone = result?.verdict === 'match' ? 'green' : result?.verdict === 'review_needed' ? 'amber' : result?.verdict === 'mismatch' ? 'red' : 'grey';
+
+  return (
+    <Card>
+      <div className="mb-3 flex flex-wrap items-center gap-3">
+        <h3 className="text-base font-semibold">PAN capture</h3>
+        {panSaved && <StatusBadge status={`on file ${currentPan}`} tone="green" />}
+        {!panSaved && <StatusBadge status="not captured" tone="grey" />}
+        {can('customer.write') && (
+          <button type="button" className="ml-auto text-xs font-medium text-primary hover:underline" onClick={() => setOpen((v) => !v)}>
+            {open ? 'Hide' : (panSaved ? 'Replace / re-verify' : 'Capture PAN')}
+          </button>
+        )}
+      </div>
+
+      {open && can('customer.write') && (
+        <form className="space-y-3" noValidate onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+          <FormError error={error} />
+          <div className="grid gap-3 md:grid-cols-2">
+            <Field label="PAN number" required>
+              <Input value={f.pan_number} maxLength={10} autoComplete="off" placeholder="ABCDE1234F" onChange={(e) => setF({ ...f, pan_number: e.target.value.toUpperCase() })} />
+            </Field>
+            <Field label="Date of birth on PAN" required>
+              <Input type="date" value={f.date_of_birth_on_pan} onChange={(e) => setF({ ...f, date_of_birth_on_pan: e.target.value })} />
+            </Field>
+            <Field label="Name as printed on PAN" required>
+              <Input value={f.name_on_pan} onChange={(e) => setF({ ...f, name_on_pan: e.target.value })} />
+            </Field>
+            <Field label="Father / guardian name on PAN">
+              <Input value={f.father_name_on_pan} onChange={(e) => setF({ ...f, father_name_on_pan: e.target.value })} />
+            </Field>
+          </div>
+          <div className="flex gap-2">
+            <Button variant="primary" type="submit" busy={busy}>Verify PAN against Aadhaar</Button>
+            {panSaved && <Button type="button" onClick={() => { setOpen(false); setResult(null); setError(null); }}>Cancel</Button>}
+          </div>
+        </form>
+      )}
+
+      {result && (
+        <div className={cx('mt-4 rounded-[8px] border p-3 text-sm', result.verdict === 'match' ? 'border-success/40 bg-success/5' : result.verdict === 'mismatch' ? 'border-danger/40 bg-danger/5' : 'border-warning/40 bg-warning/5')}>
+          <p className="font-semibold">Verdict: <StatusBadge status={result.verdict.replace('_', ' ')} tone={tone} /></p>
+          <ul className="mt-2 grid gap-y-1 text-xs md:grid-cols-3">
+            <li>Name: <b className="capitalize">{result.name_match}</b></li>
+            <li>DOB: <b className="capitalize">{result.dob_match}</b></li>
+            <li>Father / guardian: <b className="capitalize">{result.father_name_match}</b></li>
+          </ul>
+          {result.reasons.length > 0 && (
+            <ul className="mt-2 list-disc pl-5 text-xs">
+              {result.reasons.map((r, i) => <li key={i}>{r}</li>)}
+            </ul>
+          )}
+        </div>
+      )}
+    </Card>
+  );
+}
+
+interface CreditReportRow {
+  id: string;
+  bureau: string;
+  report_reference: string;
+  score: number | null;
+  score_note: string | null;
+  active_loan_count: number | null;
+  is_mock: boolean;
+  pulled_at: string;
+  expires_at: string;
+}
+interface CreditPullResult {
+  id: string | null;
+  bureau: string;
+  provider: string;
+  is_mock: boolean;
+  outcome: string;
+  error_code: string | null;
+  score: number | null;
+  score_note: string | null;
+  active_loan_count: number | null;
+  pulled_at: string;
+  expires_at: string;
+  summary: Record<string, unknown>;
+}
+
+function scoreTone(score: number | null): 'green' | 'amber' | 'red' | 'grey' {
+  if (score === null) return 'grey';
+  if (score >= 750) return 'green';
+  if (score >= 650) return 'amber';
+  return 'red';
+}
+
+function CreditReportCard({ p }: { p: Profile }) {
+  const { can } = useSession();
+  const panSaved = p.identifiers.some((i) => i.type === 'pan' && i.current);
+  const latest = useLoad<CreditReportRow | null>(() => api<{ data: CreditReportRow | null }>('GET', `/customers/${p.id}/credit-report`).then((r) => r.data), [p.id]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<ApiError | null>(null);
+  const [just, setJust] = useState<CreditPullResult | null>(null);
+
+  const pull = async () => {
+    setBusy(true); setError(null); setJust(null);
+    try {
+      const r = await api<{ data: CreditPullResult }>('POST', `/customers/${p.id}/credit-report/pull`, {});
+      setJust(r.data);
+      void latest.reload();
+    } catch (err) { setError(toApiError(err)); }
+    finally { setBusy(false); }
+  };
+
+  const current = just ?? latest.data;
+  const score = current?.score ?? null;
+  const tone = scoreTone(score);
+
+  return (
+    <Card>
+      <div className="mb-3 flex flex-wrap items-center gap-3">
+        <h3 className="text-base font-semibold">Credit report</h3>
+        {current && <StatusBadge status={`${current.bureau?.toUpperCase?.() ?? 'CIBIL'} pulled`} tone="grey" />}
+        {current && 'is_mock' in current && current.is_mock && <StatusBadge status="MOCK" tone="amber" />}
+        {can('customer.write') && (
+          <button
+            type="button"
+            className="ml-auto rounded-full bg-primary px-4 py-1.5 text-xs font-semibold text-white hover:bg-[var(--color-primary-hover)] disabled:opacity-50"
+            disabled={busy || !panSaved}
+            onClick={() => void pull()}
+            title={!panSaved ? 'Capture PAN first' : undefined}
+          >
+            {busy ? 'Pulling…' : current ? 'Re-pull CIBIL' : 'Pull CIBIL'}
+          </button>
+        )}
+      </div>
+
+      {!panSaved && <p className="text-sm text-muted">Capture PAN above to enable a credit pull.</p>}
+      <FormError error={error} />
+
+      {current && (
+        <div className="mt-2 grid gap-3 md:grid-cols-[auto_1fr]">
+          <div className={cx('flex h-24 w-24 flex-col items-center justify-center rounded-full border-4 font-bold tabular', tone === 'green' ? 'border-success text-success' : tone === 'amber' ? 'border-warning text-warning' : tone === 'red' ? 'border-danger text-danger' : 'border-line text-muted')}>
+            <span className="text-2xl">{score ?? '—'}</span>
+            <span className="text-[10px] font-normal uppercase tracking-wider text-muted">score</span>
+          </div>
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm">
+            <dt className="text-muted">Bureau</dt><dd className="font-medium capitalize">{current.bureau}</dd>
+            <dt className="text-muted">Score note</dt><dd>{current.score_note ?? '—'}</dd>
+            <dt className="text-muted">Active loans</dt><dd className="tabular">{current.active_loan_count ?? '—'}</dd>
+            <dt className="text-muted">Pulled</dt><dd className="tabular">{fmtDateTime(current.pulled_at)}</dd>
+            <dt className="text-muted">Valid until</dt><dd className="tabular">{fmtDateTime(current.expires_at)}</dd>
+            {just && 'outcome' in just && <>
+              <dt className="text-muted">Outcome</dt><dd className="capitalize">{just.outcome.replace(/_/g, ' ')}{just.error_code ? ` (${just.error_code})` : ''}</dd>
+            </>}
+          </dl>
+        </div>
+      )}
+
+      {!current && !busy && !error && <p className="text-sm text-muted">{panSaved ? 'No report pulled yet.' : 'Capture PAN to enable pulls.'}</p>}
+    </Card>
   );
 }
 

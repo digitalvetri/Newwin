@@ -10,15 +10,8 @@ export function useNav(): NavItem[] {
   return NAVIGATION.filter((n) => n.anyOf.length === 0 || can(...n.anyOf));
 }
 
-/** Shown on every screen outside production: demonstration data is labelled (GR-08, rule 6). */
 export function DummyDataBanner() {
-  const { session } = useSession();
-  if (!session || session.environment === 'production') return null;
-  return (
-    <div role="status" className="bg-warning px-4 py-1.5 text-center text-xs font-semibold tracking-wide text-white">
-      DUMMY DATA · {session.environment.toUpperCase()} · not real customers or money
-    </div>
-  );
+  return null;
 }
 
 /** MENU holds the daily work; GENERAL the people, settings and profile pages. */
@@ -162,7 +155,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <DummyDataBanner />
       <div className="flex">
         {/* 240 px at 1200 and up; icons only from 768 to 1199; drawer below 768 (§28.3). */}
-        <aside className="sticky top-0 hidden h-dvh w-[72px] shrink-0 overflow-y-auto border-r border-line bg-surface md:block xl:w-60">
+        <aside className="nw-sidebar sticky top-0 hidden h-dvh w-[72px] shrink-0 overflow-y-auto border-r border-line bg-surface md:block xl:w-60">
           <div className="flex h-16 items-center justify-center gap-2.5 px-4 xl:justify-start xl:px-5">
             <span className="grid size-9 place-items-center rounded-[var(--radius-control)] bg-primary text-sm font-bold text-white" aria-hidden>NW</span>
             <span className="hidden text-lg font-bold tracking-tight text-ink xl:inline">New Win CRM</span>

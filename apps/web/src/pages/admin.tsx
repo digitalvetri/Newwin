@@ -84,10 +84,11 @@ export function UsersPage() {
   const list = useLoad(() => api<List<UserRow>>('GET', '/users?limit=200').then((r) => r.data));
   const roles = useLoad(() => api<{ data: { id: string; code: string; name: string; base_role: string }[] }>('GET', '/roles').then((r) => r.data));
   const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<UserRow | null>(null);
   const [invite, setInvite] = useState<string | null>(null);
   return (
     <>
-      <PageHeader title="Users" crumbs={['Settings']} actions={!adding ? <Button variant="primary" onClick={() => setAdding(true)}>Invite admin user</Button> : undefined}>Field agents are added under Field Agents.</PageHeader>
+      <PageHeader title="Users" crumbs={['Settings']} actions={!adding && !editing ? <Button variant="primary" onClick={() => setAdding(true)}>Invite admin user</Button> : undefined}>Field agents are added under Field Agents.</PageHeader>
       {invite && (
         <Card className="mb-6 border-warning/40">
           <p className="font-medium">Give this one-time invite code to the person directly. It is shown once.</p>
@@ -96,6 +97,7 @@ export function UsersPage() {
         </Card>
       )}
       {adding && roles.data && <UserForm roles={roles.data.filter((r) => r.base_role === 'ADMIN')} onDone={(t) => { setAdding(false); if (t) setInvite(t); void list.reload(); }} />}
+      {editing && <UserEditForm user={editing} onDone={() => { setEditing(null); void list.reload(); }} />}
       {list.loading ? <Skeleton /> : list.error ? <ErrorState error={list.error} onRetry={list.reload} /> : (
         <DataTable
           rows={list.data ?? []}
@@ -107,10 +109,36 @@ export function UsersPage() {
             { key: 'mfa', label: 'Two-step', render: (u) => (u.mfa_enabled ? 'On' : u.roles.includes('ADMIN') ? <StatusBadge status="not set up" tone="amber" /> : 'Off') },
             { key: 'last', label: 'Last sign-in', render: (u) => fmtDateTime(u.last_login_at) },
             { key: 'status', label: 'Status', render: (u) => <StatusBadge status={u.status} /> },
+            { key: 'edit', label: '', render: (u) => <Button variant="ghost" onClick={() => setEditing(u)}>Edit</Button> },
           ]}
         />
       )}
     </>
+  );
+}
+
+function UserEditForm({ user, onDone }: { user: UserRow; onDone: () => void }) {
+  const [f, setF] = useState({ full_name: user.full_name, email: user.email ?? '' });
+  const s = useSubmit(
+    () => api('PATCH', `/users/${user.id}`, {
+      ...(f.full_name !== user.full_name ? { full_name: f.full_name } : {}),
+      ...(f.email !== (user.email ?? '') ? { email: f.email === '' ? null : f.email } : {}),
+    }),
+    onDone,
+  );
+  const fe = fieldErrors(s.error);
+  return (
+    <Card className="mb-6">
+      <form onSubmit={s.submit} className="grid gap-4 md:grid-cols-2" noValidate>
+        <div className="md:col-span-2"><FormError error={s.error} /></div>
+        <Field label="Full name" required error={fe.full_name}><Input value={f.full_name} onChange={(e) => setF({ ...f, full_name: e.target.value })} autoFocus /></Field>
+        <Field label="Email" error={fe.email}><Input type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></Field>
+        <div className="flex gap-2 md:col-span-2">
+          <Button variant="primary" type="submit" busy={s.busy}>Save</Button>
+          <Button type="button" onClick={onDone}>Cancel</Button>
+        </div>
+      </form>
+    </Card>
   );
 }
 

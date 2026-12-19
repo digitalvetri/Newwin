@@ -309,6 +309,16 @@ export class ApplicationsService {
     return `${seq.prefix}${String(seq.last_value).padStart(seq.pad_length, '0')}`;
   }
 
+  async discardDraft(ctx: RequestContext, id: string) {
+    return this.db.transaction().execute(async (trx) => {
+      const a = await this.locked(ctx.principal!, id, trx);
+      if (a.status !== 'draft') throw new AppError(409, 'invalid_transition', { detail: `Only draft applications can be deleted (this one is ${a.status.replace(/_/g, ' ')})` });
+      await trx.deleteFrom('application_members').where('application_id', '=', id).execute();
+      await trx.deleteFrom('loan_applications').where('id', '=', id).execute();
+      await this.audit.write(ctx, { action: 'application.delete', entityType: 'application', entityId: id, before: { status: a.status } });
+    });
+  }
+
   async patch(ctx: RequestContext, id: string, b: z.infer<typeof applicationPatchRequest>) {
     return this.db.transaction().execute(async (trx) => {
       const a = await this.locked(ctx.principal!, id, trx);

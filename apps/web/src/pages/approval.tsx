@@ -276,6 +276,7 @@ export function PoliciesPage() {
             { key: 'fee', label: 'Fee', render: (r) => (r.processing_fee_type === 'none' ? 'None' : `${r.processing_fee_type === 'percent' ? `${Number(r.processing_fee_value)}%` : rupees(r.processing_fee_value)} (${r.processing_fee_collection?.replace('_', ' ')})`) },
             { key: 'round', label: 'Rounding', render: (r) => `${rupees(r.rounding_unit)} ${r.rounding_mode.replace('_', ' ')}` },
             { key: 'status', label: 'Status', render: (r) => <><StatusBadge status={r.status} tone={r.status === 'approved' ? 'green' : r.status === 'draft' ? 'blue' : 'grey'} />{r.effective_from && <span className="text-xs text-muted"> from {r.effective_from}</span>}</> },
+            { key: 'edit', label: '', render: (r) => <Button variant="ghost" onClick={() => { setForm({ code: r.code, method: r.method, annual_rate_pct: String(r.annual_rate_pct), periods_per_year: String(r.periods_per_year), processing_fee_type: r.processing_fee_type, processing_fee_value: String(r.processing_fee_value ?? ''), processing_fee_collection: r.processing_fee_collection ?? 'deducted', allocation_order: EMPTY.allocation_order, rounding_unit: String(r.rounding_unit), rounding_mode: r.rounding_mode, holiday_rule: r.holiday_rule }); window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' }); }}>Edit as new draft</Button> },
             { key: 'act', label: '', render: (r) => (r.status === 'draft' ? <Button onClick={() => setApproving(r)}>Approve…</Button> : null) },
           ]}
         />

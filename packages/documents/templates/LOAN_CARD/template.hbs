@@ -1,12 +1,86 @@
-<div class="doc-head"><div><div class="lender">{{lender.legal_name}}</div><div class="reg">Registration No. {{lender.registration_no}}</div></div><div class="reg">{{document.document_no}}</div></div><div class="nw-dummy-banner">DUMMY LAYOUT – card format and Tamil wording to be supplied by the company (§23.1 [R], §23.5)</div>
-<h1>Loan card</h1>
-<table class="kv">
-<tr><th>Borrower</th><td>{{customer.full_name}} ({{customer.customer_code}})</td><th>Loan ID</th><td>{{loan.loan_no}}</td></tr>
-<tr><th>Group</th><td>{{group.name}}</td><th>Center</th><td>{{center.name}}</td></tr>
-<tr><th>Amount</th><td>{{inr loan.amount}}</td><th>Rate</th><td>{{loan.interest_method}}, {{loan.interest_rate}}% per year</td></tr>
-<tr><th>Disbursed on</th><td>{{date loan.disbursed_on}}</td><th>Agent</th><td>{{agent.name}} ({{agent.code}})</td></tr>
-</table>
-<h2>Repayments</h2>
-<table class="grid"><thead><tr><th>No.</th><th>Due date</th><th class="num">Due</th><th>Paid on</th><th class="num">Paid</th><th>Agent signature</th></tr></thead>
-<tbody>{{#each schedule}}<tr><td>{{instalment_no}}</td><td>{{date due_date}}</td><td class="num">{{inr total}}</td><td></td><td></td><td></td></tr>{{/each}}</tbody></table>
-<div class="grievance"><b>Grievance contact:</b> {{lender.grievance_contact}}</div><div class="foot">Template {{document.template_label}}</div>
+<div class="card">
+  <header class="card-head">
+    <div class="brand-mark">NEWWIN<br>WOMEN<br>FOUNDATION</div>
+    <div class="brand">
+      <h1>NEWWIN MICROFINANCE</h1>
+      <div class="foundation">{{lender.legal_name}}</div>
+      <div class="branch">BRANCH OFFICE : {{branch.address}}</div>
+      <div class="contact">Contact : {{lender.contact_phones}}</div>
+    </div>
+    <div class="photo-slot">{{photo customer.photo}}</div>
+  </header>
+
+  <div class="strip">
+    <div><span class="k">NWF 01</span></div>
+    <div><span class="k">{{branch.code}} BRANCH</span></div>
+    <div><span class="k">GROUP ID:</span><span class="v">{{group.group_code}}</span></div>
+    <div><span class="k">GROUP NAME:</span><span class="v">{{group.name}}</span></div>
+    <div><span class="k">CUS.ID:</span><span class="v">{{customer.customer_code}}</span></div>
+    <div><span class="k">NO.OF CUS:</span><span class="v">{{group.member_count}}</span></div>
+  </div>
+
+  <div class="info">
+    <div class="row"><div class="k">CUSTOMER NAME:</div><div class="v">{{customer.full_name}}</div></div>
+    <div class="row"><div class="k">MEETING DAY/TIME:</div><div class="v">{{center.meeting_day}} {{center.meeting_time}}</div></div>
+    <div class="row"><div class="k">CONTACT NUMBER:</div><div class="v">{{customer.primary_mobile}}</div></div>
+    <div class="row"><div class="k">EMI MODE:</div><div class="v">{{loan.emi_mode}}</div></div>
+    <div class="row"><div class="k">GUARANTOR NAME:</div><div class="v">{{guarantor.full_name}}</div></div>
+    <div class="row"><div class="k">LOAN DISBURSEMENT DATE:</div><div class="v">{{date loan.disbursed_on}}</div></div>
+    <div class="row"><div class="k">CONTACT NUMBER:</div><div class="v">{{guarantor.phone}}</div></div>
+    <div class="row"><div class="k">1st EMI DATE:</div><div class="v">{{date loan.first_emi_date}}</div></div>
+    <div class="row"><div class="k">ALTERNATE NUMBER: S(D):</div><div class="v">{{customer.alternate_mobile}}</div></div>
+    <div class="row"><div class="k">END EMI DATE:</div><div class="v">{{date loan.end_emi_date}}</div></div>
+    <div class="row"><div class="k">LOAN AMOUNT:</div><div class="v">{{inr loan.amount}}</div></div>
+    <div class="row"><div class="k">LOAN PROCESSING CHARGES:</div><div class="v">{{inr loan.processing_charges}}</div></div>
+    <div class="row"><div class="k">TOTAL WEEKS:</div><div class="v">{{loan.tenure_weeks}}</div></div>
+    <div class="row"><div class="k">DOCUMENT CHARGES:</div><div class="v">{{inr loan.document_charges}}</div></div>
+  </div>
+
+  <h2 class="rep">REPAYMENT SHEET</h2>
+  <table class="grid">
+    <thead>
+      <tr>
+        <th>NO.OF WEEK</th>
+        <th>LOAN AMOUNT</th>
+        <th>PRINCIPLE</th>
+        <th>INTEREST</th>
+        <th>TOTAL EMI</th>
+        <th>COLLECTION DATE</th>
+        <th>COLLECTION DAY</th>
+        <th>CUSTOMER SIGN</th>
+        <th>LOAN OFFICER SIGN</th>
+        <th>BM/AM SIGN</th>
+      </tr>
+    </thead>
+    <tbody>
+      {{#each schedule}}
+      <tr>
+        <td>{{instalment_no}}</td>
+        <td class="num">{{inr outstanding_before}}</td>
+        <td class="num">{{inr principal}}</td>
+        <td class="num">{{inr interest}}</td>
+        <td class="num">{{inr total}}</td>
+        <td>{{date due_date}}</td>
+        <td>{{due_day}}</td>
+        <td></td><td></td><td></td>
+      </tr>
+      {{/each}}
+    </tbody>
+  </table>
+
+  <div class="foot-grid">
+    <div class="qr-cell">
+      <div class="scan">SCAN HERE TO PAY</div>
+      <div class="scan">NEWWIN MICROFINANCE</div>
+      <div>{{loan.payment_qr_label}}</div>
+    </div>
+    <div class="note">
+      <b>NOTE:</b>
+      I Accepted to Take This Loan with Above Mentioned Interest Rate and Charges.
+      <div class="cust-sign">Customer signature</div>
+    </div>
+    <div class="auth-sign">For Authorised Signature</div>
+  </div>
+
+  <div class="foot">{{lender.legal_name}} · Document {{document.document_no}} · Template {{document.template_label}}</div>
+</div>

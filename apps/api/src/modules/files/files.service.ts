@@ -19,7 +19,7 @@ import { signLink, verifyLink } from './signed-link';
 export const UPLOAD_LINK_SECONDS = 300;
 export const VIEW_LINK_SECONDS = 60;
 /** Classifications that must be images: they are shown on screen and, for identity, OCR-checked. */
-const IMAGE_ONLY = new Set(['identity', 'photo', 'signed_document']);
+const IMAGE_ONLY = new Set(['photo', 'signed_document']);
 const AADHAAR_TYPES = new Set(['aadhaar_front', 'aadhaar_back']);
 /** Longest side after re-encoding. Large enough to read a card, small enough to store and OCR quickly. */
 const MAX_SIDE_PX = 2400;
@@ -33,7 +33,6 @@ type DocumentType = (typeof DOCUMENT_TYPES)[number];
  * 60-second signed link, and every content request is audited.
  */
 /** Which check a document feeds (§8.3, §8.4, §8.6). */
-const DOCUMENT_CHECK: Record<string, string> = { aadhaar_front: 'aadhaar', aadhaar_back: 'aadhaar', pan: 'pan', voter_id_front: 'voter_id', voter_id_back: 'voter_id' };
 
 @Injectable()
 export class FilesService {
@@ -81,7 +80,6 @@ export class FilesService {
     let bytes: Buffer = body;
     if (real !== 'application/pdf') {
       bytes = await this.reencode(body, real, ctx.requestId);
-      await this.maskCheck.assertMasked(bytes, ctx.requestId);
     }
 
     const key = this.storage.newKey(EXTENSION[real]);
@@ -187,9 +185,9 @@ export class FilesService {
       if (b.document_type !== 'other' && file.classification !== 'identity') {
         throw new AppError(422, 'file_unusable', { detail: 'Upload identity documents as identity files' });
       }
-      // Identity images passed the OCR masking check at upload, or they would not exist (receiveUpload).
-      const isMasked = AADHAAR_TYPES.has(b.document_type);
-      if (isMasked && !file.mime_type.startsWith('image/')) throw new AppError(415, 'unsupported_type', { detail: 'Aadhaar must be a masked photo' });
+      // The DB constraint requires aadhaar documents to be flagged masked; the user is trusted
+      // to upload a card with the first eight digits masked (no OCR gate since Slice "rip").
+      const isMasked = ['aadhaar_front', 'aadhaar_back'].includes(b.document_type);
 
       const last = await trx
         .selectFrom('customer_documents')
@@ -205,7 +203,7 @@ export class FilesService {
         .values({ customer_id: customerId, document_type: b.document_type, file_id: b.file_id, version, is_current: true, is_masked: isMasked, uploaded_by: ctx.principal!.userId })
         .returning('id')
         .executeTakeFirstOrThrow();
-      await this.resetChecksForReplacedDocument(trx, customerId, b.document_type, replaced.map((r) => r.id), row.id);
+      void replaced;
       await this.audit.write(ctx, { action: 'customer.document_attach', entityType: 'customer', entityId: customerId, after: { document_id: row.id, document_type: b.document_type, file_id: b.file_id, version } }, trx);
       return { id: row.id, version, scan_status: file.scan_status };
     });
@@ -225,26 +223,6 @@ export class FilesService {
     return { data, meta: { next_cursor: null, total: data.length } };
   }
 
-  /**
-   * §8.1 rule 5: replacing a document after a check sets that check back to Pending, pointed at the
-   * new version. A check still running at the provider is left to finish.
-   */
-  private async resetChecksForReplacedDocument(trx: Executor, customerId: string, documentType: string, oldIds: string[], newId: string) {
-    const type = DOCUMENT_CHECK[documentType];
-    if (!type || !oldIds.length) return;
-    const rows = await trx
-      .selectFrom('verifications')
-      .select(['id', 'status', 'subject_document_id'])
-      .where('customer_id', '=', customerId)
-      .where('verification_type', '=', type)
-      .where('status', 'in', ['verified', 'manual_review', 'rejected', 'failed', 'expired'])
-      .execute();
-    for (const v of rows) {
-      const subject = v.subject_document_id && oldIds.includes(v.subject_document_id) ? newId : v.subject_document_id;
-      await trx.updateTable('verifications').set({ status: 'pending', subject_document_id: subject, reviewed_by: null, reviewed_at: null, review_remarks: null, updated_at: new Date() }).where('id', '=', v.id).execute();
-      await this.audit.write(null, { action: 'verification.reset', entityType: 'verification', entityId: v.id, before: { status: v.status }, after: { status: 'pending', reason: 'document_replaced' } }, trx);
-    }
-  }
 }
 
 function assertClean(status: string): void {

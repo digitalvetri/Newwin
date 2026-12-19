@@ -1,11 +1,47 @@
-.app-head{display:flex;justify-content:space-between;gap:4mm;align-items:flex-start}
-.app-title p{margin:0}
-.kv th{width:22%;font-weight:600;background:#f2f2f2}
-.grid th{background:#f2f2f2}
-.two{display:flex;gap:6mm}.two section{flex:1}
-.boxes{list-style:none;padding:0;margin:0}.boxes li{margin:0.6mm 0}
-.boxes.cols{columns:2}
-.opt{display:inline-block;margin-right:4mm}
-.note{display:block;font-size:7.5pt;color:#444}
-.signs{margin-top:4mm}
-.doc-foot{margin-top:4mm;font-size:7.5pt;border-top:0.2mm solid #000;padding-top:1mm}
+body { font-family: 'Inter', Arial, sans-serif; color: #111; font-size: 8.5pt; line-height: 1.25; }
+.app-sheet { border: 0.5mm solid #000; padding: 2.5mm; }
+.app-head { display: grid; grid-template-columns: 22mm 1fr 30mm; align-items: center; gap: 3mm; border-bottom: 0.4mm solid #000; padding-bottom: 2mm; margin-bottom: 2mm; }
+.brand-mark { width: 20mm; height: 22mm; border: 0.3mm solid #666; display: flex; align-items: center; justify-content: center; font-size: 7pt; color: #444; text-align: center; }
+.brand-name { font-size: 14pt; font-weight: 800; letter-spacing: 0.4mm; text-align: center; margin: 0; }
+.brand-tag { text-align: center; font-size: 7pt; letter-spacing: 0.6mm; margin: 0.5mm 0 1mm; color: #333; }
+.brand-sub { text-align: center; font-size: 10pt; font-weight: 700; margin: 0; }
+.photo-slot { width: 28mm; height: 32mm; border: 0.3mm solid #000; display: flex; align-items: center; justify-content: center; font-size: 7pt; color: #666; }
+.photo-slot .nw-photo { width: 100%; height: 100%; object-fit: cover; }
+.photo-slot .nw-photo-empty { font-size: 7pt; color: #666; }
+.band { background: #000; color: #fff; text-align: center; font-weight: 700; padding: 0.8mm 0; margin: 1.5mm 0 0.6mm; letter-spacing: 0.5mm; font-size: 8pt; text-transform: uppercase; }
+.band.audit { background: #444; }
+.row { display: grid; gap: 2mm; margin: 0.8mm 0; align-items: end; }
+.row.c3 { grid-template-columns: repeat(3, 1fr); }
+.row.c2 { grid-template-columns: 1fr 1fr; }
+.row.c4 { grid-template-columns: repeat(4, 1fr); }
+.row.c5 { grid-template-columns: repeat(5, 1fr); }
+.row.c6 { grid-template-columns: repeat(6, 1fr); }
+.lbl { font-size: 7.5pt; color: #222; display: flex; gap: 1mm; align-items: baseline; border-bottom: 0.2mm solid #000; padding: 1.5mm 0 0.3mm; flex-wrap: wrap; }
+.lbl .k { font-weight: 600; white-space: nowrap; }
+.lbl .v { flex: 1; min-width: 20mm; min-height: 3mm; padding-left: 1mm; font-weight: 500; color: #000; }
+.inline { display: flex; gap: 2.5mm; flex-wrap: wrap; align-items: center; }
+.chip { display: inline-flex; gap: 0.8mm; align-items: center; font-size: 7.5pt; }
+.nw-cb { width: 2.6mm; height: 2.6mm; border: 0.25mm solid #000; display: inline-block; vertical-align: middle; background: #fff; }
+.nw-cb-on { background: #000; position: relative; }
+.nw-cb-on::after { content: ''; position: absolute; left: 0.5mm; top: 0.1mm; width: 1mm; height: 1.6mm; border: solid #fff; border-width: 0 0.3mm 0.3mm 0; transform: rotate(45deg); }
+.grid-table { width: 100%; border-collapse: collapse; font-size: 7.5pt; margin: 0.6mm 0; }
+.grid-table th, .grid-table td { border: 0.2mm solid #000; padding: 0.6mm 1mm; text-align: left; height: 4.5mm; vertical-align: middle; }
+.grid-table th { background: #e9e9e9; font-weight: 600; text-align: center; }
+.cols-two { display: grid; grid-template-columns: 1fr 1fr; gap: 3mm; }
+.checklist { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 0.6mm 2mm; }
+.checklist li { display: flex; gap: 1mm; align-items: center; font-size: 7.5pt; }
+.loan-amounts { display: flex; gap: 3mm; justify-content: flex-start; flex-wrap: wrap; margin: 1mm 0; }
+.loan-amounts .chip { border: 0.2mm solid #000; padding: 0.8mm 2mm; }
+.terms-page { page-break-before: always; }
+.terms-head { text-align: center; font-weight: 700; border: 0.3mm solid #000; padding: 1mm; margin-bottom: 2mm; }
+.terms-list { padding-left: 6mm; }
+.terms-list li { margin: 1.3mm 0; font-size: 8pt; line-height: 1.35; }
+.undertaking { border-top: 0.3mm dashed #000; margin-top: 3mm; padding-top: 2mm; }
+.undertaking p { margin: 1mm 0; }
+.signs-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6mm; margin-top: 10mm; }
+.sign-block { text-align: center; font-size: 7.5pt; }
+.officers-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6mm; margin-top: 12mm; }
+.nw-sign { display: inline-flex; flex-direction: column; align-items: center; min-width: 50mm; }
+.nw-sign-space { display: block; width: 100%; height: 10mm; border-bottom: 0.3mm solid #000; }
+.nw-sign-label { font-size: 7.5pt; margin-top: 0.5mm; }
+.foot { margin-top: 2mm; font-size: 7pt; color: #555; text-align: right; }

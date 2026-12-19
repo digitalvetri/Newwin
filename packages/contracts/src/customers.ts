@@ -153,6 +153,16 @@ export const nomineeRequest = z.strictObject({
   address: optionalText(300),
 });
 
+/** Admin enters what they read on the PAN card; server compares against the Aadhaar-sourced record. */
+export const panCaptureRequest = z.strictObject({
+  pan_number: z.string().trim().toUpperCase().pipe(z.string().regex(/^[A-Z]{5}\d{4}[A-Z]$/, 'Enter a 10-character PAN like ABCDE1234F')),
+  name_on_pan: text(100),
+  date_of_birth_on_pan: pastDate,
+  father_name_on_pan: optionalText(100),
+});
+
+export type PanMatchVerdict = 'match' | 'review_needed' | 'mismatch';
+
 export const GUARANTOR_RELATIONSHIPS = ['husband', 'son', 'daughter', 'other'] as const;
 export const guarantorRequest = z
   .strictObject({
