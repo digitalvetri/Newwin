@@ -349,9 +349,19 @@ describe('gate 3: disbursement needs evidence; a failed transfer is retried as a
 
   it('reverses a disbursement before any repayment: principal back to ₹0.00, loan cancelled', async () => {
     const loan = state.loans![1]!;
-    await generateAndSign(loan.id, ['INCOME_GEN_APPLICATION', 'TERMS_STATEMENT']);
-    const p = await admin.agent.post('/api/v1/disbursements').set(csrf(admin)).send({ loan_id: loan.id, net_amount: '10000.00', deductions: [], payment_method: 'cash', beneficiary_name: 'DUMMY Gate6 Member 2' });
+    // Decision 0019: without a photo, the preparer confirms the form is signed on paper, unless the setting is off.
+    const body = { loan_id: loan.id, net_amount: '10000.00', deductions: [], payment_method: 'cash', beneficiary_name: 'DUMMY Gate6 Member 2' };
+    const send = (extra: object) => admin.agent.post('/api/v1/disbursements').set(csrf(admin)).send({ ...body, ...extra });
+    expect((await send({})).body.code).toBe('documents_unsigned');
+    expect((await send({ form_signed_on_paper: false })).body.code).toBe('documents_unsigned');
+    await ownerQuery(h, "UPDATE settings SET value = 'false'::jsonb WHERE key = 'disbursement_paper_signature_accepted'");
+    expect((await send({ form_signed_on_paper: true })).body.code).toBe('documents_unsigned');
+    await ownerQuery(h, "UPDATE settings SET value = 'true'::jsonb WHERE key = 'disbursement_paper_signature_accepted'");
+    const p = await send({ form_signed_on_paper: true });
+    expect(p.status, JSON.stringify(p.body)).toBe(201);
     const id = p.body.data.id as string;
+    expect((await admin.agent.get(`/api/v1/disbursements/${id}`)).body.data.form_signed_on_paper).toBe(true);
+    expect((await admin.agent.get(`/api/v1/disbursements/${state.disbursementId}`)).body.data.form_signed_on_paper).toBe(false);
     await reauth(admin2);
     expect((await admin2.agent.post(`/api/v1/disbursements/${id}/authorise`).set(csrf(admin2)).send({ confirm_amount: '10000.00' })).status).toBe(200);
     const dupRef = await admin.agent

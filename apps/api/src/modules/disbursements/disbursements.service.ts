@@ -107,6 +107,7 @@ export class DisbursementsService {
         'd.deductions',
         'd.payment_method',
         'd.beneficiary_name',
+        'd.form_signed_on_paper',
         'd.bank_account_id',
         'd.disbursed_on',
         'd.created_at',
@@ -187,6 +188,7 @@ export class DisbursementsService {
         const draft = active ? undefined : templates.find((t) => t.code === code);
         return { code, signed: !missing.includes(code), template_active: !!active, draft: draft ? { id: draft.id, version: draft.version, name: draft.name } : null };
       }),
+      paper_form_accepted: await this.settings.get<boolean>('disbursement_paper_signature_accepted'),
       separate_people: separate,
       sanctioned_by: sanction?.decided_by ?? null,
       sanctioned_by_name: sanction?.full_name ?? null,
@@ -208,7 +210,8 @@ export class DisbursementsService {
         const live = await trx.selectFrom('disbursements').select(['disbursement_no', 'status']).where('loan_id', '=', b.loan_id).where('status', 'in', ['pending', 'processing', 'successful']).executeTakeFirst();
         if (live) throw new AppError(409, 'live_disbursement_exists', { detail: `${live.disbursement_no} is ${live.status}` });
         const missing = await this.documents.unsigned(trx, b.loan_id, required);
-        if (missing.length) throw new AppError(409, 'documents_unsigned', { detail: `Upload the signed ${missing.join(', ')} first`, errors: missing.map((m) => ({ field: 'documents', message: `${m} has no signed copy` })) });
+        const onPaper = missing.length > 0 && b.form_signed_on_paper === true && (await this.settings.get<boolean>('disbursement_paper_signature_accepted', trx));
+        if (missing.length && !onPaper) throw new AppError(409, 'documents_unsigned', { detail: `Upload the signed ${missing.join(', ')} first`, errors: missing.map((m) => ({ field: 'documents', message: `${m} has no signed copy` })) });
 
         const { policy, approved, fee } = await this.split(trx, b.loan_id, loan.sanctioned_amount);
         const deducted = b.deductions.reduce((s, x) => s.plus(x.amount), new Decimal(0));
@@ -236,11 +239,12 @@ export class DisbursementsService {
             beneficiary_name: b.beneficiary_name,
             bank_account_id: b.bank_account_id ?? null,
             status: 'pending',
+            form_signed_on_paper: onPaper,
             prepared_by: ctx.principal!.userId,
           })
           .returning(['id', 'disbursement_no', 'status', 'net_amount', 'approved_amount'])
           .executeTakeFirstOrThrow();
-        await this.audit.write(ctx, { action: 'disbursement.prepare', entityType: 'disbursement', entityId: row.id, after: { loan: loan.loan_no, net_amount: net.toFixed(2), deductions: deducted.toFixed(2), method: b.payment_method } }, trx);
+        await this.audit.write(ctx, { action: 'disbursement.prepare', entityType: 'disbursement', entityId: row.id, after: { loan: loan.loan_no, net_amount: net.toFixed(2), deductions: deducted.toFixed(2), method: b.payment_method, ...(onPaper ? { signed_on_paper: missing } : {}) } }, trx);
         return { ...row, net_amount: money(row.net_amount), approved_amount: money(row.approved_amount) };
       });
     } catch (e) {

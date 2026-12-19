@@ -1,7 +1,7 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { afterScan, api, openFile, type List } from '../api';
-import { addDays, DummyLabel, FilePick, istToday, rupees, Tabs, toApiError, useSensitive } from '../components/loan-ui';
+import { addDays, DummyLabel, FilePick, istToday, PhotoButton, rupees, Tabs, toApiError, useSensitive } from '../components/loan-ui';
 import { Button, Card, DataTable, EmptyState, ErrorState, Field, fieldErrors, fmtDateTime, FormError, Input, PageHeader, Select, Skeleton, StatusBadge, useLoad } from '../components/ui';
 import { useSession } from '../session';
 import { GuidedDisbursement } from './disbursement-steps';
@@ -32,7 +32,7 @@ export function DisbursementsPage() {
   return (
     <>
       <PageHeader title="Disbursements" crumbs={['Disbursement']} actions={<Link className="text-sm text-primary underline" to="/disbursement/reconciliation">Reconciliation</Link>}>
-        Open a loan to pay it step by step: signed form, prepare, authorise (another admin), record the payment.
+        Open a loan to pay it step by step: approve the payment (another admin enters their password), then record the money given.
       </PageHeader>
       <Tabs label="Disbursement status" tabs={TABS} value={tab} onChange={(t) => setParams({ tab: t })} />
       {tab === 'ready' ? <ReadyLoans /> : <DisbList status={tab} />}
@@ -85,7 +85,7 @@ function DisbList({ status }: { status: string }) {
 
 interface Attempt { id: string; attempt_no: number; amount: string; result: string; transaction_reference: string | null; evidence_file_id: string | null; failure_reason: string | null; occurred_at: string; recorded_at: string; recorded_by: string }
 export interface DisbDetail extends Omit<DisbRow, "attempts"> {
-  deductions: { type: string; amount: string }[]; beneficiary_name: string; prepared_by: string; prepared_by_name: string; authorised_by: string | null; authorised_by_name: string | null;
+  deductions: { type: string; amount: string }[]; beneficiary_name: string; form_signed_on_paper: boolean; prepared_by: string; prepared_by_name: string; authorised_by: string | null; authorised_by_name: string | null;
   sanctioned_by: string | null; separate_people: boolean; authorisers: string[]; bank_name: string | null; account_last4: string | null; ifsc: string | null; attempts: Attempt[];
 }
 
@@ -119,6 +119,7 @@ export function DisbursementDetailPage() {
             <dt className="text-muted">Net to pay</dt><dd className="tabular font-semibold">{rupees(x.net_amount)}</dd>
             <dt className="text-muted">Method</dt><dd className="capitalize">{x.payment_method?.replace('_', ' ')}{x.bank_name && ` · ${x.bank_name} ····${x.account_last4} · ${x.ifsc}`}</dd>
             <dt className="text-muted">Beneficiary</dt><dd>{x.beneficiary_name}</dd>
+            {x.form_signed_on_paper && <><dt className="text-muted">Signed form</dt><dd>Kept on paper, confirmed by {x.prepared_by_name}</dd></>}
             <dt className="text-muted">Prepared by</dt><dd>{x.prepared_by_name}</dd>
             <dt className="text-muted">Authorised by</dt><dd>{x.authorised_by_name ?? '—'}</dd>
             <dt className="text-muted">Paid on</dt><dd>{x.disbursed_on ?? '—'}</dd>
@@ -174,7 +175,7 @@ function Panel({ title, bare, className, children }: { title: string; bare?: boo
 /** Who can release the money, or where to add someone when nobody can. */
 export function WhoAuthorises({ names }: { names: string[] }) {
   const { can } = useSession();
-  if (names.length) return <p className="mt-1 text-sm">Ask <strong>{names.join(' or ')}</strong> to sign in and authorise it.</p>;
+  if (names.length) return <p className="mt-1 text-sm">Ask <strong>{names.join(' or ')}</strong> to sign in, open this loan and enter their password.</p>;
   return (
     <p className="mt-1 text-sm text-warning">
       No other admin can do this yet. {can('user.manage') ? <Link className="text-primary underline" to="/settings/users?tab=admins">Invite an admin</Link> : 'Ask an admin who manages users to invite one.'}
@@ -182,72 +183,99 @@ export function WhoAuthorises({ names }: { names: string[] }) {
   );
 }
 
+/** The amount is shown large and the password confirms it; the server still checks the amount and the person. */
 export function Authorise({ d, me, onDone, bare }: { d: DisbDetail; me?: string; onDone: () => Promise<void>; bare?: boolean }) {
-  const [amount, setAmount] = useState('');
+  const [password, setPassword] = useState('');
   const act = useSensitive();
   if (d.separate_people && me && (me === d.prepared_by || me === d.sanctioned_by)) {
     return (
-      <Panel title="Authorise the payment" bare={bare}>
-        <p className="text-sm">You {me === d.prepared_by ? 'prepared this payment' : 'approved this loan'}, so another admin must authorise it (Q-64).</p>
+      <Panel title="Approve the payment" bare={bare}>
+        <p className="text-sm">Ready. You {me === d.prepared_by ? 'prepared this payment' : 'approved this loan'}, so another admin must approve it (Q-64).</p>
         <WhoAuthorises names={d.authorisers} />
       </Panel>
     );
   }
   return (
-    <Panel title="Authorise the payment" bare={bare}>
-      <Field label={`Type the net amount ${rupees(d.net_amount)} to confirm`} required error={fieldErrors(act.error).confirm_amount}>
-        <Input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
-      </Field>
-      <FormError error={act.error} />
-      {act.prompt}
-      <Button className="mt-3" variant="primary" busy={act.busy} disabled={!amount} onClick={() => void act.run(async () => { await api('POST', `/disbursements/${d.id}/authorise`, { confirm_amount: Number(amount).toFixed(2) }); await onDone(); })}>Authorise</Button>
+    <Panel title="Approve the payment" bare={bare}>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void act.run(async () => {
+            await api('POST', '/auth/reauth', { password });
+            await api('POST', `/disbursements/${d.id}/authorise`, { confirm_amount: d.net_amount });
+            await onDone();
+          });
+        }}
+      >
+        <p className="text-sm">Pay {d.beneficiary_name} by {d.payment_method?.replace('_', ' ')}{d.bank_name && ` · ${d.bank_name} ····${d.account_last4}`}</p>
+        <p className="tabular mb-3 text-3xl font-semibold">{rupees(d.net_amount)}</p>
+        {d.form_signed_on_paper && <p className="mb-3 text-sm text-muted">{d.prepared_by_name} confirmed the signed form is kept on paper.</p>}
+        <div className="max-w-sm"><Field label="Your password" required><Input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} /></Field></div>
+        <FormError error={act.error} />
+        <Button type="submit" className="mt-3" variant="primary" busy={act.busy} disabled={!password}>Approve {rupees(d.net_amount)}</Button>
+      </form>
     </Panel>
   );
 }
 
+const istNow = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 16);
+
+/** Decision 0019: one photo and one button. The rest is filled in and can be changed. */
 export function RecordResult({ d, onDone, bare }: { d: DisbDetail; onDone: () => Promise<void>; bare?: boolean }) {
-  const [result, setResult] = useState<'successful' | 'failed'>('successful');
-  const [utr, setUtr] = useState('');
+  const cash = d.payment_method === 'cash';
+  const [failed, setFailed] = useState(false);
+  const [change, setChange] = useState(false);
+  // Cash has no bank reference, so it carries the payment's own number.
+  const [ref, setRef] = useState(cash ? (d.disbursement_no ?? '') : '');
   const [evidence, setEvidence] = useState<string | undefined>();
   const [reason, setReason] = useState('');
-  const [occurred, setOccurred] = useState(() => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 16));
+  const [occurred, setOccurred] = useState<string | null>(null); // null: the moment the button is pressed
   const [firstDue, setFirstDue] = useState(addDays(istToday(), 7));
-  // One key per form: a retry after a lost answer is recognised and never posts twice (§27.1).
+  // One key and one time per form: a retry after a lost answer is recognised and never posts twice (§27.1).
   const [key, setKey] = useState(() => crypto.randomUUID());
+  const pressed = useRef<string | null>(null);
   const act = useSensitive();
   const fe = fieldErrors(act.error);
-  useEffect(() => setKey(crypto.randomUUID()), [result, utr, evidence, reason, occurred, firstDue]);
-  const at = `${occurred}:00+05:30`;
+  useEffect(() => { setKey(crypto.randomUUID()); pressed.current = null; }, [failed, ref, evidence, reason, occurred, firstDue]);
+  const send = (body: object) =>
+    act.run(async () => {
+      pressed.current ??= occurred ? `${occurred}:00+05:30` : new Date().toISOString();
+      const at = pressed.current;
+      await afterScan(() => api('POST', `/disbursements/${d.id}/result`, { ...body, occurred_at: at }, { 'Idempotency-Key': key }));
+      await onDone();
+    });
+  const open = change || !!(fe.occurred_at ?? fe.first_due_date) || (cash && !!fe.transaction_reference);
+  const when = <Field label="Paid at (IST)" error={fe.occurred_at} hint="Empty means now"><Input type="datetime-local" max={istNow()} value={occurred ?? ''} onChange={(e) => setOccurred(e.target.value || null)} /></Field>;
+  const reference = <Field label={cash ? 'Receipt number' : 'Bank reference (UTR) number'} required error={fe.transaction_reference}><Input value={ref} onChange={(e) => setRef(e.target.value)} /></Field>;
   return (
-    <Panel title="Record the payment" bare={bare}>
-      <div className="grid gap-3 md:grid-cols-2">
-        <Field label="Result" required><Select value={result} onChange={(e) => setResult(e.target.value as 'successful' | 'failed')}><option value="successful">Successful</option><option value="failed">Failed</option></Select></Field>
-        <Field label="When (IST)" required error={fe.occurred_at}><Input type="datetime-local" value={occurred} onChange={(e) => setOccurred(e.target.value)} /></Field>
-        {result === 'successful' ? (
-          <>
-            <Field label="Receipt or UTR number" required error={fe.transaction_reference}><Input value={utr} onChange={(e) => setUtr(e.target.value)} /></Field>
-            <Field label="First due date" required error={fe.first_due_date} hint="The schedule is built from this date (Q-27)"><Input type="date" value={firstDue} onChange={(e) => setFirstDue(e.target.value)} /></Field>
-            <div className="md:col-span-2"><FilePick label="Proof: photo of the receipt, or the bank confirmation" classification="financial" accept="application/pdf,image/jpeg,image/png" onUploaded={(id) => setEvidence(id)} hint="Needed before the loan can start (§17.3)" /></div>
-          </>
-        ) : (
-          <div className="md:col-span-2"><Field label="Failure reason" required error={fe.failure_reason}><Input value={reason} onChange={(e) => setReason(e.target.value)} /></Field></div>
-        )}
-      </div>
-      <FormError error={act.error} />
-      <Button
-        className="mt-3"
-        variant="primary"
-        busy={act.busy}
-        onClick={() =>
-          void act.run(async () => {
-            const body = result === 'successful' ? { result, transaction_reference: utr, evidence_file_id: evidence, occurred_at: at, first_due_date: firstDue } : { result, failure_reason: reason, occurred_at: at };
-            await afterScan(() => api('POST', `/disbursements/${d.id}/result`, body, { 'Idempotency-Key': key }));
-            await onDone();
-          })
-        }
-      >
-        {result === 'successful' ? 'Record the payment' : 'Record as failed'}
-      </Button>
+    <Panel title="Money given" bare={bare}>
+      {failed ? (
+        <>
+          <Field label="Why did the payment not go through?" required error={fe.failure_reason}><Input value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
+          <FormError error={act.error} />
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button variant="danger" busy={act.busy} disabled={!reason.trim()} onClick={() => void send({ result: 'failed', failure_reason: reason })}>Save: not paid</Button>
+            <Button variant="ghost" onClick={() => { act.setError(null); setFailed(false); }}>Back</Button>
+          </div>
+        </>
+      ) : (
+        <div className="max-w-xl space-y-3">
+          {!cash && reference}
+          <PhotoButton label={cash ? 'Add photo of the signed receipt' : 'Add payment screenshot or receipt'} classification="financial" onUploaded={setEvidence} />
+          {open ? (
+            <div className="grid gap-3 md:grid-cols-2">
+              <Field label="First payment due" required error={fe.first_due_date} hint="The weekly schedule starts here (Q-27)"><Input type="date" value={firstDue} onChange={(e) => setFirstDue(e.target.value)} /></Field>
+              {when}
+              {cash && reference}
+            </div>
+          ) : (
+            <p className="text-sm">First payment due <strong>{firstDue.split('-').reverse().join('-')}</strong>, paid now{cash && `, receipt ${ref}`} · <button type="button" className="min-h-11 text-primary underline" onClick={() => setChange(true)}>Change</button></p>
+          )}
+          <FormError error={act.error} />
+          <Button variant="primary" className="w-full" busy={act.busy} disabled={!evidence || !ref.trim() || !firstDue} onClick={() => void send({ result: 'successful', transaction_reference: ref, evidence_file_id: evidence, first_due_date: firstDue })}>{d.beneficiary_name} has received {rupees(d.net_amount)}</Button>
+          <p className="text-center text-sm"><button type="button" className="min-h-11 text-muted underline" onClick={() => { act.setError(null); setFailed(true); }}>Payment didn’t go through</button></p>
+        </div>
+      )}
     </Panel>
   );
 }
@@ -256,11 +284,11 @@ export function Retry({ d, onDone, bare }: { d: DisbDetail; onDone: () => Promis
   const [reason, setReason] = useState('');
   const act = useSensitive();
   return (
-    <Panel title="Retry as the next attempt" bare={bare}>
-      <p className="mb-2 text-sm text-muted">The instruction goes back to pending and needs a fresh authorisation.</p>
+    <Panel title="Try the payment again" bare={bare}>
+      <p className="mb-2 text-sm text-muted">Try again after fixing the problem. An admin must approve it again.</p>
       <Field label="What changed" required><Input value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
       <FormError error={act.error} />
-      <Button className="mt-3" variant="primary" busy={act.busy} disabled={!reason.trim()} onClick={() => void act.run(async () => { await api('POST', `/disbursements/${d.id}/retry`, { reason }); await onDone(); })}>Retry</Button>
+      <Button className="mt-3" variant="primary" busy={act.busy} disabled={!reason.trim()} onClick={() => void act.run(async () => { await api('POST', `/disbursements/${d.id}/retry`, { reason }); await onDone(); })}>Try again</Button>
     </Panel>
   );
 }

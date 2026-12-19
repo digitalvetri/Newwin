@@ -137,6 +137,8 @@ export const disbursementPrepareRequest = z.strictObject({
   payment_method: z.enum(PAYMENT_METHODS),
   bank_account_id: uuid.nullable().optional(),
   beneficiary_name: text(150),
+  /** Decision 0019: the required forms are signed and kept on paper, so no photo is uploaded. */
+  form_signed_on_paper: z.boolean().optional(),
 });
 
 export const disbursementAuthoriseRequest = z.strictObject({ confirm_amount: moneyString });

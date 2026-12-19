@@ -88,7 +88,7 @@ export const ERROR_TITLES = {
   amount_too_high: 'The sanctioned amount cannot be above the amount requested',
   members_undecided: 'Decide every borrower on the application',
   live_disbursement_exists: 'This loan already has a disbursement in progress or done',
-  documents_unsigned: 'Upload the signed copies first',
+  documents_unsigned: 'The signed form is missing',
   deductions_mismatch: 'Net amount plus deductions must equal the sanctioned amount',
   same_person: 'Another admin must do this step',
   evidence_required: 'A successful transfer needs its reference and evidence',

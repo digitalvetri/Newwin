@@ -398,6 +398,7 @@ export interface Disbursements {
   deductions: Generated<Json>;
   disbursed_on: string | null;
   disbursement_no: string;
+  form_signed_on_paper: Generated<boolean>;
   id: Generated<string>;
   loan_id: string;
   net_amount: Numeric;

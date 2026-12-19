@@ -104,7 +104,7 @@ export function FilePick({ label, classification, accept, onUploaded, hint, opti
         <input
           type="file"
           accept={accept}
-          className="block min-h-11 w-full text-sm"
+          className="block min-h-11 w-full cursor-pointer text-sm file:mr-3 file:min-h-11 file:cursor-pointer file:rounded-full file:border file:border-solid file:border-primary file:bg-surface file:px-5 file:text-sm file:font-semibold file:text-primary"
           onChange={async (e) => {
             const f = e.target.files?.[0];
             if (!f) return;
@@ -124,6 +124,43 @@ export function FilePick({ label, classification, accept, onUploaded, hint, opti
       </Field>
       {busy && <p className="text-xs text-muted">Uploading…</p>}
       {name && !busy && <p className="text-xs text-success">Uploaded {name}. Saving waits a few seconds for its virus check.</p>}
+      <FormError error={error} />
+    </div>
+  );
+}
+
+/** One large button that uploads a photo at once. On a phone it offers the camera. */
+export function PhotoButton({ label, classification, onUploaded }: { label: string; classification: 'financial' | 'signed_document'; onUploaded: (id: string) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<ApiError | null>(null);
+  const [name, setName] = useState<string | null>(null);
+  return (
+    <div>
+      <label className={cx('flex min-h-14 w-full cursor-pointer items-center justify-center rounded-card border-2 border-dashed px-4 text-center font-semibold focus-within:ring-2 focus-within:ring-primary', name && !busy ? 'border-success text-success' : 'border-primary text-primary', busy && 'pointer-events-none opacity-60')}>
+        <input
+          type="file"
+          accept="image/jpeg,image/png,application/pdf"
+          className="sr-only"
+          disabled={busy}
+          onChange={async (e) => {
+            const f = e.target.files?.[0];
+            e.target.value = '';
+            if (!f) return;
+            setBusy(true);
+            setError(null);
+            try {
+              const id = await uploadFile(f, f.name, classification);
+              setName(f.name);
+              onUploaded(id);
+            } catch (err) {
+              setError(toApiError(err));
+            } finally {
+              setBusy(false);
+            }
+          }}
+        />
+        <span aria-live="polite">{busy ? 'Uploading…' : name ? `✓ ${name} added. Tap to replace` : label}</span>
+      </label>
       <FormError error={error} />
     </div>
   );

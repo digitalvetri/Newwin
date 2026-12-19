@@ -223,6 +223,14 @@ export const SETTINGS = [
     requiredAtStartup: false,
   },
   {
+    key: 'disbursement_paper_signature_accepted',
+    type: 'boolean',
+    value: true,
+    questionRef: 'Q-60, §17.5 rule 6',
+    description: 'Whether the person preparing a payment may tick that the required forms are signed on paper, instead of uploading a photo. On by the owner’s choice (decision 0019), not yet checked by a lawyer. When off, the signed copy must be uploaded first.',
+    requiredAtStartup: false,
+  },
+  {
     key: 'approval_amount_limit',
     type: 'money',
     value: null,
