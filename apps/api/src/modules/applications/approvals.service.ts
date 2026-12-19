@@ -159,7 +159,25 @@ export class ApprovalsService {
       .where('m.member_status', '!=', 'removed')
       .orderBy('m.member_application_no')
       .execute();
-    const checks: { id: string; customer_id: string; verification_type: string; status: string; method: string | null; valid_until: string | null; updated_at: Date; is_mock: boolean }[] = [];
+    // Each borrower's checks, newest first (latest() keeps the first of each type). §8.7: mock results are flagged.
+    const customerIds = members.map((m) => m.customer_id);
+    const checks = customerIds.length
+      ? await this.db
+          .selectFrom('verifications as v')
+          .select([
+            'v.id',
+            'v.customer_id',
+            'v.verification_type',
+            'v.status',
+            'v.method',
+            'v.valid_until',
+            'v.updated_at',
+            sql<boolean>`EXISTS (SELECT 1 FROM verification_attempts x WHERE x.verification_id = v.id AND x.is_mock)`.as('is_mock'),
+          ])
+          .where('v.customer_id', 'in', customerIds)
+          .orderBy('v.created_at', 'desc')
+          .execute()
+      : [];
     const history = await this.db
       .selectFrom('approval_history as h')
       .innerJoin('users as u', 'u.id', 'h.actor_id')

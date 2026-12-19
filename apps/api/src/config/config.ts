@@ -26,6 +26,8 @@ export interface AppConfig {
   files: { dir: string };
   /** OCR used for the Aadhaar masking check at upload (Slice 3 decision: Tesseract inside the API image). */
   ocr: { command: string; timeoutMs: number };
+  /** poppler's pdftoppm, used to render an e-Aadhaar PDF in memory (decision 0011). */
+  pdfRender: { command: string; timeoutMs: number };
   /** PDF service on the internal data network (§23.2, §34.3). */
   pdf: { url: string; timeoutMs: number };
 }
@@ -102,6 +104,7 @@ export function loadConfig(): AppConfig {
     },
     files: { dir: env('FILES_DIR', '/files') },
     ocr: { command: env('OCR_COMMAND', 'tesseract'), timeoutMs: Number(env('OCR_TIMEOUT_MS', '20000')) },
+    pdfRender: { command: env('PDF_RENDER_COMMAND', 'pdftoppm'), timeoutMs: Number(env('PDF_RENDER_TIMEOUT_MS', '20000')) },
     pdf: { url: env('PDF_SERVICE_URL', 'http://pdf:3100'), timeoutMs: Number(env('PDF_TIMEOUT_MS', '45000')) },
   };
 }

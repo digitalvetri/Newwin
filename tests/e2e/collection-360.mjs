@@ -5,10 +5,10 @@
 // Also: the same request sent twice, 20 payments at once, a reversal refused to the requester and
 // approved by another admin, a UPI payment confirmed by an admin, and a payment while the pdf
 // service is stopped whose receipt appears once it is back.
-// Runs against the local Compose stack from a fresh start (the admins have not set up TOTP yet).
+// Runs against the local Compose stack from a fresh start .
 // Usage: node tests/e2e/collection-360.mjs [baseUrl] [screenshotDir]
 import { createRequire } from 'node:module';
-import { createHmac, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -41,21 +41,6 @@ async function shot(page, name) {
   log(`screenshot ${file}`);
 }
 
-function base32Decode(s) {
-  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
-  let bits = '';
-  for (const c of s.replace(/=+$/, '').toUpperCase()) bits += alphabet.indexOf(c).toString(2).padStart(5, '0');
-  const out = [];
-  for (let i = 0; i + 8 <= bits.length; i += 8) out.push(parseInt(bits.slice(i, i + 8), 2));
-  return Buffer.from(out);
-}
-function totp(secret) {
-  const msg = Buffer.alloc(8);
-  msg.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)));
-  const mac = createHmac('sha1', secret).update(msg).digest();
-  const o = mac[mac.length - 1] & 0x0f;
-  return String((((mac[o] & 0x7f) << 24) | (mac[o + 1] << 16) | (mac[o + 2] << 8) | mac[o + 3]) % 1_000_000).padStart(6, '0');
-}
 
 /** Calls the API from inside the page, so the browser keeps the session cookie as it would for a user. */
 const tokens = new WeakMap();
@@ -95,17 +80,13 @@ function psql(sql) {
   return execFileSync('docker', ['exec', 'newwin-db-1', 'psql', '-U', 'postgres', '-d', 'newwin', '-At', '-F', ' | ', '-c', sql], { encoding: 'utf8' }).trim();
 }
 
-async function signIn(browser, identifier, { mfa = false, viewport = DESKTOP } = {}) {
+async function signIn(browser, identifier, { viewport = DESKTOP } = {}) {
   const ctx = await browser.newContext({ viewport, deviceScaleFactor: 2 });
   const page = await ctx.newPage();
   page.on('pageerror', (e) => { throw e; });
   await page.goto(`${base}/login`);
   const s = await page.evaluate(async (b) => (await (await fetch('/api/v1/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) })).json()).data, { identifier, password: PASSWORD });
   tokens.set(page, s.csrf_token);
-  if (mfa) {
-    const setup = await api(page, 'POST', '/auth/mfa/setup', {});
-    await api(page, 'POST', '/auth/mfa/setup', { code: totp(base32Decode(setup.secret)) });
-  }
   return { ctx, page };
 }
 
@@ -171,7 +152,7 @@ try {
   }
   await agentSetup.ctx.close();
 
-  const adm = await signIn(browser, ADMIN, { mfa: true });
+  const adm = await signIn(browser, ADMIN);
   const page = adm.page;
   for (let tries = 0; ; tries++) {
     const cur = await api(page, 'GET', `/applications/${app.id}`);
@@ -192,7 +173,7 @@ try {
   await api(page, 'POST', `/applications/${app.id}/approve`, { interest_policy_id: policyId, tenure_weeks: 10, members: review.members.map((m) => ({ application_member_id: m.application_member_id ?? m.id, decision: 'approved', sanctioned_amount: '10000.00' })), remarks: 'DUMMY e2e approval', version: (await api(page, 'GET', `/applications/${app.id}`)).version });
   // Signed documents before disbursement are switched off for this run only; the Slice 6 gate covers that rule.
   psql("UPDATE settings SET value = '[]'::jsonb WHERE key = 'disbursement_required_signed_documents'");
-  const adm2 = await signIn(browser, ADMIN2, { mfa: true });
+  const adm2 = await signIn(browser, ADMIN2);
   const p2 = adm2.page;
   await api(p2, 'POST', '/auth/reauth', { password: PASSWORD });
   const loans = psql(`SELECT l.id || ' | ' || l.loan_no || ' | ' || c.full_name FROM loans l JOIN customers c ON c.id = l.customer_id WHERE l.application_id='${app.id}' ORDER BY c.full_name`).split('\n').map((r) => { const [id, loan_no, name] = r.split(' | '); return { id, loan_no, name }; });

@@ -8,7 +8,6 @@ export interface SessionInfo {
   base_role: 'ADMIN' | 'FIELD_AGENT';
   permissions: string[];
   agent_id: string | null;
-  mfa_setup_required: boolean;
   expires_at: string;
   csrf_token: string;
   environment: 'development' | 'test' | 'staging' | 'production';

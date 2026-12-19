@@ -9,7 +9,11 @@
  * Plus: re-check, separate people (Q-64), signed documents before disbursement, agents see status
  * only, reversal before any repayment, and the closure quote refused while Q-35 is open.
  */
+import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { AppConfig } from '../src/config/config';
 import { DocumentsService } from '../src/modules/documents/documents.service';
@@ -169,7 +173,8 @@ describe('gate 1: approval is refused while the policy is not approved', () => {
     console.log('[gate] approve policy without re-check:', noCheck.status, noCheck.body.code);
     expect([noCheck.status, noCheck.body.code]).toEqual([403, 'reauth_required']);
     await reauth(admin);
-    const ok = await admin.agent.post(`/api/v1/policies/${state.policyId}/approve`).set(csrf(admin)).send({ approval_document_file_id: doc, effective_from: '2026-01-01' });
+    // Decision 0016: the signed document is optional; the password re-check is not.
+    const ok = await admin.agent.post(`/api/v1/policies/${state.policyId}/approve`).set(csrf(admin)).send({ effective_from: '2026-01-01' });
     console.log('[gate] approve policy after re-check:', ok.status, JSON.stringify(ok.body.data));
     expect(ok.status, JSON.stringify(ok.body)).toBe(200);
 
@@ -289,6 +294,23 @@ describe('gate 3: disbursement needs evidence; a failed transfer is retried as a
     console.log('[gate] closure quote:', quote.status, quote.body.code, quote.body.detail);
     expect([quote.status, quote.body.code]).toEqual([409, 'policy_tbd']);
   });
+
+  it('prints the disbursement date on the loan card as the IST day the money went out', async () => {
+    const loanId = state.loans![0]!.id;
+    const [row] = await ownerQuery(h, "SELECT to_char(activated_at AT TIME ZONE 'Asia/Kolkata', 'DD-MM-YYYY') AS d FROM loans WHERE id = $1", [loanId]);
+    const res = await admin.agent.get(`/api/v1/loans/${loanId}/documents/loan-card.pdf`).buffer(true).parse((r, cb) => {
+      const chunks: Buffer[] = [];
+      r.on('data', (c: Buffer) => chunks.push(c));
+      r.on('end', () => cb(null, Buffer.concat(chunks)));
+    });
+    expect(res.status, String(res.body)).toBe(200);
+    const f = join(mkdtempSync(join(tmpdir(), 'nwcard-')), 'card.pdf');
+    writeFileSync(f, res.body as Buffer);
+    const text = execFileSync('pdftotext', [f, '-'], { encoding: 'utf8' }).replace(/\s+/g, ' ');
+    const printed = /LOAN DISBURSEMENT DATE: (\S+)/.exec(text)?.[1];
+    console.log('[gate] loan card disbursement date:', printed, 'activated_at (IST):', row.d);
+    expect(printed).toBe(row.d);
+  }, 60_000);
 
   it('shows Agent A the disbursement status only, and Agent B nothing', async () => {
     const asAgent = await agentA.agent.get(`/api/v1/disbursements/${state.disbursementId}`);

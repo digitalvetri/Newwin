@@ -1,4 +1,4 @@
-<div class="doc-head"><div><div class="lender">{{lender.legal_name}}</div><div class="reg">Registration No. {{lender.registration_no}}</div></div><div class="reg">{{document.document_no}}</div></div><div class="nw-dummy-banner">DUMMY LAYOUT – receipt format and Tamil wording to be supplied by the company (Q-43, §23.5)</div>
+<div class="doc-head"><div class="nw-brand">{{logo}}<div><div class="lender">{{lender.legal_name}}</div><div class="reg">Registration No. {{lender.registration_no}}</div></div></div><div class="reg">{{document.document_no}}</div></div><div class="nw-dummy-banner">DUMMY LAYOUT – receipt format and Tamil wording to be supplied by the company (Q-43, §23.5)</div>
 {{#if receipt.duplicate}}<div class="mark">DUPLICATE</div>{{/if}}{{#if receipt.void}}<div class="mark">VOID</div>{{/if}}
 <h1>Collection receipt No. {{receipt.receipt_no}}</h1>
 <table class="kv">
@@ -6,7 +6,7 @@
 <tr><th>Borrower</th><td>{{customer.full_name}}</td></tr>
 <tr><th>Customer ID</th><td>{{customer.customer_code}}</td></tr>
 <tr><th>Loan ID</th><td>{{loan.loan_no}}</td></tr>
-<tr><th>Group</th><td>{{group.name}} ({{group.group_code}})</td></tr>
+<tr><th>Business</th><td>{{business.name}}</td></tr>
 <tr><th>Instalment</th><td>{{receipt.instalment_label}}</td></tr>
 <tr><th>Amount</th><td><b>{{inr receipt.amount}}</b> ({{inr_words receipt.amount}})</td></tr>
 <tr><th>Principal / Interest</th><td>{{inr receipt.principal}} / {{inr receipt.interest}}</td></tr>

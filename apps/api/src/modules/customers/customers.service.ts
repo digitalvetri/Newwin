@@ -137,8 +137,13 @@ export class CustomersService {
   // ---------- Create ----------
 
   async create(ctx: RequestContext, b: z.infer<typeof customerCreateRequest>) {
+    return this.db.transaction().execute((trx) => this.createIn(trx, ctx, b));
+  }
+
+  /** The create steps inside a caller's transaction (walk-in conversion uses this, decision 0011). */
+  async createIn(trx: Executor, ctx: RequestContext, b: z.infer<typeof customerCreateRequest>) {
     const principal = ctx.principal!;
-    return this.db.transaction().execute(async (trx) => {
+    {
       const center = await trx.selectFrom('centers').select(['id', 'branch_id']).where('id', '=', b.center_id).executeTakeFirst();
       if (!center || center.branch_id !== b.branch_id) throw invalid('center_id', 'Choose a center in this branch');
       const branches = await this.scope.branchIds(principal, trx);
@@ -186,7 +191,7 @@ export class CustomersService {
         warnings.push(SHARED_MOBILE);
       }
       return { data: { id: row.id, customer_code: code }, warnings };
-    });
+    }
   }
 
   // ---------- Read ----------
@@ -232,7 +237,8 @@ export class CustomersService {
       basics: true,
       personal: Boolean(c.gender && c.marital_status && c.occupation),
       consent: activeConsent('loan_processing'),
-      address: addresses.some((a) => a.is_current && a.address_type === 'present'),
+      // An address taken from the Aadhaar (decision 0012) lacks years and ownership: the step stays open.
+      address: addresses.some((a) => a.is_current && a.address_type === 'present' && a.residence_years !== null && a.ownership_status !== null),
       identity: Boolean(c.photo_file_id) && current.some((i) => i.id_type === 'aadhaar') && docTypes.has('aadhaar_front') && docTypes.has('aadhaar_back'),
       household: Boolean(housing) && income.length > 0,
       nominee: nominees.some((n) => n.is_current),

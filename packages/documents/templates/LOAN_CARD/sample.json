@@ -7,24 +7,38 @@
   "lender": {
     "legal_name": "DUMMY Lender Name (Q-12)",
     "registration_no": "DUMMY-REG-0000 (Q-12)",
-    "grievance_contact": "DUMMY Grievance Officer, 9000000999 (setting grievance_contact, unconfirmed)"
+    "grievance_contact": "DUMMY Grievance Officer, 9000000999 (setting grievance_contact, unconfirmed)",
+    "contact_phones": "DUMMY 0000 000000"
   },
   "customer": {
     "customer_code": "NWC-000042",
-    "full_name": "DUMMY Lakshmi Devi"
+    "full_name": "DUMMY Lakshmi Devi",
+    "alternate_mobile": "9000000099",
+    "photo": "",
+    "primary_mobile": "9000000098"
   },
   "loan": {
     "loan_no": "NWL-2027-000001",
     "amount": "10000.00",
     "interest_method": "flat",
     "interest_rate": "DUMMY 24.00",
-    "disbursed_on": "2027-01-05"
+    "disbursed_on": "2027-01-05",
+    "document_charges": null,
+    "emi_mode": "Weekly",
+    "end_emi_date": "2027-03-08",
+    "first_emi_date": "2027-01-11",
+    "processing_charges": "200.00",
+    "tenure_weeks": 10
   },
   "group": {
-    "name": "DUMMY Group Malligai"
+    "name": "DUMMY Group Malligai",
+    "group_code": "DUMMY-G01",
+    "member_count": 6
   },
   "center": {
-    "name": "DUMMY Center Anna Nagar"
+    "name": "DUMMY Center Anna Nagar",
+    "meeting_day": "Monday",
+    "meeting_time": "09:00"
   },
   "agent": {
     "name": "DUMMY Agent A",
@@ -34,17 +48,38 @@
     {
       "instalment_no": 1,
       "due_date": "2027-01-11",
-      "total": "1100.00"
+      "total": "1100.00",
+      "outstanding_before": "10000.00",
+      "principal": "1000.00",
+      "interest": "100.00",
+      "due_day": "Monday"
     },
     {
       "instalment_no": 2,
       "due_date": "2027-01-18",
-      "total": "1100.00"
+      "total": "1100.00",
+      "outstanding_before": "9000.00",
+      "principal": "1000.00",
+      "interest": "100.00",
+      "due_day": "Monday"
     },
     {
       "instalment_no": 3,
       "due_date": "2027-01-25",
-      "total": "1100.00"
+      "total": "1100.00",
+      "outstanding_before": "8000.00",
+      "principal": "1000.00",
+      "interest": "100.00",
+      "due_day": "Monday"
     }
-  ]
+  ],
+  "branch": {
+    "address": "DUMMY No. 1, Main Road, Coimbatore",
+    "code": "DUMMY-01",
+    "name": "DUMMY Peelamedu"
+  },
+  "guarantor": {
+    "full_name": "DUMMY Guarantor",
+    "phone": "9000000097"
+  }
 }

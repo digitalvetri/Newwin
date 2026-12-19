@@ -113,11 +113,8 @@ describe('fields: every field the template reads must be declared (422 unknown_f
 
 describe('the shipped templates', () => {
   const all = readAllTemplates();
-  it('are the ten §23.1 codes of this slice, the business receipt and the §33.6 check', () => {
-    expect(all.map((t) => t.code)).toEqual([
-      'BUSINESS_RECEIPT', 'CLOSURE_CERTIFICATE', 'DISBURSEMENT_ACK', 'GROUP_STATEMENT', 'INCOME_GEN_APPLICATION', 'INDIVIDUAL_RECEIPT',
-      'LOAN_CARD', 'SANCTION_LETTER', 'TAMIL_RENDER_CHECK', 'TAMIL_UNDERTAKING', 'TERMS_STATEMENT', 'WEEKLY_RECEIPT',
-    ]);
+  it('are the two company documents (decision 0014) and the §33.6 check', () => {
+    expect(all.map((t) => t.code)).toEqual(['INCOME_GEN_APPLICATION', 'LOAN_CARD', 'TAMIL_RENDER_CHECK']);
     expect(all.filter((t) => t.test_only).map((t) => t.code)).toEqual(['TAMIL_RENDER_CHECK']);
   });
   for (const t of all) {
@@ -149,14 +146,12 @@ describe('the shipped templates', () => {
       });
     });
   }
-  it('keeps every undertaking block PENDING, so it cannot be activated', () => {
-    const u = all.find((t) => t.code === 'TAMIL_UNDERTAKING')!;
-    expect(u.html_body.match(/PENDING VERIFIED TRANSCRIPTION/g)).toHaveLength(13);
-    for (let i = 1; i <= 11; i++) expect(u.html_body).toContain(`TERM_${String(i).padStart(2, '0')}_TA – PENDING VERIFIED TRANSCRIPTION`);
-    expect(hasPendingText(u.html_body, u.css_body)).toBe(true);
+  it('the two company layouts carry no DUMMY LAYOUT marker: the owner supplied them (decision 0014)', () => {
+    expect(all.filter((t) => hasDummyMarker(t.html_body)).map((t) => t.code)).toEqual([]);
   });
-  it('marks every layout not signed off as DUMMY LAYOUT, which production refuses', () => {
-    const dummy = all.filter((t) => hasDummyMarker(t.html_body)).map((t) => t.code);
-    expect(dummy).toEqual(all.filter((t) => !['TAMIL_UNDERTAKING', 'TAMIL_RENDER_CHECK'].includes(t.code)).map((t) => t.code));
+  it('page 2 of the application is the company scan, never retyped Tamil (rule 7)', () => {
+    const app = all.find((t) => t.code === 'INCOME_GEN_APPLICATION')!;
+    expect(app.html_body).toContain('{{tamil_terms_page}}');
+    expect(renderHtml({ ...app, version: 1 }, app.sample)).toContain('src="data:image/jpeg;base64,');
   });
 });

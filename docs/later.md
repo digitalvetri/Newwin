@@ -156,3 +156,66 @@ Each line says where it came from.
 ## Application field agent (decision 0009)
 - A "Start check" button on the customer profile, next to each document, so checks can start
   right after registration without opening an application (consent still required).
+
+## Walk-in verification (decision 0011)
+- **Aadhaar secure QR signature check.** Needs UIDAI's secure QR format and the certificate that
+  signs current QR codes (the listed Secure QR certificates expired in 2020 and 2021). Until then
+  every walk-in Aadhaar goes to manual review. Needs a real masked e-Aadhaar / card sample to test.
+- **e-Aadhaar PDF signature check.** The PDF's digital signature is not checked; only page 1 is
+  rendered and masked.
+- **Credit (CIBIL) check after Aadhaar.** No bureau membership or provider yet (Q-11, Q-17). The
+  owner dropped Surepass as too costly.
+- **OVSE registration (Q-19).** `aadhaar_ovse_registration` must be confirmed before production.
+- **Lock direct registration.** `POST /customers` still accepts a person with no verified walk-in;
+  refuse it once the tests and demo seed create customers through walk-ins.
+- A wrong PDF password is recognised from poppler's message; not yet tested with a real
+  password-protected e-Aadhaar.
+
+## Verification checks restored (Slice 5 module, rebuilt 19 Dec 2026)
+- Automatic retries after 1, 5 and 15 minutes (§8.4): a failed provider call waits for a manual retry.
+- PAN name-match threshold: no setting exists yet; the mock answers match / mismatch only.
+- Dashboard `pending_verification` / `pending_verifications` figures are still stubbed (show 0).
+- No menu entry for `/verification/checks`; it is reached from an application's checks.
+- Unconfirmed choices made while rebuilding (rule 1): 409 `already_verified` for a valid verified
+  check; a not_submitted / pending / failed / expired check restarts in place; `credit_bureau`
+  cannot start here (credit pulls are on the customer profile, migration 0009), so a product that
+  requires it could never finish its checks; manual check types (aadhaar, voter_id, bank_account,
+  business_document) go straight to manual review and are not gated on the OVSE setting, unlike
+  walk-ins.
+- Templates `LOAN_CARD` and `INCOME_GEN_APPLICATION`: their `template.hbs` use fields their
+  `schema.json` does not declare (23 and 7), so they cannot be activated, and the loan and scenario
+  tests stop at setup. `INCOME_GEN_APPLICATION` also holds 3 Tamil lines (rule 7: needs the
+  company's verified text, not ours).
+- Identity documents uploaded to a customer are now photos only (JPEG/PNG), and each photo passes
+  the Aadhaar masking check before it is stored. An e-Aadhaar PDF goes through a walk-in instead.
+- Six routes have no case in `apps/api/test/endpoints.test.ts`: `DELETE /applications/:id`,
+  `GET /customers/:id/credit-report`, `POST /customers/:id/credit-report/pull`,
+  `POST /customers/:id/pan-capture`, `GET /customers/:id/documents/application-form.pdf`,
+  `GET /loans/:id/documents/loan-card.pdf`.
+
+## Aadhaar autofill (decision 0012)
+- Read the secure QR when it is legible (exact name, birth date, address, photo), once a real
+  e-Aadhaar PDF confirms the format. The sample sent on 19 Dec 2026 was a screenshot whose QR is
+  too small to decode (about 145 px for a code of roughly 140–177 modules).
+- Use the card photo (from the QR) as the customer photo.
+- Cards printing only the year of birth leave the date of birth for the agent to type.
+- Remove the Surepass default URL in `customers.service.ts` (credit pulls), which the owner dropped.
+- Worker test "stores a clean run with zero findings" fails now and then when tests run on a Mac
+  against Postgres in Docker: `started_at` comes from the Node clock and `finished_at` from the
+  database's `now()`, and a few milliseconds of clock difference breaks `finished_at >= started_at`.
+  Take both times from the database.
+
+## From decision 0014 (menu, expenses, two documents)
+- Where each of the two documents should be printed: the owner will name the places.
+- UPI "Scan here to pay" code for the loan card: waiting for the company's image.
+- The Tamil page is a phone scan; a clean original (Word/PDF) from the company would print sharper.
+- Holidays: if the company wants point 4 of its terms (meeting a day early on a holiday) automated,
+  a holiday list must come back.
+- Receipts: no receipt document is printed now; decide whether the company wants one.
+- Expense receipts can be viewed but not replaced; a wrong receipt means correcting the entry.
+- Templates API (create, preview, activate) has no screen now; remove it if it stays unused.
+
+## From decision 0015 (Loan products screen)
+- Creating new loan products (`POST /products`): the three seeded ones cover today's work.
+- Individual loan amounts are still not known [Q-22]; the company must give them before that product can be turned on.
+- Real interest rate, method and processing fee [Q-23, Q-24, Q-25] are needed before real loans.

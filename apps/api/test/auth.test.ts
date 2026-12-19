@@ -2,8 +2,7 @@ import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { RateLimiter } from '../src/common/rate-limit';
 import { SESSION_COOKIE } from '../src/modules/auth/session.service';
-import { totp } from '../src/modules/auth/crypto';
-import { adminLoginWithTotp, adminSession, agentSession, DEMO, login, ownerQuery, startHarness, type Harness } from './harness';
+import { adminSession, agentSession, DEMO, login, ownerQuery, startHarness, type Harness } from './harness';
 
 let h: Harness;
 beforeAll(async () => {
@@ -15,7 +14,8 @@ describe('login (§4.4, §27.4)', () => {
   it('signs an agent in with an HttpOnly, SameSite=Strict session cookie and never returns the token in the body', async () => {
     const r = await login(h, DEMO.agentA.phone);
     expect(r.status).toBe(200);
-    expect(r.body.data).toMatchObject({ mfa_required: false, mfa_setup_required: false, user: { roles: ['FIELD_AGENT'] } });
+    expect(r.body.data).toMatchObject({ user: { roles: ['FIELD_AGENT'] } });
+    expect(r.body.data.csrf_token).toEqual(expect.any(String));
     expect(JSON.stringify(r.body)).not.toMatch(/token_hash|password/);
     const s = await r.agent.get('/api/v1/auth/session');
     expect(s.status).toBe(200);
@@ -47,58 +47,27 @@ describe('login (§4.4, §27.4)', () => {
   });
 });
 
-describe('admin MFA (§4.5)', () => {
-  let secret: Buffer;
-
-  it('an admin without MFA can reach only MFA setup and sign-out', async () => {
-    const r = await login(h, DEMO.admin.phone);
-    expect(r.body.data.mfa_setup_required).toBe(true);
-    const blocked = await r.agent.get('/api/v1/branches');
-    expect(blocked.status).toBe(403);
-    expect(blocked.body.code).toBe('mfa_setup_required');
+describe('no second factor (decision 0010)', () => {
+  it('signs an admin straight in with the password and reaches admin pages', async () => {
+    const s = await adminSession(h);
+    expect((await s.agent.get('/api/v1/branches')).status).toBe(200);
+    const body = (await login(h, DEMO.admin2.phone)).body.data;
+    expect(body).not.toHaveProperty('mfa_required');
+    expect(body).not.toHaveProperty('mfa_setup_required');
   });
 
-  it('setup needs a correct code, then turns MFA on and returns recovery codes once', async () => {
-    const r = await login(h, DEMO.admin.phone);
-    const csrf = r.body.data.csrf_token;
-    const start = await r.agent.post('/api/v1/auth/mfa/setup').set('X-CSRF-Token', csrf).send({});
-    expect(start.body.data.otpauth_url).toMatch(/^otpauth:\/\/totp\//);
-    const wrong = await r.agent.post('/api/v1/auth/mfa/setup').set('X-CSRF-Token', csrf).send({ code: '000000' });
-    expect(wrong.status).toBe(422);
-    const s = await adminSession(h); // a fresh setup replaces the secret above
-    secret = s.secret;
-    const rows = await ownerQuery(h, 'SELECT mfa_enabled, mfa_secret_enc, array_length(mfa_recovery_hashes,1) AS n FROM users WHERE id=$1', [s.userId]);
-    expect(rows[0].mfa_enabled).toBe(true);
-    expect(rows[0].n).toBe(10);
-    // The secret is stored encrypted, never in clear base32.
-    expect(Buffer.from(rows[0].mfa_secret_enc).includes(secret)).toBe(false);
-    const ok = await s.agent.get('/api/v1/branches');
-    expect(ok.status).toBe(200);
+  it('has no MFA endpoints and no MFA columns left', async () => {
+    const s = await adminSession(h);
+    expect((await s.agent.post('/api/v1/auth/mfa/setup').set('X-CSRF-Token', s.csrf).send({})).status).toBe(404);
+    expect((await request(h.built.app.getHttpServer()).post('/api/v1/auth/mfa/verify').send({ challenge_id: 'x'.repeat(30), code: '123456' })).status).toBe(404);
+    const cols = await ownerQuery(h, "SELECT column_name FROM information_schema.columns WHERE table_name IN ('users','user_sessions') AND column_name LIKE 'mfa%'");
+    expect(cols).toEqual([]);
   });
 
-  it('later sign-ins need the TOTP code; a wrong code is refused and audited', async () => {
-    const r = await login(h, DEMO.admin.phone);
-    expect(r.body.data).toEqual({ mfa_required: true, challenge_id: expect.any(String) });
-    expect(r.body.data.csrf_token).toBeUndefined();
-    const bad = await r.agent.post('/api/v1/auth/mfa/verify').send({ challenge_id: r.body.data.challenge_id, code: '000000' });
-    expect(bad.status).toBe(401);
-    const good = await r.agent.post('/api/v1/auth/mfa/verify').send({ challenge_id: r.body.data.challenge_id, code: totp(secret) });
-    expect(good.status).toBe(200);
-    const audit = await ownerQuery(h, "SELECT count(*)::int AS n FROM audit_logs WHERE action='auth.mfa_failed'");
-    expect(audit[0].n).toBeGreaterThanOrEqual(1);
-  });
-
-  it('a challenge cannot be used twice', async () => {
-    const r = await login(h, DEMO.admin.phone);
-    const code = totp(secret);
-    expect((await r.agent.post('/api/v1/auth/mfa/verify').send({ challenge_id: r.body.data.challenge_id, code })).status).toBe(200);
-    expect((await r.agent.post('/api/v1/auth/mfa/verify').send({ challenge_id: r.body.data.challenge_id, code })).status).toBe(410);
-  });
-
-  it('keeps working through adminLoginWithTotp', async () => {
-    h.built.app.get(RateLimiter).reset(`login:acct:${DEMO.admin.phone}`);
-    const s = await adminLoginWithTotp(h, secret);
-    expect((await s.agent.get('/api/v1/settings')).status).toBe(200);
+  it('re-check accepts the password and refuses an authenticator code', async () => {
+    const s = await adminSession(h);
+    expect((await s.agent.post('/api/v1/auth/reauth').set('X-CSRF-Token', s.csrf).send({ totp_code: '123456' })).status).toBe(422);
+    expect((await s.agent.post('/api/v1/auth/reauth').set('X-CSRF-Token', s.csrf).send({ password: 'Dummy-Passw0rd-2026' })).status).toBe(200);
   });
 });
 

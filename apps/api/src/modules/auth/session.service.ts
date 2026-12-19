@@ -51,7 +51,7 @@ export class SessionService {
   /** Returns the raw token for the cookie. Call inside the transaction that authenticated the user. */
   async create(
     db: Executor,
-    input: { userId: string; baseRole: BaseRole; mfaPassed: boolean; ip: string | null; deviceLabel: string | null },
+    input: { userId: string; baseRole: BaseRole; ip: string | null; deviceLabel: string | null },
   ): Promise<{ token: string; sessionId: string; expiresAt: Date; csrfToken: string }> {
     const hours = await this.settings.get<number>(input.baseRole === 'ADMIN' ? 'session_admin_absolute_hours' : 'session_agent_absolute_hours');
     const token = randomToken(32);
@@ -64,7 +64,6 @@ export class SessionService {
         token_hash: tokenHash,
         device_label: input.deviceLabel?.slice(0, 200) ?? null,
         ip_address: input.ip,
-        mfa_passed_at: input.mfaPassed ? new Date() : null,
         expires_at: expiresAt,
       })
       .returning('id')
@@ -81,8 +80,8 @@ export class SessionService {
       .innerJoin('users as u', 'u.id', 's.user_id')
       .leftJoin('agent_profiles as ap', 'ap.user_id', 'u.id')
       .select([
-        's.id', 's.user_id', 's.expires_at', 's.revoked_at', 's.last_seen_at', 's.mfa_passed_at',
-        'u.full_name', 'u.status', 'u.mfa_enabled', 'ap.user_id as agent_id', 'ap.deactivated_at as agent_deactivated_at',
+        's.id', 's.user_id', 's.expires_at', 's.revoked_at', 's.last_seen_at',
+        'u.full_name', 'u.status', 'ap.user_id as agent_id', 'ap.deactivated_at as agent_deactivated_at',
       ])
       .where('s.token_hash', '=', tokenHash)
       .executeTakeFirst();
@@ -97,9 +96,6 @@ export class SessionService {
         return null;
       }
     }
-    // A user with MFA on must have passed it in this session; anything else is a broken session.
-    if (s.mfa_enabled && !s.mfa_passed_at) return null;
-    const mfaRequired = await this.agentMfaRequired();
     if (now.getTime() - s.last_seen_at.getTime() > 60_000) {
       await this.db.updateTable('user_sessions').set({ last_seen_at: now }).where('id', '=', s.id).execute();
     }
@@ -111,18 +107,9 @@ export class SessionService {
       roles: access.roles,
       permissions: access.permissions,
       agentId: access.baseRole === 'FIELD_AGENT' ? s.agent_id : null,
-      mfaSetupRequired: mfaRequired && !s.mfa_enabled,
       expiresAt: s.expires_at,
       csrfToken: this.csrfFor(tokenHash),
     };
-  }
-
-  async agentMfaRequired(): Promise<boolean> {
-    return this.settings.get<boolean>('agent_mfa_enabled');
-  }
-
-  async markMfaPassed(sessionId: string, db: Executor = this.db): Promise<void> {
-    await db.updateTable('user_sessions').set({ mfa_passed_at: new Date() }).where('id', '=', sessionId).execute();
   }
 
   async revoke(sessionId: string, db: Executor = this.db): Promise<void> {

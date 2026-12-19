@@ -21,7 +21,7 @@ export function AgentsPage() {
 
   return (
     <>
-      <PageHeader title="Field agents" crumbs={['Field Agents']} actions={!busy ? <Button variant="primary" onClick={() => setAdding(true)}>Add agent</Button> : undefined} />
+      <PageHeader title="Field agents" crumbs={['Settings', 'Users & agents']} actions={!busy ? <Button variant="primary" onClick={() => setAdding(true)}>Add agent</Button> : undefined} />
       {invite && (
         <Card className="mb-6 border-warning/40">
           <p className="font-medium">Messages are not set up, so give this one-time invite code to the agent in person.</p>
@@ -150,7 +150,7 @@ export function AssignmentsPage() {
   if (agents.error) return <ErrorState error={agents.error} onRetry={agents.reload} />;
   return (
     <>
-      <PageHeader title="Assignments" crumbs={['Field Agents']}>Who looks after which center. Group and customer assignments arrive with the screens for groups and customers.</PageHeader>
+      <PageHeader title="Agent assignments" crumbs={['Settings']}>Who looks after which center. Group and customer assignments arrive with the screens for groups and customers.</PageHeader>
       {(agents.data ?? []).length === 0 ? <EmptyState title="No agents to assign">Add a field agent first.</EmptyState> : (
         <>
           <Card className="mb-6">

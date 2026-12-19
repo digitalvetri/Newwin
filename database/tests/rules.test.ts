@@ -217,10 +217,12 @@ describe('§24.6 rule tests: the database refuses each attempt', () => {
     await allowed(() => c.query(`INSERT INTO customer_addresses (customer_id, city, pin_code) VALUES ($1,'Coimbatore','641001')`, [ids.cust1]));
   });
 
-  it('18. approve an interest policy with no signed document', async () => {
-    const policy = (file: string | null) => c.query(`INSERT INTO interest_policies (code, version, method, annual_rate_pct, periods_per_year, processing_fee_type, allocation_order, rounding_unit, rounding_mode, holiday_rule, status, approved_by, effective_from, approval_document_file_id, created_by) VALUES ('DUMMY',1,'flat',0,52,'none','{interest,principal}',1.00,'half_up','no_shift','approved',$1,'2027-01-01',$2,$1)`, [ids.admin, file]);
-    await blocked(() => policy(null), /interest_policies_check/);
-    await allowed(() => policy(ids.evidenceFile!));
+  it('18. approve an interest policy with no approver or start date (a signed document is optional, decision 0016)', async () => {
+    const policy = (by: string | null, from: string | null, file: string | null) => c.query(`INSERT INTO interest_policies (code, version, method, annual_rate_pct, periods_per_year, processing_fee_type, allocation_order, rounding_unit, rounding_mode, holiday_rule, status, approved_by, effective_from, approval_document_file_id, created_by) VALUES ('DUMMY',1,'flat',0,52,'none','{interest,principal}',1.00,'half_up','no_shift','approved',$1,$2,$3,$4)`, [by, from, file, ids.admin]);
+    await blocked(() => policy(null, '2027-01-01', null), /interest_policies_approved_check/);
+    await blocked(() => policy(ids.admin!, null, null), /interest_policies_approved_check/);
+    await allowed(() => policy(ids.admin!, '2027-01-01', null));
+    await allowed(() => policy(ids.admin!, '2027-01-01', ids.evidenceFile!));
   });
 
   it('19. activate the Tamil undertaking without confirmed text', async () => {
@@ -272,10 +274,10 @@ describe('limited application user (migration 0002, §34.3)', () => {
 });
 
 describe('schema shape', () => {
-  it('has the 71 tables of §24.3, plus application_correction_items (0004), the two reconciliation tables (0005) and payment_confirmations (0006), the two report export tables (0007), and the two views', async () => {
+  it('has the 71 tables of §24.3, plus application_correction_items (0004), the two reconciliation tables (0005) and payment_confirmations (0006), the two report export tables (0007), walk_ins and walk_in_documents (0010), expense_categories and expenses (0012), and the two views', async () => {
     const t = await c.query(`SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'`);
     const v = await c.query(`SELECT count(*)::int AS n FROM information_schema.views WHERE table_schema='public'`);
-    expect(t.rows[0].n).toBe(77);
+    expect(t.rows[0].n).toBe(81);
     expect(v.rows[0].n).toBe(2);
     const added = await c.query(`SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='application_correction_items'`);
     expect(added.rowCount).toBe(1);
@@ -298,7 +300,7 @@ describe('Slice 5 rules (migration 0004): the database refuses each attempt', ()
   });
 
   it("S5-3. start a check with another customer's consent", async () => {
-    await blocked(async () => start(ids.cust2!, 'pan', await consent(ids.cust3!, 'pan_verification')), /belongs to another customer/);
+    await blocked(async () => start(ids.cust2!, 'pan', await consent(ids.cust3!, 'pan_verification')), /belongs to another person/);
   });
 
   it('S5-4. restart a failed check after the consent was withdrawn', async () => {
@@ -527,5 +529,67 @@ describe('Slice 9 rules (migration 0008): the database refuses each attempt', ()
         has_function_privilege('newwin_backup', 'pg_ls_dir(text)', 'EXECUTE') AS ls_dir
       FROM pg_roles WHERE rolname = 'newwin_backup'`);
     expect(r.rows[0]).toEqual({ rolreplication: true, rolsuper: false, customers: false, ledger: false, files_insert: false, storage_key: true, original_name: false, archive_status: true, ls_dir: false });
+  });
+});
+
+describe('Walk-in rules (migration 0010): the database refuses each attempt', () => {
+  const walkIn = () =>
+    one(`INSERT INTO walk_ins (walk_in_code, organization_id, branch_id, center_id, full_name, date_of_birth, primary_mobile, created_by)
+         VALUES ('NWW-T' || floor(random()*1e9)::text, $1, $2, $3, 'DUMMY Walk In', '1990-01-01', '9876500000', $4) RETURNING id`, [ids.org, ids.branch, ids.center, ids.agent]);
+
+  it('W-1. MFA columns are gone', async () => {
+    const r = await c.query(`SELECT count(*)::int AS n FROM information_schema.columns WHERE table_schema='public' AND column_name LIKE 'mfa%'`);
+    expect(r.rows[0].n).toBe(0);
+  });
+
+  it('W-2. a consent or a check must belong to a customer or a walk-in', async () => {
+    await blocked(() => c.query(`INSERT INTO consent_records (purpose, notice_version, language, method, captured_by) VALUES ('aadhaar_verification','DUMMY-v1','ta','in_app',$1)`, [ids.agent]), /consent_has_subject/);
+    await blocked(() => c.query(`INSERT INTO verifications (verification_type) VALUES ('aadhaar')`), /verification_has_subject/);
+  });
+
+  it("W-3. a walk-in check cannot use another walk-in's consent", async () => {
+    const a = await walkIn();
+    const b = await walkIn();
+    const consentB = await one(`INSERT INTO consent_records (walk_in_id, purpose, notice_version, language, method, captured_by) VALUES ($1,'aadhaar_verification','DUMMY-v1','ta','in_app',$2) RETURNING id`, [b, ids.agent]);
+    await blocked(() => c.query(`INSERT INTO verifications (walk_in_id, verification_type, status, consent_id) VALUES ($1,'aadhaar','manual_review',$2)`, [a, consentB]), /belongs to another person/);
+    await allowed(() => c.query(`INSERT INTO verifications (walk_in_id, verification_type, status, consent_id) VALUES ($1,'aadhaar','manual_review',$2)`, [b, consentB]));
+  });
+
+  it('W-4. a walk-in becomes a customer only with a verified Aadhaar check', async () => {
+    const w = await walkIn();
+    await blocked(() => c.query(`UPDATE walk_ins SET status='converted', customer_id=$2 WHERE id=$1`, [w, ids.cust2]), /no verified Aadhaar check/);
+  });
+
+  it('W-5. walk-in Aadhaar images must be flagged masked', async () => {
+    const w = await walkIn();
+    const f = await one(`INSERT INTO files (storage_key, original_name, mime_type, size_bytes, sha256, classification, uploaded_by) VALUES ('t/w5','x.jpg','image/jpeg',1,repeat('a',64),'identity',$1) RETURNING id`, [ids.agent]);
+    await blocked(() => c.query(`INSERT INTO walk_in_documents (walk_in_id, document_type, file_id, is_masked, uploaded_by) VALUES ($1,'aadhaar_front',$2,false,$3)`, [w, f, ids.agent]), /walk_in_documents_is_masked_check/);
+  });
+});
+
+describe('Expense rules (migration 0012): the database refuses each attempt', () => {
+  const by = () => ids.admin ?? ids.agent;
+  const category = (name: string) => one(`INSERT INTO expense_categories (name, created_by) VALUES ($1, $2) RETURNING id`, [name, by()]);
+
+  it('X-1. expenses are append-only', async () => {
+    const cat = await category('DUMMY X1');
+    const e = await one(`INSERT INTO expenses (branch_id, category_id, expense_date, amount, created_by) VALUES ($1,$2,'2027-01-01',10,$3) RETURNING id`, [ids.branch, cat, by()]);
+    await blocked(() => c.query(`UPDATE expenses SET amount = 11 WHERE id = $1`, [e]), /append-only/);
+    await blocked(() => c.query(`DELETE FROM expenses WHERE id = $1`, [e]), /append-only/);
+  });
+
+  it('X-2. only a correction is negative, it needs a reason, and an entry is corrected once', async () => {
+    const cat = await category('DUMMY X2');
+    const e = await one(`INSERT INTO expenses (branch_id, category_id, expense_date, amount, created_by) VALUES ($1,$2,'2027-01-01',10,$3) RETURNING id`, [ids.branch, cat, by()]);
+    await blocked(() => c.query(`INSERT INTO expenses (branch_id, category_id, expense_date, amount, created_by) VALUES ($1,$2,'2027-01-01',-10,$3)`, [ids.branch, cat, by()]), /expenses_check/);
+    await blocked(() => c.query(`INSERT INTO expenses (branch_id, category_id, expense_date, amount, created_by) VALUES ($1,$2,'2027-01-01',0,$3)`, [ids.branch, cat, by()]), /expenses_amount_check/);
+    await blocked(() => c.query(`INSERT INTO expenses (branch_id, category_id, expense_date, amount, reverses_expense_id, created_by) VALUES ($1,$2,'2027-01-01',-10,$3,$4)`, [ids.branch, cat, e, by()]), /expenses_check1/);
+    await c.query(`INSERT INTO expenses (branch_id, category_id, expense_date, amount, reverses_expense_id, note, created_by) VALUES ($1,$2,'2027-01-01',-10,$3,'DUMMY typo',$4)`, [ids.branch, cat, e, by()]);
+    await blocked(() => c.query(`INSERT INTO expenses (branch_id, category_id, expense_date, amount, reverses_expense_id, note, created_by) VALUES ($1,$2,'2027-01-01',-10,$3,'again',$4)`, [ids.branch, cat, e, by()]), /expenses_reverses_expense_id_key/);
+  });
+
+  it('X-3. category names are unique, ignoring case and spaces', async () => {
+    await category('DUMMY Rent X3');
+    await blocked(() => category(' dummy rent x3 '), /ux_expense_category_name/);
   });
 });

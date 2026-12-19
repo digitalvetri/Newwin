@@ -21,11 +21,17 @@ import { TemplatesController } from './modules/templates/templates.controller';
 import { TemplatesService } from './modules/templates/templates.service';
 import { CustomersController } from './modules/customers/customers.controller';
 import { CustomersService } from './modules/customers/customers.service';
+import { WalkInsController } from './modules/walk-ins/walk-ins.controller';
+import { ExpensesController } from './modules/expenses/expenses.controller';
+import { ExpensesService } from './modules/expenses/expenses.service';
+import { WalkInsService } from './modules/walk-ins/walk-ins.service';
+import { AadhaarImageProcessor } from './modules/walk-ins/aadhaar-image';
 import { AadhaarMaskCheck } from './modules/files/aadhaar-check';
 import { FileStorage } from './modules/files/file-storage';
 import { FilesController } from './modules/files/files.controller';
 import { FilesService } from './modules/files/files.service';
 import { ProductsController } from './modules/products/products.controller';
+import { ProductsService } from './modules/products/products.service';
 import { GroupsController } from './modules/groups/groups.controller';
 import { GroupsService } from './modules/groups/groups.service';
 import { ApplicationsController } from './modules/applications/applications.controller';
@@ -49,6 +55,8 @@ import { DashboardService } from './modules/reports/dashboard.service';
 import { ExportsService } from './modules/reports/exports.service';
 import { ReportsService } from './modules/reports/reports.service';
 import { OverdueService } from './modules/collections/overdue.service';
+import { VerificationsController } from './modules/verifications/verifications.controller';
+import { VerificationsService } from './modules/verifications/verifications.service';
 
 @Module({ controllers: [AuthController], providers: [AuthService] })
 class AuthModule {}
@@ -65,11 +73,18 @@ class AgentsModule {}
 @Module({ controllers: [SettingsController] })
 class SettingsModule {}
 
-@Module({ controllers: [FilesController], providers: [FilesService, FileStorage, AadhaarMaskCheck], exports: [FilesService, FileStorage] })
+@Module({ controllers: [FilesController], providers: [FilesService, FileStorage, AadhaarMaskCheck], exports: [FilesService, FileStorage, AadhaarMaskCheck] })
 class FilesModule {}
 
-@Module({ imports: [FilesModule], controllers: [CustomersController], providers: [CustomersService] })
+@Module({ imports: [FilesModule], controllers: [CustomersController], providers: [CustomersService], exports: [CustomersService] })
 class CustomersModule {}
+
+@Module({ imports: [FilesModule, CustomersModule], controllers: [WalkInsController], providers: [WalkInsService, AadhaarImageProcessor] })
+class WalkInsModule {}
+
+/** Decision 0014: expenses and the monthly profit and loss. */
+@Module({ imports: [FilesModule], controllers: [ExpensesController], providers: [ExpensesService] })
+class ExpensesModule {}
 
 @Module({ imports: [FilesModule], controllers: [ConsentsController], providers: [ConsentsService] })
 class ConsentsModule {}
@@ -77,7 +92,7 @@ class ConsentsModule {}
 @Module({ imports: [FilesModule], controllers: [TemplatesController], providers: [TemplatesService, PdfClient] })
 class TemplatesModule {}
 
-@Module({ controllers: [ProductsController] })
+@Module({ controllers: [ProductsController], providers: [ProductsService] })
 class ProductsModule {}
 
 @Module({ imports: [FilesModule], controllers: [GroupsController], providers: [GroupsService] })
@@ -93,6 +108,9 @@ class DocumentsModule {}
 @Module({ imports: [DocumentsModule], controllers: [ApplicationsController], providers: [ApplicationsService], exports: [ApplicationsService] })
 class ApplicationsModule {}
 
+/** Slice 5: checks on registered customers (§8, §27.17). Walk-in checks belong to WalkInsModule. */
+@Module({ imports: [ApplicationsModule], controllers: [VerificationsController], providers: [VerificationsService] })
+class VerificationsModule {}
 
 @Module({ imports: [DocumentsModule], controllers: [ApprovalsController], providers: [ApprovalsService] })
 class ApprovalsModule {}
@@ -116,7 +134,7 @@ export class AppModule {
   static forRoot(config: AppConfig, db: Database): DynamicModule {
     return {
       module: AppModule,
-      imports: [CoreModule.forRoot(config, db), DiscoveryModule, AuthModule, UsersModule, OrganizationModule, AgentsModule, SettingsModule, FilesModule, CustomersModule, ConsentsModule, TemplatesModule, ProductsModule, GroupsModule, ApplicationsModule, PoliciesModule, DocumentsModule, ApprovalsModule, LoansModule, DisbursementsModule, CollectionsModule, ReportsModule],
+      imports: [CoreModule.forRoot(config, db), DiscoveryModule, AuthModule, UsersModule, OrganizationModule, AgentsModule, SettingsModule, FilesModule, CustomersModule, WalkInsModule, ConsentsModule, TemplatesModule, ProductsModule, GroupsModule, ApplicationsModule, VerificationsModule, PoliciesModule, DocumentsModule, ApprovalsModule, LoansModule, DisbursementsModule, CollectionsModule, ReportsModule, ExpensesModule],
       providers: [
         { provide: APP_GUARD, useClass: AccessGuard },
         { provide: APP_FILTER, useClass: ProblemFilter },

@@ -4,7 +4,7 @@ import { isoDate, moneyString } from './customers.js';
 /**
  * Slice 6 request schemas: interest policies (§18.2, §27.15), approval (§16, §27.18), loans and
  * schedules (§27.19, §27.21), disbursement (§17, §27.20), generated and signed documents, and the
- * fresh password or TOTP check that sensitive actions need. Every object is strict (§29.2 "Input").
+ * fresh password check that sensitive actions need. Every object is strict (§29.2 "Input").
  */
 
 const uuid = z.uuid({ message: 'Enter a valid ID' });
@@ -13,9 +13,9 @@ const page = { limit: z.coerce.number().int().min(1).max(100).default(50), curso
 const version = z.number().int().positive();
 
 // ---------- Re-check ----------
-/** How long a password or TOTP re-check lasts (§27.10 "password or TOTP within 5 minutes"). */
+/** How long a password re-check lasts (§27.10; decision 0010 removed TOTP). */
 export const REAUTH_WINDOW_SECONDS = 300;
-export const reauthRequest = z.union([z.strictObject({ password: z.string().min(1).max(200) }), z.strictObject({ totp_code: z.string().regex(/^\d{6}$/, 'Enter the 6-digit code') })]);
+export const reauthRequest = z.strictObject({ password: z.string().min(1).max(200) });
 
 // ---------- Interest policies ----------
 export const POLICY_METHODS = ['flat', 'reducing'] as const;
@@ -60,7 +60,8 @@ export const policyCreateRequest = z
     }
   });
 
-export const policyApproveRequest = z.strictObject({ approval_document_file_id: uuid, effective_from: isoDate });
+/** Decision 0016: the signed company document is optional; the password check stays. */
+export const policyApproveRequest = z.strictObject({ approval_document_file_id: uuid.optional(), effective_from: isoDate });
 
 export const policyPreviewRequest = z.strictObject({
   policy_id: uuid,

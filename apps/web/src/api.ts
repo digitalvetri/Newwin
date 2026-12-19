@@ -67,6 +67,34 @@ async function raw(method: 'GET' | 'PUT', url: string, body?: Blob): Promise<Res
   return res;
 }
 
+/** PUT raw file bytes to an API path that takes them directly, and read the JSON answer. */
+export function rawPut<T>(url: string, body: Blob, extraHeaders: Record<string, string> = {}): Promise<T> {
+  return rawSend<T>('PUT', url, body, extraHeaders);
+}
+
+/** Sends a file as the raw request body (uploads and Aadhaar reading). */
+export async function rawSend<T>(method: 'PUT' | 'POST', url: string, body: Blob, extraHeaders: Record<string, string> = {}): Promise<T> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/octet-stream', ...extraHeaders };
+  if (csrfToken) headers['X-CSRF-Token'] = csrfToken;
+  let res: Response;
+  try {
+    res = await fetch(url, { method, headers, credentials: 'same-origin', body, cache: 'no-store' });
+  } catch {
+    throw new ApiError({ code: 'network', title: 'Cannot reach the server. Check the connection and try again.', status: 0 });
+  }
+  let json: unknown = null;
+  try {
+    json = await res.json();
+  } catch {
+    throw new ApiError({ code: 'bad_response', title: 'The server sent an answer this screen cannot read.', status: res.status });
+  }
+  if (!res.ok) {
+    const p = (json ?? {}) as Partial<Problem>;
+    throw new ApiError({ code: p.code ?? 'error', title: p.title ?? `Request failed (${res.status})`, status: res.status, detail: p.detail, request_id: p.request_id, errors: p.errors });
+  }
+  return json as T;
+}
+
 /** Two-step private upload (§27.11): a 5-minute link, then the bytes. Returns the file ID. */
 export async function uploadFile(blob: Blob, fileName: string, classification: 'identity' | 'photo' | 'signed_document' | 'financial' | 'general'): Promise<string> {
   const link = await api<{ data: { file_id: string; upload_url: string } }>('POST', '/files/upload-url', { file_name: fileName, mime_type: blob.type, size_bytes: blob.size, classification });
@@ -82,32 +110,6 @@ export async function openFile(fileId: string, purpose: string): Promise<string>
   return URL.createObjectURL(await res.blob());
 }
 
-/** Preview of a template version as a PDF (POST, JSON body). Returns an object URL the caller revokes. */
-export async function previewPdf(templateId: string): Promise<string> {
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (csrfToken) headers['X-CSRF-Token'] = csrfToken;
-  let res: Response;
-  try {
-    res = await fetch(`/api/v1/templates/${templateId}/preview`, { method: 'POST', headers, credentials: 'same-origin', body: JSON.stringify({ format: 'pdf' }), cache: 'no-store' });
-  } catch {
-    throw new ApiError({ code: 'network', title: 'Cannot reach the server. Check the connection and try again.', status: 0 });
-  }
-  if (!res.ok) {
-    let p: Partial<Problem> = {};
-    try {
-      p = await res.json();
-    } catch {
-      /* keep the generic title below */
-    }
-    throw new ApiError({ code: p.code ?? 'error', title: p.title ?? `Request failed (${res.status})`, status: res.status, detail: p.detail, request_id: p.request_id, errors: p.errors });
-  }
-  return URL.createObjectURL(await res.blob());
-}
-
-/**
- * Opens a receipt PDF (§27.23). A copy that is still being rendered answers 409
- * document_not_ready; this waits and asks again a few times, then reports it plainly.
- */
 export async function openReceipt(receiptNo: string, duplicate: boolean): Promise<string> {
   for (let i = 0; ; i++) {
     try {

@@ -15,6 +15,7 @@ const fixtures = join(here, '..', '..', 'apps', 'api', 'test', 'fixtures');
 mkdirSync(shots, { recursive: true });
 
 const AGENT = { phone: '9000000002', password: 'Dummy-Passw0rd-2026' }; // DUMMY demo login
+const ADMIN = { phone: '9000000001', password: 'Dummy-Passw0rd-2026' }; // DUMMY demo login
 const NAME = `DUMMY Selvi ${Date.now().toString().slice(-5)}`;
 const VIEWPORT = { width: 360, height: 740 };
 const log = (m) => console.log(`[360px] ${m}`);
@@ -64,15 +65,48 @@ try {
   let { ctx, page } = await signIn(browser);
   await page.goto(`${base}/customers`);
   await shot(page, 'customers-list');
-  await page.getByRole('button', { name: 'Register customer' }).click();
-  await page.getByLabel('Full name').fill(NAME);
+  // Decision 0011: a person is verified as a walk-in first, then registered.
+  await page.getByRole('button', { name: '+ New walk-in' }).click();
+  await page.waitForURL(`${base}/verification/new`);
+  // Decision 0012: step 1 reads the Aadhaar (consent first), step 2 is the filled form to check.
+  await page.getByLabel('The person agreed to Aadhaar verification').check();
+  await page.getByLabel('Front photo').setInputFiles(join(fixtures, 'card-masked.png'));
+  await page.getByLabel('Back photo (with the QR)').setInputFiles(join(fixtures, 'card-masked-x.png'));
+  await shot(page, 'step1-read-aadhaar');
+  await page.getByRole('button', { name: 'Read Aadhaar' }).click();
+  await page.getByText('Step 2 of 2').waitFor();
+  await page.getByLabel('Full name (as on Aadhaar)').fill(NAME);
   await page.getByLabel('Date of birth').fill('1989-06-15');
-  await page.getByLabel('Mobile number').fill(`8${Date.now().toString().slice(-9)}`);
-  await page.locator('select').nth(1).locator('option').first().waitFor({ state: 'attached' });
-  await shot(page, 'step1-basics');
-  await saveStep(page, 'personal', 'Save draft and continue');
+  await page.getByLabel('Mobile').fill(`8${Date.now().toString().slice(-9)}`);
+  await page.locator('select').nth(2).locator('option').first().waitFor({ state: 'attached' });
+  await shot(page, 'step2-check-details');
+  await page.getByRole('button', { name: 'Save walk-in and upload Aadhaar' }).click();
+  await page.waitForURL(/\/verification\/[0-9a-f-]{36}$/);
+  const walkInId = page.url().split('/').pop();
+  await page.getByRole('button', { name: 'Verify Aadhaar' }).click();
+  await page.getByText('Waiting for an admin to review the Aadhaar.').waitFor();
+  await shot(page, 'walk-in-in-review');
+
+  // DUMMY Admin accepts the manual review in its own browser.
+  const adminCtx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const ap = await adminCtx.newPage();
+  await ap.goto(`${base}/login`);
+  await ap.getByLabel('Mobile number or email').fill(ADMIN.phone);
+  await ap.getByLabel('Password').fill(ADMIN.password);
+  await ap.getByRole('button', { name: /sign in/i }).click();
+  await ap.waitForURL((u) => !u.pathname.startsWith('/login'));
+  await ap.goto(`${base}/verification/${walkInId}`);
+  await ap.getByLabel('Remarks').fill('DUMMY: name, DOB and photo match');
+  await ap.getByRole('button', { name: 'Accept' }).click();
+  await ap.getByText('Aadhaar verified').waitFor();
+  await adminCtx.close();
+  log('admin accepted the walk-in Aadhaar');
+
+  await page.reload();
+  await page.getByRole('button', { name: 'Register as customer →' }).click();
+  await page.waitForURL(/customers\/[0-9a-f-]{36}\/register/);
   const customerId = page.url().match(/customers\/([0-9a-f-]{36})/)[1];
-  log(`draft saved: customer ${customerId}`);
+  log(`walk-in registered: customer ${customerId}`);
 
   await page.getByLabel('Gender').selectOption('female');
   await page.getByLabel('Marital status').selectOption('married');

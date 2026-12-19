@@ -1,4 +1,4 @@
-import type { CorrectionField, FieldError, VerificationType } from '@newwin/contracts';
+import { VERIFICATION_TYPES, type CorrectionField, type FieldError, type VerificationType } from '@newwin/contracts';
 import Decimal from 'decimal.js';
 import type { Executor } from '../../db/database';
 
@@ -113,9 +113,19 @@ export async function evaluate(
     db.selectFrom('guarantors').select(['id', 'customer_id']).where('customer_id', 'in', q).where('is_current', '=', true).execute(),
     db.selectFrom('income_assessments').select(['customer_id', 'assessed_at']).where('customer_id', 'in', q).execute(),
   ]);
-  // Verifications module removed; applications no longer gate on external checks.
-  const required: VerificationType[] = [];
-  const verificationsDone = true;
+  // §15.2: the checks the product requires (Q-55), each member's latest of each type. Walk-in
+  // checks have no customer_id and never match here.
+  const required = (app.required_verifications ?? []).filter((t): t is VerificationType => (VERIFICATION_TYPES as readonly string[]).includes(t));
+  const verifications = required.length
+    ? await db
+        .selectFrom('verifications')
+        .select(['customer_id', 'verification_type', 'status'])
+        .where('customer_id', 'in', q)
+        .where('verification_type', 'in', required)
+        .orderBy('created_at', 'desc')
+        .execute()
+    : [];
+  let verificationsDone = true;
   const members: MemberState[] = [];
   let allocated = new Decimal(0);
 
@@ -154,7 +164,8 @@ export async function evaluate(
     // 7. Guarantor when the product needs one. Unset (Q-30) is reported, not enforced.
     if (app.guarantor_required === true && !guarantors.some((g) => g.customer_id === r.customer_id)) miss('guarantor', `${name}: guarantor missing`);
 
-    const checks: { type: string; status: string }[] = [];
+    const checks = required.map((t) => ({ type: t as string, status: verifications.find((v) => v.customer_id === r.customer_id && v.verification_type === t)?.status ?? 'not_submitted' }));
+    if (checks.some((c) => !(FINAL_STATUSES as readonly string[]).includes(c.status))) verificationsDone = false;
     members.push({
       application_member_id: r.id,
       customer_id: r.customer_id,

@@ -38,6 +38,5 @@ export const LIMITS = {
   loginPerAccount: { limit: 5, windowMs: 15 * 60_000 },
   loginPerIp: { limit: 20, windowMs: 15 * 60_000 },
   resetPerIp: { limit: 5, windowMs: 15 * 60_000 },
-  mfaPerChallenge: { limit: 5, windowMs: 5 * 60_000 },
   perUser: { limit: 300, windowMs: 60_000 },
 } as const;

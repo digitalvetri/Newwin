@@ -1,5 +1,7 @@
 import { Decimal } from 'decimal.js';
 import Handlebars from 'handlebars';
+import { LOGO_DATA_URI } from './logo.js';
+import { TAMIL_TERMS_PAGE_URI } from './tamil-terms.js';
 
 /**
  * The approved helpers (§23.3). Templates may call only these, plus the each, if and unless blocks.
@@ -126,6 +128,16 @@ export function photo(v: unknown): Handlebars.SafeString {
   return safe(`<img class="nw-photo" alt="Borrower photograph" src="${esc(s)}">`);
 }
 
+/** The company logo, embedded (decision 0013). Takes no value from the data. */
+export function logo(): Handlebars.SafeString {
+  return safe(`<img class="nw-logo" alt="New Win logo" src="${LOGO_DATA_URI}">`);
+}
+
+/** Page 2 of the application form: the company's Tamil terms, as their scan (rule 7). */
+export function tamil_terms_page(): Handlebars.SafeString {
+  return safe(`<img class="nw-scan-page" alt="Terms and loan form in Tamil, as supplied by the company" src="${TAMIL_TERMS_PAGE_URI}">`);
+}
+
 const SIGNERS: Record<string, string> = {
   borrower: 'Signature of borrower',
   borrower_thumb: 'Thumb impression of borrower',
@@ -145,6 +157,8 @@ export function signature(role: unknown): Handlebars.SafeString {
 }
 
 export const HELPERS = {
+  logo,
+  tamil_terms_page,
   checkbox,
   inr: (v: unknown) => inr(v),
   inr_words: (v: unknown) => inrWords(v),

@@ -19,6 +19,8 @@ const P: Record<string, string> = {
   search: 'M11 18a7 7 0 100-14 7 7 0 000 14M21 21l-4.3-4.3',
   arrow: 'M7 17L17 7M8 7h9v9',
   check: 'M5 12l4 4L19 6',
+  chevron: 'M9 6l6 6-6 6',
+  expenses: 'M6 4h12M6 9h12M9 4c4 0 6 2 6 5s-2 5-6 5H6l8 7',
 };
 
 export function Icon({ name, className = 'size-5' }: { name: string; className?: string }) {

@@ -1,6 +1,6 @@
 <div class="app-sheet">
   <header class="app-head">
-    <div class="brand-mark">NEWWIN<br>LOGO</div>
+    <div class="brand-mark">{{logo}}<span class="brand-word">NEWWIN</span></div>
     <div>
       <h1 class="brand-name">NEWWIN WOMEN FOUNDATION</h1>
       <p class="brand-tag">CREATE YOUR OWN PATH</p>
@@ -146,9 +146,7 @@
   </div>
 
   <div class="band">Loan Required</div>
-  <div class="loan-amounts">
-    {{#each loan.options}}<span class="chip">{{checkbox selected true}}<span>{{inr amount}}</span></span>{{/each}}
-  </div>
+  <div class="loan-amounts"><span class="chip">{{checkbox loan.amount_applied "5000.00"}}<span>₹ 5,000</span></span><span class="chip">{{checkbox loan.amount_applied "7000.00"}}<span>₹ 7,000</span></span><span class="chip">{{checkbox loan.amount_applied "10000.00"}}<span>₹ 10,000</span></span><span class="chip">{{checkbox loan.amount_applied "12000.00"}}<span>₹ 12,000</span></span><span class="chip">{{checkbox loan.amount_applied "15000.00"}}<span>₹ 15,000</span></span><span class="chip">{{checkbox loan.amount_applied "20000.00"}}<span>₹ 20,000</span></span><span class="chip">{{checkbox loan.amount_other true}}<span>{{#if loan.amount_other}}{{inr loan.amount_applied}}{{/if}}</span></span></div>
 
   <div class="band audit">TO BE FILLED AND VERIFIED BY AUDIT OFFICER</div>
   <div class="band" style="text-align:left; padding-left: 2mm;">FAMILY DETAILS</div>
@@ -164,8 +162,8 @@
 
   <div class="band">FAMILY INCOME CRITERIA (PER ANNUM)</div>
   <table class="grid-table">
-    <tr><th style="width:12%">Rural</th><td>{{#each income.rural_bands}}<span class="chip" style="margin-right:4mm">{{checkbox selected true}}<span>{{label}}</span></span>{{/each}}</td></tr>
-    <tr><th>Urban</th><td>{{#each income.urban_bands}}<span class="chip" style="margin-right:4mm">{{checkbox selected true}}<span>{{label}}</span></span>{{/each}}</td></tr>
+    <tr><th style="width:12%">Rural</th><td><span class="chip">{{checkbox income.band "rural_1"}}<span>Upto Rs. 30000</span></span></td><td><span class="chip">{{checkbox income.band "rural_2"}}<span>Rs.30001 - Rs. 60000</span></span></td><td><span class="chip">{{checkbox income.band "rural_3"}}<span>Rs.60001 - Rs.100000</span></span></td></tr>
+    <tr><th>Urban</th><td><span class="chip">{{checkbox income.band "urban_1"}}<span>Upto Rs. 70000</span></span></td><td><span class="chip">{{checkbox income.band "urban_2"}}<span>Rs.70001 - Rs. 120000</span></span></td><td><span class="chip">{{checkbox income.band "urban_3"}}<span>Rs.120001 - Rs.160000</span></span></td></tr>
   </table>
 
   <div class="row c2">
@@ -180,34 +178,7 @@
     <div class="lbl"><span class="k">Branch Address:</span><span class="v">{{bank.branch_address}}</span></div>
   </div>
 
-  <div class="signs-row">
-    <div class="sign-block">{{signature "borrower"}}</div>
-    <div class="sign-block">{{signature "group_leader"}}</div>
-  </div>
   <div class="foot">{{lender.legal_name}} · Document {{document.document_no}} · Template {{document.template_label}}</div>
 </div>
 
-<div class="terms-page app-sheet" lang="ta">
-  <div class="terms-head">நிபந்தனைகளும் மற்றும் விதிமுறைகள்</div>
-  <ol class="terms-list">
-    {{#each terms.clauses}}<li>{{this}}</li>{{/each}}
-  </ol>
-
-  <div class="undertaking">
-    <div class="terms-head" style="margin-top:4mm">கடன் பத்திரம்</div>
-    <p>{{terms.undertaking_body}}</p>
-    <p>
-      பெறுநர்: <b>{{customer.full_name}}</b> · விண்ணப்ப எண்: <b>{{application.application_no}}</b>
-      · கடன் தொகை: <b>{{inr loan.amount}}</b> · தேதி: <b>{{date document.date}}</b>
-    </p>
-  </div>
-
-  <div class="signs-row">
-    <div class="sign-block">{{signature "borrower"}}</div>
-    <div class="sign-block">{{signature "guarantor"}}</div>
-  </div>
-  <div class="officers-row">
-    <div class="sign-block">{{signature "group_leader"}}</div>
-    <div class="sign-block">{{signature "contact_officer"}}</div>
-  </div>
-</div>
+<div class="terms-page">{{tamil_terms_page}}</div>

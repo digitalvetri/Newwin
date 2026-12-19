@@ -15,7 +15,7 @@ interface Profile {
   father_name: string | null; spouse_name: string | null; occupation: string | null; education: string | null; primary_mobile: string; alternate_mobile: string | null; email: string | null;
   branch_name: string; center_name: string | null; status: string; version: number; photo_file_id: string | null; access: 'full';
   identifiers: { type: string; masked: string; status: string; current: boolean }[];
-  addresses: { id: string; address_type: string; door_number: string | null; street: string | null; area: string | null; city: string; pin_code: string; is_current: boolean; latitude: string | null }[];
+  addresses: { id: string; address_type: string; door_number: string | null; street: string | null; area: string | null; village: string | null; city: string; district: string | null; state: string; pin_code: string; landmark: string | null; residence_years: string | null; ownership_status: string | null; is_current: boolean; latitude: string | null }[];
   nominees: { id: string; full_name: string; relationship: string; age_at_capture: number; is_current: boolean }[];
   guarantors: { id: string; full_name: string; relationship: string }[];
   bank_accounts: { id: string; bank_name: string; account_last4: string; ifsc: string; is_primary: boolean }[];
@@ -56,7 +56,7 @@ export function CustomersPage() {
   const isAgent = session?.base_role === 'FIELD_AGENT';
   return (
     <>
-      <PageHeader title={isAgent ? 'My customers' : 'Customers'} crumbs={['Customers']} actions={can('customer.write') ? <Link to="/customers/new"><Button variant="primary">Register customer</Button></Link> : undefined} />
+      <PageHeader title={isAgent ? 'My customers' : 'Customers'} crumbs={['Customers']} actions={can('verification.initiate') ? <Link to="/verification/new"><Button variant="primary">+ New walk-in</Button></Link> : undefined} />
       <form className="mb-4 flex gap-2" onSubmit={(e) => { e.preventDefault(); setSearch(q.trim()); }}>
         <Input aria-label="Search by name, customer ID or mobile" placeholder="Name, customer ID or mobile" value={q} onChange={(e) => setQ(e.target.value)} />
         <Button type="submit">Search</Button>
@@ -366,7 +366,7 @@ function ConsentStep({ p, onSaved }: { p: Profile; onSaved: () => Promise<void> 
 
 function AddressStep({ p, onSaved }: { p: Profile; onSaved: () => Promise<void> }) {
   const cur = p.addresses.find((a) => a.is_current && a.address_type === 'present');
-  const [f, setF] = useState({ door_number: cur?.door_number ?? '', street: cur?.street ?? '', area: cur?.area ?? '', village: '', city: cur?.city ?? '', district: '', state: 'Tamil Nadu', pin_code: cur?.pin_code ?? '', landmark: '', residence_years: '', ownership_status: '' });
+  const [f, setF] = useState({ door_number: cur?.door_number ?? '', street: cur?.street ?? '', area: cur?.area ?? '', village: cur?.village ?? '', city: cur?.city ?? '', district: cur?.district ?? '', state: cur?.state ?? 'Tamil Nadu', pin_code: cur?.pin_code ?? '', landmark: cur?.landmark ?? '', residence_years: cur?.residence_years ?? '', ownership_status: cur?.ownership_status ?? '' });
   const [gps, setGps] = useState<{ latitude: number; longitude: number; accuracy_m: number } | null>(null);
   const [gpsError, setGpsError] = useState<string | null>(null);
   const locationConsent = p.consents.find((c) => c.purpose === 'location_capture' && !c.withdrawn_at);
@@ -466,12 +466,12 @@ function IdentityStep({ p, onSaved, onChanged }: { p: Profile; onSaved: () => Pr
       <div className="grid gap-3 md:grid-cols-2">
         <Field label="Aadhaar front">
           {has('aadhaar_front') ? <p className="text-sm text-success">Saved.</p> : (
-            <input type="file" accept="image/jpeg,image/png,application/pdf" disabled={busy} className="block min-h-11 w-full text-sm file:mr-3 file:min-h-11 file:rounded-[8px] file:border file:border-line file:bg-surface file:px-3" onChange={pick('aadhaar_front')} />
+            <input type="file" accept="image/jpeg,image/png" disabled={busy} className="block min-h-11 w-full text-sm file:mr-3 file:min-h-11 file:rounded-[8px] file:border file:border-line file:bg-surface file:px-3" onChange={pick('aadhaar_front')} />
           )}
         </Field>
         <Field label="Aadhaar back">
           {has('aadhaar_back') ? <p className="text-sm text-success">Saved.</p> : (
-            <input type="file" accept="image/jpeg,image/png,application/pdf" disabled={busy} className="block min-h-11 w-full text-sm file:mr-3 file:min-h-11 file:rounded-[8px] file:border file:border-line file:bg-surface file:px-3" onChange={pick('aadhaar_back')} />
+            <input type="file" accept="image/jpeg,image/png" disabled={busy} className="block min-h-11 w-full text-sm file:mr-3 file:min-h-11 file:rounded-[8px] file:border file:border-line file:bg-surface file:px-3" onChange={pick('aadhaar_back')} />
           )}
         </Field>
         <Field label="PAN card (optional)">

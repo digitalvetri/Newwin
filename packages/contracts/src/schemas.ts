@@ -28,20 +28,6 @@ export const loginRequest = z.strictObject({
   identifier: z.string().trim().min(1, 'Required').max(254),
   password: z.string().min(1, 'Required').max(128),
 });
-export const mfaVerifyRequest = z.strictObject({
-  challenge_id: z.string().min(20).max(100),
-  code: z.string().regex(/^\d{6}$/, 'Enter the 6-digit code').optional(),
-  recovery_code: z
-    .string()
-    .regex(/^[A-Z0-9]{5}-[A-Z0-9]{5}$/, 'Enter a recovery code like ABCDE-12345')
-    .optional(),
-}).refine((v) => (v.code === undefined) !== (v.recovery_code === undefined), {
-  message: 'Enter either the 6-digit code or a recovery code',
-  path: ['code'],
-});
-export const mfaSetupRequest = z.strictObject({
-  code: z.string().regex(/^\d{6}$/, 'Enter the 6-digit code').optional(),
-});
 export const passwordChangeRequest = z.strictObject({
   current_password: z.string().min(1).max(128),
   new_password: passwordSchema,
@@ -151,12 +137,6 @@ export const organizationPatchRequest = z.strictObject({
   tn_mle_registration_no: z.string().trim().max(50).nullable().optional(),
   tn_mle_valid_until: z.iso.date().nullable().optional(),
   reason: reason.optional(),
-});
-export const holidaysPutRequest = z.strictObject({
-  branch_id: uuid.nullable(),
-  dates: z
-    .array(z.strictObject({ date: z.iso.date(), name: name }))
-    .max(366),
 });
 
 // ---------- Lists ----------

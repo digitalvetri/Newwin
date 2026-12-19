@@ -2,7 +2,12 @@ import { useState, type ReactNode } from 'react';
 import { api, ApiError, uploadFile } from '../api';
 import { Button, cx, Field, FormError, Input } from './ui';
 
-export const rupees = (v: string | number | null | undefined) => (v === null || v === undefined ? '—' : `₹${Number(v).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+/** Display only (no arithmetic): a negative amount shows as -₹1,500.50, not ₹-1,500.50. */
+export const rupees = (v: string | number | null | undefined) => {
+  if (v === null || v === undefined) return '—';
+  const n = Number(v);
+  return `${n < 0 ? '-' : ''}₹${Math.abs(n).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+};
 export const toApiError = (e: unknown) => (e instanceof ApiError ? e : new ApiError({ code: 'client', title: (e as Error).message, status: 0 }));
 
 /** DUMMY policies and documents are labelled wherever they appear (rule 6). */
@@ -21,9 +26,8 @@ export function Tabs<T extends string>({ tabs, value, onChange, label }: { tabs:
 }
 
 /**
- * Runs a sensitive action; when the server answers 403 reauth_required it asks for the password
- * (or an authenticator code), confirms it with POST /auth/reauth and runs the action again
- * (§27.10 "password or TOTP within 5 minutes").
+ * Runs a sensitive action; when the server answers 403 reauth_required it asks for the password,
+ * confirms it with POST /auth/reauth and runs the action again (§27.10, within 5 minutes).
  */
 export function useSensitive() {
   const [pending, setPending] = useState<(() => Promise<void>) | null>(null);
@@ -59,7 +63,6 @@ function ReauthForm({ onConfirmed, onCancel }: { onConfirmed: () => Promise<void
   const [value, setValue] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
-  const isCode = /^\d{6}$/.test(value);
   return (
     <form
       className="mt-3 space-y-3 rounded-card border border-warning/40 bg-warning/5 p-3"
@@ -68,7 +71,7 @@ function ReauthForm({ onConfirmed, onCancel }: { onConfirmed: () => Promise<void
         setBusy(true);
         setError(null);
         try {
-          await api('POST', '/auth/reauth', isCode ? { totp_code: value } : { password: value });
+          await api('POST', '/auth/reauth', { password: value });
           await onConfirmed();
         } catch (err) {
           setError(toApiError(err));
@@ -77,8 +80,8 @@ function ReauthForm({ onConfirmed, onCancel }: { onConfirmed: () => Promise<void
         }
       }}
     >
-      <p className="text-sm font-medium">Confirm it is you: this action needs your password or a 6-digit authenticator code from the last 5 minutes.</p>
-      <Field label="Password or authenticator code" required>
+      <p className="text-sm font-medium">Confirm it is you: this action needs your password from the last 5 minutes.</p>
+      <Field label="Password" required>
         <Input type="password" autoComplete="current-password" value={value} onChange={(e) => setValue(e.target.value)} autoFocus />
       </Field>
       <FormError error={error} />
@@ -91,13 +94,13 @@ function ReauthForm({ onConfirmed, onCancel }: { onConfirmed: () => Promise<void
 }
 
 /** A plain file picker that uploads privately and reports the file ID. */
-export function FilePick({ label, classification, accept, onUploaded, hint }: { label: string; classification: 'financial' | 'signed_document'; accept: string; onUploaded: (id: string, name: string) => void; hint?: string }) {
+export function FilePick({ label, classification, accept, onUploaded, hint, optional }: { label: string; classification: 'financial' | 'signed_document'; accept: string; onUploaded: (id: string, name: string) => void; hint?: string; optional?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
   const [name, setName] = useState<string | null>(null);
   return (
     <div>
-      <Field label={label} required hint={hint}>
+      <Field label={label} required={!optional} hint={hint}>
         <input
           type="file"
           accept={accept}

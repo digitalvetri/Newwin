@@ -49,7 +49,7 @@ export class UsersService {
     const total = Number((await base.select((eb) => eb.fn.countAll().as('n')).executeTakeFirstOrThrow()).n);
     const rows = await base
       .select([
-        'u.id', 'u.full_name', 'u.phone', 'u.email', 'u.status', 'u.mfa_enabled', 'u.last_login_at', 'ap.branch_id',
+        'u.id', 'u.full_name', 'u.phone', 'u.email', 'u.status', 'u.last_login_at', 'ap.branch_id',
         sql<string[]>`ARRAY(SELECT r.code FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = u.id ORDER BY r.code)`.as('roles'),
       ])
       .orderBy('u.full_name')
