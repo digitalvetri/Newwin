@@ -50,7 +50,7 @@ export class DashboardService {
           ${s.kind === 'agent' ? sql`AND g.id IN (SELECT id FROM (${this.scope.groupsOf(s.agentId)}) y)` : sql``}`),
       total_active_loans: await n(sql`SELECT count(*)::int AS v FROM loans l WHERE l.status = 'active' ${lwAny}`),
       total_applications: await n(sql`SELECT count(*)::int AS v FROM loan_applications a WHERE a.status <> 'draft' AND ${istDate(sql`a.created_at`)} BETWEEN ${r.from} AND ${r.to} ${appScope}`),
-      pending_verification: await n(sql`SELECT count(*)::int AS v FROM verifications v JOIN customers c ON c.id = v.customer_id WHERE v.status IN ('pending','processing','manual_review') ${customerWhere(this.scope, principal, f)}`),
+      pending_verification: 0,
       pending_approvals: await n(sql`SELECT count(*)::int AS v FROM loan_applications a WHERE a.status IN ('verification_completed','under_review') ${appScope}`),
       approved_loans: await n(sql`SELECT count(*)::int AS v FROM loans l WHERE ${istDate(sql`l.sanctioned_at`)} BETWEEN ${r.from} AND ${r.to} ${lw}`),
       total_disbursed: await money(sql`
@@ -103,11 +103,7 @@ export class DashboardService {
         SELECT l.id AS loan_id, l.loan_no, c.full_name AS borrower, o.days_overdue AS days, o.overdue_amount::text AS amount
           FROM v_overdue_loans o JOIN loans l ON l.id = o.loan_id JOIN customers c ON c.id = l.customer_id
          WHERE true ${lwAny} ORDER BY o.days_overdue DESC, o.overdue_amount DESC LIMIT ${WIDGET_ROWS}`),
-      pending_verifications: await rows(sql`
-        SELECT v.id, v.verification_type AS type, v.status, c.full_name AS customer, v.created_at
-          FROM verifications v JOIN customers c ON c.id = v.customer_id
-         WHERE v.status IN ('pending','processing','manual_review') ${customerWhere(this.scope, principal, f)}
-         ORDER BY (v.status = 'manual_review') DESC, v.created_at LIMIT ${WIDGET_ROWS}`),
+      pending_verifications: [] as unknown[],
       pending_approvals: await rows(sql`
         SELECT a.id, a.application_no, a.loan_type, a.requested_total::text AS amount, a.status, a.submitted_at
           FROM loan_applications a WHERE a.status IN ('verification_completed','under_review') ${applicationWhere(this.scope, principal, f)}

@@ -99,7 +99,7 @@ export async function evaluate(
   const none = ['00000000-0000-0000-0000-000000000000'];
   const q = ids.length ? ids : none;
 
-  const [addresses, docs, consents, nominees, guarantors, incomes, verifs] = await Promise.all([
+  const [addresses, docs, consents, nominees, guarantors, incomes] = await Promise.all([
     db.selectFrom('customer_addresses').select('customer_id').where('customer_id', 'in', q).where('is_current', '=', true).where('address_type', '=', 'present').execute(),
     db
       .selectFrom('customer_documents as d')
@@ -112,15 +112,10 @@ export async function evaluate(
     db.selectFrom('nominees').select(['id', 'customer_id']).where('customer_id', 'in', q).where('is_current', '=', true).execute(),
     db.selectFrom('guarantors').select(['id', 'customer_id']).where('customer_id', 'in', q).where('is_current', '=', true).execute(),
     db.selectFrom('income_assessments').select(['customer_id', 'assessed_at']).where('customer_id', 'in', q).execute(),
-    db
-      .selectFrom('verifications')
-      .select(['customer_id', 'verification_type', 'status', 'created_at'])
-      .where('customer_id', 'in', q)
-      .orderBy('created_at', 'desc')
-      .execute(),
   ]);
-  const required = (app.required_verifications ?? []) as VerificationType[];
-  let verificationsDone = true;
+  // Verifications module removed; applications no longer gate on external checks.
+  const required: VerificationType[] = [];
+  const verificationsDone = true;
   const members: MemberState[] = [];
   let allocated = new Decimal(0);
 
@@ -159,12 +154,7 @@ export async function evaluate(
     // 7. Guarantor when the product needs one. Unset (Q-30) is reported, not enforced.
     if (app.guarantor_required === true && !guarantors.some((g) => g.customer_id === r.customer_id)) miss('guarantor', `${name}: guarantor missing`);
 
-    const checks = required.map((type) => {
-      const latest = verifs.find((v) => v.customer_id === r.customer_id && v.verification_type === type);
-      const status = latest?.status ?? 'not_submitted';
-      if (!(FINAL_STATUSES as readonly string[]).includes(status)) verificationsDone = false;
-      return { type, status };
-    });
+    const checks: { type: string; status: string }[] = [];
     members.push({
       application_member_id: r.id,
       customer_id: r.customer_id,

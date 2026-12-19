@@ -153,24 +153,6 @@ export const nomineeRequest = z.strictObject({
   address: optionalText(300),
 });
 
-export const panCaptureRequest = z.strictObject({
-  pan_number: z.string().trim().toUpperCase().pipe(z.string().regex(/^[A-Z]{5}\d{4}[A-Z]$/, 'Enter a 10-character PAN like ABCDE1234F')),
-  name_on_pan: text(100),
-  date_of_birth_on_pan: pastDate,
-  father_name_on_pan: optionalText(100),
-  file_id: uuid,
-  consent_id: uuid,
-});
-
-export type PanMatchVerdict = 'match' | 'review_needed' | 'mismatch';
-export interface PanMatchResult {
-  name_match: 'match' | 'partial' | 'mismatch';
-  dob_match: 'match' | 'mismatch';
-  father_name_match: 'match' | 'partial' | 'mismatch' | 'skipped';
-  verdict: PanMatchVerdict;
-  reasons: string[];
-}
-
 export const GUARANTOR_RELATIONSHIPS = ['husband', 'son', 'daughter', 'other'] as const;
 export const guarantorRequest = z
   .strictObject({

@@ -150,19 +150,6 @@ export const verificationReviewRequest = z.strictObject({
   remarks: text(500),
 });
 
-export const uidaiOfflineEkycRequest = z.strictObject({
-  customer_id: uuid,
-  consent_id: uuid,
-  share_code: z.string().trim().min(1).max(32),
-  zip_base64: z.string().min(1).max(10_000_000),
-});
-
-export const aadhaarSecureQrRequest = z.strictObject({
-  customer_id: uuid,
-  consent_id: uuid,
-  qr_data: z.string().min(16).max(10_000_000),
-});
-
 /** What an agent may see of a check (§8.8, §27.17 "Agents receive status only"). */
 export const agentVerificationView = z.strictObject({
   id: uuid,

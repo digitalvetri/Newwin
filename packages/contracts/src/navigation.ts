@@ -18,7 +18,6 @@ export interface NavItem {
 
 export const NAVIGATION: readonly NavItem[] = [
   { key: 'dashboard', label: 'Dashboard', agentLabel: 'My dashboard', path: '/', anyOf: ['dashboard.view'], slice: 8 },
-  { key: 'verification', label: 'Verification', agentLabel: 'My verifications', path: '/verification', anyOf: ['verification.read'], slice: 5 },
   { key: 'customers', label: 'Customers', agentLabel: 'My customers', path: '/customers', anyOf: ['customer.read'], slice: 3 },
   { key: 'sales', label: 'Sales', path: '/sales', anyOf: ['application.read', 'application.write'], slice: 5 },
   {
@@ -67,7 +66,6 @@ export const NAVIGATION: readonly NavItem[] = [
       { label: 'Users', path: '/settings/users', anyOf: ['user.manage'] },
       { label: 'Holidays', path: '/settings/holidays', anyOf: ['settings.manage'] },
       { label: 'System settings', path: '/settings/system', anyOf: ['settings.manage'] },
-      { label: 'Integrations', path: '/settings/integrations', anyOf: ['settings.manage'] },
       { label: 'Document templates', path: '/settings/templates', anyOf: ['template.manage'] },
       { label: 'Audit log', path: '/settings/audit', anyOf: ['audit.read'] },
     ],
