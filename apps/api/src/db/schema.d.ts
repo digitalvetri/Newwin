@@ -420,6 +420,7 @@ export interface DisbursementTransactions {
   recorded_by: string;
   result: string;
   transaction_reference: string | null;
+  without_proof: Generated<boolean>;
 }
 
 export interface DocumentTemplates {

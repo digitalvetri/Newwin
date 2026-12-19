@@ -281,6 +281,11 @@ describe('gate 3: disbursement needs evidence; a failed transfer is retried as a
       .send({ result: 'successful', transaction_reference: 'DUMMY-UTR-6001', occurred_at: new Date().toISOString(), first_due_date: '2027-01-11' });
     console.log('[gate] success without evidence:', noEvidence.status, noEvidence.body.code, JSON.stringify(noEvidence.body.errors));
     expect([noEvidence.status, noEvidence.body.code]).toEqual([422, 'evidence_required']);
+    // Decision 0020: with the setting on, saying "without proof" does not get round it.
+    await ownerQuery(h, "UPDATE settings SET value = 'true'::jsonb WHERE key = 'disbursement_proof_required'");
+    const refused = await admin.agent.post(`/api/v1/disbursements/${id}/result`).set(csrf(admin)).set('Idempotency-Key', randomUUID()).send({ result: 'successful', without_proof: true, occurred_at: new Date().toISOString(), first_due_date: '2027-01-11' });
+    await ownerQuery(h, "UPDATE settings SET value = 'false'::jsonb WHERE key = 'disbursement_proof_required'");
+    expect([refused.status, refused.body.code]).toEqual([422, 'evidence_required']);
 
     const failed = await admin.agent.post(`/api/v1/disbursements/${id}/result`).set(csrf(admin)).set('Idempotency-Key', randomUUID()).send({ result: 'failed', failure_reason: 'DUMMY: beneficiary bank rejected the transfer', occurred_at: new Date().toISOString() });
     expect(failed.body.data, JSON.stringify(failed.body)).toMatchObject({ status: 'failed', attempt_no: 1 });
@@ -374,8 +379,11 @@ describe('gate 3: disbursement needs evidence; a failed transfer is retried as a
       .post(`/api/v1/disbursements/${id}/result`)
       .set(csrf(admin))
       .set('Idempotency-Key', randomUUID())
-      .send({ result: 'successful', transaction_reference: 'DUMMY-UTR-6002', evidence_file_id: await cleanFile(admin.userId, 'financial', 'application/pdf'), occurred_at: new Date().toISOString(), first_due_date: '2027-01-11' });
+      .send({ result: 'successful', without_proof: true, occurred_at: new Date().toISOString(), first_due_date: '2027-01-11' });
     expect(ok.status, JSON.stringify(ok.body)).toBe(200);
+    // Decision 0020: recorded without proof, under the payment's own number, and the record says so.
+    const bare = await ownerQuery(h, 'SELECT t.transaction_reference = d.disbursement_no AS own_number, t.evidence_file_id, t.without_proof, l.status FROM disbursement_transactions t JOIN disbursements d ON d.id = t.disbursement_id JOIN loans l ON l.id = d.loan_id WHERE d.id = $1', [id]);
+    expect(bare).toEqual([{ own_number: true, evidence_file_id: null, without_proof: true, status: 'active' }]);
     await reauth(admin2);
     const rev = await admin2.agent.post(`/api/v1/disbursements/${id}/reverse`).set(csrf(admin2)).send({ reason: 'DUMMY: paid to the wrong account', evidence_file_id: await cleanFile(admin2.userId, 'financial', 'application/pdf') });
     expect(rev.body.data, JSON.stringify(rev.body)).toMatchObject({ status: 'reversed', loan_status: 'cancelled' });

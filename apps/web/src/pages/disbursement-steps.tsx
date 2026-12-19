@@ -6,7 +6,7 @@ import { useSession } from '../session';
 import { Authorise, EvidenceLink, RecordResult, Retry, SignedCopy, WhoAuthorises, type DisbDetail, type GenDoc, type LoanDetail } from './disbursement';
 
 /**
- * Decisions 0018 and 0019: paying an approved loan in two steps, approve and money given. Only the
+ * Decisions 0018 to 0020: paying an approved loan in two steps, approve and record it. Only the
  * current step is open and it says what is missing. The server enforces every rule.
  */
 
@@ -52,7 +52,7 @@ export function GuidedDisbursement({ loan, currentId, onChanged }: { loan: LoanD
             </>
           ) : <Authorise d={pay} me={me} onDone={refresh} bare />}
         </Step>
-        <Step n={2} now={now} title="Money given" later="Give the money, add one photo of the receipt, and press one button.">
+        <Step n={2} now={now} title="Record it" later={x.separate_people ? 'Give the money, then press one button.' : 'Done together with step 1 when you press the button.'}>
           {pay && <RecordResult d={pay} onDone={refresh} bare />}
         </Step>
       </ol>

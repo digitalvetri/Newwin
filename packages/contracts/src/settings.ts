@@ -231,6 +231,14 @@ export const SETTINGS = [
     requiredAtStartup: false,
   },
   {
+    key: 'disbursement_proof_required',
+    type: 'boolean',
+    value: false,
+    questionRef: 'Q-65, §17.5 rules 1 and 7',
+    description: 'Whether recording a payment as given needs a bank reference and a proof file. Off by the owner’s choice (decision 0020), not yet checked by a lawyer. When on, a payment without both is refused.',
+    requiredAtStartup: false,
+  },
+  {
     key: 'approval_amount_limit',
     type: 'money',
     value: null,

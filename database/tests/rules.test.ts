@@ -113,6 +113,12 @@ const postPrincipal = (disbursementId: string) =>
 describe('§24.6 rule tests: the database refuses each attempt', () => {
   it('1. mark disbursement successful with no transaction evidence', async () => {
     await blocked(() => insertDisbursement('D-1', 'successful'), /no matching successful transaction/);
+    // Decision 0020: a success with no proof file is refused unless the row itself says without_proof.
+    const bare = async (withoutProof: boolean) => {
+      const d = (await insertDisbursement('D-0', 'processing')).rows[0].id;
+      await c.query(`INSERT INTO disbursement_transactions (disbursement_id, attempt_no, amount, result, transaction_reference, without_proof, occurred_at, recorded_by) VALUES ($1,1,10000.00,'successful','D-0',$2,now(),$3)`, [d, withoutProof, ids.admin]);
+    };
+    await blocked(() => bare(false), /disbursement_transactions_proof_check/);
     await allowed(async () => {
       const d = (await insertDisbursement('D-1', 'processing')).rows[0].id;
       await c.query(`INSERT INTO disbursement_transactions (disbursement_id, attempt_no, amount, result, transaction_reference, evidence_file_id, occurred_at, recorded_by) VALUES ($1,1,10000.00,'successful','UTR-DUMMY-1',$2,now(),$3)`, [d, ids.evidenceFile, ids.admin]);

@@ -86,7 +86,7 @@ function DisbList({ status }: { status: string }) {
 interface Attempt { id: string; attempt_no: number; amount: string; result: string; transaction_reference: string | null; evidence_file_id: string | null; failure_reason: string | null; occurred_at: string; recorded_at: string; recorded_by: string }
 export interface DisbDetail extends Omit<DisbRow, "attempts"> {
   deductions: { type: string; amount: string }[]; beneficiary_name: string; form_signed_on_paper: boolean; prepared_by: string; prepared_by_name: string; authorised_by: string | null; authorised_by_name: string | null;
-  sanctioned_by: string | null; separate_people: boolean; authorisers: string[]; bank_name: string | null; account_last4: string | null; ifsc: string | null; attempts: Attempt[];
+  sanctioned_by: string | null; separate_people: boolean; proof_required: boolean; authorisers: string[]; bank_name: string | null; account_last4: string | null; ifsc: string | null; attempts: Attempt[];
 }
 
 export function DisbursementDetailPage() {
@@ -132,7 +132,8 @@ export function DisbursementDetailPage() {
               {x.attempts.map((a) => (
                 <li key={a.id} className="rounded-card border border-line p-2">
                   <p className="font-medium">#{a.attempt_no} · <DisbStatus status={a.result} /> · {rupees(a.amount)}</p>
-                  <p className="text-muted">{fmtDateTime(a.occurred_at)} · recorded by {a.recorded_by}{a.transaction_reference ? ` · UTR ${a.transaction_reference}` : ''}</p>
+                  <p className="text-muted">{fmtDateTime(a.occurred_at)} · recorded by {a.recorded_by}{a.transaction_reference ? ` · reference ${a.transaction_reference}` : ''}</p>
+                  {a.result === 'successful' && !a.evidence_file_id && <p className="text-muted">No proof attached</p>}
                   {a.failure_reason && <p className="text-danger">{a.failure_reason}</p>}
                   {a.evidence_file_id && <EvidenceLink fileId={a.evidence_file_id} />}
                 </li>
@@ -195,6 +196,8 @@ export function Authorise({ d, me, onDone, bare }: { d: DisbDetail; me?: string;
       </Panel>
     );
   }
+  // One person does both, so approving and recording are one press (decision 0020).
+  if (!d.separate_people) return <RecordResult d={d} onDone={onDone} bare={bare} approve />;
   return (
     <Panel title="Approve the payment" bare={bare}>
       <form
@@ -220,13 +223,20 @@ export function Authorise({ d, me, onDone, bare }: { d: DisbDetail; me?: string;
 
 const istNow = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 16);
 
-/** Decision 0019: one photo and one button. The rest is filled in and can be changed. */
-export function RecordResult({ d, onDone, bare }: { d: DisbDetail; onDone: () => Promise<void>; bare?: boolean }) {
+/**
+ * Decision 0020: one press records the money as given. Proof is optional unless the setting asks for it.
+ * With `approve` the same press first approves the payment with the person's password.
+ */
+export function RecordResult({ d, onDone, bare, approve }: { d: DisbDetail; onDone: () => Promise<void>; bare?: boolean; approve?: boolean }) {
   const cash = d.payment_method === 'cash';
   const [failed, setFailed] = useState(false);
   const [change, setChange] = useState(false);
+  const [proof, setProof] = useState(d.proof_required);
+  const [password, setPassword] = useState('');
+  // Approved here but not yet recorded: the next press only records.
+  const [approved, setApproved] = useState(!approve);
   // Cash has no bank reference, so it carries the payment's own number.
-  const [ref, setRef] = useState(cash ? (d.disbursement_no ?? '') : '');
+  const [ref, setRef] = useState(cash && d.proof_required ? (d.disbursement_no ?? '') : '');
   const [evidence, setEvidence] = useState<string | undefined>();
   const [reason, setReason] = useState('');
   const [occurred, setOccurred] = useState<string | null>(null); // null: the moment the button is pressed
@@ -239,16 +249,21 @@ export function RecordResult({ d, onDone, bare }: { d: DisbDetail; onDone: () =>
   useEffect(() => { setKey(crypto.randomUUID()); pressed.current = null; }, [failed, ref, evidence, reason, occurred, firstDue]);
   const send = (body: object) =>
     act.run(async () => {
+      if (!approved) {
+        await api('POST', '/auth/reauth', { password });
+        await api('POST', `/disbursements/${d.id}/authorise`, { confirm_amount: d.net_amount });
+        setApproved(true);
+      }
       pressed.current ??= occurred ? `${occurred}:00+05:30` : new Date().toISOString();
       const at = pressed.current;
       await afterScan(() => api('POST', `/disbursements/${d.id}/result`, { ...body, occurred_at: at }, { 'Idempotency-Key': key }));
       await onDone();
     });
-  const open = change || !!(fe.occurred_at ?? fe.first_due_date) || (cash && !!fe.transaction_reference);
-  const when = <Field label="Paid at (IST)" error={fe.occurred_at} hint="Empty means now"><Input type="datetime-local" max={istNow()} value={occurred ?? ''} onChange={(e) => setOccurred(e.target.value || null)} /></Field>;
-  const reference = <Field label={cash ? 'Receipt number' : 'Bank reference (UTR) number'} required error={fe.transaction_reference}><Input value={ref} onChange={(e) => setRef(e.target.value)} /></Field>;
+  const open = change || !!(fe.occurred_at ?? fe.first_due_date);
+  const complete = !!evidence && !!ref.trim();
+  const blocked = !firstDue || (d.proof_required && !complete) || (!approved && !password);
   return (
-    <Panel title="Money given" bare={bare}>
+    <Panel title={approve ? 'Approve and record the payment' : 'Record it'} bare={bare}>
       {failed ? (
         <>
           <Field label="Why did the payment not go through?" required error={fe.failure_reason}><Input value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
@@ -259,22 +274,43 @@ export function RecordResult({ d, onDone, bare }: { d: DisbDetail; onDone: () =>
           </div>
         </>
       ) : (
-        <div className="max-w-xl space-y-3">
-          {!cash && reference}
-          <PhotoButton label={cash ? 'Add photo of the signed receipt' : 'Add payment screenshot or receipt'} classification="financial" onUploaded={setEvidence} />
+        <form
+          className="max-w-xl space-y-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (blocked) return;
+            void send({ result: 'successful', first_due_date: firstDue, ...(ref.trim() ? { transaction_reference: ref.trim() } : {}), ...(evidence ? { evidence_file_id: evidence } : {}), ...(complete ? {} : { without_proof: true }) });
+          }}
+        >
+          {approve && (
+            <div>
+              <p className="text-sm">Pay {d.beneficiary_name} by {d.payment_method?.replace('_', ' ')}{d.bank_name && ` · ${d.bank_name} ····${d.account_last4}`}</p>
+              <p className="tabular text-3xl font-semibold">{rupees(d.net_amount)}</p>
+            </div>
+          )}
+          {!approved && <div className="max-w-sm"><Field label="Your password" required><Input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} /></Field></div>}
           {open ? (
             <div className="grid gap-3 md:grid-cols-2">
               <Field label="First payment due" required error={fe.first_due_date} hint="The weekly schedule starts here (Q-27)"><Input type="date" value={firstDue} onChange={(e) => setFirstDue(e.target.value)} /></Field>
-              {when}
-              {cash && reference}
+              <Field label="Paid at (IST)" error={fe.occurred_at} hint="Empty means now"><Input type="datetime-local" max={istNow()} value={occurred ?? ''} onChange={(e) => setOccurred(e.target.value || null)} /></Field>
             </div>
           ) : (
-            <p className="text-sm">First payment due <strong>{firstDue.split('-').reverse().join('-')}</strong>, paid now{cash && `, receipt ${ref}`} · <button type="button" className="min-h-11 text-primary underline" onClick={() => setChange(true)}>Change</button></p>
+            <p className="text-sm">First payment due <strong>{firstDue.split('-').reverse().join('-')}</strong>, paid now · <button type="button" className="min-h-11 text-primary underline" onClick={() => setChange(true)}>Change</button></p>
           )}
+          {proof && (
+            <>
+              <Field label={cash ? 'Receipt number' : 'Bank reference (UTR) number'} required={d.proof_required} error={fe.transaction_reference}><Input value={ref} onChange={(e) => setRef(e.target.value)} /></Field>
+              <PhotoButton label={cash ? 'Add photo of the signed receipt' : 'Add payment screenshot or receipt'} classification="financial" onUploaded={setEvidence} />
+            </>
+          )}
+          <p className="text-sm text-muted">Press only after the money has been given. It starts the loan and cannot be edited later.</p>
           <FormError error={act.error} />
-          <Button variant="primary" className="w-full" busy={act.busy} disabled={!evidence || !ref.trim() || !firstDue} onClick={() => void send({ result: 'successful', transaction_reference: ref, evidence_file_id: evidence, first_due_date: firstDue })}>{d.beneficiary_name} has received {rupees(d.net_amount)}</Button>
-          <p className="text-center text-sm"><button type="button" className="min-h-11 text-muted underline" onClick={() => { act.setError(null); setFailed(true); }}>Payment didn’t go through</button></p>
-        </div>
+          <Button type="submit" variant="primary" className="w-full" busy={act.busy} disabled={blocked}>{approved ? 'Record' : 'Approve and record'} {rupees(d.net_amount)} as given</Button>
+          <div className="flex flex-wrap justify-center gap-x-6 text-sm">
+            {!proof && <button type="button" className="min-h-11 text-primary underline" onClick={() => setProof(true)}>Add proof (optional)</button>}
+            {approved && <button type="button" className="min-h-11 text-muted underline" onClick={() => { act.setError(null); setFailed(true); }}>Payment didn’t go through</button>}
+          </div>
+        </form>
       )}
     </Panel>
   );
@@ -504,9 +540,8 @@ function DocumentsTab({ loanId }: { loanId: string }) {
     <>
       {can('generated_document.create') && (
         <div className="mb-3 flex flex-wrap gap-2">
-          {['INCOME_GEN_APPLICATION', 'TERMS_STATEMENT', 'SANCTION_LETTER', 'DISBURSEMENT_ACK'].map((c) => (
-            <Button key={c} busy={act.busy} onClick={() => void act.run(async () => { await api('POST', '/documents/generate', { template_code: c, loan_id: loanId }); await docs.reload(); })}>Generate {c.replace(/_/g, ' ').toLowerCase()}</Button>
-          ))}
+          {/* Decision 0020: the company uses only the application form here. The others stay available in the API. */}
+          <Button busy={act.busy} onClick={() => void act.run(async () => { await api('POST', '/documents/generate', { template_code: 'INCOME_GEN_APPLICATION', loan_id: loanId }); await docs.reload(); })}>Generate income generation application</Button>
         </div>
       )}
       <FormError error={act.error} />
@@ -514,13 +549,13 @@ function DocumentsTab({ loanId }: { loanId: string }) {
         <DataTable
           rows={docs.data ?? []}
           rowKey={(r) => r.id}
-          empty={<EmptyState title="No documents">Generate the application form and terms statement, print them, and upload the signed copies before disbursement.</EmptyState>}
+          empty={<EmptyState title="No documents">Generate the application form, print it and have it signed. Uploading the signed copy is optional.</EmptyState>}
           columns={[
             { key: 'doc', label: 'Document', render: (r) => <>{r.template_code.replace(/_/g, ' ').toLowerCase()} v{r.template_version} <span className="font-mono text-xs text-muted">{r.document_no}</span></> },
             { key: 'status', label: 'Status', render: (r) => (r.voided_at ? <><StatusBadge status="void" tone="red" /><span className="block text-xs text-muted">{r.void_reason}</span></> : <><StatusBadge status={r.status} tone={r.status === 'ready' ? 'green' : r.status === 'failed' ? 'red' : 'blue'} />{r.error_message && <span className="block text-xs text-danger">{r.error_message}</span>}</>) },
             { key: 'when', label: 'Generated', render: (r) => fmtDateTime(r.generated_at) },
             { key: 'signed', label: 'Signed copies', render: (r) => (r.signed_copies.length ? r.signed_copies.map((s) => `${s.signer_role.replace('_', ' ')} (${s.signature_method.replace('_', ' ')}, ${s.signed_on})`).join('; ') : '—') },
-            { key: 'act', label: '', render: (r) => (r.status === 'ready' ? <span className="flex gap-2">{r.file_id && <EvidenceLink fileId={r.file_id} />}<Button onClick={() => setSigning(r)}>Upload signed copy</Button></span> : null) },
+            { key: 'act', label: '', render: (r) => (r.status === 'ready' ? <span className="flex gap-2">{r.file_id && <EvidenceLink fileId={r.file_id} label="Open" purpose="Open the form" />}<Button onClick={() => setSigning(r)}>Upload signed copy</Button></span> : null) },
           ]}
         />
       )}

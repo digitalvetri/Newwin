@@ -147,9 +147,11 @@ export const disbursementAuthoriseRequest = z.strictObject({ confirm_amount: mon
 export const disbursementResultRequest = z.discriminatedUnion('result', [
   z.strictObject({
     result: z.literal('successful'),
-    transaction_reference: z.string().trim().min(4, 'Enter the UTR or receipt number').max(64),
-    // Optional here so the API can answer 422 evidence_required in words (§17.3 "no evidence, no success").
+    // Both optional here so the API can answer 422 evidence_required in words (§17.3 "no evidence, no success").
+    transaction_reference: z.string().trim().min(4, 'Enter the UTR or receipt number').max(64).optional(),
     evidence_file_id: uuid.optional(),
+    /** Decision 0020: the recorder confirms the money was given and has no reference or file to attach. */
+    without_proof: z.boolean().optional(),
     occurred_at: z.iso.datetime({ offset: true }),
     first_due_date: isoDate,
   }),

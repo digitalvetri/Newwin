@@ -138,7 +138,7 @@ export class DisbursementsService {
     const sanctioner = await this.db.selectFrom('approvals').select('decided_by').where('application_id', '=', d.application_id).executeTakeFirst();
     const separate = await this.settings.get<boolean>('separate_approver_and_disburser');
     const authorisers = d.status === 'pending' ? await this.authorisers(separate ? [d.prepared_by, sanctioner?.decided_by] : []) : [];
-    return { ...d, approved_amount: money(d.approved_amount), net_amount: money(d.net_amount), sanctioned_by: sanctioner?.decided_by ?? null, separate_people: separate, authorisers, attempts: attempts.map((a) => ({ ...a, amount: money(a.amount) })) };
+    return { ...d, approved_amount: money(d.approved_amount), net_amount: money(d.net_amount), sanctioned_by: sanctioner?.decided_by ?? null, separate_people: separate, proof_required: await this.settings.get<boolean>('disbursement_proof_required'), authorisers, attempts: attempts.map((a) => ({ ...a, amount: money(a.amount) })) };
   }
 
   /** Names of active users who may authorise, leaving out those the separation rule (Q-64) excludes. */
@@ -290,12 +290,20 @@ export class DisbursementsService {
 
   async recordResult(ctx: RequestContext, id: string, key: string, b: z.infer<typeof disbursementResultRequest>) {
     const me = ctx.principal!.userId;
-    if (b.result === 'successful' && !b.evidence_file_id) {
-      throw new AppError(422, 'evidence_required', { errors: [{ field: 'evidence_file_id', message: 'Attach the bank confirmation or receipt' }] });
+    if (b.result === 'successful' && !(b.evidence_file_id && b.transaction_reference)) {
+      // Decision 0020: proof may be left out only when the recorder says so and the setting allows it.
+      if (!b.without_proof || (await this.settings.get<boolean>('disbursement_proof_required'))) {
+        throw new AppError(422, 'evidence_required', {
+          errors: [
+            ...(b.evidence_file_id ? [] : [{ field: 'evidence_file_id', message: 'Attach the bank confirmation or receipt' }]),
+            ...(b.transaction_reference ? [] : [{ field: 'transaction_reference', message: 'Enter the UTR or receipt number' }]),
+          ],
+        });
+      }
     }
     if (new Date(b.occurred_at).getTime() > Date.now() + 60_000) throw new AppError(422, 'validation_failed', { errors: [{ field: 'occurred_at', message: 'Cannot be in the future' }] });
-    if (b.result === 'successful') {
-      const f = await this.files.visible(ctx.principal!, b.evidence_file_id!);
+    if (b.result === 'successful' && b.evidence_file_id) {
+      const f = await this.files.visible(ctx.principal!, b.evidence_file_id);
       if (!f) throw new AppError(422, 'evidence_required', { errors: [{ field: 'evidence_file_id', message: 'Evidence file not found' }] });
       if (f.scan_status !== 'clean') throw new AppError(409, 'file_not_ready');
     }
@@ -317,11 +325,14 @@ export class DisbursementsService {
 
         const disbursedOn = todayIst(at);
         if (b.first_due_date <= disbursedOn) throw new AppError(422, 'validation_failed', { errors: [{ field: 'first_due_date', message: 'Must be after the disbursement date' }] });
-        const dup = await trx.selectFrom('disbursement_transactions').select('id').where('transaction_reference', '=', b.transaction_reference).where('result', '=', 'successful').executeTakeFirst();
+        // Without a bank reference the payment carries its own number.
+        const reference = b.transaction_reference ?? d.disbursement_no;
+        const withoutProof = !b.evidence_file_id;
+        const dup = await trx.selectFrom('disbursement_transactions').select('id').where('transaction_reference', '=', reference).where('result', '=', 'successful').executeTakeFirst();
         if (dup) throw new AppError(409, 'reference_in_use', { detail: 'This UTR is already recorded on another disbursement' });
         await trx
           .insertInto('disbursement_transactions')
-          .values({ disbursement_id: id, attempt_no: attemptNo, amount: d.net_amount, result: 'successful', transaction_reference: b.transaction_reference, evidence_file_id: b.evidence_file_id!, occurred_at: at, recorded_by: me })
+          .values({ disbursement_id: id, attempt_no: attemptNo, amount: d.net_amount, result: 'successful', transaction_reference: reference, evidence_file_id: b.evidence_file_id ?? null, without_proof: withoutProof, occurred_at: at, recorded_by: me })
           .execute();
         await trx.updateTable('disbursements').set({ status: 'successful', disbursed_on: disbursedOn, updated_at: new Date() }).where('id', '=', id).execute();
 
@@ -351,7 +362,7 @@ export class DisbursementsService {
           .execute();
         await this.audit.write(
           ctx,
-          { action: 'disbursement.successful', entityType: 'disbursement', entityId: id, after: { attempt_no: attemptNo, loan: d.loan_no, principal: approved, fee: fee.toFixed(2), first_due_date: b.first_due_date, instalments: built.schedule.instalments.length } },
+          { action: 'disbursement.successful', entityType: 'disbursement', entityId: id, after: { attempt_no: attemptNo, reference, without_proof: withoutProof, loan: d.loan_no, principal: approved, fee: fee.toFixed(2), first_due_date: b.first_due_date, instalments: built.schedule.instalments.length } },
           trx,
         );
         const ack = await this.documents.queue(trx, ctx, 'DISBURSEMENT_ACK', d.loan_id);
