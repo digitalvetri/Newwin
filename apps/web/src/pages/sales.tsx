@@ -1,3 +1,4 @@
+import { CHECK_NAME, CONSENT_FOR, neededConsents, requiredChecks } from './loan-checks';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { api, ApiError, uploadFile, type FieldError, type List } from '../api';
@@ -7,13 +8,13 @@ import { EvidenceLink } from './disbursement';
 import type { Center } from './organization';
 
 // ---------- Types (§27.12, §27.15, §27.16) ----------
-interface Product { id: string; code: string; name: string; loan_type: 'group' | 'individual' | 'business'; is_active: boolean; required_verifications: string[]; options: Record<string, { amount: string[]; tenure_weeks: number[] }> }
+interface Product { id: string; code: string; name: string; loan_type: 'group' | 'individual' | 'business'; is_active: boolean; required_verifications: string[]; default_interest_policy_id: string | null; options: Record<string, { amount: string[]; tenure_weeks: number[] }> }
 interface GroupRow { id: string; group_code: string; name: string; status: string; members: number; center_name?: string; photo_file_id: string | null }
 interface GroupMember { id: string; customer_id: string; customer_code: string; full_name: string; is_leader: boolean; active: boolean; joined_on: string }
 interface GroupDetail { id: string; group_code: string; name: string; status: string; version: number; center_name: string; branch_name: string; main_location: string; photo_file_id: string | null; members: GroupMember[]; leader: { group_member_id: string } | null; applications: { id: string; application_no: string; status: string }[] }
 interface MemberState { application_member_id: string; customer_id: string; customer_code: string; full_name: string; requested_amount: string; member_application_no: string; cycle_type: string; missing: string[]; checks: { type: string; status: string }[] }
 interface AppDetail {
-  id: string; application_no: string; loan_type: 'group' | 'individual'; status: string; version: number; requested_total: string; tenure_weeks: number; purpose: string | null;
+  id: string; application_no: string; loan_type: 'group' | 'individual'; product_id: string; status: string; version: number; requested_total: string; tenure_weeks: number; purpose: string | null;
   product_name: string; group_id: string | null; group_name: string | null; agent_name: string; submitted_at: string | null; created_at: string;
   members: MemberState[]; allocated: string; difference: string; missing: (FieldError & { member_id?: string })[]; warnings: { code: string; message: string }[];
   correction: { reason: string | null; requested_at: string | null; items: { id: string; field: string; application_member_id: string | null; resolved_at: string | null }[] };
@@ -138,12 +139,11 @@ const GROUP_STEPS: Step[] = [
 ];
 const INDIVIDUAL_STEPS: Step[] = [
   { key: 'borrower', label: 'Borrower' },
-  { key: 'profile', label: 'Profile' },
   { key: 'loan', label: 'Loan' },
-  { key: 'nominee', label: 'Nominee' },
-  { key: 'check', label: 'Checks' },
-  { key: 'submit', label: 'Submit' },
+  { key: 'review', label: 'Review and submit' },
 ];
+/** Links and saved places from the 6-step wizard still open the right step. */
+const OLD_INDIVIDUAL_STEP: Record<string, string> = { profile: 'borrower', nominee: 'review', check: 'review', submit: 'review' };
 const stepStore = (id: string) => `nw.sales.step.${id}`;
 
 function Stepper({ steps, current, enabled, onGo }: { steps: Step[]; current: string; enabled: (k: string) => boolean; onGo: (k: string) => void }) {
@@ -247,7 +247,8 @@ type Ctl = ReturnType<typeof useApplication>;
 function resumeStep(app: AppDetail, steps: Step[]): string {
   const stored = localStorage.getItem(stepStore(app.id));
   if (stored && steps.some((s) => s.key === stored)) return stored;
-  if (!app.members.length) return app.loan_type === 'group' ? 'members' : 'nominee';
+  if (app.loan_type === 'individual') return 'review';
+  if (!app.members.length) return 'members';
   return app.missing.length ? 'check' : 'submit';
 }
 
@@ -570,6 +571,7 @@ function LoanStep({ ctl, loanType, groupId, customerId, onCreated, onNext }: { c
           </Select>
         </Field>
       </Locked>
+      {loanType === 'individual' && <WeeklyEstimate policyId={(app ? products.data?.find((x) => x.id === app.product_id) : product)?.default_interest_policy_id ?? null} amount={f.requested_total} weeks={f.tenure_weeks} />}
       <Locked app={app} field="purpose">
         <Field label="Purpose" required error={fe.purpose}>
           <Input value={f.purpose} disabled={!canEdit(app, 'purpose')} onChange={(e) => setF({ ...f, purpose: e.target.value })} onBlur={(e) => autosave('purpose', e.target.value)} />
@@ -666,26 +668,27 @@ function MembersStep({ ctl, onNext }: { ctl: Ctl; onNext: () => void }) {
   );
 }
 
-const CONSENT_FOR: Record<string, string> = { aadhaar: 'aadhaar_verification', pan: 'pan_verification', credit_bureau: 'credit_bureau', voter_id: 'loan_processing', bank_account: 'loan_processing', business_document: 'loan_processing' };
 const DOC_FOR: Record<string, string> = { aadhaar: 'aadhaar_front', voter_id: 'voter_id_front' };
 
 /** §15.3 problems listed together, each linked to where it is fixed; checks can be started here. */
-function CheckStep({ ctl, onGo, onNext, steps }: { ctl: Ctl; onGo: (s: string) => void; onNext: () => void; steps: 'group' | 'individual' }) {
+function CheckStep({ ctl, onGo, onNext, steps }: { ctl: Ctl; onGo: (s: string) => void; onNext?: () => void; steps: 'group' | 'individual' }) {
   const app = ctl.app!;
   const [error, setError] = useState<ApiError | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [consentFor, setConsentFor] = useState<string | null>(null);
   const member = (id?: string) => app.members.find((m) => m.application_member_id === id);
   const fixLink = (e: FieldError & { member_id?: string }): ReactNode => {
     const m = member(e.member_id);
     if (e.field === 'requested_amount' || e.field === 'requested_total' || e.field === 'members') return <button className="text-primary underline" onClick={() => onGo(steps === 'group' ? 'members' : 'loan')}>Fix</button>;
     if (e.field === 'leader' || e.field.startsWith('group')) return <button className="text-primary underline" onClick={() => onGo('group')}>Fix</button>;
     if (e.field === 'tenure_weeks') return <button className="text-primary underline" onClick={() => onGo('loan')}>Fix</button>;
-    if (m) return <Link className="text-primary underline" to={`/customers/${m.customer_id}/register`}>Open customer</Link>;
+    if (m) return <Link className="shrink-0 text-primary underline" to={completeLink(m.customer_id)}>Fix</Link>;
     return null;
   };
   const startCheck = async (m: MemberState, type: string) => {
     setBusy(`${m.customer_id}:${type}`);
     setError(null);
+    setConsentFor(m.customer_id);
     try {
       const profile = (await api<{ data: { consents: { id: string; purpose: string; withdrawn_at: string | null }[]; documents: { id: string; document_type: string }[] } }>('GET', `/customers/${m.customer_id}`)).data;
       const consent = profile.consents.find((c) => c.purpose === CONSENT_FOR[type] && !c.withdrawn_at);
@@ -728,7 +731,8 @@ function CheckStep({ ctl, onGo, onNext, steps }: { ctl: Ctl; onGo: (s: string) =
         </ul>
       </div>
       <FormError error={error} />
-      <Button variant="primary" className="w-full md:w-auto" onClick={onNext}>Continue</Button>
+      {error?.problem.code === 'consent_required' && consentFor && <p className="text-sm"><Link className="text-primary underline" to={completeLink(consentFor)}>Record the consent on the customer’s page</Link>, then start the check again.</p>}
+      {onNext && <Button variant="primary" className="w-full md:w-auto" onClick={onNext}>Continue</Button>}
     </div>
   );
 }
@@ -774,25 +778,29 @@ function SubmitStep({ ctl, onGo }: { ctl: Ctl; onGo: (s: string) => void }) {
         </tbody>
       </table>
       <p className="rounded-card bg-info/10 p-2 text-sm text-info">Loan documents are prepared from the approved templates after approval. None is generated at submission.</p>
-      {app.missing.length > 0 && <p className="text-sm text-danger">{app.missing.length} problem(s) remain. <button className="underline" onClick={() => onGo('check')}>See the list</button></p>}
+      {app.missing.length > 0 && <p className="text-sm text-danger">{app.missing.length} problem(s) remain. <button className="underline" onClick={() => { onGo(app.loan_type === 'individual' ? 'review' : 'check'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>See the list</button></p>}
       <FormError error={error} />
       <Button variant="primary" busy={busy} className="w-full md:w-auto" onClick={() => void submit()}>{app.status === 'correction_required' ? 'Resubmit application' : 'Submit application'}</Button>
     </div>
   );
 }
 
-// ---------- Individual wizard: 6 steps ----------
+// ---------- Individual wizard: 3 steps ----------
+/** The one-page customer screen, with a way back to where the agent was. */
+const completeLink = (customerId: string) => `/customers/${customerId}/complete?back=${encodeURIComponent(window.location.pathname + window.location.search)}`;
+
 export function IndividualWizard({ ctl }: { ctl?: Ctl }) {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const app = ctl?.app ?? null;
   const customerId = app?.members[0]?.customer_id ?? params.get('customer');
-  const step = params.get('step') ?? (app ? resumeStep(app, INDIVIDUAL_STEPS) : customerId ? 'profile' : 'borrower');
+  const asked = params.get('step');
+  const step = (asked && (OLD_INDIVIDUAL_STEP[asked] ?? asked)) ?? (app ? resumeStep(app, INDIVIDUAL_STEPS) : customerId ? 'loan' : 'borrower');
   const go = (s: string) => setParams((p) => { p.set('step', s); return p; });
   useEffect(() => {
     if (app) localStorage.setItem(stepStore(app.id), step);
   }, [app, step]);
-  const enabled = (k: string) => (app ? true : k === 'borrower' || (Boolean(customerId) && (k === 'profile' || k === 'loan')));
+  const enabled = (k: string) => (app ? true : k === 'borrower' || (Boolean(customerId) && k === 'loan'));
   return (
     <>
       <PageHeader title={app ? `Individual loan ${app.application_no}` : 'New individual loan'} crumbs={['Sales', 'Individual loan']}>
@@ -801,19 +809,27 @@ export function IndividualWizard({ ctl }: { ctl?: Ctl }) {
       {app && <CorrectionBanner app={app} />}
       <Stepper steps={INDIVIDUAL_STEPS} current={step} enabled={enabled} onGo={go} />
       <Card>
-        {step === 'borrower' && <BorrowerStep chosen={customerId} locked={Boolean(app)} onChosen={(c) => setParams({ customer: c, step: 'profile' })} />}
-        {step === 'profile' && customerId && <ProfileStep customerId={customerId} onNext={() => go('loan')} />}
-        {step === 'loan' && <LoanStep ctl={ctl} loanType="individual" customerId={customerId} onCreated={(newId) => navigate(`/sales/applications/${newId}?step=nominee`)} onNext={() => go('nominee')} />}
-        {step === 'nominee' && ctl && app && <NomineeStep ctl={ctl} onNext={() => go('check')} />}
-        {step === 'check' && ctl && app && <CheckStep ctl={ctl} onGo={go} onNext={() => go('submit')} steps="individual" />}
-        {step === 'submit' && ctl && app && <SubmitStep ctl={ctl} onGo={go} />}
+        {step === 'borrower' && <BorrowerStep chosen={customerId} locked={Boolean(app)} onChosen={(c) => setParams({ customer: c, step: 'borrower' })} onNext={() => go('loan')} />}
+        {step === 'loan' && <LoanStep ctl={ctl} loanType="individual" customerId={customerId} onCreated={(newId) => navigate(`/sales/applications/${newId}?step=review`)} onNext={() => go('review')} />}
+        {step === 'review' && ctl && app && <ReviewStep ctl={ctl} onGo={go} />}
       </Card>
       <div className="mt-4"><Button onClick={() => navigate('/sales')}>Save and close</Button></div>
     </>
   );
 }
 
-function BorrowerStep({ chosen, locked, onChosen }: { chosen: string | null; locked: boolean; onChosen: (id: string) => void }) {
+/** What each unfinished part of a profile means, in the agent's words. */
+const READINESS_WORDS: Record<string, string> = {
+  personal: 'Gender, marital status and occupation',
+  consent: 'Loan processing consent',
+  address: 'Years at the address, and own or rented',
+  identity: 'Photo and Aadhaar',
+  household: 'Household and income',
+  nominee: 'Nominee',
+};
+interface Readiness { id: string; full_name: string; customer_code: string; documents: { document_type: string }[]; consents: { purpose: string; withdrawn_at: string | null }[]; readiness: { steps: { step: string; done: boolean }[] } }
+
+function BorrowerStep({ chosen, locked, onChosen, onNext }: { chosen: string | null; locked: boolean; onChosen: (id: string) => void; onNext: () => void }) {
   const [q, setQ] = useState('');
   const [search, setSearch] = useState('');
   const list = useLoad(() => api<List<{ id: string; customer_code: string; full_name: string; status: string }>>('GET', `/customers?limit=20${search ? `&q=${encodeURIComponent(search)}` : ''}`), [search]);
@@ -821,6 +837,7 @@ function BorrowerStep({ chosen, locked, onChosen }: { chosen: string | null; loc
   return (
     <>
       <h2 className="mb-3 text-lg font-semibold">Choose the borrower</h2>
+      {chosen && <BorrowerReadiness key={chosen} customerId={chosen} onNext={onNext} />}
       <form className="mb-3 flex gap-2" onSubmit={(e) => { e.preventDefault(); setSearch(q.trim()); }}>
         <Input aria-label="Find customer" placeholder="Name, customer ID or mobile" value={q} onChange={(e) => setQ(e.target.value)} />
         <Button type="submit">Find</Button>
@@ -829,7 +846,7 @@ function BorrowerStep({ chosen, locked, onChosen }: { chosen: string | null; loc
         <ul className="space-y-2">
           {(list.data?.data ?? []).filter((c) => c.status === 'active').map((c) => (
             <li key={c.id}>
-              <button type="button" onClick={() => onChosen(c.id)} className={cx('flex min-h-11 w-full items-center justify-between rounded-card border px-3 text-left', chosen === c.id ? 'border-primary' : 'border-line')}>
+              <button type="button" onClick={() => onChosen(c.id)} aria-pressed={chosen === c.id} className={cx('flex min-h-11 w-full items-center justify-between rounded-card border px-3 text-left', chosen === c.id ? 'border-primary bg-primary-soft' : 'border-line')}>
                 <span>{c.full_name}</span><span className="font-mono text-xs text-muted">{c.customer_code}</span>
               </button>
             </li>
@@ -840,54 +857,86 @@ function BorrowerStep({ chosen, locked, onChosen }: { chosen: string | null; loc
   );
 }
 
-function ProfileStep({ customerId, onNext }: { customerId: string; onNext: () => void }) {
-  const p = useLoad(() => api<{ data: { full_name: string; customer_code: string; readiness: { steps: { step: string; done: boolean }[]; first_incomplete: string | null } } }>('GET', `/customers/${customerId}`).then((r) => r.data), [customerId]);
-  if (p.loading) return <Skeleton />;
+/** The chosen borrower: ready, or what is still missing, in plain words, with the way to finish it. */
+function BorrowerReadiness({ customerId, onNext }: { customerId: string; onNext: () => void }) {
+  const p = useLoad(() => api<{ data: Readiness }>('GET', `/customers/${customerId}`).then((r) => r.data), [customerId]);
+  const products = useLoad(loadProducts);
+  if (p.loading || products.loading) return <Skeleton rows={2} />;
   if (p.error) return <ErrorState error={p.error} onRetry={p.reload} />;
+  if (products.error) return <ErrorState error={products.error} onRetry={products.reload} />;
   const d = p.data!;
+  const checks = requiredChecks(products.data ?? [], 'individual');
+  const missing = d.readiness.steps.filter((s) => !s.done && READINESS_WORDS[s.step]).map((s) => READINESS_WORDS[s.step]!);
+  if (checks.includes('pan') && !d.documents.some((x) => x.document_type === 'pan')) missing.push('PAN card (this loan checks the PAN)');
+  for (const n of neededConsents(checks)) {
+    if (!d.consents.some((c) => c.purpose === n.purpose && !c.withdrawn_at)) missing.push(`Consent for the ${CHECK_NAME[n.check] ?? n.check} check`);
+  }
   return (
-    <div className="space-y-3">
-      <h2 className="text-lg font-semibold">{d.full_name} <span className="font-mono text-sm text-muted">{d.customer_code}</span></h2>
-      <ul className="space-y-1 text-sm">
-        {d.readiness.steps.map((s) => <li key={s.step} className={s.done ? 'text-success' : 'text-danger'}>{s.done ? '✓' : '✗'} {s.step.replace(/_/g, ' ')}</li>)}
-      </ul>
-      {d.readiness.first_incomplete && <Link className="text-primary underline" to={`/customers/${customerId}/register?step=${d.readiness.first_incomplete}`}>Complete the profile</Link>}
-      <div><Button variant="primary" onClick={onNext}>Continue</Button></div>
+    <div className={cx('mb-4 rounded-card border p-3', missing.length ? 'border-warning bg-warning/10' : 'border-success bg-success/10')} aria-live="polite">
+      <p className="font-semibold">{d.full_name} <span className="font-mono text-xs text-muted">{d.customer_code}</span></p>
+      {missing.length ? (
+        <>
+          <p className="mt-1 text-sm">⚠ {missing.length} thing{missing.length > 1 ? 's' : ''} to finish before the loan can be submitted:</p>
+          <ul className="mt-1 list-disc pl-5 text-sm">{missing.map((m) => <li key={m}>{m}</li>)}</ul>
+          <div className="mt-3 flex flex-col gap-2 md:flex-row">
+            <Link to={completeLink(customerId)}><Button variant="primary" className="w-full md:w-auto">Finish profile</Button></Link>
+            <Button onClick={onNext}>Fill in the loan first</Button>
+          </div>
+        </>
+      ) : (
+        <>
+          <p className="mt-1 text-sm text-success">✓ Profile complete</p>
+          <Button variant="primary" className="mt-3 w-full md:w-auto" onClick={onNext}>Continue</Button>
+        </>
+      )}
     </div>
   );
 }
 
-function NomineeStep({ ctl, onNext }: { ctl: Ctl; onNext: () => void }) {
+interface Preview { policy: { code: string; is_dummy: boolean }; regular_instalment: string; total_payable: string; interest_total: string; processing_fee: string }
+
+/** The weekly amount from the approved rate, worked out by the server's finance engine. Nothing is saved. */
+function WeeklyEstimate({ policyId, amount, weeks }: { policyId: string | null; amount: string; weeks: string }) {
+  const firstDue = new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10);
+  const ready = Boolean(policyId && amount && weeks);
+  const est = useLoad(
+    () => (ready ? api<{ data: Preview }>('POST', '/policies/preview', { policy_id: policyId, principal: money(amount), tenure_weeks: Number(weeks), first_due_date: firstDue }).then((r) => r.data) : Promise.resolve(null)),
+    [policyId, amount, weeks],
+  );
+  if (!policyId) return <p className="rounded-card bg-warning/10 p-2 text-sm text-warning">No approved interest rate is set for this product, so the weekly amount cannot be shown.</p>;
+  if (!ready) return null;
+  const working = <p className="text-sm text-muted">Working out the weekly amount…</p>;
+  if (est.loading) return working;
+  if (est.error) return <p role="alert" className="rounded-card bg-warning/10 p-2 text-sm text-warning">Weekly amount not available: {est.error.problem.status === 404 ? 'the interest rate is not approved yet.' : est.error.message}</p>;
+  // Right after the amount or duration changes, the earlier (empty) result is still held until the new one arrives.
+  if (!est.data) return working;
+  const e = est.data;
+  return (
+    <div className="rounded-card border border-primary/30 bg-primary-soft p-3 text-sm" aria-live="polite">
+      <p>Weekly payment about <strong className="tabular text-base">{rupees(e.regular_instalment)}</strong> for {weeks} weeks</p>
+      <p className="text-muted">Total to repay {rupees(e.total_payable)} (interest {rupees(e.interest_total)}) · processing fee {rupees(e.processing_fee)}</p>
+      <p className="text-xs text-muted">From the approved rate {e.policy.code}{e.policy.is_dummy ? ' (DUMMY, for testing only)' : ''}. The exact schedule is fixed when the money goes out.</p>
+    </div>
+  );
+}
+
+/** Step 3: the loan, the nominee, anything still missing, the checks, and the submit button together. */
+function ReviewStep({ ctl, onGo }: { ctl: Ctl; onGo: (s: string) => void }) {
   const app = ctl.app!;
   const m = app.members[0];
   const p = useLoad(() => api<{ data: { nominees: { id: string; full_name: string; relationship: string; is_current: boolean }[]; guarantors: { id: string; full_name: string; relationship: string }[] } }>('GET', `/customers/${m!.customer_id}`).then((r) => r.data), [m?.customer_id]);
   if (!m) return <EmptyState title="No borrower">Go back to step 1.</EmptyState>;
   if (p.loading) return <Skeleton />;
   if (p.error) return <ErrorState error={p.error} onRetry={p.reload} />;
-  const save = (patch: { nominee_id?: string; guarantor_id?: string }) => void ctl.save(() => api('PUT', `/applications/${app.id}/members`, { members: [{ customer_id: m.customer_id, requested_amount: m.requested_amount, ...patch }] }));
+  const nominee = p.data!.nominees.find((n) => n.is_current);
   return (
-    <div className="space-y-3">
-      <Locked app={app} field="nominee" memberId={m.application_member_id}>
-        <Field label="Nominee">
-          <Select disabled={!canEdit(app, 'nominee', m.application_member_id)} defaultValue={p.data!.nominees.find((n) => n.is_current)?.id ?? ''} onChange={(e) => save({ nominee_id: e.target.value })}>
-            <option value="">Choose…</option>
-            {p.data!.nominees.map((n) => <option key={n.id} value={n.id}>{n.full_name} ({n.relationship})</option>)}
-          </Select>
-        </Field>
-      </Locked>
-      {p.data!.guarantors.length > 0 && (
-        <Locked app={app} field="guarantor" memberId={m.application_member_id}>
-          <Field label="Guarantor">
-            <Select disabled={!canEdit(app, 'guarantor', m.application_member_id)} defaultValue="" onChange={(e) => save({ guarantor_id: e.target.value })}>
-              <option value="">Choose…</option>
-              {p.data!.guarantors.map((g) => <option key={g.id} value={g.id}>{g.full_name} ({g.relationship})</option>)}
-            </Select>
-          </Field>
-        </Locked>
-      )}
-      {p.data!.nominees.length === 0 && <p className="text-sm text-danger">No nominee yet. <Link className="underline" to={`/customers/${m.customer_id}/register?step=nominee`}>Add one</Link></p>}
-      <SaveState state={ctl.saveState} error={ctl.saveError} />
-      <Button variant="primary" onClick={onNext}>Continue</Button>
+    <div className="space-y-6">
+      <section className="space-y-1 text-sm">
+        <p><span className="text-muted">Nominee</span> {nominee ? <span className="font-medium">{nominee.full_name} ({nominee.relationship})</span> : <span className="text-danger">none yet</span>} <Link className="ml-2 text-primary underline" to={completeLink(m.customer_id)}>{nominee ? 'Change' : 'Add'}</Link></p>
+        {p.data!.guarantors.length > 0 && <p><span className="text-muted">Guarantor</span> {p.data!.guarantors.map((g) => `${g.full_name} (${g.relationship})`).join(', ')}</p>}
+      </section>
+      <CheckStep ctl={ctl} onGo={onGo} steps="individual" />
+      <div className="border-t border-line pt-4"><SubmitStep ctl={ctl} onGo={onGo} /></div>
     </div>
   );
 }

@@ -57,6 +57,9 @@ export class WalkInsService {
     if (versions.aadhaar_verification !== b.consent.notice_version) {
       throw new AppError(422, 'notice_outdated', { errors: [{ field: 'consent.notice_version', message: `The current notice is ${versions.aadhaar_verification ?? 'not set'}` }] });
     }
+    if (b.loan_processing_notice_version !== undefined && versions.loan_processing !== b.loan_processing_notice_version) {
+      throw new AppError(422, 'notice_outdated', { errors: [{ field: 'loan_processing_notice_version', message: `The current notice is ${versions.loan_processing ?? 'not set'}` }] });
+    }
     return this.db.transaction().execute(async (trx) => {
       const center = await trx.selectFrom('centers').select(['id', 'branch_id']).where('id', '=', b.center_id).executeTakeFirst();
       if (!center || center.branch_id !== b.branch_id) throw invalid('center_id', 'Choose a center in this branch');
@@ -108,6 +111,20 @@ export class WalkInsService {
         })
         .returning('id')
         .executeTakeFirstOrThrow();
+      if (b.loan_processing_notice_version !== undefined) {
+        await trx
+          .insertInto('consent_records')
+          .values({
+            walk_in_id: row.id,
+            purpose: 'loan_processing',
+            notice_version: b.loan_processing_notice_version,
+            language: b.consent.language,
+            method: b.consent.method,
+            evidence_file_id: b.consent.evidence_file_id ?? null,
+            captured_by: principal.userId,
+          })
+          .execute();
+      }
       await this.audit.write(ctx, { action: 'walk_in.create', entityType: 'walk_in', entityId: row.id, after: { walk_in_code: code, ...b, consent_id: consent.id } }, trx);
       return { id: row.id, walk_in_code: code };
     });

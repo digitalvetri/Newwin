@@ -53,6 +53,11 @@ export const walkInCreateRequest = z.strictObject({
   center_id: uuid,
   /** Consent for Aadhaar verification (§8.2). No check starts without it. */
   consent: walkInConsent,
+  /**
+   * The loan-processing notice version, when the person also agreed to it at the walk-in. The same
+   * language, method and evidence as the Aadhaar consent are recorded; it moves to the customer.
+   */
+  loan_processing_notice_version: z.string().trim().min(1).max(40).optional(),
   address: walkInAddress.optional(),
 });
 

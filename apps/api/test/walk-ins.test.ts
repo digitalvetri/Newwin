@@ -102,6 +102,18 @@ describe('walk-in to customer', () => {
     expect(rows).toEqual([{ purpose: 'aadhaar_verification', customer_id: null }]);
   });
 
+  it('records the loan-processing consent too when the person agreed at the walk-in; an old notice is refused', async () => {
+    const old = await post(agentA, '/api/v1/walk-ins', { ...person('9800000009'), loan_processing_notice_version: 'OLD' });
+    expect([old.status, old.body.code, old.body.errors?.[0]?.field]).toEqual([422, 'notice_outdated', 'loan_processing_notice_version']);
+    const res = await post(agentA, '/api/v1/walk-ins', { ...person('9800000010'), loan_processing_notice_version: 'DUMMY-v1' });
+    expect(res.status, JSON.stringify(res.body)).toBe(201);
+    const rows = await ownerQuery(h, 'SELECT purpose, notice_version, method FROM consent_records WHERE walk_in_id=$1 ORDER BY purpose', [res.body.data.id]);
+    expect(rows).toEqual([
+      { purpose: 'aadhaar_verification', notice_version: 'DUMMY-v1', method: 'in_app' },
+      { purpose: 'loan_processing', notice_version: 'DUMMY-v1', method: 'in_app' },
+    ]);
+  });
+
   it('cannot be submitted or converted before the Aadhaar is uploaded and verified', async () => {
     expect((await post(agentA, `/api/v1/walk-ins/${id}/aadhaar/submit`)).body.code).toBe('aadhaar_not_ready');
     expect((await post(agentA, `/api/v1/walk-ins/${id}/convert`)).body.code).toBe('aadhaar_not_verified');

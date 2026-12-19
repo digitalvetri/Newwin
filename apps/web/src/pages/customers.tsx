@@ -1,3 +1,4 @@
+import { CHECK_NAME, neededConsents, requiredChecks } from './loan-checks';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { api, ApiError, openFile, uploadFile, type List } from '../api';
@@ -160,7 +161,7 @@ export function CustomerWizardPage() {
       </ol>
       <p className="mb-2 text-sm text-muted">Step {idx + 1} of {STEPS.length}</p>
       <Card>
-        {step === 'basics' && <BasicsStep onCreated={(newId) => navigate(`/customers/${newId}/register?step=personal`)} />}
+        {step === 'basics' && <BasicsStep onCreated={(newId) => navigate(`/customers/${newId}/complete`)} />}
         {profile && (
           <>
             {step === 'personal' && <PersonalStep p={profile} onSaved={next} />}
@@ -178,6 +179,148 @@ export function CustomerWizardPage() {
           <Link to={`/customers/${profile.id}`} className="self-center text-sm text-primary underline">Open profile</Link>
         </div>
       )}
+    </>
+  );
+}
+
+// ---------- Complete customer (one page): every part still needed, each saved on its own ----------
+
+const SECTIONS: { key: Exclude<Step, 'basics'>; title: string }[] = [
+  { key: 'identity', title: 'Photo and ID' },
+  { key: 'personal', title: 'Personal details' },
+  { key: 'consent', title: 'Consent' },
+  { key: 'address', title: 'Address' },
+  { key: 'household', title: 'Household and income' },
+  { key: 'nominee', title: 'Nominee and bank' },
+];
+const OWNERSHIP: Record<string, string> = { self_owned: 'own house', rented: 'rented', parental: 'parental' };
+
+/** A short line saying what is already saved in a finished section. */
+function sectionSummary(key: Exclude<Step, 'basics'>, p: Profile): string {
+  const nominee = p.nominees.find((n) => n.is_current);
+  const addr = p.addresses.find((a) => a.is_current && a.address_type === 'present');
+  const income = p.income_assessments[0];
+  const aadhaar = p.identifiers.find((i) => i.type === 'aadhaar' && i.current)?.masked;
+  switch (key) {
+    case 'identity': return [p.photo_file_id ? 'Photo saved' : 'No photo', aadhaar ? `Aadhaar ${aadhaar}` : null].filter(Boolean).join(' · ');
+    case 'personal': return [p.gender, p.marital_status, p.occupation].filter(Boolean).join(' · ');
+    case 'consent': return p.consents.filter((c) => !c.withdrawn_at).map((c) => c.purpose.replace(/_/g, ' ')).join(', ');
+    case 'address': return addr ? [addr.city, addr.pin_code, addr.residence_years ? `${addr.residence_years} years` : null, addr.ownership_status ? OWNERSHIP[addr.ownership_status] ?? addr.ownership_status : null].filter(Boolean).join(' · ') : '';
+    case 'household': return income ? `Household income ₹${Number(income.household_annual_income).toLocaleString('en-IN', { minimumFractionDigits: 2 })} a year` : '';
+    case 'nominee': return nominee ? `${nominee.full_name} (${nominee.relationship})` : '';
+  }
+}
+
+/** Only an in-app path may be a return address: never another site. */
+const safeBack = (v: string | null) => (v && v.startsWith('/') && !v.startsWith('//') ? v : null);
+
+export function CustomerCompletePage() {
+  const { id } = useParams();
+  const [params] = useSearchParams();
+  const back = safeBack(params.get('back'));
+  const { can } = useSession();
+  const [profile, setProfile] = useState<Profile | null>(null);
+  const [error, setError] = useState<ApiError | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  // A product that requires the PAN check makes the PAN card needed. If the list cannot be read, say so (rule 8).
+  const products = useLoad(() => api<List<{ loan_type: string; is_active: boolean; required_verifications: string[] }>>('GET', '/products').then((r) => r.data));
+  const checks = requiredChecks(products.data ?? []);
+  const panNeeded = checks.includes('pan');
+  const consentsNeeded = neededConsents(checks);
+
+  const done = (key: Exclude<Step, 'basics'>, p: Profile) => {
+    const ready = p.readiness.steps.find((r) => r.step === key)?.done ?? false;
+    if (key === 'identity' && panNeeded) return ready && p.documents.some((d) => d.document_type === 'pan');
+    if (key === 'consent') return ready && consentsNeeded.every((n) => p.consents.some((c) => c.purpose === n.purpose && !c.withdrawn_at));
+    return ready;
+  };
+  const firstOpen = (p: Profile) => SECTIONS.find((x) => !done(x.key, p))?.key ?? null;
+
+  const reload = async () => {
+    try {
+      const p = await loadProfile(id!);
+      setProfile(p);
+      return p;
+    } catch (e) {
+      setError(toApiError(e));
+      return null;
+    }
+  };
+  useEffect(() => {
+    void reload();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id]);
+  // Open the first unfinished part once both the profile and the products (which say what is needed) are in.
+  const opened = useRef(false);
+  useEffect(() => {
+    if (opened.current || !profile || products.loading) return;
+    opened.current = true;
+    setOpen(firstOpen(profile));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [profile, products.loading]);
+  /** After a save, open the next unfinished part below this one, then any unfinished part above it. */
+  const savedFrom = (key: string) => async () => {
+    const p = await reload();
+    if (!p) return;
+    const at = SECTIONS.findIndex((x) => x.key === key);
+    const ordered = [...SECTIONS.slice(at + 1), ...SECTIONS.slice(0, at + 1)];
+    const nextKey = ordered.find((x) => !done(x.key, p))?.key ?? null;
+    setOpen(nextKey);
+    requestAnimationFrame(() => document.getElementById(`section-${nextKey ?? key}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  };
+
+  if (error) return <ErrorState error={error} onRetry={() => { setError(null); void reload(); }} />;
+  if (!profile) return <Skeleton />;
+  const finished = SECTIONS.filter((x) => done(x.key, profile)).length;
+  const all = finished === SECTIONS.length;
+  return (
+    <>
+      <PageHeader title={`Complete ${profile.full_name}`} crumbs={['Customers', 'Complete']}>
+        <span className="font-mono">{profile.customer_code}</span> · {finished} of {SECTIONS.length} done · each part is saved on its own
+      </PageHeader>
+      {products.error && <p role="alert" className="mb-3 rounded-card bg-warning/10 p-2 text-sm text-warning">Could not check whether a PAN card is needed: {products.error.message}</p>}
+      {all && (
+        <Card className="mb-4 border-success bg-success/10">
+          <p className="font-semibold text-success">✓ Ready for a loan</p>
+          <div className="mt-3 flex flex-col gap-2 md:flex-row">
+            {back ? <Link to={back}><Button variant="primary" className="w-full md:w-auto">Back to the loan</Button></Link>
+              : can('application.write') && <Link to={`/sales/new/individual?customer=${profile.id}`}><Button variant="primary" className="w-full md:w-auto">Start an individual loan</Button></Link>}
+            <Link to={`/customers/${profile.id}`}><Button className="w-full md:w-auto">Open profile</Button></Link>
+          </div>
+        </Card>
+      )}
+      <div className="space-y-3">
+        {SECTIONS.map((x) => {
+          const ok = done(x.key, profile);
+          const isOpen = open === x.key;
+          return (
+            <Card key={x.key} className="p-0! md:p-0! xl:p-0!">
+              <span id={`section-${x.key}`} className="block scroll-mt-20" />
+              <button type="button" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : x.key)} className="flex min-h-14 w-full items-center justify-between gap-3 px-4 py-3 text-left">
+                <span>
+                  <span className="font-semibold">{x.title}</span>
+                  {ok && !isOpen && <span className="block text-xs text-muted">{sectionSummary(x.key, profile)}</span>}
+                </span>
+                <span className={cx('shrink-0 text-sm', ok ? 'text-success' : 'text-warning')}>{ok ? '✓ Done' : '⚠ Needed'} <span aria-hidden>{isOpen ? '▴' : '▾'}</span></span>
+              </button>
+              {isOpen && (
+                <div className="border-t border-line px-4 pb-4 pt-2">
+                  {x.key === 'identity' && <IdentityStep key={profile.version} p={profile} panNeeded={panNeeded} onSaved={savedFrom(x.key)} onChanged={() => void reload()} />}
+                  {x.key === 'personal' && <PersonalStep p={profile} onSaved={savedFrom(x.key)} />}
+                  {x.key === 'consent' && <ConsentStep p={profile} needed={consentsNeeded} onSaved={savedFrom(x.key)} />}
+                  {x.key === 'address' && <AddressStep p={profile} onSaved={savedFrom(x.key)} />}
+                  {x.key === 'household' && <HouseholdStep p={profile} onSaved={savedFrom(x.key)} />}
+                  {x.key === 'nominee' && <NomineeStep p={profile} onSaved={savedFrom(x.key)} />}
+                </div>
+              )}
+            </Card>
+          );
+        })}
+      </div>
+      <div className="mt-4 flex justify-between">
+        {back ? <Link to={back}><Button>Back to the loan</Button></Link> : <Button onClick={() => history.back()}>Close</Button>}
+        <Link to={`/customers/${profile.id}`} className="self-center text-sm text-primary underline">Open profile</Link>
+      </div>
     </>
   );
 }
@@ -311,10 +454,12 @@ const PURPOSES: { key: string; label: string; required?: boolean }[] = [
 ];
 
 /** One record per purpose (§8.2). The notice text is a labelled placeholder: no legal text is written here (rule 7). */
-function ConsentStep({ p, onSaved }: { p: Profile; onSaved: () => Promise<void> }) {
+function ConsentStep({ p, onSaved, needed = [] }: { p: Profile; onSaved: () => Promise<void>; needed?: { purpose: string; check: string }[] }) {
   const notices = useLoad(() => api<{ data: Record<string, string> }>('GET', '/consents/notices').then((r) => r.data));
   const active = new Set(p.consents.filter((c) => !c.withdrawn_at).map((c) => c.purpose));
+  // Consents the loan products' checks need are labelled, never ticked for the customer.
   const [chosen, setChosen] = useState<Set<string>>(new Set(['loan_processing', ...active]));
+  const neededFor = (purpose: string) => needed.find((n) => n.purpose === purpose);
   const [language, setLanguage] = useState<'ta' | 'en'>('ta');
   const [method, setMethod] = useState<'in_app' | 'signature' | 'thumb_impression'>('in_app');
   const [evidence, setEvidence] = useState<string | null>(null);
@@ -342,7 +487,7 @@ function ConsentStep({ p, onSaved }: { p: Profile; onSaved: () => Promise<void> 
         {PURPOSES.map((x) => (
           <label key={x.key} className="flex min-h-11 items-center gap-3 rounded-card border border-line px-3">
             <input type="checkbox" className="size-5" checked={chosen.has(x.key)} disabled={x.required || active.has(x.key)} onChange={(e) => { const n = new Set(chosen); if (e.target.checked) n.add(x.key); else n.delete(x.key); setChosen(n); }} />
-            <span className="text-sm">{x.label}{x.required ? ' (required)' : ''}{active.has(x.key) ? ' · recorded' : ''}</span>
+            <span className="text-sm">{x.label}{x.required ? ' (required)' : neededFor(x.key) ? ` (needed for the ${CHECK_NAME[neededFor(x.key)!.check] ?? neededFor(x.key)!.check} check)` : ''}{active.has(x.key) ? ' · recorded' : ''}</span>
           </label>
         ))}
       </fieldset>
@@ -423,7 +568,7 @@ function AddressStep({ p, onSaved }: { p: Profile; onSaved: () => Promise<void> 
 }
 
 
-function IdentityStep({ p, onSaved, onChanged }: { p: Profile; onSaved: () => Promise<void>; onChanged: () => void }) {
+function IdentityStep({ p, onSaved, onChanged, panNeeded = false }: { p: Profile; onSaved: () => Promise<void>; onChanged: () => void; panNeeded?: boolean }) {
   const has = (t: string) => p.documents.some((d) => d.document_type === t);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
@@ -459,7 +604,7 @@ function IdentityStep({ p, onSaved, onChanged }: { p: Profile; onSaved: () => Pr
         <Field label="Aadhaar: last four digits only" hint={current('aadhaar') ? `Saved: ${current('aadhaar')}` : 'Never type the full number'}>
           <Input inputMode="numeric" maxLength={4} autoComplete="off" value={f.aadhaar} onChange={(e) => setF({ ...f, aadhaar: e.target.value.replace(/\D/g, '') })} />
         </Field>
-        <Field label="PAN" hint={current('pan') ? `Saved: ${current('pan')}` : 'If the customer has one'}>
+        <Field label="PAN" hint={current('pan') ? `Saved: ${current('pan')}` : panNeeded ? 'Needed: a loan product checks the PAN' : 'If the customer has one'}>
           <Input autoComplete="off" maxLength={10} value={f.pan} onChange={(e) => setF({ ...f, pan: e.target.value.toUpperCase() })} />
         </Field>
       </div>
@@ -474,7 +619,7 @@ function IdentityStep({ p, onSaved, onChanged }: { p: Profile; onSaved: () => Pr
             <input type="file" accept="image/jpeg,image/png" disabled={busy} className="block min-h-11 w-full text-sm file:mr-3 file:min-h-11 file:rounded-[8px] file:border file:border-line file:bg-surface file:px-3" onChange={pick('aadhaar_back')} />
           )}
         </Field>
-        <Field label="PAN card (optional)">
+        <Field label={panNeeded ? 'PAN card (needed for loans)' : 'PAN card (optional)'}>
           {has('pan') ? <p className="text-sm text-success">Saved.</p> : (
             <input type="file" accept="image/jpeg,image/png,application/pdf" disabled={busy} className="block min-h-11 w-full text-sm file:mr-3 file:min-h-11 file:rounded-[8px] file:border file:border-line file:bg-surface file:px-3" onChange={pick('pan')} />
           )}
@@ -615,7 +760,7 @@ export function CustomerProfilePage() {
   const incomplete = p.readiness.first_incomplete;
   return (
     <>
-      <PageHeader title={p.full_name} crumbs={['Customers', p.customer_code]} actions={incomplete && can('customer.write') ? <Link to={`/customers/${p.id}/register`}><Button variant="primary">Continue registration</Button></Link> : undefined}>
+      <PageHeader title={p.full_name} crumbs={['Customers', p.customer_code]} actions={incomplete && can('customer.write') ? <Link to={`/customers/${p.id}/complete`}><Button variant="primary">Complete registration</Button></Link> : undefined}>
         <span className="font-mono">{p.customer_code}</span> · {p.age} years · {p.center_name ?? '—'}
       </PageHeader>
 

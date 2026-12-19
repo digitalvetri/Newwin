@@ -7,7 +7,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
 import { AppShell } from './components/AppShell';
 import { ErrorState, Skeleton } from './components/ui';
 import { AssignmentsPage } from './pages/agents';
-import { CustomerProfilePage, CustomersPage, CustomerWizardPage } from './pages/customers';
+import { CustomerCompletePage, CustomerProfilePage, CustomersPage, CustomerWizardPage } from './pages/customers';
 import { CompanyBranchesPage, UsersAgentsPage } from './pages/settings-tabs';
 import { ExpensesPage } from './pages/expenses';
 import { ProductsPage } from './pages/products';
@@ -47,6 +47,7 @@ function App() {
       <Route path="/customers" element={p(<CustomersPage />, ['customer.read'])} />
       <Route path="/customers/new" element={<Navigate to="/verification/new" replace />} />
       <Route path="/customers/:id/register" element={p(<CustomerWizardPage />, ['customer.write'])} />
+      <Route path="/customers/:id/complete" element={p(<CustomerCompletePage />, ['customer.write'])} />
       <Route path="/customers/:id" element={p(<CustomerProfilePage />, ['customer.read'])} />
       <Route path="/sales" element={p(<SalesPage />, ['application.read', 'application.write'])} />
       <Route path="/sales/new/group" element={p(<GroupWizard />, ['application.write'])} />

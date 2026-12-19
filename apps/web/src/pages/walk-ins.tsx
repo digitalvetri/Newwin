@@ -124,6 +124,7 @@ export function WalkInNewPage() {
   const [pdf, setPdf] = useState<File | null>(null);
   const [password, setPassword] = useState('');
   const [agreed, setAgreed] = useState(false);
+  const [loanAgreed, setLoanAgreed] = useState(false);
   const [language, setLanguage] = useState<'ta' | 'en'>('ta');
   const [read, setRead] = useState<string[] | null>(null);
   const [f, setF] = useState({ full_name: '', date_of_birth: '', gender: '', primary_mobile: '', branch_id: '', center_id: '' });
@@ -198,6 +199,7 @@ export function WalkInNewPage() {
         branch_id: f.branch_id,
         center_id: f.center_id,
         consent: { notice_version: notices.data!.aadhaar_verification, language, method: 'in_app' },
+        ...(loanAgreed && notices.data?.loan_processing ? { loan_processing_notice_version: notices.data.loan_processing } : {}),
         ...(Object.keys(address).length ? { address } : {}),
       });
       id = r.data.id;
@@ -231,10 +233,13 @@ export function WalkInNewPage() {
         <PageHeader title="New walk-in" crumbs={['Verification', 'New walk-in']}>Step 1 of 2 · Read the Aadhaar. The details are filled in for you to check.</PageHeader>
         <Card className="max-w-2xl space-y-3">
           <div className="rounded-card border border-warning/40 bg-warning/10 p-3 text-sm">
-            <p className="font-semibold">Consent for Aadhaar verification</p>
-            <p className="mt-1">The approved notice text is not confirmed yet (Q-53). Read the printed notice to the person. Version: <span className="font-mono">{notices.data?.aadhaar_verification ?? '…'}</span></p>
+            <p className="font-semibold">Consent</p>
+            <p className="mt-1">The approved notice text is not confirmed yet (Q-53). Read the printed notices to the person. Versions: Aadhaar <span className="font-mono">{notices.data?.aadhaar_verification ?? '…'}</span>, loan <span className="font-mono">{notices.data?.loan_processing ?? '…'}</span></p>
+            <div className="mt-2 flex flex-col gap-1">
+              <label className="flex min-h-11 items-center gap-2"><input type="checkbox" className="size-5" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} /> The person agreed to Aadhaar verification</label>
+              <label className="flex min-h-11 items-center gap-2"><input type="checkbox" className="size-5" checked={loanAgreed} onChange={(e) => setLoanAgreed(e.target.checked)} /> The person also agreed to loan processing (asked again later if not ticked)</label>
+            </div>
             <div className="mt-2 flex flex-wrap items-center gap-3">
-              <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} /> The person agreed to Aadhaar verification</label>
               <Select aria-label="Notice language" value={language} onChange={(e) => setLanguage(e.target.value as 'ta' | 'en')} className="w-auto">
                 <option value="ta">Notice read in Tamil</option>
                 <option value="en">Notice read in English</option>
@@ -427,7 +432,7 @@ export function WalkInDetailPage() {
     setError(null);
     try {
       const r = await api<{ data: { customer_id: string } }>('POST', `/walk-ins/${id}/convert`, { duplicate_ack: ack });
-      navigate(`/customers/${r.data.customer_id}/register`);
+      navigate(`/customers/${r.data.customer_id}/complete`);
     } catch (e) {
       const err = toApiError(e);
       if (err.problem.code === 'duplicate_possible') setDupWarning(true);
