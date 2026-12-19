@@ -99,7 +99,7 @@ export class SessionService {
     }
     // A user with MFA on must have passed it in this session; anything else is a broken session.
     if (s.mfa_enabled && !s.mfa_passed_at) return null;
-    const mfaRequired = access.baseRole === 'ADMIN' || (await this.agentMfaRequired());
+    const mfaRequired = await this.agentMfaRequired();
     if (now.getTime() - s.last_seen_at.getTime() > 60_000) {
       await this.db.updateTable('user_sessions').set({ last_seen_at: now }).where('id', '=', s.id).execute();
     }

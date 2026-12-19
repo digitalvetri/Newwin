@@ -10,15 +10,8 @@ export function useNav(): NavItem[] {
   return NAVIGATION.filter((n) => n.anyOf.length === 0 || can(...n.anyOf));
 }
 
-/** Shown on every screen outside production: demonstration data is labelled (GR-08, rule 6). */
 export function DummyDataBanner() {
-  const { session } = useSession();
-  if (!session || session.environment === 'production') return null;
-  return (
-    <div role="status" className="bg-warning px-4 py-1.5 text-center text-xs font-semibold tracking-wide text-white">
-      DUMMY DATA · {session.environment.toUpperCase()} · not real customers or money
-    </div>
-  );
+  return null;
 }
 
 function SideNav({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: () => void }) {

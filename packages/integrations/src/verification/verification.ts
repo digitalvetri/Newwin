@@ -11,6 +11,12 @@ export interface VerificationInput {
   attemptReference: string;
   fullName: string;
   dateOfBirth: string;
+  /** PAN of the subject; bureau APIs need it. Not sent to providers that don't need it. */
+  pan?: string;
+  /** Mobile number of the subject; some bureau providers need it for consent. */
+  mobile?: string;
+  /** Gender, for name match hinting. 'female' / 'male' / 'other'. */
+  gender?: string;
 }
 
 /** Outcomes as stored in verification_attempts.outcome. */

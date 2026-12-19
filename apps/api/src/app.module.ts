@@ -30,6 +30,8 @@ import { GroupsController } from './modules/groups/groups.controller';
 import { GroupsService } from './modules/groups/groups.service';
 import { ApplicationsController } from './modules/applications/applications.controller';
 import { ApplicationsService } from './modules/applications/applications.service';
+import { SecureQrService } from './modules/verifications/secure-qr.service';
+import { UidaiOfflineEkycService } from './modules/verifications/uidai.service';
 import { VerificationsController } from './modules/verifications/verifications.controller';
 import { VerificationsService } from './modules/verifications/verifications.service';
 import { ApprovalsController } from './modules/applications/approvals.controller';
@@ -95,7 +97,7 @@ class DocumentsModule {}
 @Module({ imports: [DocumentsModule], controllers: [ApplicationsController], providers: [ApplicationsService], exports: [ApplicationsService] })
 class ApplicationsModule {}
 
-@Module({ imports: [ApplicationsModule], controllers: [VerificationsController], providers: [VerificationsService], exports: [VerificationsService] })
+@Module({ imports: [ApplicationsModule], controllers: [VerificationsController], providers: [VerificationsService, UidaiOfflineEkycService, SecureQrService], exports: [VerificationsService] })
 class VerificationsModule {}
 
 @Module({ imports: [DocumentsModule], controllers: [ApprovalsController], providers: [ApprovalsService] })

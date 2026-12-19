@@ -10,6 +10,7 @@ import {
   identifierPutRequest,
   incomeAssessmentRequest,
   nomineeRequest,
+  panCaptureRequest,
 } from '@newwin/contracts';
 import type { z } from 'zod';
 import { Ctx, RequirePermission, type RequestContext } from '../../common/access';
@@ -91,5 +92,11 @@ export class CustomersController {
   @RequirePermission('customer.read')
   async history(@Ctx() ctx: RequestContext, @Param('id', UuidParam) id: string) {
     return { data: await this.customers.history(ctx.principal!, id) };
+  }
+
+  @Post(':id/pan-capture')
+  @RequirePermission('customer.write')
+  async panCapture(@Ctx() ctx: RequestContext, @Param('id', UuidParam) id: string, @Body(new ZodPipe(panCaptureRequest)) b: z.infer<typeof panCaptureRequest>) {
+    return { data: await this.customers.capturePan(ctx, id, b) };
   }
 }

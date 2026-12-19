@@ -9,6 +9,7 @@ import { MESSAGING } from './modules/auth/auth.service';
 import { PasswordService } from './modules/auth/password.service';
 import { SessionService } from './modules/auth/session.service';
 import { SettingsService } from './modules/settings/settings.service';
+import { CreditBureauRouter } from './modules/verifications/credit-bureau-router';
 import { VERIFICATION_PROVIDERS, type VerificationProviders } from './modules/verifications/verifications.service';
 import type { Database } from './db/database';
 
@@ -19,13 +20,6 @@ import type { Database } from './db/database';
 function scenarioFor(input: VerificationInput): MockScenario {
   const m = /mock:([a-z_]+)/.exec(input.fullName);
   return m && (MOCK_SCENARIOS as readonly string[]).includes(m[1]!) ? (m[1] as MockScenario) : 'match';
-}
-
-function verificationProviders(config: AppConfig): VerificationProviders {
-  return {
-    pan: config.providers.pan === 'mock' ? new MockVerificationProvider('mock-pan', scenarioFor) : null,
-    credit_bureau: config.providers.credit_bureau === 'mock' ? new MockVerificationProvider('mock-bureau', scenarioFor) : null,
-  };
 }
 
 /** Cross-cutting providers shared by every feature module. */
@@ -39,7 +33,17 @@ export class CoreModule {
         { provide: CONFIG, useValue: config },
         { provide: DATABASE, useValue: db },
         { provide: MESSAGING, useValue: config.providers.messaging === 'mock' ? new MockMessaging() : new DisabledMessaging() },
-        { provide: VERIFICATION_PROVIDERS, useValue: verificationProviders(config) },
+        {
+          provide: VERIFICATION_PROVIDERS,
+          useFactory: (settings: SettingsService): VerificationProviders => ({
+            pan: config.providers.pan === 'mock' ? new MockVerificationProvider('mock-pan', scenarioFor) : null,
+            credit_bureau:
+              config.providers.credit_bureau === 'mock'
+                ? new CreditBureauRouter(settings, new MockVerificationProvider('mock-bureau', scenarioFor))
+                : null,
+          }),
+          inject: [SettingsService],
+        },
         AuditService,
         RateLimiter,
         ScopeService,

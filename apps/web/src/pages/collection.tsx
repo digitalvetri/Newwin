@@ -35,12 +35,189 @@ const nowIstLocal = () => new Date(Date.now() + 330 * 60_000).toISOString().slic
 const istToIso = (local: string) => `${local}:00+05:30`;
 const money = (s: string) => (/^\d+(\.\d{1,2})?$/.test(s.trim()) ? Number(s) : NaN);
 
-// ---------- Collection home: agents see Today; admins see payments ----------
+// ---------- Collection home: one page, role-aware (§15.2) ----------
 
 export function CollectionPage() {
   const { session } = useSession();
-  if (session?.base_role === 'FIELD_AGENT') return <TodayPage />;
-  return <PaymentsPage />;
+  if (session?.base_role === 'FIELD_AGENT') return <AgentCollectionHome />;
+  return <AdminCollectionHome />;
+}
+
+function AgentCollectionHome() {
+  const [date, setDate] = useState(istToday());
+  const due = useLoad(() => api<List<DueRow>>('GET', `/collections/due?date=${date}&limit=100`), [date]);
+  const mine = useLoad(() => api<List<PaymentRow>>('GET', `/collections?limit=15&from=${date}`), [date]);
+  const rows = due.data?.data ?? [];
+  const groups = new Map<string, { id: string; name: string; rows: DueRow[] }>();
+  for (const r of rows.filter((x) => x.group_id)) {
+    const g = groups.get(r.group_id!) ?? { id: r.group_id!, name: r.group ?? '', rows: [] };
+    g.rows.push(r);
+    groups.set(r.group_id!, g);
+  }
+  const singles = rows.filter((x) => !x.group_id);
+  const expected = rows.reduce((t, r) => t + Number(r.total_due), 0);
+  const collected = (mine.data?.data ?? []).filter((p) => p.status === 'posted').reduce((t, p) => t + Number(p.amount), 0);
+  return (
+    <>
+      <PageHeader title="Collection" crumbs={['Collection']} />
+      <Card className="mb-4">
+        <div className="flex flex-wrap items-center gap-4">
+          <Field label="Date">
+            <Input type="date" value={date} onChange={(e) => setDate(e.target.value || istToday())} />
+          </Field>
+          <div className="grid flex-1 grid-cols-3 gap-4 text-sm">
+            <div><p className="text-muted">Loans due</p><p className="text-xl font-semibold tabular">{rows.length}</p></div>
+            <div><p className="text-muted">Expected</p><p className="text-xl font-semibold tabular">{rupees(expected)}</p></div>
+            <div><p className="text-muted">Collected today</p><p className="text-xl font-semibold tabular text-success">{rupees(collected)}</p></div>
+          </div>
+        </div>
+      </Card>
+
+      <h2 className="mb-2 text-base font-semibold">Due today</h2>
+      {due.loading && !due.data ? <Skeleton rows={3} /> : due.error ? <ErrorState error={due.error} onRetry={due.reload} /> : rows.length === 0 ? (
+        <EmptyState title="Nothing due">No assigned loan has an instalment due on or before this date.</EmptyState>
+      ) : (
+        <div className="mb-6 space-y-2">
+          {[...groups.values()].map((g) => {
+            const gdue = g.rows.reduce((t, r) => t + Number(r.total_due), 0);
+            return (
+              <Card key={g.id} className="py-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <p className="font-semibold">{g.name}</p>
+                    <p className="text-sm text-muted">{g.rows.length} members · <span className="tabular">{rupees(gdue)}</span></p>
+                  </div>
+                  <Link className="inline-flex min-h-11 items-center rounded-[8px] bg-primary px-4 text-sm font-medium text-white" to={`/collection/groups/${g.id}?date=${date}`}>
+                    Open sheet
+                  </Link>
+                </div>
+              </Card>
+            );
+          })}
+          {singles.map((r) => (
+            <Card key={r.loan_id} className="py-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <p className="font-semibold">{r.customer}</p>
+                  <p className="text-sm text-muted">
+                    <span className="font-mono">{r.loan_no}</span> · due <span className="tabular">{rupees(r.due_today)}</span>
+                    {Number(r.arrears) > 0 && <span className="text-danger"> + arrears {rupees(r.arrears)}</span>}
+                  </p>
+                </div>
+                <Link className="inline-flex min-h-11 items-center rounded-[8px] bg-primary px-4 text-sm font-medium text-white" to={`/collection/loans/${r.loan_id}`}>
+                  Collect
+                </Link>
+              </div>
+            </Card>
+          ))}
+        </div>
+      )}
+
+      <h2 className="mb-2 text-base font-semibold">My recent payments</h2>
+      {mine.loading && !mine.data ? <Skeleton rows={3} /> : mine.error ? <ErrorState error={mine.error} onRetry={mine.reload} /> : (
+        <DataTable
+          rows={mine.data?.data ?? []}
+          rowKey={(r) => r.id}
+          empty={<EmptyState title="No payments yet today">Payments you record appear here.</EmptyState>}
+          columns={[
+            { key: 'no', label: 'Payment', render: (r) => <Link className="font-mono text-primary underline" to={`/collection/payments/${r.id}`}>{r.payment_no}</Link> },
+            { key: 'who', label: 'Borrower', render: (r) => <>{r.customer} <span className="block font-mono text-xs text-muted">{r.loan_no}</span></> },
+            { key: 'amt', label: 'Amount', align: 'right', render: (r) => rupees(r.amount) },
+            { key: 'status', label: 'Status', render: (r) => <PayStatus status={r.status} /> },
+            { key: 'when', label: 'When', render: (r) => fmtDateTime(r.collected_at) },
+          ]}
+        />
+      )}
+    </>
+  );
+}
+
+function AdminCollectionHome() {
+  const [from, setFrom] = useState(istToday());
+  const pending = useLoad(() => api<List<PaymentRow>>('GET', '/collections?limit=50&status=pending_confirmation'));
+  const payments = useLoad(() => api<List<PaymentRow>>('GET', `/collections?limit=100&from=${from}`), [from]);
+  const reversals = useLoad(() => api<List<ReversalRow>>('GET', '/reversal-requests?limit=50&status=requested'));
+  const posted = (payments.data?.data ?? []).filter((p) => p.status === 'posted');
+  const collectedToday = posted.filter((p) => p.value_date === istToday()).reduce((t, p) => t + Number(p.amount), 0);
+  const nPending = pending.data?.data.length ?? 0;
+  const nReversals = reversals.data?.data.length ?? 0;
+  return (
+    <>
+      <PageHeader title="Collection" crumbs={['Collection']} actions={<Link className="text-sm text-primary underline" to="/collection/today">Who is due</Link>}>
+        Each payment is one member’s money. Cash posts at once; UPI and bank transfers post when you confirm them against the statement.
+      </PageHeader>
+      <Card className="mb-4">
+        <div className="grid grid-cols-2 gap-4 text-sm md:grid-cols-4">
+          <div><p className="text-muted">Collected today</p><p className="text-xl font-semibold tabular text-success">{rupees(collectedToday.toFixed(2))}</p></div>
+          <div><p className="text-muted">Payments today</p><p className="text-xl font-semibold tabular">{posted.filter((p) => p.value_date === istToday()).length}</p></div>
+          <div><p className="text-muted">Needs confirmation</p><p className={cx('text-xl font-semibold tabular', nPending > 0 && 'text-warning')}>{nPending}</p></div>
+          <div><p className="text-muted">Reversal requests</p><p className={cx('text-xl font-semibold tabular', nReversals > 0 && 'text-warning')}>{nReversals}</p></div>
+        </div>
+      </Card>
+
+      {nPending > 0 && (
+        <>
+          <h2 className="mb-2 text-base font-semibold">Needs confirmation ({nPending})</h2>
+          <div className="mb-6">
+            <DataTable
+              rows={pending.data?.data ?? []}
+              rowKey={(r) => r.id}
+              empty={<EmptyState title="Nothing waiting">All non-cash payments are confirmed.</EmptyState>}
+              columns={[
+                { key: 'no', label: 'Payment', render: (r) => <Link className="font-mono text-primary underline" to={`/collection/payments/${r.id}`}>{r.payment_no}</Link> },
+                { key: 'who', label: 'Borrower', render: (r) => <>{r.customer} <span className="block font-mono text-xs text-muted">{r.loan_no}</span></> },
+                { key: 'amt', label: 'Amount', align: 'right', render: (r) => rupees(r.amount) },
+                { key: 'mode', label: 'Mode', render: (r) => <>{r.payment_mode.replace('_', ' ')}{r.transaction_reference && <span className="block font-mono text-xs text-muted">{r.transaction_reference}</span>}</> },
+                { key: 'by', label: 'Collected by', render: (r) => r.collected_by_name },
+                { key: 'go', label: '', render: (r) => <Link className="text-primary underline" to={`/collection/payments/${r.id}`}>Confirm</Link> },
+              ]}
+            />
+          </div>
+        </>
+      )}
+
+      {nReversals > 0 && (
+        <>
+          <h2 className="mb-2 text-base font-semibold">Reversal requests ({nReversals})</h2>
+          <div className="mb-6">
+            <DataTable
+              rows={reversals.data?.data ?? []}
+              rowKey={(r) => r.id}
+              empty={<EmptyState title="No reversal requests" />}
+              columns={[
+                { key: 'pay', label: 'Payment', render: (r) => <Link className="font-mono text-primary underline" to={`/collection/payments/${r.payment_id}`}>{r.payment_no}</Link> },
+                { key: 'who', label: 'Borrower', render: (r) => <>{r.customer} <span className="block font-mono text-xs text-muted">{r.loan_no}</span></> },
+                { key: 'amt', label: 'Amount', align: 'right', render: (r) => rupees(r.amount) },
+                { key: 'reason', label: 'Reason', render: (r) => r.reason },
+                { key: 'asked', label: 'Asked by', render: (r) => <>{r.requested_by}<span className="block text-xs text-muted">{fmtDateTime(r.requested_at)}</span></> },
+              ]}
+            />
+          </div>
+        </>
+      )}
+
+      <h2 className="mb-2 flex items-end gap-3 text-base font-semibold">
+        All payments
+        <span className="ml-auto max-w-48"><Field label="From date"><Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></Field></span>
+      </h2>
+      {payments.loading && !payments.data ? <Skeleton /> : payments.error ? <ErrorState error={payments.error} onRetry={payments.reload} /> : (
+        <DataTable
+          rows={payments.data?.data ?? []}
+          rowKey={(r) => r.id}
+          empty={<EmptyState title="No payments">No payment matches.</EmptyState>}
+          columns={[
+            { key: 'no', label: 'Payment', render: (r) => <Link className="font-mono text-primary underline" to={`/collection/payments/${r.id}`}>{r.payment_no}</Link> },
+            { key: 'who', label: 'Borrower', render: (r) => <>{r.customer} <span className="block font-mono text-xs text-muted">{r.loan_no}</span></> },
+            { key: 'amt', label: 'Amount', align: 'right', render: (r) => rupees(r.amount) },
+            { key: 'mode', label: 'Mode', render: (r) => r.payment_mode.replace('_', ' ') },
+            { key: 'date', label: 'Date', render: (r) => r.value_date },
+            { key: 'by', label: 'By', render: (r) => r.collected_by_name },
+            { key: 'status', label: 'Status', render: (r) => <PayStatus status={r.status} /> },
+          ]}
+        />
+      )}
+    </>
+  );
 }
 
 interface DueRow { loan_id: string; loan_no: string; loan_type: string; customer: string; customer_code: string; group_id: string | null; group: string | null; due_today: string; arrears: string; total_due: string; pending_confirmation: string; instalment_no: number; oldest_due_date: string }

@@ -51,10 +51,7 @@ export const NAVIGATION: readonly NavItem[] = [
     path: '/collection',
     anyOf: ['collection.read', 'collection.record'],
     slice: 7,
-    children: [
-      { label: 'Today', path: '/collection/today', anyOf: ['collection.record'] },
-      { label: 'Payments', path: '/collection/payments', anyOf: ['collection.read'] },
-    ],
+    children: [],
   },
   { key: 'overdue', label: 'Overdue Management', agentLabel: 'Overdue', path: '/overdue', anyOf: ['overdue.read'], slice: 7 },
   {
@@ -81,6 +78,7 @@ export const NAVIGATION: readonly NavItem[] = [
       { label: 'Users', path: '/settings/users', anyOf: ['user.manage'] },
       { label: 'Holidays', path: '/settings/holidays', anyOf: ['settings.manage'] },
       { label: 'System settings', path: '/settings/system', anyOf: ['settings.manage'] },
+      { label: 'Integrations', path: '/settings/integrations', anyOf: ['settings.manage'] },
       { label: 'Document templates', path: '/settings/templates', anyOf: ['template.manage'] },
       { label: 'Audit log', path: '/settings/audit', anyOf: ['audit.read'] },
     ],

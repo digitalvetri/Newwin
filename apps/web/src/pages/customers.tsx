@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
-import { api, ApiError, openFile, type List } from '../api';
+import { HybridBinarizer, BinaryBitmap, DecodeHintType, HTMLCanvasElementLuminanceSource, MultiFormatReader, BarcodeFormat } from '@zxing/library';
+import jsQR from 'jsqr';
+import { api, ApiError, openFile, uploadFile, type List } from '../api';
 import { DocumentUploader } from '../components/DocumentUploader';
 import { Button, Card, cx, DataTable, EmptyState, ErrorState, Field, fieldErrors, fmtDateTime, FormError, Input, PageHeader, Select, Skeleton, StatusBadge, useLoad } from '../components/ui';
 import { useSession } from '../session';
@@ -30,13 +32,14 @@ interface Profile {
 type Step = 'basics' | 'personal' | 'consent' | 'address' | 'identity' | 'household' | 'nominee';
 const STEPS: { key: Step; label: string }[] = [
   { key: 'basics', label: 'Basic details' },
+  { key: 'identity', label: 'Aadhaar' },
   { key: 'personal', label: 'Personal' },
   { key: 'consent', label: 'Consent' },
   { key: 'address', label: 'Address' },
-  { key: 'identity', label: 'Identity and photo' },
   { key: 'household', label: 'Household and income' },
   { key: 'nominee', label: 'Nominee and bank' },
 ];
+const STEPS_AFTER_IDENTITY: Step[] = ['personal', 'consent', 'address', 'household', 'nominee'];
 
 const maskPhone = (p: string) => `${p.slice(0, 2)}xxxxxx${p.slice(-2)}`;
 const loadProfile = (id: string) => api<{ data: Profile }>('GET', `/customers/${id}`).then((r) => r.data);
@@ -84,11 +87,17 @@ export function CustomerWizardPage() {
   const navigate = useNavigate();
   const [profile, setProfile] = useState<Profile | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
+  const [aadhaarStatus, setAadhaarStatus] = useState<string | null>(null);
 
   const reload = async (customerId: string) => {
     try {
       const p = await loadProfile(customerId);
       setProfile(p);
+      try {
+        const vr = await api<{ data: { verification_type: string; status: string }[] }>('GET', `/verifications?customer_id=${customerId}&limit=50`);
+        const a = vr.data.find((v) => v.verification_type === 'aadhaar');
+        setAadhaarStatus(a?.status ?? null);
+      } catch { setAadhaarStatus(null); }
       return p;
     } catch (e) {
       setError(toApiError(e));
@@ -99,9 +108,13 @@ export function CustomerWizardPage() {
     if (id) void reload(id);
   }, [id]);
 
-  const step: Step = !id ? 'basics' : ((params.get('step') as Step | null) ?? profile?.readiness.first_incomplete ?? 'nominee');
+  const aadhaarVerified = aadhaarStatus === 'verified';
+  const stepLocked = (s: Step) => STEPS_AFTER_IDENTITY.includes(s) && !aadhaarVerified;
+  const requestedStep = (params.get('step') as Step | null);
+  const step: Step = !id
+    ? 'basics'
+    : (requestedStep && !stepLocked(requestedStep) ? requestedStep : (aadhaarVerified ? (profile?.readiness.first_incomplete && !stepLocked(profile.readiness.first_incomplete) ? profile.readiness.first_incomplete : 'personal') : 'identity'));
   const go = (s: Step) => setParams({ step: s });
-  // On a phone the step row scrolls sideways; keep the current step in view.
   useEffect(() => {
     document.querySelector('[aria-current="step"]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
   }, [step, profile]);
@@ -124,16 +137,18 @@ export function CustomerWizardPage() {
       <ol aria-label="Registration steps" className="mb-4 flex gap-1 overflow-x-auto text-xs">
         {STEPS.map((s, i) => {
           const done = profile?.readiness.steps.find((r) => r.step === s.key)?.done;
+          const locked = stepLocked(s.key);
           return (
             <li key={s.key} className="shrink-0">
               <button
                 type="button"
-                disabled={!id}
+                disabled={!id || locked}
                 aria-current={s.key === step ? 'step' : undefined}
                 onClick={() => go(s.key)}
-                className={cx('min-h-11 rounded-full border px-3', s.key === step ? 'border-primary bg-primary text-white' : done ? 'border-success text-success' : 'border-line text-muted')}
+                title={locked ? 'Finish Aadhaar verification first' : undefined}
+                className={cx('min-h-11 rounded-full border px-3', s.key === step ? 'border-primary bg-primary text-white' : locked ? 'border-line text-muted opacity-50' : done ? 'border-success text-success' : 'border-line text-muted')}
               >
-                {i + 1}. {s.label}{done ? ' ✓' : ''}
+                {i + 1}. {s.label}{done ? ' ✓' : locked ? ' 🔒' : ''}
               </button>
             </li>
           );
@@ -141,13 +156,26 @@ export function CustomerWizardPage() {
       </ol>
       <p className="mb-2 text-sm text-muted">Step {idx + 1} of {STEPS.length}</p>
       <Card>
-        {step === 'basics' && <BasicsStep onCreated={(newId) => navigate(`/customers/${newId}/register?step=personal`)} />}
-        {profile && step === 'personal' && <PersonalStep p={profile} onSaved={next} />}
-        {profile && step === 'consent' && <ConsentStep p={profile} onSaved={next} />}
-        {profile && step === 'address' && <AddressStep p={profile} onSaved={next} />}
-        {profile && step === 'identity' && <IdentityStep p={profile} onSaved={next} onChanged={() => void reload(profile.id)} />}
-        {profile && step === 'household' && <HouseholdStep p={profile} onSaved={next} />}
-        {profile && step === 'nominee' && <NomineeStep p={profile} onSaved={next} />}
+        {step === 'basics' && <BasicsStep onCreated={(newId) => navigate(`/customers/${newId}/register?step=identity`)} />}
+        {profile && stepLocked(step) ? (
+          <div className="space-y-2">
+            <p className="font-semibold">Aadhaar verification is pending.</p>
+            <p className="text-sm text-muted">
+              An admin must verify this customer's Aadhaar before you can enter personal details, address, consent, household or nominee information.
+              {aadhaarStatus && <> Current status: <StatusBadge status={aadhaarStatus.replace('_', ' ')} tone={aadhaarStatus === 'rejected' ? 'red' : 'amber'} />.</>}
+            </p>
+            <Button type="button" variant="primary" onClick={() => go('identity')}>Back to Aadhaar step</Button>
+          </div>
+        ) : (
+          <>
+            {profile && step === 'personal' && <PersonalStep p={profile} onSaved={next} />}
+            {profile && step === 'consent' && <ConsentStep p={profile} onSaved={next} />}
+            {profile && step === 'address' && <AddressStep p={profile} onSaved={next} />}
+            {profile && step === 'identity' && <IdentityStep p={profile} onSaved={next} onChanged={() => void reload(profile.id)} />}
+            {profile && step === 'household' && <HouseholdStep p={profile} onSaved={next} />}
+            {profile && step === 'nominee' && <NomineeStep p={profile} onSaved={next} />}
+          </>
+        )}
       </Card>
       {profile && (
         <div className="mt-4 flex justify-between">
@@ -399,41 +427,451 @@ function AddressStep({ p, onSaved }: { p: Profile; onSaved: () => Promise<void> 
   );
 }
 
+interface UidaiDemographics {
+  full_name: string;
+  date_of_birth: string;
+  gender: 'female' | 'male' | 'other' | null;
+  father_name: string | null;
+  aadhaar_last_4: string;
+  reference_id: string | null;
+  address: { care_of: string | null; house: string | null; street: string | null; landmark: string | null; locality: string | null; vtc: string | null; subdistrict: string | null; district: string | null; state: string | null; country: string | null; pin_code: string | null };
+  photo_data_url: string | null;
+}
+
 function IdentityStep({ p, onSaved, onChanged }: { p: Profile; onSaved: () => Promise<void>; onChanged: () => void }) {
-  const current = (t: string) => p.identifiers.find((i) => i.type === t && i.current)?.masked;
-  const [f, setF] = useState({ aadhaar: '', pan: '', voter_id: '' });
   const has = (t: string) => p.documents.some((d) => d.document_type === t);
-  const s = useSave(onSaved);
-  const attach = (document_type: string) => async (file_id: string) => {
-    await api('POST', `/customers/${p.id}/documents`, { document_type, file_id });
-    onChanged();
-  };
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    void s.run(async () => {
-      for (const t of ['aadhaar', 'pan', 'voter_id'] as const) if (f[t].trim()) await api('PUT', `/customers/${p.id}/identifiers`, { id_type: t, value: f[t] });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<ApiError | null>(null);
+  const [verif, setVerif] = useState<{ id: string; status: string } | null>(null);
+  const [loadingVerif, setLoadingVerif] = useState(true);
+  const [uidaiZip, setUidaiZip] = useState<File | null>(null);
+  const [uidaiCode, setUidaiCode] = useState('');
+  const [uidaiBusy, setUidaiBusy] = useState(false);
+  const [uidaiError, setUidaiError] = useState<ApiError | null>(null);
+  const [uidaiResult, setUidaiResult] = useState<{ verification_id: string; demographics: UidaiDemographics; signature_verified: boolean; signature_warning: string | null } | null>(null);
+  const [applyError, setApplyError] = useState<ApiError | null>(null);
+  const [applied, setApplied] = useState(false);
+  const [qrBusy, setQrBusy] = useState(false);
+  const [qrError, setQrError] = useState<ApiError | null>(null);
+  const [qrResult, setQrResult] = useState<{ verification_id: string; demographics: UidaiDemographics; signature_verified: boolean; signature_warning: string | null } | null>(null);
+
+  useEffect(() => {
+    let done = false;
+    api<{ data: { id: string; verification_type: string; status: string }[] }>('GET', `/verifications?customer_id=${p.id}&limit=50`)
+      .then((r) => {
+        if (done) return;
+        const v = r.data.find((x) => x.verification_type === 'aadhaar');
+        if (v) setVerif({ id: v.id, status: v.status });
+      })
+      .catch(() => {})
+      .finally(() => { if (!done) setLoadingVerif(false); });
+    return () => { done = true; };
+  }, [p.id, p.documents.length]);
+
+
+  const ensureConsent = async (): Promise<string> => {
+    const existing = p.consents.find((c) => c.purpose === 'aadhaar_verification' && !c.withdrawn_at);
+    if (existing) return existing.id;
+    const notices = await api<{ data: Record<string, string> }>('GET', '/consents/notices');
+    const notice_version = notices.data.aadhaar_verification ?? 'DUMMY-v1';
+    const c = await api<{ data: { id: string } }>('POST', '/consents', {
+      customer_id: p.id, purpose: 'aadhaar_verification', notice_version, language: 'en', method: 'in_app',
     });
+    return c.data.id;
   };
+
+  const submitUidai = async () => {
+    if (!uidaiZip || !uidaiCode.trim()) return;
+    setUidaiBusy(true); setUidaiError(null); setUidaiResult(null); setApplied(false);
+    try {
+      const buf = await uidaiZip.arrayBuffer();
+      const bytes = new Uint8Array(buf);
+      let binary = '';
+      const chunk = 0x8000;
+      for (let i = 0; i < bytes.length; i += chunk) {
+        binary += String.fromCharCode.apply(null, Array.from(bytes.subarray(i, i + chunk)));
+      }
+      const zip_base64 = btoa(binary);
+      const consent_id = await ensureConsent();
+      const r = await api<{ data: { verification_id: string; demographics: UidaiDemographics; signature_verified: boolean; signature_warning: string | null } }>('POST', '/verifications/aadhaar/uidai-offline-ekyc', {
+        customer_id: p.id, consent_id, share_code: uidaiCode.trim(), zip_base64,
+      });
+      setUidaiResult(r.data);
+      setVerif({ id: r.data.verification_id, status: 'verified' });
+    } catch (err) { setUidaiError(toApiError(err)); }
+    finally { setUidaiBusy(false); }
+  };
+
+  const decodeWithBarcodeDetector = async (canvas: HTMLCanvasElement): Promise<string | null> => {
+    const g = globalThis as unknown as { BarcodeDetector?: new (opts?: { formats?: string[] }) => { detect: (source: HTMLCanvasElement) => Promise<{ rawValue: string }[]> } };
+    if (!g.BarcodeDetector) return null;
+    try {
+      const det = new g.BarcodeDetector({ formats: ['qr_code'] });
+      const results = await det.detect(canvas);
+      return results[0]?.rawValue ?? null;
+    } catch { return null; }
+  };
+
+  const decodeWithZxing = (canvas: HTMLCanvasElement, reader: MultiFormatReader): string | null => {
+    try {
+      const source = new HTMLCanvasElementLuminanceSource(canvas);
+      const bitmap = new BinaryBitmap(new HybridBinarizer(source));
+      return reader.decode(bitmap).getText();
+    } catch { return null; }
+  };
+
+  const decodeWithJsQr = (canvas: HTMLCanvasElement): string | null => {
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    const data = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const code = jsQR(data.data, data.width, data.height, { inversionAttempts: 'attemptBoth' });
+    return code?.data ?? null;
+  };
+
+  const preprocessCanvas = (src: HTMLCanvasElement, mode: 'none' | 'contrast' | 'invert' | 'binarize'): HTMLCanvasElement => {
+    if (mode === 'none') return src;
+    const out = document.createElement('canvas');
+    out.width = src.width; out.height = src.height;
+    const ctx = out.getContext('2d');
+    if (!ctx) return src;
+    ctx.drawImage(src, 0, 0);
+    const img = ctx.getImageData(0, 0, out.width, out.height);
+    const d = img.data;
+    if (mode === 'contrast') {
+      const factor = 2.5;
+      for (let i = 0; i < d.length; i += 4) {
+        const l = (d[i]! + d[i + 1]! + d[i + 2]!) / 3;
+        const c = Math.min(255, Math.max(0, (l - 128) * factor + 128));
+        d[i] = c; d[i + 1] = c; d[i + 2] = c;
+      }
+    } else if (mode === 'invert') {
+      for (let i = 0; i < d.length; i += 4) { d[i] = 255 - d[i]!; d[i + 1] = 255 - d[i + 1]!; d[i + 2] = 255 - d[i + 2]!; }
+    } else if (mode === 'binarize') {
+      for (let i = 0; i < d.length; i += 4) {
+        const l = 0.299 * d[i]! + 0.587 * d[i + 1]! + 0.114 * d[i + 2]!;
+        const b = l > 140 ? 255 : 0;
+        d[i] = b; d[i + 1] = b; d[i + 2] = b;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+    return out;
+  };
+
+  const scanCanvasWithScales = async (source: HTMLImageElement | HTMLCanvasElement, sourceWidth: number, sourceHeight: number): Promise<string | null> => {
+    const reader = new MultiFormatReader();
+    reader.setHints(new Map<DecodeHintType, unknown>([
+      [DecodeHintType.POSSIBLE_FORMATS, [BarcodeFormat.QR_CODE]],
+      [DecodeHintType.TRY_HARDER, true],
+    ]));
+    const longEdge = Math.max(sourceWidth, sourceHeight);
+    // Try the original first, then upscale small photos (2x, 1.5x), then downscale big ones.
+    const targets = [
+      longEdge,
+      Math.round(longEdge * 2),
+      Math.round(longEdge * 1.5),
+      2400, 1800, 1200, 900,
+    ].filter((t) => t >= 300 && t <= 6000);
+    const seen = new Set<number>();
+    const modes: ('none' | 'contrast' | 'binarize' | 'invert')[] = ['none', 'contrast', 'binarize', 'invert'];
+    for (const target of targets) {
+      const scale = target / longEdge;
+      const w = Math.max(32, Math.round(sourceWidth * scale));
+      const h = Math.max(32, Math.round(sourceHeight * scale));
+      const key = w * 10000 + h;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const base = document.createElement('canvas');
+      base.width = w; base.height = h;
+      const bctx = base.getContext('2d');
+      if (!bctx) continue;
+      bctx.imageSmoothingEnabled = true;
+      bctx.imageSmoothingQuality = 'high';
+      bctx.drawImage(source, 0, 0, w, h);
+      for (const mode of modes) {
+        const canvas = preprocessCanvas(base, mode);
+        const bd = await decodeWithBarcodeDetector(canvas);
+        if (bd) return bd;
+        const zx = decodeWithZxing(canvas, reader);
+        if (zx) return zx;
+        const jq = decodeWithJsQr(canvas);
+        if (jq) return jq;
+      }
+    }
+    return null;
+  };
+
+  const decodeQrFromImageFile = async (file: File): Promise<string> => {
+    const url = URL.createObjectURL(file);
+    try {
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const i = new Image();
+        i.onload = () => resolve(i);
+        i.onerror = () => reject(new Error('The image cannot be read'));
+        i.src = url;
+      });
+      const found = await scanCanvasWithScales(img, img.width, img.height);
+      if (!found) throw new Error('No QR code was found in the image. Try a sharper, closer photo of the Aadhaar front.');
+      return found;
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  };
+
+  const decodeQrFromPdfFile = async (file: File): Promise<string> => {
+    const pdfjs = await import('pdfjs-dist');
+    const workerUrl = (await import('pdfjs-dist/build/pdf.worker.mjs?url')).default;
+    (pdfjs.GlobalWorkerOptions as { workerSrc: string }).workerSrc = workerUrl;
+    const buf = await file.arrayBuffer();
+    const doc = await pdfjs.getDocument({ data: new Uint8Array(buf) }).promise;
+    try {
+      const maxPages = Math.min(doc.numPages, 3);
+      for (let pageNum = 1; pageNum <= maxPages; pageNum++) {
+        const page = await doc.getPage(pageNum);
+        for (const scale of [3, 2, 1.5]) {
+          const viewport = page.getViewport({ scale });
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.round(viewport.width);
+          canvas.height = Math.round(viewport.height);
+          const ctx = canvas.getContext('2d');
+          if (!ctx) continue;
+          await page.render({ canvas, canvasContext: ctx, viewport } as unknown as Parameters<typeof page.render>[0]).promise;
+          const found = await scanCanvasWithScales(canvas, canvas.width, canvas.height);
+          if (found) return found;
+        }
+      }
+    } finally {
+      try { await (doc as unknown as { destroy?: () => Promise<void> }).destroy?.(); } catch { /* ignore */ }
+    }
+    throw new Error('No QR code was found in the PDF. Try a sharper scan or send a photo of the Aadhaar front.');
+  };
+
+  const decodeQrFromFile = async (file: File): Promise<string> => {
+    const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
+    return isPdf ? decodeQrFromPdfFile(file) : decodeQrFromImageFile(file);
+  };
+
+  const submitQr = async (file: File) => {
+    setQrBusy(true); setQrError(null); setQrResult(null); setApplied(false);
+    try {
+      const qr_data = await decodeQrFromFile(file);
+      const consent_id = await ensureConsent();
+      const r = await api<{ data: { verification_id: string; demographics: UidaiDemographics; signature_verified: boolean; signature_warning: string | null } }>('POST', '/verifications/aadhaar/secure-qr', {
+        customer_id: p.id, consent_id, qr_data,
+      });
+      setQrResult(r.data);
+      setVerif({ id: r.data.verification_id, status: 'verified' });
+    } catch (err) { setQrError(err instanceof Error && !(err instanceof ApiError) ? new ApiError({ code: 'qr_scan', title: err.message, status: 422 }) : toApiError(err)); }
+    finally { setQrBusy(false); }
+  };
+
+  const applyQr = async () => {
+    if (!qrResult) return;
+    setQrBusy(true); setApplyError(null);
+    try {
+      await applyDemographics(qrResult.demographics);
+      setApplied(true);
+      onChanged();
+    } catch (err) { setApplyError(toApiError(err)); }
+    finally { setQrBusy(false); }
+  };
+
+  const applyDemographics = async (d: UidaiDemographics) => {
+    const patch: Record<string, unknown> = { version: p.version };
+    if (d.full_name && d.full_name !== p.full_name) patch.full_name = d.full_name;
+    if (d.date_of_birth && d.date_of_birth !== p.date_of_birth) patch.date_of_birth = d.date_of_birth;
+    if (d.gender && d.gender !== p.gender) patch.gender = d.gender;
+    if (d.father_name && d.father_name !== p.father_name) patch.father_name = d.father_name;
+    if (Object.keys(patch).length > 1) await api('PATCH', `/customers/${p.id}`, patch);
+    const addr = d.address;
+    const anyAddr = addr.house || addr.street || addr.vtc || addr.district || addr.state || addr.pin_code;
+    if (anyAddr && /^[1-9]\d{5}$/.test(addr.pin_code ?? '')) {
+      await api('PUT', `/customers/${p.id}/address`, {
+        address_type: 'present',
+        ...(addr.house ? { door_number: addr.house.slice(0, 30) } : {}),
+        ...(addr.street ? { street: addr.street.slice(0, 120) } : {}),
+        ...(addr.locality ? { area: addr.locality.slice(0, 120) } : {}),
+        ...(addr.vtc ? { village: addr.vtc.slice(0, 120) } : {}),
+        city: (addr.vtc || addr.district || 'Unknown').slice(0, 80),
+        ...(addr.district ? { district: addr.district.slice(0, 80) } : {}),
+        state: (addr.state ?? 'Unknown').slice(0, 80),
+        pin_code: addr.pin_code!,
+        ...(addr.landmark ? { landmark: addr.landmark.slice(0, 120) } : {}),
+        residence_years: 1,
+        ownership_status: 'self_owned',
+      });
+    }
+    if (d.aadhaar_last_4 && d.aadhaar_last_4.length === 4) {
+      try { await api('PUT', `/customers/${p.id}/identifiers`, { id_type: 'aadhaar', value: d.aadhaar_last_4 }); }
+      catch { /* identifier may already exist */ }
+    }
+  };
+
+  const applyUidai = async () => {
+    if (!uidaiResult) return;
+    setUidaiBusy(true); setApplyError(null);
+    try {
+      await applyDemographics(uidaiResult.demographics);
+      setApplied(true);
+      onChanged();
+    } catch (err) { setApplyError(toApiError(err)); }
+    finally { setUidaiBusy(false); }
+  };
+
+  const startVerification = async () => {
+    setBusy(true); setError(null);
+    try {
+      const notices = await api<{ data: Record<string, string> }>('GET', '/consents/notices');
+      const notice_version = notices.data.aadhaar_verification ?? 'DUMMY-v1';
+      const existingConsent = p.consents.find((c) => c.purpose === 'aadhaar_verification' && !c.withdrawn_at);
+      let consent_id: string;
+      if (existingConsent) {
+        consent_id = existingConsent.id;
+      } else {
+        const c = await api<{ data: { id: string } }>('POST', '/consents', {
+          customer_id: p.id, purpose: 'aadhaar_verification', notice_version, language: 'en', method: 'in_app',
+        });
+        consent_id = c.data.id;
+      }
+      const aadhaarDoc = p.documents.find((d) => d.document_type === 'aadhaar_front');
+      if (!aadhaarDoc) throw new ApiError({ code: 'missing_document', title: 'Upload the Aadhaar front first', status: 422 });
+      const v = await api<{ data: { id: string; status: string } }>('POST', '/verifications', {
+        customer_id: p.id, verification_type: 'aadhaar', consent_id, subject_document_id: aadhaarDoc.id,
+      });
+      setVerif({ id: v.data.id, status: v.data.status });
+      onChanged();
+    } catch (err) { setError(toApiError(err)); } finally { setBusy(false); }
+  };
+
+  const bothUploaded = has('aadhaar_front') && has('aadhaar_back');
+  const verifiedOk = verif?.status === 'verified';
+  const canStartVerification = bothUploaded && !verif;
+
   return (
-    <form onSubmit={submit} noValidate>
-      <FormError error={s.error} />
-      <div className="grid gap-4 md:grid-cols-3">
-        <Field label="Aadhaar: last four digits only" required={!current('aadhaar')} error={s.fe.value} hint={current('aadhaar') ? `Saved: ${current('aadhaar')}` : 'Never type the full number'}>
-          <Input inputMode="numeric" maxLength={4} autoComplete="off" value={f.aadhaar} onChange={(e) => setF({ ...f, aadhaar: e.target.value.replace(/\D/g, '') })} />
-        </Field>
-        <Field label="PAN" hint={current('pan') ? `Saved: ${current('pan')}` : 'If the customer has one'}><Input autoComplete="off" maxLength={10} value={f.pan} onChange={(e) => setF({ ...f, pan: e.target.value.toUpperCase() })} /></Field>
-        <Field label="Voter ID" hint={current('voter_id') ? `Saved: ${current('voter_id')}` : 'Optional'}><Input autoComplete="off" value={f.voter_id} onChange={(e) => setF({ ...f, voter_id: e.target.value.toUpperCase() })} /></Field>
+    <div className="space-y-5">
+      <div>
+        <p className="font-semibold">Step 1 · Aadhaar</p>
       </div>
-      <div className="mt-4 grid gap-3 md:grid-cols-2">
-        {has('aadhaar_front') ? <p className="text-sm text-success">Aadhaar front saved.</p> : <DocumentUploader label="Aadhaar front" classification="identity" mask onUploaded={attach('aadhaar_front')} />}
-        {has('aadhaar_back') ? <p className="text-sm text-success">Aadhaar back saved.</p> : <DocumentUploader label="Aadhaar back" classification="identity" mask onUploaded={attach('aadhaar_back')} />}
-        {!has('pan') && <DocumentUploader label="PAN card (optional)" classification="identity" mask={false} onUploaded={attach('pan')} />}
-        {p.photo_file_id ? <p className="text-sm text-success">Photograph saved.</p> : (
-          <DocumentUploader label="Customer photograph" classification="photo" mask={false} onUploaded={async (id) => { await api('PATCH', `/customers/${p.id}`, { photo_file_id: id, version: p.version }); onChanged(); }} />
+      <FormError error={error} />
+
+      <Card className="!p-4 border-primary/40">
+        <p className="mb-3 font-semibold">Scan Aadhaar QR</p>
+        {qrResult ? (
+          <UidaiResultCard result={qrResult} applying={qrBusy} applied={applied} applyError={applyError} onApply={() => void applyQr()} />
+        ) : (
+          <div>
+            <input type="file" accept="image/jpeg,image/png,application/pdf" disabled={qrBusy}
+              className="block min-h-11 w-full text-sm file:mr-3 file:min-h-11 file:rounded-[8px] file:border file:border-line file:bg-surface file:px-3"
+              onChange={(e) => { const f = e.target.files?.[0]; if (f) void submitQr(f); e.target.value = ''; }} />
+            {qrBusy && <p className="mt-2 text-sm text-muted">Scanning…</p>}
+          </div>
+        )}
+        {qrError && <div className="mt-3"><FormError error={qrError} /></div>}
+      </Card>
+
+      <details className="border-t border-line pt-4">
+        <summary className="cursor-pointer text-sm text-muted">No QR? Upload Aadhaar card images instead</summary>
+        <div className="mt-4 grid gap-4 md:grid-cols-2">
+          <AadhaarUpload label="Aadhaar front" docType="aadhaar_front" saved={has('aadhaar_front')} customerId={p.id} onChanged={onChanged} busy={busy} setBusy={setBusy} setError={setError} />
+          <AadhaarUpload label="Aadhaar back" docType="aadhaar_back" saved={has('aadhaar_back')} customerId={p.id} onChanged={onChanged} busy={busy} setBusy={setBusy} setError={setError} />
+        </div>
+      </details>
+
+      <div className="rounded-[8px] border border-line bg-surface p-3 text-sm text-muted">
+        PAN and credit bureau checks happen after the rest of registration is complete — open the customer's profile when you're done here.
+      </div>
+
+
+      <Card className={cx('!p-4', verifiedOk ? 'border-success/60' : verif ? 'border-warning/60' : 'border-line')}>
+        <p className="mb-2 font-semibold">Aadhaar verification</p>
+        {loadingVerif ? (
+          <p className="text-sm text-muted">Checking…</p>
+        ) : verif ? (
+          <p className="text-sm">Status: <StatusBadge status={verif.status.replace('_', ' ')} tone={verifiedOk ? 'green' : verif.status === 'rejected' ? 'red' : 'amber'} />
+            {verif.status === 'manual_review' && ' — an admin is reviewing the Aadhaar.'}
+            {verifiedOk && ' — admin has verified. You can continue registration.'}
+            {verif.status === 'rejected' && ' — rejected. Re-upload the correct Aadhaar and submit again.'}
+          </p>
+        ) : canStartVerification ? (
+          <>
+            <p className="mb-2 text-sm text-muted">By continuing you record that the customer has given verbal consent to verify their Aadhaar.</p>
+            <Button type="button" variant="primary" busy={busy} onClick={() => void startVerification()}>Submit for verification</Button>
+          </>
+        ) : (
+          <p className="text-sm text-muted">Upload both sides of the Aadhaar to enable submission.</p>
+        )}
+      </Card>
+
+      {!p.photo_file_id && (
+        <DocumentUploader label="Customer photograph (optional)" classification="photo" mask={false} onUploaded={async (id) => { await api('PATCH', `/customers/${p.id}`, { photo_file_id: id, version: p.version }); onChanged(); }} />
+      )}
+
+      <div className="flex justify-end">
+        <Button variant="primary" disabled={!verifiedOk} onClick={() => void onSaved()}>Continue</Button>
+      </div>
+    </div>
+  );
+}
+
+function UidaiResultCard({ result, applying, applied, applyError, onApply }: { result: { verification_id: string; demographics: UidaiDemographics; signature_verified: boolean; signature_warning: string | null }; applying: boolean; applied: boolean; applyError: ApiError | null; onApply: () => void }) {
+  const d = result.demographics;
+  const a = d.address;
+  const addr = [a.house, a.street, a.locality, a.landmark, a.vtc, a.district, a.state, a.pin_code].filter(Boolean).join(', ');
+  return (
+    <div className="space-y-3">
+      <div className="rounded-[8px] border border-success/40 bg-success/5 p-3 text-sm">
+        <p className="font-semibold text-success">Aadhaar verification passed · XXXXXXXX{d.aadhaar_last_4}</p>
+        {!result.signature_verified && result.signature_warning && (
+          <p className="mt-1 text-xs text-warning">{result.signature_warning}</p>
         )}
       </div>
-      <StepButtons busy={s.busy} />
-    </form>
+      <div className="grid gap-4 md:grid-cols-[auto_1fr]">
+        {d.photo_data_url && <img src={d.photo_data_url} alt="Aadhaar photo" className="h-32 w-24 rounded-[8px] border border-line object-cover" />}
+        <dl className="grid gap-x-6 gap-y-1 text-sm md:grid-cols-[140px_1fr]">
+          <dt className="text-muted">Name</dt><dd>{d.full_name || '—'}</dd>
+          <dt className="text-muted">Date of birth</dt><dd>{d.date_of_birth || '—'}</dd>
+          <dt className="text-muted">Gender</dt><dd className="capitalize">{d.gender ?? '—'}</dd>
+          <dt className="text-muted">Father / guardian</dt><dd>{d.father_name ?? '—'}</dd>
+          <dt className="text-muted">Address</dt><dd>{addr || '—'}</dd>
+        </dl>
+      </div>
+      {applied ? (
+        <p className="text-sm text-success">Applied to the customer record.</p>
+      ) : (
+        <>
+          {applyError && <FormError error={applyError} />}
+          <Button type="button" variant="primary" busy={applying} onClick={onApply}>Apply these details to the customer</Button>
+        </>
+      )}
+    </div>
+  );
+}
+
+function AadhaarUpload({ label, docType, saved, customerId, onChanged, busy, setBusy, setError }: {
+  label: string; docType: 'aadhaar_front' | 'aadhaar_back'; saved: boolean; customerId: string;
+  onChanged: () => void; busy: boolean; setBusy: (b: boolean) => void; setError: (e: ApiError | null) => void;
+}) {
+  if (saved) return <p className="text-sm text-success">{label} saved.</p>;
+  return (
+    <Field label={label} required>
+      <input
+        type="file"
+        accept="image/jpeg,image/png,application/pdf"
+        disabled={busy}
+        className="block min-h-11 w-full text-sm file:mr-3 file:min-h-11 file:rounded-[8px] file:border file:border-line file:bg-surface file:px-3"
+        onChange={async (e) => {
+          const file = e.target.files?.[0];
+          if (!file) return;
+          setBusy(true); setError(null);
+          try {
+            const file_id = await uploadFile(file, file.name, 'identity');
+            await api('POST', `/customers/${customerId}/documents`, { document_type: docType, file_id });
+            onChanged();
+          } catch (err) { setError(toApiError(err)); }
+          finally { setBusy(false); e.target.value = ''; }
+        }}
+        aria-label={label}
+      />
+    </Field>
   );
 }
 
@@ -546,13 +984,11 @@ function NomineeStep({ p, onSaved }: { p: Profile; onSaved: () => Promise<void> 
 
 // ---------- Profile (§9.2) ----------
 
-const TABS = ['Overview', 'Personal', 'Address', 'Documents', 'Household', 'Nominee and guarantor', 'Financial', 'History'] as const;
 
 export function CustomerProfilePage() {
   const { id } = useParams();
   const { can } = useSession();
   const profile = useLoad(() => loadProfile(id!), [id]);
-  const [tab, setTab] = useState<(typeof TABS)[number]>('Overview');
   if (profile.loading) return <Skeleton />;
   if (profile.error) return <ErrorState error={profile.error} onRetry={profile.reload} />;
   const p = profile.data!;
@@ -565,41 +1001,84 @@ export function CustomerProfilePage() {
       <PageHeader title={p.full_name} crumbs={['Customers', p.customer_code]} actions={incomplete && can('customer.write') ? <Link to={`/customers/${p.id}/register`}><Button variant="primary">Continue registration</Button></Link> : undefined}>
         <span className="font-mono">{p.customer_code}</span> · {p.age} years · {p.center_name ?? '—'}
       </PageHeader>
-      <div role="tablist" className="mb-4 flex gap-1 overflow-x-auto">
-        {TABS.map((t) => (
-          <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={cx('min-h-11 shrink-0 rounded-[8px] px-3 text-sm', tab === t ? 'bg-primary-soft font-medium text-primary' : 'text-muted')}>{t}</button>
-        ))}
-      </div>
-      <Card>
-        {tab === 'Overview' && (
+
+      <div className="space-y-4">
+        <ProfileSection title="Basics" editStep={!incomplete ? 'basics' : null} customerId={p.id}>
           <Facts rows={[
             ['Customer ID', p.customer_code], ['Status', <StatusBadge key="s" status={p.status} />], ['Mobile', maskPhone(p.primary_mobile)], ['Branch', p.branch_name], ['Center', p.center_name ?? '—'],
             ['Identifiers', p.identifiers.filter((i) => i.current).map((i) => `${i.type.replace('_', ' ')} ${i.masked}`).join(' · ') || '—'],
             ['Registration', incomplete ? `Unfinished: ${STEPS.find((s) => s.key === incomplete)?.label}` : 'Complete'],
           ]} />
-        )}
-        {tab === 'Personal' && <Facts rows={[['Name', p.full_name], ['Tamil name', p.full_name_ta ?? '—'], ['Date of birth', p.date_of_birth], ['Gender', p.gender ?? '—'], ['Marital status', p.marital_status ?? '—'], ['Occupation', p.occupation ?? '—'], ['Education', p.education ?? '—'], ['Alternate mobile', p.alternate_mobile ? maskPhone(p.alternate_mobile) : '—'], ['Email', p.email ?? '—']]} />}
-        {tab === 'Address' && (p.addresses.length ? (
-          <ul className="space-y-2 text-sm">{p.addresses.map((a) => <li key={a.id} className={cx(!a.is_current && 'text-muted')}>{[a.door_number, a.street, a.area, a.city, a.pin_code].filter(Boolean).join(', ')} {a.is_current ? '(current)' : '(past)'} {a.latitude ? '· GPS recorded' : ''}</li>)}</ul>
-        ) : <EmptyState title="No address yet" />)}
-        {tab === 'Documents' && <DocumentsTab p={p} />}
-        {tab === 'Household' && (
+        </ProfileSection>
+
+        <ProfileSection title="Personal details" editStep={!incomplete ? 'personal' : null} customerId={p.id}>
+          <Facts rows={[['Name', p.full_name], ['Tamil name', p.full_name_ta ?? '—'], ['Date of birth', p.date_of_birth], ['Gender', p.gender ?? '—'], ['Marital status', p.marital_status ?? '—'], ['Father / guardian', p.father_name ?? '—'], ['Spouse', p.spouse_name ?? '—'], ['Occupation', p.occupation ?? '—'], ['Education', p.education ?? '—'], ['Alternate mobile', p.alternate_mobile ? maskPhone(p.alternate_mobile) : '—'], ['Email', p.email ?? '—']]} />
+        </ProfileSection>
+
+        <ProfileSection title="Address" editStep={!incomplete ? 'address' : null} customerId={p.id}>
+          {p.addresses.length ? (
+            <ul className="space-y-2 text-sm">{p.addresses.map((a) => <li key={a.id} className={cx(!a.is_current && 'text-muted')}>{[a.door_number, a.street, a.area, a.city, a.pin_code].filter(Boolean).join(', ')} {a.is_current ? '(current)' : '(past)'} {a.latitude ? '· GPS recorded' : ''}</li>)}</ul>
+          ) : <EmptyState title="No address yet" />}
+        </ProfileSection>
+
+        <ProfileSection title="Documents" editStep={!incomplete ? 'identity' : null} customerId={p.id}>
+          <DocumentsTab p={p} />
+        </ProfileSection>
+
+        <ProfileSection title="Household" editStep={!incomplete ? 'household' : null} customerId={p.id}>
+          <Facts rows={p.family.map((m) => [`${m.serial_no}. ${m.full_name}`, `${m.relationship}${m.age !== null ? `, ${m.age}` : ''}${m.is_earning ? ', earns' : ''}`])} />
+          <p className="mt-3 text-sm">Assets: {p.assets.map((a) => a.asset_type.replace(/_/g, ' ')).join(', ') || '—'}</p>
+        </ProfileSection>
+
+        <ProfileSection title="Nominee and guarantor" editStep={!incomplete ? 'nominee' : null} customerId={p.id}>
+          <Facts rows={[
+            ...p.nominees.map((n) => [`Nominee${n.is_current ? '' : ' (past)'}`, `${n.full_name}, ${n.relationship}, ${n.age_at_capture}`] as [string, ReactNode]),
+            ...p.guarantors.map((g) => ['Guarantor', `${g.full_name}, ${g.relationship}`] as [string, ReactNode]),
+          ]} />
+        </ProfileSection>
+
+        <ProfileSection title="Financial" editStep={!incomplete ? 'household' : null} customerId={p.id}>
+          <Facts rows={[
+            ...p.income_assessments.map((i) => [`Assessed ${fmtDateTime(i.assessed_at)}`, `Household ₹${i.household_annual_income} a year · own ₹${i.customer_monthly_income ?? '—'} a month · obligations ₹${i.existing_monthly_obligations}`] as [string, ReactNode]),
+            ...p.bank_accounts.map((b) => [b.is_primary ? 'Primary bank' : 'Bank', `${b.bank_name} · XXXX${b.account_last4} · ${b.ifsc}`] as [string, ReactNode]),
+          ]} />
+        </ProfileSection>
+
+        <ProfileSection title="Consents" editStep={!incomplete ? 'consent' : null} customerId={p.id}>
+          <Facts rows={p.consents.map((c) => [c.purpose.replace(/_/g, ' '), `${c.withdrawn_at ? 'withdrawn' : 'given'} ${fmtDateTime(c.withdrawn_at ?? c.granted_at)} · ${c.notice_version}`] as [string, ReactNode])} />
+        </ProfileSection>
+
+        {incomplete ? (
+          <Card className="border-warning/40 bg-warning/5">
+            <p className="text-sm text-muted">Finish registration — PAN and credit bureau checks become available here after the wizard is complete.</p>
+          </Card>
+        ) : (
           <>
-            <Facts rows={p.family.map((m) => [`${m.serial_no}. ${m.full_name}`, `${m.relationship}${m.age !== null ? `, ${m.age}` : ''}${m.is_earning ? ', earns' : ''}`])} />
-            <p className="mt-3 text-sm">Assets: {p.assets.map((a) => a.asset_type.replace(/_/g, ' ')).join(', ') || '—'}</p>
+            <PanVerifyPanel p={p} onChanged={() => void profile.reload()} />
+            <CreditBureauPanel customerId={p.id} hasPan={p.identifiers.some((i) => i.type === 'pan' && i.current)} hasLoanProcessingConsent={p.consents.some((c) => c.purpose === 'loan_processing' && !c.withdrawn_at)} />
           </>
         )}
-        {tab === 'Nominee and guarantor' && <Facts rows={[...p.nominees.map((n) => [`Nominee${n.is_current ? '' : ' (past)'}`, `${n.full_name}, ${n.relationship}, ${n.age_at_capture}`] as [string, string]), ...p.guarantors.map((g) => ['Guarantor', `${g.full_name}, ${g.relationship}`] as [string, string])]} />}
-        {tab === 'Financial' && (
-          <Facts rows={[
-            ...p.income_assessments.map((i) => [`Assessed ${fmtDateTime(i.assessed_at)}`, `Household ₹${i.household_annual_income} a year · own ₹${i.customer_monthly_income ?? '—'} a month · obligations ₹${i.existing_monthly_obligations}`] as [string, string]),
-            ...p.bank_accounts.map((b) => [b.is_primary ? 'Primary bank' : 'Bank', `${b.bank_name} · XXXX${b.account_last4} · ${b.ifsc}`] as [string, string]),
-            ...p.consents.map((c) => [`Consent: ${c.purpose.replace(/_/g, ' ')}`, `${c.withdrawn_at ? 'withdrawn' : 'given'} ${fmtDateTime(c.withdrawn_at ?? c.granted_at)} · ${c.notice_version}`] as [string, string]),
-          ]} />
-        )}
-        {tab === 'History' && <HistoryTab id={p.id} />}
-      </Card>
+
+        <ProfileSection title="History" customerId={p.id}>
+          <HistoryTab id={p.id} />
+        </ProfileSection>
+      </div>
     </>
+  );
+}
+
+function ProfileSection({ title, editStep, customerId, children }: { title: string; editStep?: Step | null; customerId: string; children: ReactNode }) {
+  const { can } = useSession();
+  return (
+    <Card>
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <h2 className="text-base font-semibold">{title}</h2>
+        {editStep && can('customer.write') && (
+          <Link to={`/customers/${customerId}/register?step=${editStep}`} className="min-h-11 rounded-[8px] border border-line px-3 py-2 text-xs text-primary hover:bg-primary-soft">Edit</Link>
+        )}
+      </div>
+      {children}
+    </Card>
   );
 }
 
@@ -643,6 +1122,229 @@ function DocumentsTab({ p }: { p: Profile }) {
         </div>
       )}
     </>
+  );
+}
+
+interface PanMatchResponse {
+  identifier: { id_type: 'pan'; masked: string };
+  verification_id: string;
+  match: {
+    name_match: 'match' | 'partial' | 'mismatch';
+    dob_match: 'match' | 'mismatch';
+    father_name_match: 'match' | 'partial' | 'mismatch' | 'skipped';
+    verdict: 'match' | 'review_needed' | 'mismatch';
+    reasons: string[];
+  };
+}
+
+function PanVerifyPanel({ p, onChanged }: { p: Profile; onChanged: () => void }) {
+  const { can } = useSession();
+  const [verif, setVerif] = useState<{ id: string; status: string; review_remarks: string | null } | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [editing, setEditing] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<ApiError | null>(null);
+  const [result, setResult] = useState<PanMatchResponse['match'] | null>(null);
+  const [f, setF] = useState({ pan_number: '', name_on_pan: p.full_name, date_of_birth_on_pan: p.date_of_birth, father_name_on_pan: p.father_name ?? '' });
+  const [file, setFile] = useState<File | null>(null);
+
+  useEffect(() => {
+    let done = false;
+    api<{ data: { id: string; verification_type: string; status: string; review_remarks?: string | null }[] }>('GET', `/verifications?customer_id=${p.id}&limit=50`)
+      .then((r) => { if (!done) { const v = r.data.find((x) => x.verification_type === 'pan'); setVerif(v ? { id: v.id, status: v.status, review_remarks: v.review_remarks ?? null } : null); } })
+      .catch(() => {})
+      .finally(() => { if (!done) setLoading(false); });
+    return () => { done = true; };
+  }, [p.id]);
+
+  const panSaved = p.identifiers.some((i) => i.type === 'pan' && i.current);
+
+  const ensureConsent = async (): Promise<string> => {
+    const existing = p.consents.find((c) => c.purpose === 'pan_verification' && !c.withdrawn_at);
+    if (existing) return existing.id;
+    const notices = await api<{ data: Record<string, string> }>('GET', '/consents/notices');
+    const notice_version = notices.data.pan_verification ?? 'DUMMY-v1';
+    const r = await api<{ data: { id: string } }>('POST', '/consents', { customer_id: p.id, purpose: 'pan_verification', notice_version, language: 'en', method: 'in_app' });
+    return r.data.id;
+  };
+
+  const submit = async () => {
+    if (!file) { setError(new ApiError({ code: 'validation_failed', title: 'Upload the PAN card', status: 422 })); return; }
+    setBusy(true); setError(null); setResult(null);
+    try {
+      const consent_id = await ensureConsent();
+      const file_id = await uploadFile(file, file.name, 'identity');
+      const r = await api<{ data: PanMatchResponse }>('POST', `/customers/${p.id}/pan-capture`, {
+        pan_number: f.pan_number.trim().toUpperCase(),
+        name_on_pan: f.name_on_pan.trim(),
+        date_of_birth_on_pan: f.date_of_birth_on_pan,
+        ...(f.father_name_on_pan.trim() ? { father_name_on_pan: f.father_name_on_pan.trim() } : {}),
+        file_id,
+        consent_id,
+      });
+      setResult(r.data.match);
+      setVerif({ id: r.data.verification_id, status: r.data.match.verdict === 'mismatch' ? 'failed' : r.data.match.verdict === 'review_needed' ? 'manual_review' : 'verified', review_remarks: null });
+      setEditing(false);
+      onChanged();
+    } catch (err) { setError(toApiError(err)); }
+    finally { setBusy(false); }
+  };
+
+  if (loading) return null;
+  const verdictFromStatus = verif ? (verif.status === 'verified' ? 'match' : verif.status === 'manual_review' ? 'review_needed' : verif.status === 'failed' ? 'mismatch' : null) : null;
+  const tone = verdictFromStatus === 'match' ? 'green' : verdictFromStatus === 'review_needed' ? 'amber' : verdictFromStatus === 'mismatch' ? 'red' : 'grey';
+
+  return (
+    <div className="mt-6 rounded-[8px] border border-line p-4">
+      <div className="mb-2 flex flex-wrap items-center gap-3">
+        <h3 className="text-base font-semibold">PAN</h3>
+        {verif ? <StatusBadge status={verdictFromStatus ?? verif.status.replace('_', ' ')} tone={tone} /> : <StatusBadge status="not captured" tone="grey" />}
+      </div>
+      {verif && !editing && (
+        <>
+          <p className="text-sm text-muted">{verif.review_remarks ?? '—'}</p>
+          {panSaved && <p className="mt-1 text-sm">PAN on file: <span className="font-mono">{p.identifiers.find((i) => i.type === 'pan' && i.current)?.masked ?? '—'}</span></p>}
+          {can('customer.write') && <Button className="mt-3" onClick={() => { setEditing(true); setResult(null); }}>Replace / re-verify</Button>}
+        </>
+      )}
+      {!verif && !editing && can('customer.write') && (
+        <Button variant="primary" onClick={() => setEditing(true)}>Capture PAN</Button>
+      )}
+      {editing && (
+        <form onSubmit={(e) => { e.preventDefault(); void submit(); }} className="mt-3 space-y-3" noValidate>
+          <FormError error={error} />
+          <div className="grid gap-3 md:grid-cols-2">
+            <Field label="PAN number" required>
+              <Input value={f.pan_number} maxLength={10} onChange={(e) => setF({ ...f, pan_number: e.target.value.toUpperCase() })} autoComplete="off" placeholder="ABCDE1234F" />
+            </Field>
+            <Field label="Date of birth on PAN" required>
+              <Input type="date" value={f.date_of_birth_on_pan} onChange={(e) => setF({ ...f, date_of_birth_on_pan: e.target.value })} />
+            </Field>
+            <Field label="Name as printed on PAN" required>
+              <Input value={f.name_on_pan} onChange={(e) => setF({ ...f, name_on_pan: e.target.value })} />
+            </Field>
+            <Field label="Father / guardian name on PAN">
+              <Input value={f.father_name_on_pan} onChange={(e) => setF({ ...f, father_name_on_pan: e.target.value })} />
+            </Field>
+            <Field label="PAN card file" required>
+              <input type="file" accept="image/jpeg,image/png,application/pdf" disabled={busy}
+                className="block min-h-11 w-full text-sm file:mr-3 file:min-h-11 file:rounded-[8px] file:border file:border-line file:bg-surface file:px-3"
+                onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+            </Field>
+          </div>
+          <div className="flex gap-2">
+            <Button variant="primary" type="submit" busy={busy}>Verify PAN</Button>
+            <Button type="button" onClick={() => { setEditing(false); setError(null); }}>Cancel</Button>
+          </div>
+        </form>
+      )}
+      {result && (
+        <div className={cx('mt-3 rounded-[8px] border p-3 text-sm', result.verdict === 'match' ? 'border-success/40 bg-success/5' : result.verdict === 'mismatch' ? 'border-danger/40 bg-danger/5' : 'border-warning/40 bg-warning/5')}>
+          <p className="font-semibold">Match verdict: {result.verdict.replace('_', ' ')}</p>
+          <ul className="mt-1 list-disc pl-5 text-xs">
+            <li>Name: {result.name_match}</li>
+            <li>DOB: {result.dob_match}</li>
+            <li>Father / guardian: {result.father_name_match}</li>
+          </ul>
+          {result.reasons.length > 0 && <ul className="mt-1 list-disc pl-5 text-xs">{result.reasons.map((r) => <li key={r}>{r}</li>)}</ul>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+interface BureauAttempt { id: string; attempt_no: number; provider: string; is_mock: boolean; outcome: string; completed_at: string; result_summary: Record<string, unknown>; error_code: string | null }
+interface BureauDetail { id: string; status: string; attempts: BureauAttempt[] }
+
+function CreditBureauPanel({ customerId, hasPan, hasLoanProcessingConsent }: { customerId: string; hasPan: boolean; hasLoanProcessingConsent: boolean }) {
+  const { can } = useSession();
+  const [verif, setVerif] = useState<{ id: string; status: string; is_mock?: boolean } | null>(null);
+  const [detail, setDetail] = useState<BureauDetail | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<ApiError | null>(null);
+  const [tick, setTick] = useState(0);
+
+  useEffect(() => {
+    let done = false;
+    api<{ data: { id: string; verification_type: string; status: string; is_mock?: boolean }[] }>('GET', `/verifications?customer_id=${customerId}&limit=50`)
+      .then(async (r) => {
+        if (done) return;
+        const v = r.data.find((x) => x.verification_type === 'credit_bureau');
+        if (v) {
+          setVerif({ id: v.id, status: v.status, is_mock: v.is_mock });
+          try { const d = await api<{ data: BureauDetail }>('GET', `/verifications/${v.id}`); if (!done) setDetail(d.data); } catch { /* not allowed as agent */ }
+        } else {
+          setVerif(null); setDetail(null);
+        }
+      })
+      .catch(() => {})
+      .finally(() => { if (!done) setLoading(false); });
+    return () => { done = true; };
+  }, [customerId, tick]);
+
+  useEffect(() => {
+    if (!verif || verif.status !== 'processing') return;
+    const t = setInterval(() => setTick((x) => x + 1), 3000);
+    return () => clearInterval(t);
+  }, [verif?.status]);
+
+  const ensureConsent = async (): Promise<string> => {
+    const notices = await api<{ data: Record<string, string> }>('GET', '/consents/notices');
+    const notice_version = notices.data.credit_bureau ?? 'DUMMY-v1';
+    const c = await api<{ data: { id: string } }>('POST', '/consents', {
+      customer_id: customerId, purpose: 'credit_bureau', notice_version, language: 'en', method: 'in_app',
+    });
+    return c.data.id;
+  };
+
+  const pull = async () => {
+    setBusy(true); setError(null);
+    try {
+      const consent_id = await ensureConsent();
+      const r = await api<{ data: { id: string; status: string } }>('POST', '/verifications', {
+        customer_id: customerId, verification_type: 'credit_bureau', consent_id,
+      });
+      setVerif({ id: r.data.id, status: r.data.status });
+      setTick((x) => x + 1);
+    } catch (e) { setError(toApiError(e)); }
+    finally { setBusy(false); }
+  };
+
+  if (loading) return null;
+  const canStart = can('verification.initiate');
+  const latestAttempt = detail?.attempts[0];
+  const summary = (latestAttempt?.result_summary ?? {}) as { score?: number | null; score_note?: string; active_loans?: number | null; bureau?: string; label?: string };
+  const score = typeof summary.score === 'number' ? summary.score : null;
+  const activeLoans = typeof summary.active_loans === 'number' ? summary.active_loans : null;
+
+  return (
+    <div className="mt-6 rounded-[8px] border border-line p-4">
+      <div className="mb-2 flex flex-wrap items-center gap-3">
+        <h3 className="text-base font-semibold">Credit bureau check</h3>
+        {verif ? <StatusBadge status={verif.status.replace('_', ' ')} tone={verif.status === 'verified' ? 'green' : verif.status === 'failed' ? 'red' : verif.status === 'no_match' ? 'amber' : 'blue'} /> : <StatusBadge status="not started" tone="grey" />}
+        {verif?.is_mock && <span className="rounded bg-danger px-2 py-0.5 text-xs font-bold text-white">MOCK – NOT A REAL CHECK</span>}
+      </div>
+      {detail && (
+        <dl className="grid gap-x-6 gap-y-1 text-sm md:grid-cols-[160px_1fr]">
+          {summary.label ? <><dt className="text-muted">Provider</dt><dd>{String(summary.label)}</dd></> : null}
+          {summary.bureau ? <><dt className="text-muted">Bureau</dt><dd className="capitalize">{String(summary.bureau)}</dd></> : null}
+          {score !== null ? <><dt className="text-muted">Score</dt><dd className="text-xl font-semibold tabular">{score}</dd></> : null}
+          {summary.score_note ? <><dt className="text-muted">Score type</dt><dd>{String(summary.score_note)}</dd></> : null}
+          {activeLoans !== null ? <><dt className="text-muted">Active loans</dt><dd>{activeLoans}</dd></> : null}
+          {latestAttempt?.error_code ? <><dt className="text-muted">Last error</dt><dd className="text-danger">{latestAttempt.error_code}</dd></> : null}
+          {latestAttempt?.completed_at ? <><dt className="text-muted">Last pull</dt><dd>{fmtDateTime(latestAttempt.completed_at)}</dd></> : null}
+        </dl>
+      )}
+      <FormError error={error} />
+      {!hasPan && <p className="mt-2 text-sm text-warning">A PAN must be saved for this customer before a bureau pull. Add it under the Aadhaar / Identity step.</p>}
+      {!hasLoanProcessingConsent && <p className="mt-1 text-sm text-warning">Loan processing consent isn't recorded yet.</p>}
+      {canStart && hasPan && (
+        <Button className="mt-3" variant="primary" busy={busy} disabled={verif?.status === 'processing'} onClick={() => void pull()}>
+          {verif ? 'Pull again' : 'Pull credit report'}
+        </Button>
+      )}
+    </div>
   );
 }
 

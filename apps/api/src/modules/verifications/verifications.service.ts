@@ -16,6 +16,8 @@ import { decodeOffsetCursor, pageResult } from '../../common/pagination';
 import { ScopeService } from '../../common/scope.service';
 import { DATABASE, type Database, type Executor } from '../../db/database';
 import { todayIst } from '../../common/dates';
+import { CONFIG, type AppConfig } from '../../config/config';
+import { FieldCipher } from '../auth/crypto';
 import { SettingsService } from '../settings/settings.service';
 import { ApplicationsService } from '../applications/applications.service';
 
@@ -35,15 +37,19 @@ const FULL_AADHAAR = /\b\d{4}[ -]?\d{4}[ -]?\d{4}\b/;
 export class VerificationsService {
   private readonly log = new Logger('Verifications');
   private readonly running = new Set<Promise<void>>();
+  private readonly cipher: FieldCipher;
 
   constructor(
     @Inject(DATABASE) private readonly db: Database,
     @Inject(VERIFICATION_PROVIDERS) private readonly providers: VerificationProviders,
+    @Inject(CONFIG) config: AppConfig,
     private readonly scope: ScopeService,
     private readonly audit: AuditService,
     private readonly settings: SettingsService,
     private readonly applications: ApplicationsService,
-  ) {}
+  ) {
+    this.cipher = new FieldCipher(config.keys.field);
+  }
 
   /** Tests wait for background checks with this. */
   async drain() {
@@ -142,6 +148,18 @@ export class VerificationsService {
     } else if (b.subject_document_id) {
       throw invalid('subject_document_id', 'This check does not use a document');
     }
+
+    if (b.verification_type === 'credit_bureau') {
+      const panCheck = await this.db
+        .selectFrom('verifications')
+        .select(['status'])
+        .where('customer_id', '=', b.customer_id)
+        .where('verification_type', '=', 'pan')
+        .orderBy('created_at', 'desc')
+        .executeTakeFirst();
+      if (!panCheck) throw new AppError(422, 'validation_failed', { detail: 'Capture the PAN before running a credit bureau check', errors: [{ field: 'customer_id', message: 'PAN capture is required first' }] });
+      if (panCheck.status === 'failed') throw new AppError(422, 'validation_failed', { detail: 'PAN and Aadhaar demographics do not match; resolve before a bureau pull', errors: [{ field: 'customer_id', message: 'Resolve PAN–Aadhaar mismatch before a credit bureau pull' }] });
+    }
     const provider = manual ? null : this.providers[b.verification_type as 'pan' | 'credit_bureau'];
     if (!manual && !provider) throw new AppError(503, 'provider_not_configured', { detail: `No provider is configured for ${b.verification_type} checks` });
 
@@ -207,14 +225,29 @@ export class VerificationsService {
     const v = await this.db
       .selectFrom('verifications as v')
       .innerJoin('customers as c', 'c.id', 'v.customer_id')
-      .select(['v.verification_type', 'c.full_name', 'c.date_of_birth'])
+      .select(['v.verification_type', 'v.customer_id', 'c.full_name', 'c.date_of_birth', 'c.primary_mobile', 'c.gender'])
       .where('v.id', '=', verificationId)
       .executeTakeFirstOrThrow();
+    const panRow = await this.db
+      .selectFrom('customer_identifiers')
+      .select(['value_enc'])
+      .where('customer_id', '=', v.customer_id)
+      .where('id_type', '=', 'pan')
+      .where('superseded_at', 'is', null)
+      .executeTakeFirst();
+    let pan: string | undefined;
+    if (panRow?.value_enc) {
+      try { pan = this.cipher.decrypt(panRow.value_enc, `identifier:pan:${v.customer_id}`).toString('utf-8'); }
+      catch (e) { this.log.warn(`Could not decrypt PAN for ${v.customer_id}: ${e instanceof Error ? e.message : String(e)}`); }
+    }
     const result = await provider.verify({
       check: v.verification_type as 'pan' | 'credit_bureau',
       attemptReference: verificationId,
       fullName: v.full_name,
       dateOfBirth: v.date_of_birth ? String(v.date_of_birth).slice(0, 10) : '',
+      ...(pan ? { pan } : {}),
+      ...(v.primary_mobile ? { mobile: String(v.primary_mobile) } : {}),
+      ...(v.gender ? { gender: String(v.gender) } : {}),
     });
     await this.recordAttempt(userId, verificationId, provider, started, result);
   }

@@ -35,6 +35,8 @@ export async function buildApp(config: AppConfig, givenDb?: Database): Promise<B
   // File bytes (PUT /files/upload/{token}) arrive raw, whatever the Content-Type; mounted before the
   // JSON parser so a mislabelled upload is never parsed as JSON.
   app.use('/api/v1/files/upload', express.raw({ type: () => true, limit: MAX_UPLOAD_BYTES }));
+  // UIDAI offline eKYC: the zip is sent as base64 inside JSON; needs a bigger limit than the default.
+  app.use('/api/v1/verifications/aadhaar/uidai-offline-ekyc', express.json({ limit: '10mb', strict: true }));
   app.useBodyParser('json', { limit: '100kb', strict: true });
   app.use(cookieParser());
   app.setGlobalPrefix('api/v1');

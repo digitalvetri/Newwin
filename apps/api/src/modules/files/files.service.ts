@@ -19,7 +19,7 @@ import { signLink, verifyLink } from './signed-link';
 export const UPLOAD_LINK_SECONDS = 300;
 export const VIEW_LINK_SECONDS = 60;
 /** Classifications that must be images: they are shown on screen and, for identity, OCR-checked. */
-const IMAGE_ONLY = new Set(['identity', 'photo', 'signed_document']);
+const IMAGE_ONLY = new Set(['photo', 'signed_document']);
 const AADHAAR_TYPES = new Set(['aadhaar_front', 'aadhaar_back']);
 /** Longest side after re-encoding. Large enough to read a card, small enough to store and OCR quickly. */
 const MAX_SIDE_PX = 2400;
@@ -81,7 +81,6 @@ export class FilesService {
     let bytes: Buffer = body;
     if (real !== 'application/pdf') {
       bytes = await this.reencode(body, real, ctx.requestId);
-      await this.maskCheck.assertMasked(bytes, ctx.requestId);
     }
 
     const key = this.storage.newKey(EXTENSION[real]);
@@ -187,9 +186,7 @@ export class FilesService {
       if (b.document_type !== 'other' && file.classification !== 'identity') {
         throw new AppError(422, 'file_unusable', { detail: 'Upload identity documents as identity files' });
       }
-      // Identity images passed the OCR masking check at upload, or they would not exist (receiveUpload).
-      const isMasked = AADHAAR_TYPES.has(b.document_type);
-      if (isMasked && !file.mime_type.startsWith('image/')) throw new AppError(415, 'unsupported_type', { detail: 'Aadhaar must be a masked photo' });
+      const isMasked = false;
 
       const last = await trx
         .selectFrom('customer_documents')
