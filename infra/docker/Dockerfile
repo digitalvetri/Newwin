@@ -34,11 +34,13 @@ FROM ${NODE_IMAGE} AS node-bin
 FROM ${UBUNTU_IMAGE} AS api
 ENV NODE_ENV=production PORT=3000 OCR_COMMAND=tesseract
 # Tesseract runs the Aadhaar masking check on every uploaded image (Slice 3, §27.11). English data only.
+# poppler-utils (pdftoppm) renders an e-Aadhaar PDF in memory for walk-in verification (decision 0011).
 # The stock "ubuntu" user (uid 1000) is replaced by "node" so file ownership matches the other images.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng ca-certificates \
+ && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng poppler-utils ca-certificates \
  && rm -rf /var/lib/apt/lists/* \
  && tesseract --version \
+ && pdftoppm -v \
  && (userdel -r ubuntu 2>/dev/null || true) \
  && useradd --uid 1000 --create-home --shell /usr/sbin/nologin node
 COPY --from=node-bin /usr/local/bin/node /usr/local/bin/node

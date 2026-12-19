@@ -14,21 +14,26 @@ export function DummyDataBanner() {
   return null;
 }
 
-/** MENU holds the daily work; GENERAL the people, settings and profile pages. */
-const GENERAL = new Set(['agents', 'settings', 'profile']);
+const SECTIONS = ['Work', 'Loans', 'Money', 'General'] as const;
 
+/** True when `path` is `base` or a page under it. */
+const within = (path: string, base: string) => base !== '/' && (path === base || path.startsWith(`${base}/`));
+
+/**
+ * Decision 0014: items sit under four headings; only the group holding the current page
+ * stays open, so the menu fits on one screen without scrolling.
+ */
 function SideNav({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: () => void }) {
   const { session, can } = useSession();
   const items = useNav();
+  const { pathname } = useLocation();
+  const [opened, setOpened] = useState<string | null>(null);
   const isAgent = session?.base_role === 'FIELD_AGENT';
-  const groups = [
-    { title: 'Menu', items: items.filter((n) => !GENERAL.has(n.key)) },
-    { title: 'General', items: items.filter((n) => GENERAL.has(n.key)) },
-  ].filter((g) => g.items.length > 0);
+  const groups = SECTIONS.map((title) => ({ title, items: items.filter((n) => n.section === title) })).filter((g) => g.items.length > 0);
   return (
-    <nav aria-label="Main" className="flex flex-col gap-4 p-3">
+    <nav aria-label="Main" className="flex flex-col gap-3 p-3">
       {groups.map((g) => (
-        <div key={g.title} className="flex flex-col gap-1">
+        <div key={g.title} className="flex flex-col gap-0.5">
           {!collapsed && <p className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">{g.title}</p>}
           {g.items.map((n) => {
             const label = isAgent && n.agentLabel ? n.agentLabel : n.label;
@@ -37,26 +42,44 @@ function SideNav({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: (
             const to = n.pathAnyOf && !can(...n.pathAnyOf) && children[0] ? children[0].path : n.path;
             // Sub-items are listed unless the only one is the heading's own page.
             const listChildren = children.length > 1 || (children.length === 1 && children[0]!.path !== to);
+            const here = within(pathname, n.path) || children.some((c) => within(pathname, c.path));
+            const open = listChildren && (opened === n.key || (opened === null && here));
             return (
               <div key={n.key}>
-                <NavLink
-                  to={to}
-                  end={n.path === '/'}
-                  onClick={onNavigate}
-                  title={collapsed ? label : undefined}
-                  className={({ isActive }) =>
-                    cx(
-                      'relative flex min-h-11 items-center gap-3 rounded-[var(--radius-control)] px-3 text-sm transition-colors',
-                      isActive ? 'bg-primary-soft font-semibold text-primary before:absolute before:-left-3 before:top-2 before:bottom-2 before:w-1 before:rounded-r-full before:bg-primary' : 'text-ink hover:bg-bg',
-                      collapsed && 'justify-center px-0',
-                    )
-                  }
-                >
-                  <Icon name={n.key} />
-                  {!collapsed && <span className="flex-1">{label}</span>}
-                </NavLink>
-                {!collapsed && listChildren && (
-                  <div className="ml-9 mt-1 flex flex-col border-l border-line pl-2">
+                <div className="flex items-center">
+                  <NavLink
+                    to={to}
+                    end={n.path === '/'}
+                    onClick={() => {
+                      setOpened(n.key);
+                      onNavigate?.();
+                    }}
+                    title={collapsed ? label : undefined}
+                    className={({ isActive }) =>
+                      cx(
+                        'relative flex min-h-10 flex-1 items-center gap-3 rounded-[var(--radius-control)] px-3 text-sm transition-colors',
+                        isActive || here ? 'bg-primary-soft font-semibold text-primary before:absolute before:-left-3 before:top-2 before:bottom-2 before:w-1 before:rounded-r-full before:bg-primary' : 'text-ink hover:bg-bg',
+                        collapsed && 'justify-center px-0',
+                      )
+                    }
+                  >
+                    <Icon name={n.key} />
+                    {!collapsed && <span className="flex-1">{label}</span>}
+                  </NavLink>
+                  {!collapsed && listChildren && (
+                    <button
+                      type="button"
+                      aria-expanded={open}
+                      aria-label={`${open ? 'Hide' : 'Show'} ${label} pages`}
+                      onClick={() => setOpened(open ? '' : n.key)}
+                      className="grid size-10 shrink-0 place-items-center rounded-[var(--radius-control)] text-muted hover:bg-bg hover:text-ink"
+                    >
+                      <Icon name="chevron" className={cx('size-4 transition-transform', open && 'rotate-90')} />
+                    </button>
+                  )}
+                </div>
+                {!collapsed && open && (
+                  <div className="ml-9 mt-0.5 flex flex-col border-l border-line pl-2">
                     {children.map((c) => (
                       <NavLink key={c.path} to={c.path} end onClick={onNavigate} className={({ isActive }) => cx('flex min-h-9 items-center rounded-[var(--radius-control)] px-3 text-sm', isActive ? 'font-semibold text-primary' : 'text-muted hover:text-ink')}>
                         {c.label}
@@ -157,7 +180,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         {/* 240 px at 1200 and up; icons only from 768 to 1199; drawer below 768 (§28.3). */}
         <aside className="nw-sidebar sticky top-0 hidden h-dvh w-[72px] shrink-0 overflow-y-auto border-r border-line bg-surface md:block xl:w-60">
           <div className="flex h-16 items-center justify-center gap-2.5 px-4 xl:justify-start xl:px-5">
-            <span className="grid size-9 place-items-center rounded-[var(--radius-control)] bg-primary text-sm font-bold text-white" aria-hidden>NW</span>
+            <img src="/logo-64.png" alt="" width={36} height={36} className="size-9 shrink-0 object-contain" />
             <span className="hidden text-lg font-bold tracking-tight text-ink xl:inline">New Win CRM</span>
           </div>
           <div className="xl:hidden">
@@ -174,7 +197,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <div className="absolute inset-y-0 left-0 w-72 max-w-[85%] overflow-y-auto bg-surface shadow-xl">
               <div className="flex h-16 items-center justify-between px-4">
                 <span className="flex items-center gap-2.5 font-bold text-ink">
-                  <span className="grid size-9 place-items-center rounded-[var(--radius-control)] bg-primary text-sm text-white" aria-hidden>NW</span>
+                  <img src="/logo-64.png" alt="" width={36} height={36} className="size-9 shrink-0 object-contain" />
                   New Win CRM
                 </span>
                 <button type="button" className="grid size-11 place-items-center" aria-label="Close menu" onClick={() => setDrawer(false)}>
@@ -192,7 +215,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               <button type="button" className="grid size-11 place-items-center" aria-label="Open menu" onClick={() => setDrawer(true)}>
                 <Icon name="menu" />
               </button>
-              <span className="font-bold text-primary">New Win</span>
+              <span className="flex items-center gap-2 font-bold text-primary"><img src="/logo-64.png" alt="" width={28} height={28} className="size-7 object-contain" />New Win</span>
             </div>
             <HeaderSearch />
             <UserMenu />

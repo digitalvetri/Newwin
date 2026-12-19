@@ -14,7 +14,7 @@ type CenterPatch = { name?: string; meeting_place?: string | null; meeting_weekd
 const BRANCH_COLS = ['id', 'organization_id', 'code', 'name', 'city', 'district', 'address', 'phone', 'status', 'created_at', 'updated_at'] as const;
 const CENTER_COLS = ['id', 'branch_id', 'code', 'name', 'meeting_place', 'meeting_weekday', 'meeting_time', 'status', 'created_at', 'updated_at'] as const;
 
-/** Organizations, branches, centers and holidays (§7, §27.6, §27.7, §27.28). */
+/** Organizations, branches and centers (§7, §27.6, §27.7, §27.28). */
 @Injectable()
 export class OrganizationService {
   constructor(
@@ -148,28 +148,4 @@ export class OrganizationService {
   }
 
   // ---------- Holidays ----------
-  async listHolidays(year: number, branchId: string | null) {
-    let q = this.db.selectFrom('holidays').select(['id', 'branch_id', 'holiday_date', 'name']).where('holiday_date', '>=', `${year}-01-01`).where('holiday_date', '<=', `${year}-12-31`);
-    q = branchId ? q.where('branch_id', '=', branchId) : q.where('branch_id', 'is', null);
-    return q.orderBy('holiday_date').execute();
-  }
-
-  /** Replaces one year's calendar for one branch (or all branches). Applies to new schedules only. */
-  async putHolidays(ctx: RequestContext, year: number, branchId: string | null, dates: { date: string; name: string }[]) {
-    const outside = dates.find((d) => !d.date.startsWith(`${year}-`));
-    if (outside) throw new AppError(422, 'validation_failed', { errors: [{ field: 'dates', message: `${outside.date} is not in ${year}` }] });
-    if (new Set(dates.map((d) => d.date)).size !== dates.length) throw new AppError(422, 'validation_failed', { errors: [{ field: 'dates', message: 'A date appears twice' }] });
-    if (branchId && !(await this.db.selectFrom('branches').select('id').where('id', '=', branchId).executeTakeFirst())) {
-      throw new AppError(422, 'validation_failed', { errors: [{ field: 'branch_id', message: 'Unknown branch' }] });
-    }
-    return this.db.transaction().execute(async (trx) => {
-      const before = await this.listHolidays(year, branchId);
-      let del = trx.deleteFrom('holidays').where('holiday_date', '>=', `${year}-01-01`).where('holiday_date', '<=', `${year}-12-31`);
-      del = branchId ? del.where('branch_id', '=', branchId) : del.where('branch_id', 'is', null);
-      await del.execute();
-      if (dates.length) await trx.insertInto('holidays').values(dates.map((d) => ({ branch_id: branchId, holiday_date: d.date, name: d.name }))).execute();
-      await this.audit.write(ctx, { action: 'holidays.replace', entityType: 'holiday_calendar', entityId: `${year}:${branchId ?? 'all'}`, before, after: dates }, trx);
-      return { count: dates.length };
-    });
-  }
 }

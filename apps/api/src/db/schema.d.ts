@@ -247,7 +247,7 @@ export interface CollectionReceipts {
 
 export interface ConsentRecords {
   captured_by: string;
-  customer_id: string;
+  customer_id: string | null;
   evidence_file_id: string | null;
   expires_at: Timestamp | null;
   granted_at: Generated<Timestamp>;
@@ -256,6 +256,7 @@ export interface ConsentRecords {
   method: string;
   notice_version: string;
   purpose: string;
+  walk_in_id: string | null;
   withdrawal_reason: string | null;
   withdrawn_at: Timestamp | null;
 }
@@ -437,6 +438,27 @@ export interface DocumentTemplates {
   source_file_id: string | null;
   status: Generated<string>;
   version: number;
+}
+
+export interface ExpenseCategories {
+  created_at: Generated<Timestamp>;
+  created_by: string;
+  id: Generated<string>;
+  is_active: Generated<boolean>;
+  name: string;
+}
+
+export interface Expenses {
+  amount: Numeric;
+  branch_id: string;
+  category_id: string;
+  created_at: Generated<Timestamp>;
+  created_by: string;
+  expense_date: string;
+  id: Generated<string>;
+  note: string | null;
+  receipt_file_id: string | null;
+  reverses_expense_id: string | null;
 }
 
 export interface FamilyMembers {
@@ -1022,9 +1044,6 @@ export interface Users {
   id: Generated<string>;
   last_login_at: Timestamp | null;
   locked_until: Timestamp | null;
-  mfa_enabled: Generated<boolean>;
-  mfa_recovery_hashes: Generated<string[]>;
-  mfa_secret_enc: Buffer | null;
   organization_id: string;
   password_hash: string;
   phone: string;
@@ -1039,7 +1058,6 @@ export interface UserSessions {
   id: Generated<string>;
   ip_address: string | null;
   last_seen_at: Generated<Timestamp>;
-  mfa_passed_at: Timestamp | null;
   /**
    * When the user last confirmed their password or TOTP in this session. Sensitive actions need it within 5 minutes.
    */
@@ -1068,7 +1086,7 @@ export interface VerificationAttempts {
 export interface Verifications {
   consent_id: string | null;
   created_at: Generated<Timestamp>;
-  customer_id: string;
+  customer_id: string | null;
   id: Generated<string>;
   method: string | null;
   review_remarks: string | null;
@@ -1079,6 +1097,7 @@ export interface Verifications {
   updated_at: Generated<Timestamp>;
   valid_until: string | null;
   verification_type: string;
+  walk_in_id: string | null;
 }
 
 export interface VLoanBalances {
@@ -1096,6 +1115,41 @@ export interface VOverdueLoans {
   oldest_unpaid_due_date: string | null;
   overdue_amount: Numeric | null;
   unpaid_instalments: Int8 | null;
+}
+
+export interface WalkInDocuments {
+  document_type: string;
+  file_id: string;
+  id: Generated<string>;
+  is_masked: boolean;
+  page_no: Generated<number>;
+  qr_found: Generated<boolean>;
+  uploaded_at: Generated<Timestamp>;
+  uploaded_by: string;
+  walk_in_id: string;
+}
+
+export interface WalkIns {
+  aadhaar_last4: string | null;
+  /**
+   * Address parts as printed on the Aadhaar: door_number, street, area, village, city, district, state, pin_code, landmark.
+   */
+  address: Json | null;
+  branch_id: string;
+  center_id: string;
+  created_at: Generated<Timestamp>;
+  created_by: string;
+  customer_id: string | null;
+  date_of_birth: string;
+  full_name: string;
+  gender: string | null;
+  id: Generated<string>;
+  organization_id: string;
+  primary_mobile: string;
+  status: Generated<string>;
+  updated_at: Generated<Timestamp>;
+  version: Generated<number>;
+  walk_in_code: string;
 }
 
 export interface DB {
@@ -1128,6 +1182,8 @@ export interface DB {
   disbursement_transactions: DisbursementTransactions;
   disbursements: Disbursements;
   document_templates: DocumentTemplates;
+  expense_categories: ExpenseCategories;
+  expenses: Expenses;
   family_members: FamilyMembers;
   file_replicas: FileReplicas;
   files: Files;
@@ -1178,4 +1234,6 @@ export interface DB {
   v_overdue_loans: VOverdueLoans;
   verification_attempts: VerificationAttempts;
   verifications: Verifications;
+  walk_in_documents: WalkInDocuments;
+  walk_ins: WalkIns;
 }

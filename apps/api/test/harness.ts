@@ -1,3 +1,4 @@
+import { readAllTemplates } from '@newwin/documents';
 import 'reflect-metadata';
 import { randomBytes } from 'node:crypto';
 import { mkdtempSync } from 'node:fs';
@@ -11,7 +12,6 @@ import { freshDatabase } from '../../../database/tests/helpers';
 import { loadTemplates } from '../../../database/src/templates';
 import { buildApp, type BuiltApp } from '../src/app.factory';
 import type { AppConfig } from '../src/config/config';
-import { base32Decode, totp } from '../src/modules/auth/crypto';
 
 export { DEMO, DEMO_PASSWORD };
 
@@ -26,6 +26,7 @@ export function testConfig(overrides: Partial<AppConfig> = {}): Omit<AppConfig, 
     argon2: { memoryCost: 19456, timeCost: 2 },
     files: { dir: mkdtempSync(join(tmpdir(), 'newwin-files-')) },
     ocr: { command: process.env.OCR_COMMAND ?? 'tesseract', timeoutMs: 20000 },
+    pdfRender: { command: process.env.PDF_RENDER_COMMAND ?? 'pdftoppm', timeoutMs: 20000 },
     // No pdf service unless a test starts one (startPdfService); port 9 refuses, so a render fails loudly.
     pdf: { url: process.env.PDF_SERVICE_URL ?? 'http://127.0.0.1:9', timeoutMs: 30000 },
     ...overrides,
@@ -81,30 +82,15 @@ export async function login(h: Harness, identifier: string, password = DEMO_PASS
 /** Signs in a demo agent. */
 export async function agentSession(h: Harness, who: 'agentA' | 'agentB'): Promise<Session> {
   const r = await login(h, DEMO[who].phone);
-  if (r.status !== 200 || r.body.data.mfa_required) throw new Error(`agent login failed: ${r.status} ${JSON.stringify(r.body)}`);
+  if (r.status !== 200) throw new Error(`agent login failed: ${r.status} ${JSON.stringify(r.body)}`);
   return { agent: r.agent, csrf: r.body.data.csrf_token, userId: r.body.data.user.id };
 }
 
-/** Signs in the demo admin and completes first-time TOTP setup (§4.5). Returns the TOTP secret too. */
-export async function adminSession(h: Harness, phone: string = DEMO.admin.phone): Promise<Session & { secret: Buffer }> {
+/** Signs in a demo admin (password only: decision 0010 removed MFA). */
+export async function adminSession(h: Harness, phone: string = DEMO.admin.phone): Promise<Session> {
   const r = await login(h, phone);
-  if (r.status !== 200 || !r.body.data.mfa_setup_required) throw new Error(`admin login unexpected: ${r.status} ${JSON.stringify(r.body)}`);
-  const csrf = r.body.data.csrf_token;
-  const step1 = await r.agent.post('/api/v1/auth/mfa/setup').set('X-CSRF-Token', csrf).send({});
-  if (step1.status !== 200) throw new Error(`mfa setup step 1: ${step1.status} ${JSON.stringify(step1.body)}`);
-  const secret = base32Decode(step1.body.data.secret);
-  const step2 = await r.agent.post('/api/v1/auth/mfa/setup').set('X-CSRF-Token', csrf).send({ code: totp(secret) });
-  if (step2.status !== 200) throw new Error(`mfa setup step 2: ${step2.status} ${JSON.stringify(step2.body)}`);
-  return { agent: r.agent, csrf, userId: r.body.data.user.id, secret };
-}
-
-/** Signs in an admin whose MFA is already on: password, then TOTP challenge. */
-export async function adminLoginWithTotp(h: Harness, secret: Buffer): Promise<Session> {
-  const r = await login(h, DEMO.admin.phone);
-  if (!r.body.data?.mfa_required) throw new Error(`expected an MFA challenge: ${JSON.stringify(r.body)}`);
-  const v = await r.agent.post('/api/v1/auth/mfa/verify').send({ challenge_id: r.body.data.challenge_id, code: totp(secret) });
-  if (v.status !== 200) throw new Error(`mfa verify: ${v.status} ${JSON.stringify(v.body)}`);
-  return { agent: r.agent, csrf: v.body.data.csrf_token, userId: v.body.data.user.id };
+  if (r.status !== 200) throw new Error(`admin login failed: ${r.status} ${JSON.stringify(r.body)}`);
+  return { agent: r.agent, csrf: r.body.data.csrf_token, userId: r.body.data.user.id };
 }
 
 export async function ownerQuery<T extends pg.QueryResultRow = any>(h: Harness, sql: string, params: unknown[] = []): Promise<T[]> {
@@ -152,11 +138,17 @@ export async function startPdfService(): Promise<{ url: string; close: () => Pro
 }
 
 /** Loads the shipped templates as drafts, as `pnpm templates:load` does. */
+/**
+ * The shipped templates plus, as TEST FIXTURES only, the nine retired by decision 0014
+ * (docs/archive/templates-removed-0014). The receipt, sanction and closure code paths still exist
+ * and stay tested; the product ships no such template, so none is printed for real.
+ */
 export async function loadShippedTemplates(h: Harness) {
   const client = new pg.Client({ connectionString: h.ownerUrl });
   await client.connect();
   try {
-    return await loadTemplates(client, 'test', () => undefined);
+    const retired = readAllTemplates(join(__dirname, '..', '..', '..', 'docs', 'archive', 'templates-removed-0014'));
+    return await loadTemplates(client, 'test', () => undefined, [...readAllTemplates(), ...retired].sort((a, b) => a.code.localeCompare(b.code)));
   } finally {
     await client.end();
   }

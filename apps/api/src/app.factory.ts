@@ -35,6 +35,8 @@ export async function buildApp(config: AppConfig, givenDb?: Database): Promise<B
   // File bytes (PUT /files/upload/{token}) arrive raw, whatever the Content-Type; mounted before the
   // JSON parser so a mislabelled upload is never parsed as JSON.
   app.use('/api/v1/files/upload', express.raw({ type: () => true, limit: MAX_UPLOAD_BYTES }));
+  // Walk-in Aadhaar uploads (decision 0011): PUT /walk-ins/{id}/aadhaar takes the raw file too.
+  app.use(/^\/api\/v1\/walk-ins\/(read-aadhaar|[^/]+\/aadhaar)$/, express.raw({ type: () => true, limit: MAX_UPLOAD_BYTES }));
   app.useBodyParser('json', { limit: '100kb', strict: true });
   app.use(cookieParser());
   app.setGlobalPrefix('api/v1');

@@ -151,7 +151,7 @@ function Kpi({ label, value, title, to, big, hint, delta }: { label: string; val
   );
 }
 
-const CHART_COLOURS = ['#d2042d', '#ff7a8a', '#ffd1d8', '#2a5fa5', '#1e7a46'];
+const CHART_COLOURS = ['#7e22ce', '#b078f8', '#e9d5ff', '#2a5fa5', '#1e7a46'];
 
 const DAY = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
@@ -227,7 +227,7 @@ function WeeklyBarChart({ data }: { data: { day: string; amount: number }[] }) {
           <XAxis dataKey="day" axisLine={false} tickLine={false} />
           <YAxis axisLine={false} tickLine={false} tickFormatter={(v) => (v >= 1000 ? `${(v / 1000).toFixed(0)}k` : String(v))} domain={[0, Math.ceil(max * 1.1)]} />
           <Tooltip
-            cursor={{ fill: 'rgba(210, 4, 45, 0.06)' }}
+            cursor={{ fill: 'rgba(126, 34, 206, 0.06)' }}
             formatter={(v) => rupees(Number(v).toFixed(2))}
             contentStyle={{ borderRadius: 12, border: '1px solid var(--color-line)', fontSize: 12 }}
           />

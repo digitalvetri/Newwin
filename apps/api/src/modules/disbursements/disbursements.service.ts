@@ -22,7 +22,7 @@ import { SettingsService } from '../settings/settings.service';
 const money = (v: unknown) => new Decimal(String(v ?? 0)).toFixed(2);
 
 /**
- * §17 disbursement: prepare → authorise (another person, fresh password or TOTP) → record the
+ * §17 disbursement: prepare → authorise (another person, fresh password) → record the
  * bank's answer. Only a recorded success with a reference and evidence moves money in the books:
  * principal posted, loan active, schedule built. A failure is retried on the same instruction as
  * the next attempt, after a fresh authorisation. A reversal is allowed only before any repayment.

@@ -69,7 +69,8 @@
     "state": "Tamil Nadu",
     "pin_code": "625001",
     "residence_years": 8,
-    "ownership_status": "rented"
+    "ownership_status": "rented",
+    "owned_by": ""
   },
   "housing": {
     "pucca_tile_flooring": false,
@@ -90,7 +91,8 @@
     "land": false,
     "shop": false,
     "other_property": false,
-    "size_sqft": 450
+    "size_sqft": 450,
+    "other_specify": ""
   },
   "loan": {
     "options": [
@@ -120,7 +122,8 @@
       }
     ],
     "amount_not_on_form": true,
-    "amount_applied": "25000.00"
+    "amount_applied": "25000.00",
+    "amount_other": false
   },
   "family": {
     "family_size": 4,
@@ -190,7 +193,8 @@
         "selected": false
       }
     ],
-    "annual_household_income": "96000.00"
+    "annual_household_income": "96000.00",
+    "band": "rural_2"
   },
   "bank": {
     "account_holder_name": "DUMMY Lakshmi Devi",

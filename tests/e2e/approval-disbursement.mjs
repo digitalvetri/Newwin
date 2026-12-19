@@ -4,10 +4,9 @@
 // fifth, generates and uploads the signed documents, prepares the payment, is refused as the
 // authoriser (Q-64), records a failed transfer, retries, is refused success without evidence,
 // and records attempt #2 as successful. A second DUMMY admin authorises both attempts.
-// Runs against the local Compose stack from a fresh start (the admins have not set up TOTP yet).
+// Runs against the local Compose stack from a fresh start .
 // Usage: node tests/e2e/approval-disbursement.mjs [baseUrl] [screenshotDir]
 import { createRequire } from 'node:module';
-import { createHmac } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -37,21 +36,6 @@ async function shot(page, name) {
   log(`screenshot ${file}`);
 }
 
-function base32Decode(s) {
-  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
-  let bits = '';
-  for (const c of s.replace(/=+$/, '').toUpperCase()) bits += alphabet.indexOf(c).toString(2).padStart(5, '0');
-  const out = [];
-  for (let i = 0; i + 8 <= bits.length; i += 8) out.push(parseInt(bits.slice(i, i + 8), 2));
-  return Buffer.from(out);
-}
-function totp(secret) {
-  const msg = Buffer.alloc(8);
-  msg.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)));
-  const mac = createHmac('sha1', secret).update(msg).digest();
-  const o = mac[mac.length - 1] & 0x0f;
-  return String((((mac[o] & 0x7f) << 24) | (mac[o + 1] << 16) | (mac[o + 2] << 8) | mac[o + 3]) % 1_000_000).padStart(6, '0');
-}
 
 /** Calls the API from inside the page, so the browser keeps the session cookie as it would for a user. */
 const tokens = new WeakMap(); // page → CSRF token (a navigation clears window state)
@@ -82,18 +66,14 @@ function psql(sql) {
   return execFileSync('docker', ['exec', 'newwin-db-1', 'psql', '-U', 'postgres', '-d', 'newwin', '-At', '-F', ' | ', '-c', sql], { encoding: 'utf8' }).trim();
 }
 
-/** Signs in by API inside a page (sets the session cookie); admins set up TOTP on first sign-in. */
-async function signIn(browser, identifier, { mfa = false } = {}) {
+/** Signs in by API inside a page (sets the session cookie). */
+async function signIn(browser, identifier) {
   const ctx = await browser.newContext({ viewport: DESKTOP, deviceScaleFactor: 2 });
   const page = await ctx.newPage();
   page.on('pageerror', (e) => { throw e; });
   await page.goto(`${base}/login`);
   const s = await page.evaluate(async (b) => (await (await fetch('/api/v1/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) })).json()).data, { identifier, password: PASSWORD });
   tokens.set(page, s.csrf_token);
-  if (mfa) {
-    const setup = await api(page, 'POST', '/auth/mfa/setup', {});
-    await api(page, 'POST', '/auth/mfa/setup', { code: totp(base32Decode(setup.secret)) });
-  }
   return { ctx, page };
 }
 
@@ -172,7 +152,7 @@ try {
   await agent.ctx.close();
 
   // ---- Admin: start the review, activate the four loan templates (as a company would after checking them) ----
-  const adm = await signIn(browser, ADMIN, { mfa: true });
+  const adm = await signIn(browser, ADMIN);
   const page = adm.page;
   for (let tries = 0; ; tries++) {
     const cur = await api(page, 'GET', `/applications/${app.id}`);
@@ -257,7 +237,7 @@ try {
   await page.getByText(/Another admin must authorise|another admin/i).first().waitFor();
   await shot(page, 'authorise-refused-same-person');
 
-  const adm2 = await signIn(browser, ADMIN2, { mfa: true });
+  const adm2 = await signIn(browser, ADMIN2);
   const p2 = adm2.page;
   const authorise = async () => {
     await p2.goto(disbUrl);

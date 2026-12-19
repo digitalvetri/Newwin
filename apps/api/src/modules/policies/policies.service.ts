@@ -16,7 +16,7 @@ import { build, loadPolicy, POLICY_COLUMNS, workingCalendar } from '../loans/ter
 
 /**
  * Interest policies (§18.2, §27.15). A policy is a draft until an admin approves it with the signed
- * company decision and a fresh password or TOTP check. An approved version never changes (the
+ * company decision and a fresh password check. An approved version never changes (the
  * database refuses it too); a change is a new version, and approving it retires the older one.
  * Existing loans keep the terms frozen at sanction.
  */
@@ -95,15 +95,18 @@ export class PoliciesService {
     if (p.status !== 'draft') throw conflict('not_draft');
     if (this.config.env === 'production' && p.code.startsWith('DUMMY')) throw new AppError(422, 'dummy_policy');
     await requireRecentReauth(this.db, ctx.principal!);
-    const f = await this.files.visible(ctx.principal!, b.approval_document_file_id);
-    if (!f) throw new AppError(422, 'document_required', { errors: [{ field: 'approval_document_file_id', message: 'Upload the signed company decision' }] });
-    if (f.scan_status !== 'clean') throw conflict('file_not_ready');
+    // Decision 0016: a signed document is optional. When one is attached it must be visible and scanned.
+    if (b.approval_document_file_id) {
+      const f = await this.files.visible(ctx.principal!, b.approval_document_file_id);
+      if (!f) throw new AppError(422, 'document_required', { errors: [{ field: 'approval_document_file_id', message: 'The attached document was not found' }] });
+      if (f.scan_status !== 'clean') throw conflict('file_not_ready');
+    }
     return this.db.transaction().execute(async (trx) => {
       const older = await trx.selectFrom('interest_policies').select(['id', 'version']).where('code', '=', p.code).where('status', '=', 'approved').forUpdate().execute();
       for (const o of older) await trx.updateTable('interest_policies').set({ status: 'retired' }).where('id', '=', o.id).execute();
       const done = await trx
         .updateTable('interest_policies')
-        .set({ status: 'approved', approved_by: ctx.principal!.userId, approval_document_file_id: b.approval_document_file_id, effective_from: b.effective_from })
+        .set({ status: 'approved', approved_by: ctx.principal!.userId, approval_document_file_id: b.approval_document_file_id ?? null, effective_from: b.effective_from })
         .where('id', '=', id)
         .where('status', '=', 'draft')
         .returning(['id', 'code', 'version', 'status', 'effective_from'])
@@ -111,7 +114,7 @@ export class PoliciesService {
       if (!done) throw conflict('not_draft');
       await this.audit.write(
         ctx,
-        { action: 'policy.approve', entityType: 'interest_policy', entityId: id, before: { status: 'draft', retired: older.map((o) => o.version) }, after: { status: 'approved', effective_from: b.effective_from, document: b.approval_document_file_id } },
+        { action: 'policy.approve', entityType: 'interest_policy', entityId: id, before: { status: 'draft', retired: older.map((o) => o.version) }, after: { status: 'approved', effective_from: b.effective_from, document: b.approval_document_file_id ?? null } },
         trx,
       );
       return done;

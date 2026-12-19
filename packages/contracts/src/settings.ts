@@ -57,14 +57,6 @@ export const SETTINGS = [
     max: 24,
   },
   {
-    key: 'agent_mfa_enabled',
-    type: 'boolean',
-    value: false,
-    questionRef: '§4.4 [R]',
-    description: 'Require TOTP for field agents as well as admins.',
-    requiredAtStartup: true,
-  },
-  {
     key: 'hierarchy_model',
     type: 'text',
     value: 'organization > branch > center > group',
@@ -192,6 +184,14 @@ export const SETTINGS = [
     requiredAtStartup: false,
   },
   {
+    key: 'aadhaar_ovse_registration',
+    type: 'text',
+    value: 'DUMMY-NOT-REGISTERED',
+    questionRef: 'Q-19',
+    description: 'UIDAI OVSE registration number under which New Win checks Aadhaar offline. Walk-in Aadhaar checks are refused in production until this is confirmed.',
+    requiredAtStartup: false,
+  },
+  {
     key: 'verification_consent_purposes',
     type: 'json',
     value: {
@@ -217,9 +217,9 @@ export const SETTINGS = [
   {
     key: 'disbursement_required_signed_documents',
     type: 'json',
-    value: ['INCOME_GEN_APPLICATION', 'TERMS_STATEMENT'],
+    value: ['INCOME_GEN_APPLICATION'],
     questionRef: 'Q-60, §17.5 rule 6',
-    description: 'Document templates that need an uploaded signed copy before a disbursement can be prepared. DUMMY: the application form and the terms statement. The Tamil undertaking joins the list only once its verified text exists (Q-57).',
+    description: 'Document templates that need an uploaded signed copy before a disbursement can be prepared. DUMMY: the application form, whose page 2 holds the company Tamil terms and loan form (decision 0014).',
     requiredAtStartup: false,
   },
   {

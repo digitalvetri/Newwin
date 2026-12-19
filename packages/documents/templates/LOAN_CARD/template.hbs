@@ -1,9 +1,8 @@
 <div class="card">
   <header class="card-head">
-    <div class="brand-mark">NEWWIN<br>WOMEN<br>FOUNDATION</div>
+    <div class="brand-mark">{{logo}}<span class="brand-word">NEWWIN WOMEN FOUNDATION</span></div>
     <div class="brand">
       <h1>NEWWIN MICROFINANCE</h1>
-      <div class="foundation">{{lender.legal_name}}</div>
       <div class="branch">BRANCH OFFICE : {{branch.address}}</div>
       <div class="contact">Contact : {{lender.contact_phones}}</div>
     </div>
@@ -11,8 +10,8 @@
   </header>
 
   <div class="strip">
-    <div><span class="k">NWF 01</span></div>
-    <div><span class="k">{{branch.code}} BRANCH</span></div>
+    <div><span class="k">{{branch.code}}</span></div>
+    <div><span class="k">{{branch.name}} BRANCH</span></div>
     <div><span class="k">GROUP ID:</span><span class="v">{{group.group_code}}</span></div>
     <div><span class="k">GROUP NAME:</span><span class="v">{{group.name}}</span></div>
     <div><span class="k">CUS.ID:</span><span class="v">{{customer.customer_code}}</span></div>
@@ -72,14 +71,14 @@
     <div class="qr-cell">
       <div class="scan">SCAN HERE TO PAY</div>
       <div class="scan">NEWWIN MICROFINANCE</div>
-      <div>{{loan.payment_qr_label}}</div>
+      <div class="qr-empty">UPI code not supplied yet</div>
     </div>
     <div class="note">
       <b>NOTE:</b>
       I Accepted to Take This Loan with Above Mentioned Interest Rate and Charges.
       <div class="cust-sign">Customer signature</div>
     </div>
-    <div class="auth-sign">For Authorised Signature</div>
+    <div class="auth-sign"><span>For Authorised Signature :</span><span class="corner-logo">{{logo}}</span></div>
   </div>
 
   <div class="foot">{{lender.legal_name}} · Document {{document.document_no}} · Template {{document.template_label}}</div>

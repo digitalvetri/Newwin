@@ -4,7 +4,7 @@ import type { Principal } from './access';
 import { AppError } from './errors';
 
 /**
- * Sensitive money and policy actions need the password or TOTP confirmed in this session within
+ * Sensitive money and policy actions need the password confirmed in this session within
  * the last five minutes (§27.15 policy approval, §27.20 authorise and reverse). POST /auth/reauth
  * sets the time; this checks it.
  */

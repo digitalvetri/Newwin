@@ -78,7 +78,7 @@ function SettingForm({ setting, onDone }: { setting: Setting; onDone: () => void
   );
 }
 
-interface UserRow { id: string; full_name: string; phone: string; email: string | null; status: string; mfa_enabled: boolean; last_login_at: string | null; roles: string[] }
+interface UserRow { id: string; full_name: string; phone: string; email: string | null; status: string; last_login_at: string | null; roles: string[] }
 
 export function UsersPage() {
   const list = useLoad(() => api<List<UserRow>>('GET', '/users?limit=200').then((r) => r.data));
@@ -88,7 +88,7 @@ export function UsersPage() {
   const [invite, setInvite] = useState<string | null>(null);
   return (
     <>
-      <PageHeader title="Users" crumbs={['Settings']} actions={!adding && !editing ? <Button variant="primary" onClick={() => setAdding(true)}>Invite admin user</Button> : undefined}>Field agents are added under Field Agents.</PageHeader>
+      <PageHeader title="Admin users" crumbs={['Settings', 'Users & agents']} actions={!adding && !editing ? <Button variant="primary" onClick={() => setAdding(true)}>Invite admin user</Button> : undefined}>Field agents are added in the Field agents tab.</PageHeader>
       {invite && (
         <Card className="mb-6 border-warning/40">
           <p className="font-medium">Give this one-time invite code to the person directly. It is shown once.</p>
@@ -106,7 +106,6 @@ export function UsersPage() {
           columns={[
             { key: 'name', label: 'Name', render: (u) => u.full_name },
             { key: 'roles', label: 'Roles', render: (u) => u.roles.join(', ') },
-            { key: 'mfa', label: 'Two-step', render: (u) => (u.mfa_enabled ? 'On' : u.roles.includes('ADMIN') ? <StatusBadge status="not set up" tone="amber" /> : 'Off') },
             { key: 'last', label: 'Last sign-in', render: (u) => fmtDateTime(u.last_login_at) },
             { key: 'status', label: 'Status', render: (u) => <StatusBadge status={u.status} /> },
             { key: 'edit', label: '', render: (u) => <Button variant="ghost" onClick={() => setEditing(u)}>Edit</Button> },

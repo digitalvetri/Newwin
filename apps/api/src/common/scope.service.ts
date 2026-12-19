@@ -199,6 +199,26 @@ export class ScopeService {
     return r.rows.map((x) => x.id);
   }
 
+  // ----- Walk-ins (decision 0011) -----
+
+  /** Walk-ins an agent reaches: ones they created, and ones at a center assigned to them. */
+  walkInsOf(agentId: string): RawBuilder<{ id: string }> {
+    return sql<{ id: string }>`
+      SELECT w.id FROM walk_ins w WHERE w.created_by = ${agentId}
+      UNION
+      SELECT w.id FROM walk_ins w
+        JOIN agent_assignments a ON a.center_id = w.center_id AND a.agent_id = ${agentId} AND a.effective_to IS NULL`;
+  }
+
+  async walkInVisible(principal: Principal, walkInId: string, db: Executor = this.db): Promise<boolean> {
+    const scope = this.of(principal);
+    const exists = await db.selectFrom('walk_ins').select('id').where('id', '=', walkInId).executeTakeFirst();
+    if (!exists) return false;
+    if (scope.kind === 'all') return true;
+    const r = await sql<{ id: string }>`SELECT id FROM (${this.walkInsOf(scope.agentId)}) s WHERE s.id = ${walkInId}`.execute(db);
+    return r.rows.length > 0;
+  }
+
   /** Agents see only themselves among agents (§27.8). */
   agentIds(principal: Principal): string[] | 'all' {
     const scope = this.of(principal);
