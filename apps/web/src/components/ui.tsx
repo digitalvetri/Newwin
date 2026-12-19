@@ -36,10 +36,10 @@ export function Button({ variant = 'secondary', busy, children, className, disab
       disabled={disabled || busy}
       aria-busy={busy || undefined}
       className={cx(
-        'inline-flex min-h-11 items-center justify-center gap-2 rounded-[8px] px-4 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60',
-        variant === 'primary' && 'bg-primary text-white hover:bg-[#0c5753]',
-        variant === 'secondary' && 'border border-line bg-surface text-ink hover:bg-bg',
-        variant === 'danger' && 'bg-danger text-white hover:bg-[#931f18]',
+        'inline-flex min-h-11 items-center justify-center gap-2 rounded-full px-5 text-sm font-semibold transition-all disabled:cursor-not-allowed disabled:opacity-60',
+        variant === 'primary' && 'bg-primary text-white shadow-sm hover:bg-[var(--color-primary-hover)] hover:shadow-md active:scale-[0.98]',
+        variant === 'secondary' && 'border border-line bg-surface text-ink hover:border-primary/40 hover:text-primary',
+        variant === 'danger' && 'bg-danger text-white hover:bg-[#631717] active:scale-[0.98]',
         variant === 'ghost' && 'text-primary hover:bg-primary-soft',
         className,
       )}
@@ -64,7 +64,7 @@ export function Field({ label, error, required, hint, children }: { label: strin
   );
 }
 
-const inputCls = 'w-full min-h-11 rounded-[8px] border border-line bg-surface px-3 text-base md:text-sm aria-[invalid=true]:border-danger';
+const inputCls = 'w-full min-h-11 rounded-xl border border-line bg-surface px-3.5 text-base md:text-sm transition-colors focus:border-primary focus:ring-2 focus:ring-primary/15 focus:outline-none aria-[invalid=true]:border-danger';
 export const Input = (p: InputHTMLAttributes<HTMLInputElement>) => <input {...p} className={cx(inputCls, p.className)} />;
 export const Select = (p: SelectHTMLAttributes<HTMLSelectElement>) => <select {...p} className={cx(inputCls, p.className)} />;
 
@@ -223,7 +223,7 @@ export function DataTable<T>({ rows, columns, rowKey, empty }: { rows: T[]; colu
 }
 
 export function Card({ children, className }: { children: ReactNode; className?: string }) {
-  return <section className={cx('rounded-[8px] border border-line bg-surface p-4 md:p-6', className)}>{children}</section>;
+  return <section className={cx('nw-card p-4 md:p-5 xl:p-6', className)}>{children}</section>;
 }
 
 export const fmtDateTime = (v: string | null | undefined) => (v ? new Date(v).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '—');

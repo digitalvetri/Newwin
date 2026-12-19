@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, Patch, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Put, Query } from '@nestjs/common';
 import {
   applicationCreateRequest,
   applicationListQuery,
@@ -40,6 +40,13 @@ export class ApplicationsController {
   @RequirePermission('application.write')
   async patch(@Ctx() ctx: RequestContext, @Param('id', UuidParam) id: string, @Body(new ZodPipe(applicationPatchRequest)) b: z.infer<typeof applicationPatchRequest>) {
     return { data: await this.applications.patch(ctx, id, b) };
+  }
+
+  @Delete(':id')
+  @RequirePermission('application.write')
+  @HttpCode(204)
+  async discardDraft(@Ctx() ctx: RequestContext, @Param('id', UuidParam) id: string): Promise<void> {
+    await this.applications.discardDraft(ctx, id);
   }
 
   @Put(':id/members')

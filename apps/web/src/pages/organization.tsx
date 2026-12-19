@@ -40,7 +40,21 @@ export function BranchesPage() {
             { key: 'name', label: 'Name', render: (b) => b.name },
             { key: 'city', label: 'City', render: (b) => b.city },
             { key: 'status', label: 'Status', render: (b) => <StatusBadge status={b.status} /> },
-            ...(manage ? [{ key: 'edit', label: '', render: (b: Branch) => <Button variant="ghost" onClick={() => setEditingBranch(b)}>Edit</Button> }] : []),
+            ...(manage ? [
+              { key: 'edit', label: '', render: (b: Branch) => <Button variant="ghost" onClick={() => setEditingBranch(b)}>Edit</Button> },
+              { key: 'deact', label: '', render: (b: Branch) => b.status === 'active' ? (
+                <Button variant="danger" onClick={async () => {
+                  if (!confirm(`Deactivate branch "${b.name}"? It will hide from new assignments but existing data stays.`)) return;
+                  try { await api('PATCH', `/branches/${b.id}`, { status: 'inactive' }); void branches.reload(); }
+                  catch (e) { alert((e as Error).message); }
+                }}>Deactivate</Button>
+              ) : (
+                <Button variant="ghost" onClick={async () => {
+                  try { await api('PATCH', `/branches/${b.id}`, { status: 'active' }); void branches.reload(); }
+                  catch (e) { alert((e as Error).message); }
+                }}>Reactivate</Button>
+              ) },
+            ] : []),
           ]}
         />
       )}
@@ -60,7 +74,21 @@ export function BranchesPage() {
             { key: 'branch', label: 'Branch', render: (c) => branchName(c.branch_id) },
             { key: 'meet', label: 'Meets', render: (c) => (c.meeting_weekday ? `${WEEKDAYS[c.meeting_weekday]}${c.meeting_time ? ` ${c.meeting_time.slice(0, 5)}` : ''}` : '—') },
             { key: 'status', label: 'Status', render: (c) => <StatusBadge status={c.status} /> },
-            ...(manage ? [{ key: 'edit', label: '', render: (c: Center) => <Button variant="ghost" onClick={() => setEditingCenter(c)}>Edit</Button> }] : []),
+            ...(manage ? [
+              { key: 'edit', label: '', render: (c: Center) => <Button variant="ghost" onClick={() => setEditingCenter(c)}>Edit</Button> },
+              { key: 'deact', label: '', render: (c: Center) => c.status === 'active' ? (
+                <Button variant="danger" onClick={async () => {
+                  if (!confirm(`Deactivate center "${c.name}"?`)) return;
+                  try { await api('PATCH', `/centers/${c.id}`, { status: 'inactive' }); void centers.reload(); }
+                  catch (e) { alert((e as Error).message); }
+                }}>Deactivate</Button>
+              ) : (
+                <Button variant="ghost" onClick={async () => {
+                  try { await api('PATCH', `/centers/${c.id}`, { status: 'active' }); void centers.reload(); }
+                  catch (e) { alert((e as Error).message); }
+                }}>Reactivate</Button>
+              ) },
+            ] : []),
           ]}
         />
       )}

@@ -309,6 +309,38 @@ export const SETTINGS = [
     description: 'Historic income bands printed on the application form for continuity. Not current RBI limits and not company policy; never used to decide anything.',
     requiredAtStartup: false,
   },
+  {
+    key: 'integration_credit_bureau_provider',
+    type: 'text',
+    value: 'none',
+    questionRef: '§8.7',
+    description: 'Credit bureau provider. Options: none, surepass_cibil, surepass_experian, surepass_equifax.',
+    requiredAtStartup: false,
+  },
+  {
+    key: 'integration_credit_bureau_base_url',
+    type: 'text',
+    value: 'https://kyc-api.surepass.io',
+    questionRef: '§8.7',
+    description: 'Base URL of the credit bureau provider API (https). Defaults to SurePass live base.',
+    requiredAtStartup: false,
+  },
+  {
+    key: 'integration_credit_bureau_api_key',
+    type: 'text',
+    value: null,
+    questionRef: '§8.7',
+    description: 'API key / bearer token for the credit bureau provider. Stored in plain text; swap to encrypted storage before production.',
+    requiredAtStartup: false,
+  },
+  {
+    key: 'integration_credit_bureau_enabled',
+    type: 'boolean',
+    value: false,
+    questionRef: '§8.7',
+    description: 'Switch the credit bureau provider on. When off the Pull button is disabled.',
+    requiredAtStartup: false,
+  },
 ] as const satisfies readonly SettingDef[];
 
 export type SettingKey = (typeof SETTINGS)[number]['key'];

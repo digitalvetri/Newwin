@@ -1,4 +1,5 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import type {
   addressPutRequest,
   bankAccountRequest,
@@ -23,7 +24,7 @@ import { DATABASE, type Database, type Executor } from '../../db/database';
 import { FieldCipher, hmacBase64Url } from '../auth/crypto';
 import { FilesService } from '../files/files.service';
 import { SettingsService } from '../settings/settings.service';
-import { normalizeIdentifier } from './identifiers';
+import { matchPanAgainstCustomer, normalizeIdentifier } from './identifiers';
 
 type Warning = { code: string; message: string };
 const POSSIBLE: Warning = { code: 'duplicate_possible', message: 'A customer with these details may already exist. Request a review.' };
@@ -51,6 +52,8 @@ export class CustomersService {
   ) {
     this.cipher = new FieldCipher(config.keys.field);
   }
+
+  private readonly log = new Logger(CustomersService.name);
 
   private blindIndex(idType: string, value: string): Buffer {
     return Buffer.from(hmacBase64Url(this.config.keys.index, `${idType}:${value}`), 'base64url');
@@ -519,6 +522,206 @@ export class CustomersService {
       await this.audit.write(ctx, { action: 'customer.bank_account_add', entityType: 'customer', entityId: id, after: { ...safe, account_last4: last4, bank_account_id: row.id } }, trx);
       return { id: row.id, account_last4: last4 };
     });
+  }
+
+  /**
+   * Capture PAN from the physical card, save it as a current identifier, and compare demographics
+   * to what came from Aadhaar. Pure local comparison — no external network call. Verdict + per-field
+   * result go to the audit log and are returned to the caller for the UI.
+   */
+  async capturePan(
+    ctx: RequestContext,
+    id: string,
+    b: { pan_number: string; name_on_pan: string; date_of_birth_on_pan: string; father_name_on_pan?: string },
+  ) {
+    const panNumber = b.pan_number.trim().toUpperCase();
+    return this.db.transaction().execute(async (trx) => {
+      const c = await this.editable(ctx.principal!, id, trx);
+
+      // Upsert PAN as the customer's current identifier
+      const n = normalizeIdentifier('pan', panNumber);
+      const index = n.plain ? this.blindIndex('pan', n.plain) : null;
+      if (index) {
+        const holder = await trx
+          .selectFrom('customer_identifiers')
+          .select('customer_id')
+          .where('id_type', '=', 'pan')
+          .where('blind_index', '=', index)
+          .where('superseded_at', 'is', null)
+          .executeTakeFirst();
+        if (holder && holder.customer_id !== id) throw await this.strongDuplicate(ctx, id, 'pan', holder.customer_id);
+      }
+      await trx.updateTable('customer_identifiers').set({ superseded_at: new Date() }).where('customer_id', '=', id).where('id_type', '=', 'pan').where('superseded_at', 'is', null).execute();
+      try {
+        await trx
+          .insertInto('customer_identifiers')
+          .values({
+            customer_id: id,
+            id_type: 'pan',
+            masked_value: n.masked,
+            value_enc: n.plain ? this.cipher.encrypt(n.plain, `identifier:pan:${id}`) : null,
+            blind_index: index,
+            key_version: FieldCipher.KEY_VERSION,
+          })
+          .execute();
+      } catch (err) {
+        if (isUniqueViolation(err, 'ux_identifier_blind')) throw new AppError(409, 'duplicate_strong');
+        throw err;
+      }
+
+      const match = matchPanAgainstCustomer(
+        { name: b.name_on_pan, dob: b.date_of_birth_on_pan, father: b.father_name_on_pan ?? null },
+        { name: c.full_name, dob: String(c.date_of_birth).slice(0, 10), father: c.father_name ?? null },
+      );
+
+      await this.audit.write(ctx, {
+        action: 'customer.pan_capture',
+        entityType: 'customer',
+        entityId: id,
+        after: {
+          pan_masked: n.masked,
+          verdict: match.verdict,
+          name_match: match.name_match,
+          dob_match: match.dob_match,
+          father_name_match: match.father_name_match,
+          reasons: match.reasons,
+        },
+      }, trx);
+
+      return {
+        identifier: { id_type: 'pan' as const, masked: n.masked },
+        match,
+      };
+    });
+  }
+
+  /**
+   * Pull a fresh credit report for the customer through the configured bureau provider and store
+   * a redacted summary in credit_reports. No cache: each call hits the provider (and the wallet).
+   */
+  async pullCreditReport(ctx: RequestContext, id: string) {
+    const principal = ctx.principal!;
+    if ((await this.scope.customerAccess(principal, id)) !== 'full') throw notFound();
+
+    const enabled = await this.settings.getOrNull<boolean>('integration_credit_bureau_enabled');
+    const providerKey = (await this.settings.getOrNull<string>('integration_credit_bureau_provider')) ?? 'none';
+    if (!enabled || providerKey === 'none') {
+      throw new AppError(503, 'provider_not_configured', { detail: 'Credit bureau is switched off. Enable a provider under Settings → Integrations.' });
+    }
+    if (!providerKey.startsWith('surepass_')) {
+      throw new AppError(503, 'provider_not_configured', { detail: `No adapter for provider ${providerKey}` });
+    }
+    const bureau = providerKey.slice('surepass_'.length) as 'cibil' | 'experian' | 'equifax';
+    if (bureau !== 'cibil' && bureau !== 'experian' && bureau !== 'equifax') {
+      throw new AppError(503, 'provider_not_configured', { detail: `Unsupported SurePass bureau: ${bureau}` });
+    }
+    const apiKey = await this.settings.getOrNull<string>('integration_credit_bureau_api_key');
+    if (!apiKey) throw new AppError(503, 'provider_not_configured', { detail: 'Credit bureau API key is not configured' });
+    const baseUrl = (await this.settings.getOrNull<string>('integration_credit_bureau_base_url')) ?? 'https://kyc-api.surepass.io';
+
+    const customer = await this.db
+      .selectFrom('customers')
+      .select(['id', 'full_name', 'date_of_birth', 'primary_mobile', 'gender'])
+      .where('id', '=', id)
+      .executeTakeFirst();
+    if (!customer) throw notFound();
+
+    const panRow = await this.db
+      .selectFrom('customer_identifiers')
+      .select(['value_enc'])
+      .where('customer_id', '=', id)
+      .where('id_type', '=', 'pan')
+      .where('superseded_at', 'is', null)
+      .executeTakeFirst();
+    if (!panRow?.value_enc) {
+      throw new AppError(422, 'validation_failed', { errors: [{ field: 'pan', message: 'Capture the PAN before pulling a credit report' }] });
+    }
+    let pan: string;
+    try { pan = this.cipher.decrypt(panRow.value_enc, `identifier:pan:${id}`).toString('utf-8'); }
+    catch (e) {
+      this.log.warn(`Could not decrypt PAN for ${id}: ${e instanceof Error ? e.message : String(e)}`);
+      throw new AppError(500, 'validation_failed', { detail: 'Could not read the stored PAN' });
+    }
+
+    const attemptRef = randomUUID();
+    const { SurepassCreditBureauProvider } = await import('@newwin/integrations');
+    const provider = new SurepassCreditBureauProvider({ bureau, baseUrl, apiKey });
+
+    const started = new Date();
+    const result = await provider.verify({
+      check: 'credit_bureau',
+      attemptReference: attemptRef,
+      fullName: customer.full_name,
+      dateOfBirth: String(customer.date_of_birth).slice(0, 10),
+      pan,
+      ...(customer.primary_mobile ? { mobile: String(customer.primary_mobile) } : {}),
+      ...(customer.gender ? { gender: String(customer.gender) } : {}),
+    });
+
+    const validDays = (await this.settings.getOrNull<Record<string, number | null>>('verification_validity_days'))?.credit_bureau ?? 90;
+    const expiresAt = new Date(Date.now() + Math.max(1, validDays) * 86_400_000);
+
+    let credit_report_id: string | null = null;
+    if (result.credit) {
+      const inserted = await this.db
+        .insertInto('credit_reports')
+        .values({
+          verification_attempt_id: null,
+          customer_id: id,
+          bureau,
+          report_reference: result.credit.reference,
+          score: result.credit.score,
+          score_note: result.credit.scoreNote,
+          active_loan_count: result.credit.activeLoanCount,
+          is_mock: provider.isMock,
+          pulled_at: started,
+          expires_at: expiresAt,
+        })
+        .returning('id')
+        .executeTakeFirstOrThrow();
+      credit_report_id = inserted.id;
+    }
+
+    await this.audit.write(ctx, {
+      action: 'customer.credit_pull',
+      entityType: 'customer',
+      entityId: id,
+      after: {
+        provider: provider.name,
+        bureau,
+        outcome: result.outcome,
+        error_code: result.errorCode,
+        score: result.credit?.score ?? null,
+        active_loan_count: result.credit?.activeLoanCount ?? null,
+        attempt_reference: attemptRef,
+      },
+    });
+
+    return {
+      id: credit_report_id,
+      bureau,
+      provider: provider.name,
+      is_mock: provider.isMock,
+      outcome: result.outcome,
+      error_code: result.errorCode,
+      score: result.credit?.score ?? null,
+      score_note: result.credit?.scoreNote ?? null,
+      active_loan_count: result.credit?.activeLoanCount ?? null,
+      pulled_at: started.toISOString(),
+      expires_at: expiresAt.toISOString(),
+      summary: result.summary,
+    };
+  }
+
+  async latestCreditReport(principal: Principal, id: string) {
+    if ((await this.scope.customerAccess(principal, id)) !== 'full') throw notFound();
+    const row = await this.db
+      .selectFrom('credit_reports')
+      .select(['id', 'bureau', 'report_reference', 'score', 'score_note', 'active_loan_count', 'is_mock', 'pulled_at', 'expires_at'])
+      .where('customer_id', '=', id)
+      .orderBy('pulled_at', 'desc')
+      .executeTakeFirst();
+    return row ?? null;
   }
 
   async history(principal: Principal, id: string) {

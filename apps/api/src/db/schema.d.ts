@@ -275,7 +275,7 @@ export interface CreditReports {
   score: number | null;
   score_note: string | null;
   total_outstanding: Numeric | null;
-  verification_attempt_id: string;
+  verification_attempt_id: string | null;
 }
 
 export interface CustomerAddresses {

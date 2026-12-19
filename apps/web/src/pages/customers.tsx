@@ -69,6 +69,17 @@ export function CustomersPage() {
             { key: 'center', label: 'Center', render: (c) => c.center ?? '—' },
             { key: 'loans', label: 'Active loans', align: 'right', render: (c) => c.active_loans },
             { key: 'status', label: 'Status', render: (c) => <StatusBadge status={c.status} /> },
+            ...(can('customer.write') ? [{ key: 'deact', label: '', render: (c: CustomerRow) => c.status === 'active' && c.active_loans === 0 ? (
+              <Button variant="danger" onClick={async (e) => {
+                e.preventDefault(); e.stopPropagation();
+                if (!confirm(`Deactivate customer ${c.customer_code}? They can be reactivated later.`)) return;
+                try {
+                  const cur = await api<{ data: { version: number } }>('GET', `/customers/${c.id}`).then((r) => r.data);
+                  await api('PATCH', `/customers/${c.id}`, { version: cur.version, status: 'inactive' });
+                  void list.reload();
+                } catch (err) { alert((err as Error).message); }
+              }}>Deactivate</Button>
+            ) : c.active_loans > 0 ? <span className="text-xs text-muted">has active loans</span> : null }] : []),
           ]}
         />
       )}
@@ -652,18 +663,22 @@ export function CustomerProfilePage() {
 
         {incomplete ? (
           <Card className="border-warning/40 bg-warning/5">
-            <p className="text-sm text-muted">Finish registration — the application form download becomes available once the wizard is complete.</p>
+            <p className="text-sm text-muted">Finish registration — PAN capture and the application form download become available once the wizard is complete.</p>
           </Card>
         ) : (
-          <Card>
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <h3 className="text-base font-semibold">Loan application form</h3>
-                <p className="text-sm text-muted">Filled with the details captured during registration. Prints as 2 pages: the application and the Tamil terms.</p>
+          <>
+            <PanCaptureCard p={p} onDone={() => void profile.reload()} />
+            <CreditReportCard p={p} />
+            <Card>
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-base font-semibold">Loan application form</h3>
+                  <p className="text-sm text-muted">Filled with the details captured during registration. Prints as 2 pages: the application and the Tamil terms.</p>
+                </div>
+                <a className="min-h-11 rounded-full bg-primary px-5 py-2 text-sm font-semibold text-white hover:bg-[var(--color-primary-hover)]" href={`/api/v1/customers/${p.id}/documents/application-form.pdf`} target="_blank" rel="noreferrer">Download</a>
               </div>
-              <a className="min-h-11 rounded-[8px] bg-primary px-4 py-2 text-sm font-medium text-white" href={`/api/v1/customers/${p.id}/documents/application-form.pdf`} target="_blank" rel="noreferrer">Download</a>
-            </div>
-          </Card>
+            </Card>
+          </>
         )}
 
         <ProfileSection title="History" customerId={p.id}>
@@ -729,6 +744,206 @@ function DocumentsTab({ p }: { p: Profile }) {
         </div>
       )}
     </>
+  );
+}
+
+interface PanMatchResult {
+  identifier: { id_type: 'pan'; masked: string };
+  match: {
+    name_match: 'match' | 'partial' | 'mismatch';
+    dob_match: 'match' | 'mismatch';
+    father_name_match: 'match' | 'partial' | 'mismatch' | 'skipped';
+    verdict: 'match' | 'review_needed' | 'mismatch';
+    reasons: string[];
+  };
+}
+
+function PanCaptureCard({ p, onDone }: { p: Profile; onDone: () => void }) {
+  const { can } = useSession();
+  const panSaved = p.identifiers.some((i) => i.type === 'pan' && i.current);
+  const [open, setOpen] = useState(!panSaved);
+  const [f, setF] = useState({
+    pan_number: '',
+    name_on_pan: p.full_name,
+    date_of_birth_on_pan: p.date_of_birth,
+    father_name_on_pan: p.father_name ?? '',
+  });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<ApiError | null>(null);
+  const [result, setResult] = useState<PanMatchResult['match'] | null>(null);
+  const currentPan = p.identifiers.find((i) => i.type === 'pan' && i.current)?.masked;
+
+  const submit = async () => {
+    setBusy(true); setError(null); setResult(null);
+    try {
+      const r = await api<{ data: PanMatchResult }>('POST', `/customers/${p.id}/pan-capture`, {
+        pan_number: f.pan_number.trim().toUpperCase(),
+        name_on_pan: f.name_on_pan.trim(),
+        date_of_birth_on_pan: f.date_of_birth_on_pan,
+        ...(f.father_name_on_pan.trim() ? { father_name_on_pan: f.father_name_on_pan.trim() } : {}),
+      });
+      setResult(r.data.match);
+      onDone();
+    } catch (err) { setError(toApiError(err)); }
+    finally { setBusy(false); }
+  };
+
+  const tone = result?.verdict === 'match' ? 'green' : result?.verdict === 'review_needed' ? 'amber' : result?.verdict === 'mismatch' ? 'red' : 'grey';
+
+  return (
+    <Card>
+      <div className="mb-3 flex flex-wrap items-center gap-3">
+        <h3 className="text-base font-semibold">PAN capture</h3>
+        {panSaved && <StatusBadge status={`on file ${currentPan}`} tone="green" />}
+        {!panSaved && <StatusBadge status="not captured" tone="grey" />}
+        {can('customer.write') && (
+          <button type="button" className="ml-auto text-xs font-medium text-primary hover:underline" onClick={() => setOpen((v) => !v)}>
+            {open ? 'Hide' : (panSaved ? 'Replace / re-verify' : 'Capture PAN')}
+          </button>
+        )}
+      </div>
+
+      {open && can('customer.write') && (
+        <form className="space-y-3" noValidate onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+          <FormError error={error} />
+          <div className="grid gap-3 md:grid-cols-2">
+            <Field label="PAN number" required>
+              <Input value={f.pan_number} maxLength={10} autoComplete="off" placeholder="ABCDE1234F" onChange={(e) => setF({ ...f, pan_number: e.target.value.toUpperCase() })} />
+            </Field>
+            <Field label="Date of birth on PAN" required>
+              <Input type="date" value={f.date_of_birth_on_pan} onChange={(e) => setF({ ...f, date_of_birth_on_pan: e.target.value })} />
+            </Field>
+            <Field label="Name as printed on PAN" required>
+              <Input value={f.name_on_pan} onChange={(e) => setF({ ...f, name_on_pan: e.target.value })} />
+            </Field>
+            <Field label="Father / guardian name on PAN">
+              <Input value={f.father_name_on_pan} onChange={(e) => setF({ ...f, father_name_on_pan: e.target.value })} />
+            </Field>
+          </div>
+          <div className="flex gap-2">
+            <Button variant="primary" type="submit" busy={busy}>Verify PAN against Aadhaar</Button>
+            {panSaved && <Button type="button" onClick={() => { setOpen(false); setResult(null); setError(null); }}>Cancel</Button>}
+          </div>
+        </form>
+      )}
+
+      {result && (
+        <div className={cx('mt-4 rounded-[8px] border p-3 text-sm', result.verdict === 'match' ? 'border-success/40 bg-success/5' : result.verdict === 'mismatch' ? 'border-danger/40 bg-danger/5' : 'border-warning/40 bg-warning/5')}>
+          <p className="font-semibold">Verdict: <StatusBadge status={result.verdict.replace('_', ' ')} tone={tone} /></p>
+          <ul className="mt-2 grid gap-y-1 text-xs md:grid-cols-3">
+            <li>Name: <b className="capitalize">{result.name_match}</b></li>
+            <li>DOB: <b className="capitalize">{result.dob_match}</b></li>
+            <li>Father / guardian: <b className="capitalize">{result.father_name_match}</b></li>
+          </ul>
+          {result.reasons.length > 0 && (
+            <ul className="mt-2 list-disc pl-5 text-xs">
+              {result.reasons.map((r, i) => <li key={i}>{r}</li>)}
+            </ul>
+          )}
+        </div>
+      )}
+    </Card>
+  );
+}
+
+interface CreditReportRow {
+  id: string;
+  bureau: string;
+  report_reference: string;
+  score: number | null;
+  score_note: string | null;
+  active_loan_count: number | null;
+  is_mock: boolean;
+  pulled_at: string;
+  expires_at: string;
+}
+interface CreditPullResult {
+  id: string | null;
+  bureau: string;
+  provider: string;
+  is_mock: boolean;
+  outcome: string;
+  error_code: string | null;
+  score: number | null;
+  score_note: string | null;
+  active_loan_count: number | null;
+  pulled_at: string;
+  expires_at: string;
+  summary: Record<string, unknown>;
+}
+
+function scoreTone(score: number | null): 'green' | 'amber' | 'red' | 'grey' {
+  if (score === null) return 'grey';
+  if (score >= 750) return 'green';
+  if (score >= 650) return 'amber';
+  return 'red';
+}
+
+function CreditReportCard({ p }: { p: Profile }) {
+  const { can } = useSession();
+  const panSaved = p.identifiers.some((i) => i.type === 'pan' && i.current);
+  const latest = useLoad<CreditReportRow | null>(() => api<{ data: CreditReportRow | null }>('GET', `/customers/${p.id}/credit-report`).then((r) => r.data), [p.id]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<ApiError | null>(null);
+  const [just, setJust] = useState<CreditPullResult | null>(null);
+
+  const pull = async () => {
+    setBusy(true); setError(null); setJust(null);
+    try {
+      const r = await api<{ data: CreditPullResult }>('POST', `/customers/${p.id}/credit-report/pull`, {});
+      setJust(r.data);
+      void latest.reload();
+    } catch (err) { setError(toApiError(err)); }
+    finally { setBusy(false); }
+  };
+
+  const current = just ?? latest.data;
+  const score = current?.score ?? null;
+  const tone = scoreTone(score);
+
+  return (
+    <Card>
+      <div className="mb-3 flex flex-wrap items-center gap-3">
+        <h3 className="text-base font-semibold">Credit report</h3>
+        {current && <StatusBadge status={`${current.bureau?.toUpperCase?.() ?? 'CIBIL'} pulled`} tone="grey" />}
+        {current && 'is_mock' in current && current.is_mock && <StatusBadge status="MOCK" tone="amber" />}
+        {can('customer.write') && (
+          <button
+            type="button"
+            className="ml-auto rounded-full bg-primary px-4 py-1.5 text-xs font-semibold text-white hover:bg-[var(--color-primary-hover)] disabled:opacity-50"
+            disabled={busy || !panSaved}
+            onClick={() => void pull()}
+            title={!panSaved ? 'Capture PAN first' : undefined}
+          >
+            {busy ? 'Pulling…' : current ? 'Re-pull CIBIL' : 'Pull CIBIL'}
+          </button>
+        )}
+      </div>
+
+      {!panSaved && <p className="text-sm text-muted">Capture PAN above to enable a credit pull.</p>}
+      <FormError error={error} />
+
+      {current && (
+        <div className="mt-2 grid gap-3 md:grid-cols-[auto_1fr]">
+          <div className={cx('flex h-24 w-24 flex-col items-center justify-center rounded-full border-4 font-bold tabular', tone === 'green' ? 'border-success text-success' : tone === 'amber' ? 'border-warning text-warning' : tone === 'red' ? 'border-danger text-danger' : 'border-line text-muted')}>
+            <span className="text-2xl">{score ?? '—'}</span>
+            <span className="text-[10px] font-normal uppercase tracking-wider text-muted">score</span>
+          </div>
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm">
+            <dt className="text-muted">Bureau</dt><dd className="font-medium capitalize">{current.bureau}</dd>
+            <dt className="text-muted">Score note</dt><dd>{current.score_note ?? '—'}</dd>
+            <dt className="text-muted">Active loans</dt><dd className="tabular">{current.active_loan_count ?? '—'}</dd>
+            <dt className="text-muted">Pulled</dt><dd className="tabular">{fmtDateTime(current.pulled_at)}</dd>
+            <dt className="text-muted">Valid until</dt><dd className="tabular">{fmtDateTime(current.expires_at)}</dd>
+            {just && 'outcome' in just && <>
+              <dt className="text-muted">Outcome</dt><dd className="capitalize">{just.outcome.replace(/_/g, ' ')}{just.error_code ? ` (${just.error_code})` : ''}</dd>
+            </>}
+          </dl>
+        </div>
+      )}
+
+      {!current && !busy && !error && <p className="text-sm text-muted">{panSaved ? 'No report pulled yet.' : 'Capture PAN to enable pulls.'}</p>}
+    </Card>
   );
 }
 

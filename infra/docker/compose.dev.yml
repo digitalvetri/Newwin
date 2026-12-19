@@ -12,7 +12,9 @@ services:
     image: ${REGISTRY:?set}/migrate:${TAG:?set}
     build: { <<: *build, target: migrate }
     profiles: !reset []
-    entrypoint: ["sh", "-c", "node_modules/.bin/tsx src/cli.ts migrate && node_modules/.bin/tsx src/cli.ts demo && node_modules/.bin/tsx src/cli.ts templates"]
+    # Templates record who loaded them → need an admin first.
+    # Fresh dev DB: bootstrap script (run separately) creates the admin. Migrate skips templates if no admin.
+    entrypoint: ["sh", "-c", "node_modules/.bin/tsx src/cli.ts migrate && (node_modules/.bin/tsx src/cli.ts templates || echo 'Skipping templates: no admin yet. Run infra/scripts/fresh-dev-bootstrap.sh then docker restart newwin-migrate-1.')"]
     environment:
       APP_ENV: development
       PGHOST: db

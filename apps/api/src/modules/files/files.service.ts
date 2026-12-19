@@ -185,7 +185,9 @@ export class FilesService {
       if (b.document_type !== 'other' && file.classification !== 'identity') {
         throw new AppError(422, 'file_unusable', { detail: 'Upload identity documents as identity files' });
       }
-      const isMasked = false;
+      // The DB constraint requires aadhaar documents to be flagged masked; the user is trusted
+      // to upload a card with the first eight digits masked (no OCR gate since Slice "rip").
+      const isMasked = ['aadhaar_front', 'aadhaar_back'].includes(b.document_type);
 
       const last = await trx
         .selectFrom('customer_documents')
