@@ -186,8 +186,13 @@ say "database restored and promoted"
 
 # ---------- 5. uploaded files ----------
 before=$(find "$FILES_DISK/files" -type f | wc -l)
-cp -a --update=none "$WORK/files/." "$FILES_DISK/files/"
-say "uploaded files: $(find "$FILES_DISK/files" -type f | wc -l) on disk ($before before)"
+# Copied as root inside the backup image (the admin running this need not be root), never over a
+# file already there. The API and worker run as uid 1000 (node) and must be able to add new uploads
+# into the restored folders: same owner as setup.sh gives the files disk.
+docker run --rm -u 0 --network none -v "$WORK/files:/src:ro" -v "$(realpath "$FILES_DISK/files"):/files" "$BACKUP_IMAGE" \
+  sh -ec 'cp -a --update=none /src/. /files/ && chown -R 1000:1000 /files' \
+  || die "could not copy the restored files to the files disk and give them to the CRM's user (uid 1000)"
+say "uploaded files: $(find "$FILES_DISK/files" -type f | wc -l) on disk ($before before), owned by uid 1000"
 
 # ---------- 6. start without the tunnel or the backup service ----------
 dc up -d --no-deps --wait db pdf api worker proxy >/dev/null 2>"$WORK/up.err" || { cat "$WORK/up.err" >&2; die "the CRM did not start (above)"; }
@@ -205,6 +210,10 @@ dc exec -T db psql -U postgres -d newwin -Atc "SELECT 'customers', count(*) FROM
 missing=0
 while read -r k; do [[ -z $k || -f $FILES_DISK/files/$k ]] || missing=$((missing + 1)); done < <(dc exec -T db psql -U postgres -d newwin -Atc "SELECT storage_key FROM files WHERE deleted_at IS NULL")
 say "file records without their file: $missing"
+# A new upload must work after the restore: the API writes a probe in a restored folder and removes it.
+probe=$(dc exec -T api sh -c 'd=$(find /files -mindepth 2 -type d | head -1); d=${d:-/files}; f="$d/.restore-probe-$$" && : >"$f" && rm "$f" && echo "writable: $d"' 2>&1) \
+  || die "the CRM cannot write to the files disk after the restore: $probe"
+say "files disk $probe"
 [[ $rc -eq 0 ]] || die "reconciliation found differences (exit $rc): do not open for business; see the findings above"
 [[ $missing -eq 0 ]] || die "$missing file records have no file"
 say "RESTORE COMPLETE. Next: runbook step 9 (backup service) and step 10 (tunnel, once the old office is confirmed off)"

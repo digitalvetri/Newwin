@@ -161,6 +161,30 @@ describe('gate 1: every money KPI equals its report', () => {
     expect(all.collected_today).toBe('500.00');
     expect(Number(all.total_overdue)).toBeGreaterThan(0);
   });
+
+  it("weekly chart: each past day equals that day's daily collection report; today equals the KPIs", async () => {
+    for (const { name, f } of sets()) {
+      const k = await kpis(admin, f);
+      expect(k.week, name).toHaveLength(7);
+      expect(new Date(`${k.week[0].date}T00:00:00Z`).getUTCDay(), 'week starts on Monday').toBe(1);
+      const t = k.week.find((d: { date: string }) => d.date === today);
+      expect(t.collected, `${name}: today collected`).toBe(k.collected_today);
+      for (const d of k.week as { date: string; due: string; collected: string | null; future: boolean }[]) {
+        if (d.future) {
+          expect(d.collected).toBeNull();
+          continue;
+        }
+        const daily = await report(admin, 'daily_collection', { ...f, from: d.date, to: d.date });
+        console.log(`[gate] week ${name.padEnd(22)} ${d.date} collected ${String(d.collected).padStart(9)} = report ${daily.totals.net_collected.padStart(9)}; due ${d.due}`);
+        expect(d.collected, `${name} ${d.date}`).toBe(daily.totals.net_collected);
+      }
+    }
+    for (const s of [agentA, agentB]) {
+      const d = (await s.agent.get('/api/v1/dashboard/agent')).body.data;
+      expect(d.week).toHaveLength(7);
+      expect(d.week.find((x: { date: string }) => x.date === today).collected).toBe(d.collected_today);
+    }
+  });
 });
 
 describe('gate 3: agent reports hold only the agent’s loans', () => {

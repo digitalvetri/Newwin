@@ -41,14 +41,14 @@ async function consent(customerId: string, purpose: string) {
 }
 
 /** A DUMMY customer with everything §15.3 asks for, in Agent A's scope (created by Agent A, center 1). */
-async function completeCustomer(name: string) {
+async function completeCustomer(name: string, opts: { createdBy?: string; center?: string } = {}) {
   seq += 1;
   const photo = await cleanFile(h.ids.agentA, 'photo');
   const [c] = await ownerQuery(
     h,
     `INSERT INTO customers (customer_code, organization_id, branch_id, center_id, full_name, date_of_birth, gender, marital_status, occupation, primary_mobile, photo_file_id, created_by)
      VALUES ($1,$2,$3,$4,$5,'1990-01-01','female','married','DUMMY tailoring',$6,$7,$8) RETURNING id`,
-    [`NWC-T5${String(seq).padStart(4, '0')}`, h.ids.organizationId, h.ids.branch1, h.ids.center1, name, `83${String(seq).padStart(8, '0')}`, photo, h.ids.agentA],
+    [`NWC-T5${String(seq).padStart(4, '0')}`, h.ids.organizationId, h.ids.branch1, opts.center ?? h.ids.center1, name, `83${String(seq).padStart(8, '0')}`, photo, opts.createdBy ?? h.ids.agentA],
   );
   const id = c.id as string;
   await ownerQuery(h, `INSERT INTO customer_addresses (customer_id, city, pin_code) VALUES ($1,'DUMMY Town','600001')`, [id]);
@@ -388,5 +388,57 @@ describe('scope (§4.3)', () => {
     expect(app.members[0].member_application_no).toBe(`${r.body.data.application_no}-01`);
     const bad = await agentA.agent.post('/api/v1/applications').set(csrf(agentA)).send({ product_id: indProduct, customer_id: c.id, requested_total: '12345.00', tenure_weeks: 20, purpose: 'x' });
     expect(bad.body.code).toBe('option_not_allowed');
+  });
+});
+
+describe('decision 0009: the agent an admin\'s application belongs to', () => {
+  const create = (s: Session, customerId: string, extra: Record<string, unknown> = {}) =>
+    s.agent.post('/api/v1/applications').set(csrf(s)).send({ product_id: indProduct, customer_id: customerId, requested_total: '20000.00', tenure_weeks: 20, purpose: 'DUMMY shop stock', ...extra });
+  const responsible = (s: Session, q: string) => s.agent.get(`/api/v1/applications/responsible-agent?${q}`);
+
+  it('asks the admin to choose when nobody answers for the borrower, and accepts the choice', async () => {
+    // Registered by the admin in center 1, which has no agent: nobody answers for this borrower.
+    const c = await completeCustomer('DUMMY Admin Registered', { createdBy: h.ids.adminId });
+    const none = await responsible(admin, `customer_id=${c.id}`);
+    expect(none.status, JSON.stringify(none.body)).toBe(200);
+    expect(none.body.data).toBeNull();
+    const refused = await create(admin, c.id);
+    expect(refused.status).toBe(422);
+    expect(refused.body.errors).toEqual([{ field: 'agent_id', message: 'Choose the field agent this application belongs to' }]);
+    const chosen = await create(admin, c.id, { agent_id: h.ids.agentB });
+    expect(chosen.status, JSON.stringify(chosen.body)).toBe(201);
+    expect((await getApp(admin, chosen.body.data.id)).agent_name).toBe('DUMMY Agent B');
+  });
+
+  it('refuses an id that is not an active field agent', async () => {
+    const c = await completeCustomer('DUMMY Admin Registered Two', { createdBy: h.ids.adminId });
+    const r = await create(admin, c.id, { agent_id: h.ids.adminId });
+    expect(r.status).toBe(422);
+    expect(r.body.errors).toEqual([{ field: 'agent_id', message: 'Choose an active field agent' }]);
+  });
+
+  it('fills in the center\'s one agent, then the registering agent, then the directly assigned agent', async () => {
+    // Center 2 is served by Agent A alone (demo data).
+    const c = await completeCustomer('DUMMY Center Two Borrower', { createdBy: h.ids.adminId, center: h.ids.center2 });
+    expect((await responsible(admin, `customer_id=${c.id}`)).body.data).toEqual({ id: h.ids.agentA, full_name: 'DUMMY Agent A' });
+    const made = await create(admin, c.id);
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    expect((await getApp(admin, made.body.data.id)).agent_name).toBe('DUMMY Agent A');
+
+    // Registered by Agent A in center 1: Agent A answers for it while nobody is assigned.
+    const mine = await completeCustomer('DUMMY Registered By A');
+    expect((await responsible(admin, `customer_id=${mine.id}`)).body.data.id).toBe(h.ids.agentA);
+    // A direct assignment wins over both.
+    await ownerQuery(h, `INSERT INTO agent_assignments (agent_id, customer_id, assigned_by, reason) VALUES ($1,$2,$3,'DUMMY test')`, [h.ids.agentB, mine.id, h.ids.adminId]);
+    expect((await responsible(admin, `customer_id=${mine.id}`)).body.data.id).toBe(h.ids.agentB);
+  });
+
+  it('answers an agent with themselves, keeps their scope, and refuses a bad query', async () => {
+    const c = await completeCustomer('DUMMY Agent Scope Borrower');
+    expect((await responsible(agentA, `customer_id=${c.id}`)).body.data.id).toBe(h.ids.agentA);
+    expect((await responsible(agentB, `customer_id=${c.id}`)).status).toBe(404);
+    expect((await create(agentA, c.id, { agent_id: h.ids.agentB })).body.errors).toEqual([{ field: 'agent_id', message: 'Only an admin can choose another agent' }]);
+    expect((await responsible(admin, '')).status).toBe(422);
+    expect((await responsible(admin, `customer_id=${c.id}&group_id=${c.id}`)).status).toBe(422);
   });
 });

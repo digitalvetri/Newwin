@@ -1,0 +1,136 @@
+import { useEffect, useState } from 'react';
+import { Link, useParams, useSearchParams } from 'react-router';
+import { api, ApiError, openFile, type List } from '../api';
+import { Button, Card, cx, DataTable, EmptyState, ErrorState, Field, fieldErrors, fmtDateTime, FormError, Input, PageHeader, Skeleton, StatusBadge, useLoad } from '../components/ui';
+import { useSession } from '../session';
+
+// §27.17. An agent's rows carry id, customer, type and status only; the admin's carry the rest.
+interface Row { id: string; customer_id: string; verification_type: string; status: string; customer_name?: string; customer_code?: string; created_at?: string; is_mock?: boolean }
+interface Detail {
+  id: string; customer_id: string; verification_type: string; status: string; review_remarks: string | null; reviewed_at: string | null;
+  customer: { customer_code: string; full_name: string; date_of_birth: string };
+  document: { id: string; document_type: string; file_id: string; version: number; is_current: boolean } | null;
+  consent: { purpose: string; granted_at: string; withdrawn_at: string | null } | null;
+  attempts: { id: string; attempt_no: number; provider: string; is_mock: boolean; outcome: string; name_match_score: string | null; result_summary: Record<string, unknown>; error_code: string | null; completed_at: string; initiated_by: string }[];
+}
+
+const TONE: Record<string, 'grey' | 'blue' | 'green' | 'amber' | 'red'> = { verified: 'green', manual_review: 'amber', failed: 'red', rejected: 'red', processing: 'blue', pending: 'blue', expired: 'grey', not_submitted: 'grey' };
+export const CheckStatus = ({ status }: { status: string }) => <StatusBadge status={status} tone={TONE[status]} />;
+/** §8.7: a mock result is labelled wherever it is shown. */
+const MockLabel = () => <span className="rounded bg-danger px-2 py-0.5 text-xs font-bold text-white">MOCK – NOT A REAL CHECK</span>;
+const TABS = ['manual_review', 'failed', 'processing', 'verified', 'rejected', 'all'] as const;
+const toApiError = (e: unknown) => (e instanceof ApiError ? e : new ApiError({ code: 'client', title: (e as Error).message, status: 0 }));
+
+export function VerificationPage() {
+  const { session } = useSession();
+  const isAgent = session?.base_role === 'FIELD_AGENT';
+  const [params, setParams] = useSearchParams();
+  const tab = (params.get('status') as (typeof TABS)[number] | null) ?? (isAgent ? 'all' : 'manual_review');
+  const list = useLoad(() => api<List<Row>>('GET', `/verifications?limit=100${tab !== 'all' ? `&status=${tab}` : ''}`), [tab]);
+  return (
+    <>
+      <PageHeader title={isAgent ? 'My verifications' : 'Verification'} crumbs={['Verification']} />
+      <div role="tablist" aria-label="Check status" className="mb-3 flex gap-1 overflow-x-auto">
+        {TABS.map((t) => (
+          <button key={t} role="tab" aria-selected={t === tab} onClick={() => setParams({ status: t })} className={cx('min-h-11 shrink-0 rounded-full border px-3 text-sm capitalize', t === tab ? 'border-primary bg-primary text-white' : 'border-line')}>
+            {t.replace('_', ' ')}
+          </button>
+        ))}
+      </div>
+      {list.loading ? <Skeleton /> : list.error ? <ErrorState error={list.error} onRetry={list.reload} /> : (
+        <DataTable
+          rows={list.data?.data ?? []}
+          rowKey={(r) => r.id}
+          empty={<EmptyState title="Nothing here">No checks with this status.</EmptyState>}
+          columns={[
+            { key: 'customer', label: 'Customer', render: (r) => (isAgent ? <Link className="text-primary underline" to={`/customers/${r.customer_id}`}>Open customer</Link> : <Link className="text-primary underline" to={`/verification/${r.id}`}>{r.customer_name} <span className="font-mono text-xs">{r.customer_code}</span></Link>) },
+            { key: 'type', label: 'Check', render: (r) => <span className="uppercase">{r.verification_type.replace('_', ' ')}</span> },
+            { key: 'status', label: 'Status', render: (r) => <><CheckStatus status={r.status} /> {r.is_mock && <MockLabel />}</> },
+            ...(isAgent ? [] : [{ key: 'created', label: 'Started', render: (r: Row) => fmtDateTime(r.created_at) }]),
+          ]}
+        />
+      )}
+    </>
+  );
+}
+
+/** Admin review (§8.6): the document on the left, the decision with remarks on the right. */
+export function VerificationDetailPage() {
+  const { id } = useParams();
+  const { can } = useSession();
+  const d = useLoad(() => api<{ data: Detail }>('GET', `/verifications/${id}`).then((r) => r.data), [id]);
+  const [url, setUrl] = useState<string | null>(null);
+  const [docError, setDocError] = useState<ApiError | null>(null);
+  const [remarks, setRemarks] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<ApiError | null>(null);
+  const fileId = d.data?.document?.file_id;
+  useEffect(() => {
+    if (!fileId) return;
+    let made: string | null = null;
+    openFile(fileId, 'Verification review').then((u) => { made = u; setUrl(u); }, (e) => setDocError(toApiError(e)));
+    return () => { if (made) URL.revokeObjectURL(made); };
+  }, [fileId]);
+  const act = async (path: string, body: unknown) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api('POST', `/verifications/${id}/${path}`, body);
+      await d.reload();
+    } catch (e) {
+      setError(toApiError(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (d.loading && !d.data) return <Skeleton />;
+  if (d.error) return <ErrorState error={d.error} onRetry={d.reload} />;
+  const v = d.data!;
+  const mock = v.attempts.some((a) => a.is_mock);
+  const fe = fieldErrors(error);
+  return (
+    <>
+      <PageHeader title={`${v.verification_type.replace('_', ' ').toUpperCase()} check`} crumbs={['Verification', v.customer.customer_code]}>
+        <CheckStatus status={v.status} /> {mock && <MockLabel />} · {v.customer.full_name} · born {v.customer.date_of_birth}
+      </PageHeader>
+      <div className="grid gap-4 md:grid-cols-2">
+        <Card>
+          <h2 className="mb-2 font-semibold">Document</h2>
+          {!v.document ? <p className="text-sm text-muted">This check uses no document.</p> : docError ? <ErrorState error={docError} /> : url ? (
+            <img src={url} alt={`${v.document.document_type.replace(/_/g, ' ')}, version ${v.document.version}`} className="w-full rounded-card border border-line" />
+          ) : <Skeleton rows={3} />}
+          {v.document && !v.document.is_current && <p className="mt-2 text-sm text-warning">A newer version of this document exists.</p>}
+        </Card>
+        <Card>
+          <h2 className="mb-2 font-semibold">Attempts</h2>
+          <ol className="mb-4 space-y-2 text-sm">
+            {v.attempts.map((a) => (
+              <li key={a.id} className="rounded-card border border-line p-2">
+                <p>#{a.attempt_no} · {a.provider} · <span className="capitalize">{a.outcome.replace('_', ' ')}</span> {a.is_mock && <MockLabel />}</p>
+                <p className="text-muted">{fmtDateTime(a.completed_at)} · {a.initiated_by}{a.name_match_score ? ` · name match ${a.name_match_score}%` : ''}{a.error_code ? ` · ${a.error_code}` : ''}</p>
+              </li>
+            ))}
+            {v.attempts.length === 0 && <li className="text-muted">No attempts yet.</li>}
+          </ol>
+          <p className="mb-2 text-sm text-muted">Consent: {v.consent ? `${v.consent.purpose.replace(/_/g, ' ')}, ${fmtDateTime(v.consent.granted_at)}${v.consent.withdrawn_at ? ' (withdrawn)' : ''}` : 'none'}</p>
+          {v.review_remarks && <p className="mb-2 text-sm">Remarks: {v.review_remarks}</p>}
+          {v.status === 'manual_review' && can('verification.review') && (
+            <form onSubmit={(e) => e.preventDefault()} className="space-y-3">
+              <Field label="Remarks" required error={fe.remarks} hint="Never type a full Aadhaar number.">
+                <Input value={remarks} onChange={(e) => setRemarks(e.target.value)} />
+              </Field>
+              <FormError error={error} />
+              <div className="flex flex-col gap-2 md:flex-row">
+                <Button variant="primary" busy={busy} onClick={() => void act('review', { decision: 'verified', remarks })}>Verify</Button>
+                <Button variant="danger" busy={busy} onClick={() => void act('review', { decision: 'rejected', remarks })}>Reject</Button>
+              </div>
+            </form>
+          )}
+          {['failed', 'expired'].includes(v.status) && can('verification.initiate') && (
+            <><FormError error={error} /><Button busy={busy} onClick={() => void act('retry', {})}>Retry check</Button></>
+          )}
+        </Card>
+      </div>
+    </>
+  );
+}

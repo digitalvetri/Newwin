@@ -147,3 +147,12 @@ Each line says where it came from.
 - Drive storage alarm: Shared Drives often report no total in `rclone about`; the check then only reports an unreachable remote. The company's Workspace storage page is checked monthly instead.
 - Disk health (SMART) alert to the outside monitor; today a monthly manual check.
 - Login check in the release smoke test (needs a dedicated test account in production).
+
+## UI refresh (decision 0008)
+
+- Sidebar count badges (approvals waiting, checks waiting): needs a light counts endpoint, because the shell reloads on every page.
+- Collapsible filter bar with an active-filter count on desktop (today the bar is always open).
+
+## Application field agent (decision 0009)
+- A "Start check" button on the customer profile, next to each document, so checks can start
+  right after registration without opening an application (consent still required).

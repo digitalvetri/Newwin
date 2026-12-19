@@ -12,6 +12,8 @@ export interface NavItem {
   readonly path: string;
   /** Shown when the user holds any of these permissions. */
   readonly anyOf: readonly PermissionCode[];
+  /** Needed to open `path` itself; without it the item opens its first visible child instead. */
+  readonly pathAnyOf?: readonly PermissionCode[];
   readonly slice: number;
   readonly children?: readonly { label: string; path: string; anyOf: readonly PermissionCode[]; adminOnly?: boolean; agentOnly?: boolean }[];
 }
@@ -25,10 +27,10 @@ export const NAVIGATION: readonly NavItem[] = [
     label: 'Loan Approval',
     path: '/approval',
     anyOf: ['approval.decide', 'policy.manage'],
+    // The heading itself opens the approval queue; there is no separate "Queue" item.
+    pathAnyOf: ['approval.decide'],
     slice: 6,
-    children: [
-      { label: 'Interest policies', path: '/approval/policies', anyOf: ['policy.manage'] },
-    ],
+    children: [{ label: 'Interest policies', path: '/approval/policies', anyOf: ['policy.manage'] }],
   },
   {
     key: 'disbursement',

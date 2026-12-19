@@ -4753,6 +4753,20 @@ Login: 5 per 15 minutes per account and 20 per IP. Verification start: 30 per ho
 {"data": {"id": "uuid-1", "application_no": "NWA-2026-000001", "status": "draft"}}
 ```
 
+An admin gives `agent_id`, or the agent who answers for the borrower or group is used; none found:
+422 on `agent_id` (decision 0009).
+
+**`GET /applications/responsible-agent`** (decision 0009): The agent a new application would belong to
+
+- Access: `application.write`
+- Validation: exactly one of customer_id, group_id; scope applies
+- Errors: 404 not_found · 422 validation_failed
+
+```jsonc
+// response
+{"data": {"id": "uuid-1", "full_name": "DUMMY Agent A"}}
+```
+
 **`GET /applications/{id}`**: Application detail
 
 - Access: `application.read`
@@ -5647,9 +5661,9 @@ Modern, clean, trustworthy, premium but practical. Light neutral background, one
 | Danger | `#B3261E` | Overdue, failed, rejected |
 | Info | `#2A5FA5` | Processing |
 | Font | Inter with Noto Sans Tamil | Tabular numbers for money |
-| Text sizes | 12, 14, 16, 20, 28 px | Body 14 desktop, 16 phone |
+| Text sizes | 13, 15, 17, 22, 32 px | Body 15 desktop, 17 phone (decision 0008; was 12–28, body 14/16) |
 | Spacing | 4, 8, 12, 16, 24, 32 px | |
-| Corners | 8 px | |
+| Corners | 16 px cards, 12 px inputs, pill buttons and badges | Cards also carry a soft shadow (decision 0008; was 8 px) |
 
 Only one main button per screen. Amounts are right-aligned. Status is always text plus color, never color alone.
 

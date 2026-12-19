@@ -28,6 +28,37 @@ export class DashboardService {
     return (await q.execute(this.db)).rows[0]?.v ?? 0;
   }
 
+
+  /**
+   * Monday to Sunday of today's IST week, one row a day: dues scheduled that day (current
+   * schedules of active and closed loans) and collections posted that day, net of reversals.
+   * Same definitions as "Due today" and "Collected today"; future days carry dues only.
+   */
+  private async week(today: string, loanFilter: RawBuilder<unknown>, collectedSql?: (from: string, to: string) => RawBuilder<{ d: string; v: string }>) {
+    const dow = (new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7;
+    const day = (n: number) => new Date(Date.parse(`${today}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+    const from = day(-dow);
+    const to = day(6 - dow);
+    const due = await sql<{ d: string; v: string }>`
+      SELECT i.due_date::text AS d, sum(i.total_due)::text AS v FROM repayment_instalments i
+        JOIN repayment_schedules sc ON sc.id = i.schedule_id AND sc.is_current JOIN loans l ON l.id = i.loan_id
+       WHERE i.due_date BETWEEN ${from} AND ${to} AND l.status IN ('active','closed') ${loanFilter} GROUP BY 1`.execute(this.db);
+    const got = await (collectedSql
+      ? collectedSql(from, to)
+      : sql<{ d: string; v: string }>`
+      SELECT g.value_date::text AS d, (coalesce(sum(g.credit) FILTER (WHERE g.entry_type = 'payment'), 0) - coalesce(sum(g.debit) FILTER (WHERE g.entry_type = 'payment_reversal'), 0))::text AS v
+        FROM loan_ledger g JOIN loans l ON l.id = g.loan_id
+       WHERE g.entry_type IN ('payment','payment_reversal') AND g.value_date BETWEEN ${from} AND ${to} ${loanFilter} GROUP BY 1`
+    ).execute(this.db);
+    const byDay = (rows: { d: string; v: string }[]) => new Map(rows.map((r) => [r.d, r.v]));
+    const dues = byDay(due.rows);
+    const cols = byDay(got.rows);
+    return Array.from({ length: 7 }, (_, i) => {
+      const date = day(i - dow);
+      return { date, due: m(dues.get(date)), collected: date > today ? null : m(cols.get(date)), future: date > today };
+    });
+  }
+
   /** §6.1, the 15 admin KPIs, for the filters given. "Today" measures use today's IST date. */
   async summary(principal: Principal, f: DashboardFilters) {
     const r = rangeOf(f);
@@ -78,6 +109,7 @@ export class DashboardService {
           ${f.branch_id ? sql`AND ap.branch_id = ${f.branch_id}` : sql``}
           ${f.agent_id ? sql`AND ap.user_id = ${f.agent_id}` : sql``}
           ${s.kind === 'agent' ? sql`AND ap.user_id = ${s.agentId}` : sql``}`),
+      week: await this.week(r.today, lwAny),
     };
   }
 
@@ -203,6 +235,10 @@ export class DashboardService {
       remaining_people: dues.people,
       overdue: { loans: overdue.n, amount: m(overdue.v) },
       month: { from: monthStart, due: m(monthDue.v), collected: m(monthCollected.v), applications: apps.month },
+      // Collected the same way as collected_today: payments this agent posted.
+      week: await this.week(today, sql`AND ${myLoans}`, (from, to) => sql<{ d: string; v: string }>`
+        SELECT ${istDate(sql`p.collected_at`)}::text AS d, sum(p.amount)::text AS v FROM payments p
+         WHERE p.collected_by = ${me} AND p.status = 'posted' AND ${istDate(sql`p.collected_at`)} BETWEEN ${from} AND ${to} GROUP BY 1`),
     };
   }
 }

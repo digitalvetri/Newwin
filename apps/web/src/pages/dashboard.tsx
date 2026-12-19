@@ -4,7 +4,8 @@ import { useMemo, type ReactNode } from 'react';
 import { Bar, BarChart, CartesianGrid, Cell, PieChart, Pie, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { api, type List } from '../api';
 import { istToday, rupees } from '../components/loan-ui';
-import { Card, DataTable, EmptyState, ErrorState, Field, Input, PageHeader, Select, Skeleton, StatusBadge, useLoad } from '../components/ui';
+import { Icon } from '../components/icons';
+import { Button, Card, cx, DataTable, EmptyState, ErrorState, Field, fmtDateTime, Input, PageHeader, Select, Skeleton, StatusBadge, useLoad } from '../components/ui';
 
 function greeting(name?: string | null): { tag: string; line: string } {
   const h = new Date().getHours();
@@ -36,7 +37,9 @@ interface Summary {
   interest_outstanding_due: string;
   total_overdue: string;
   total_active_agents: number;
+  week: WeekDay[];
 }
+export interface WeekDay { date: string; due: string; collected: string | null; future: boolean }
 type Row = Record<string, string | number | null>;
 interface Widgets {
   due_today: Row[];
@@ -201,10 +204,10 @@ function CollectionGauge({ collected, target }: { collected: number; target: num
 
 function Widget({ title, to, rows, columns, empty }: { title: string; to: string; rows: Row[]; columns: { key: string; label: string; align?: 'right'; render: (r: Row) => ReactNode }[]; empty: string }) {
   return (
-    <Card className="p-3">
-      <div className="mb-2 flex items-center justify-between">
-        <h2 className="font-semibold">{title}</h2>
-        <Link className="text-sm text-primary underline" to={to}>View all</Link>
+    <Card className="p-4 md:p-5">
+      <div className="mb-3 flex items-center justify-between">
+        <h2 className="text-base font-semibold">{title}</h2>
+        <Link className="text-sm font-medium text-primary hover:underline" to={to}>View all ›</Link>
       </div>
       <DataTable rows={rows} rowKey={(r) => String(r.id ?? r.loan_id ?? r.agent_id ?? JSON.stringify(r))} columns={columns} empty={<EmptyState title={empty} />} />
     </Card>
@@ -294,7 +297,7 @@ function AdminDashboard() {
         </>
       )}
       {widgets.loading && !widgets.data ? <Skeleton rows={4} /> : widgets.error ? <ErrorState error={widgets.error} onRetry={widgets.reload} /> : widgets.data && (
-        <div className="grid gap-3 lg:grid-cols-2">
+        <div className="grid gap-4 2xl:grid-cols-2">
           <Widget title="Today's due collections" to="/collection/payments" empty="Nothing is due today" rows={widgets.data.due_today} columns={[
             { key: 'b', label: 'Borrower', render: (r) => <>{r.borrower}<span className="block font-mono text-xs text-muted">{r.loan_no}</span></> },
             { key: 'g', label: 'Group', render: (r) => r.group ?? '—' },
@@ -338,6 +341,7 @@ interface AgentDash {
   remaining_people: number;
   overdue: { loans: number; amount: string };
   month: { from: string; due: string; collected: string; applications: number };
+  week: WeekDay[];
 }
 interface DueRow { loan_id: string; loan_no: string; customer: string; group_id: string | null; group: string | null; due_today: string; arrears: string; total_due: string; instalment_no: number }
 
@@ -362,24 +366,33 @@ function AgentDashboard() {
   return (
     <div className="mx-auto max-w-md">
       <PageHeader title={`Hello, ${session?.full_name ?? 'agent'}`} crumbs={['My dashboard']}>Today is {a.today}.</PageHeader>
-      <Card className="mb-3 p-3">
-        <div className="flex items-baseline justify-between text-sm"><span>Collected today</span><span className="text-xs text-muted">target</span></div>
-        <div className="flex items-baseline justify-between">
-          <span className="text-2xl font-semibold tabular" title={exact(a.collected_today)}>{rupees(a.collected_today)}</span>
-          <span className="tabular" title={exact(a.collection_target_today)}>{rupees(a.collection_target_today)}</span>
+      <Card className="mb-4 p-5">
+        <div className="flex items-center gap-4">
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-medium text-muted">Collected today</p>
+            <p className="text-3xl font-semibold tracking-tight tabular" title={exact(a.collected_today)}>{rupees(a.collected_today)}</p>
+            <p className="mt-1 text-sm text-muted">target <span className="tabular" title={exact(a.collection_target_today)}>{rupees(a.collection_target_today)}</span></p>
+          </div>
+          <div className="w-32 shrink-0 [&_svg]:size-28 [&_p]:hidden">
+            <ProgressRing collected={a.collected_today} due={a.collection_target_today} label="Collected against today's target" />
+          </div>
         </div>
-        <div className="my-2 h-3 rounded bg-line" role="progressbar" aria-label="Collected against today's target" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100}>
-          <div className="h-3 rounded bg-primary" style={{ width: `${pct}%` }} />
+        <div className="my-3 h-2.5 rounded-full bg-primary-soft" role="progressbar" aria-label="Collected against today's target" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100}>
+          <div className="h-2.5 rounded-full bg-primary" style={{ width: `${pct}%` }} />
         </div>
         <p className="text-sm">Remaining <b className="tabular">{rupees(a.remaining_target)}</b> from {a.remaining_people} {a.remaining_people === 1 ? 'person' : 'people'}</p>
         {Number(a.collection_target_today) === 0 && <p className="text-xs text-muted">Nothing is due today on loans you collect.</p>}
       </Card>
-      <div className="mb-3 grid grid-cols-2 gap-2">
-        <Link to="/sales" className="flex min-h-11 items-center justify-center rounded-[8px] border border-line bg-surface font-semibold">+ New sale</Link>
-        <Link to="/collection/today" className="flex min-h-11 items-center justify-center rounded-[8px] bg-primary font-semibold text-white">Collect</Link>
+      <div className="mb-4 grid grid-cols-2 gap-3">
+        <Link to="/sales" className="flex min-h-14 items-center justify-center rounded-full border border-line bg-surface text-base font-semibold shadow-card">+ New sale</Link>
+        <Link to="/collection/today" className="flex min-h-14 items-center justify-center rounded-full bg-primary text-base font-semibold text-white shadow-card">Collect</Link>
       </div>
-      <Card className="mb-3 p-3">
-        <h2 className="mb-2 font-semibold">Due today</h2>
+      <Card className="mb-4 p-5">
+        <h2 className="mb-4 text-lg font-semibold">My collections this week</h2>
+        <WeekChart week={a.week} today={a.today} caption="Due and collected each day this week, on loans you collect" />
+      </Card>
+      <Card className="mb-4 p-5">
+        <h2 className="mb-2 text-lg font-semibold">Due today</h2>
         {due.loading && !due.data ? <Skeleton rows={2} /> : groups.size === 0 ? <p className="text-sm text-muted">No one is due today.</p> : (
           <ul className="divide-y divide-line">
             {[...groups.values()].map((g) => (
@@ -393,7 +406,7 @@ function AgentDashboard() {
           </ul>
         )}
       </Card>
-      <Card className="mb-3 p-0">
+      <Card className="mb-4 p-0 md:p-0">
         <ul className="divide-y divide-line">
           <li><Link className="flex min-h-11 items-center justify-between px-3 py-2" to="/overdue"><span>Overdue ({a.overdue.loans})</span><span className="tabular">{rupees(a.overdue.amount)} ›</span></Link></li>
           <li><Link className="flex min-h-11 items-center justify-between px-3 py-2" to="/sales"><span>Pending applications ({a.pending_applications})</span><span>›</span></Link></li>

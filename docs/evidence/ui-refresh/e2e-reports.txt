@@ -1,0 +1,55 @@
+[slice8] setup: five DUMMY loans NWL-2026-000001, NWL-2026-000002, NWL-2026-000003, NWL-2026-000004, NWL-2026-000005; disbursed 2026-11-27; first due 2026-12-04
+[slice8] screenshot docs/evidence/ui-refresh/screenshots/01-admin-dashboard.png
+[gate] dashboard cards (shown | hover title): 
+        collection_target_today     5115.00 | ₹5115.00 exactly
+        collected_today              500.00 | ₹500.00 exactly
+        total_overdue               4092.00 | ₹4092.00 exactly
+        principal_outstanding      43523.56 | ₹43523.56 exactly
+        total_disbursed            50000.00 | ₹50000.00 exactly
+        interest_outstanding         992.29 | ₹992.29 exactly; already due ₹184.64
+[gate] KPI collection_target_today     5115.00 = Daily Collection: due on the date         5115.00  difference 0.00
+[gate] KPI collected_today              500.00 = Daily Collection: net collected            500.00  difference 0.00
+[gate] KPI total_disbursed            50000.00 = Disbursement: net disbursed              50000.00  difference 0.00
+[gate] KPI principal_outstanding      43523.56 = Active Loan: principal outstanding       43523.56  difference 0.00
+[gate] KPI principal_outstanding      43523.56 = Financial Summary: principal closing     43523.56  difference 0.00
+[gate] KPI interest_outstanding         992.29 = Active Loan: interest outstanding          992.29  difference 0.00
+[gate] KPI total_overdue               4092.00 = Overdue: overdue amount                   4092.00  difference 0.00
+[gate] reconciliation: daily 0.00, active 0.00, disbursement 0.00, financial 0.00
+[gate] filtered URL: /?from=2026-11-27&to=2026-12-18&agent_id=6c040ba9-fbab-4b97-8f31-5ea786f654d7
+[gate] Agent B filter: principal outstanding card 19000.08 = Active Loan report for Agent B 19000.08
+[slice8] screenshot docs/evidence/ui-refresh/screenshots/02-admin-dashboard-agent-b.png
+[slice8] screenshot docs/evidence/ui-refresh/screenshots/03-reports-list.png
+[slice8] screenshot docs/evidence/ui-refresh/screenshots/04-report-daily-collection.png
+[gate] PDF export downloaded: daily_collection_2026-11-27_2026-12-18.pdf 85927 bytes, starts "%PDF"
+[gate] Excel export downloaded: daily_collection_2026-11-27_2026-12-18.xlsx 8696 bytes, starts "PK\u0003\u0004"
+[slice8] screenshot docs/evidence/ui-refresh/screenshots/05-report-financial-summary.png
+[gate] exports recorded:
+daily_collection | pdf | final true | ready | rows 9 | financial | drive false
+daily_collection | xlsx | final true | ready | rows 9 | financial | drive false
+[gate] throwaway stack: allocation 5add0729-30a5-4c26-bb62-8ff9244d2134 changed from 999.92 to 999.93 with the append-only trigger disabled
+[gate] banner: Does not reconcile. The principal rebuilt from disbursements and payments differs from the ledger by ₹-0.01. A final export is refused until the records are corrected; a draft export is marked DRAFT.
+[gate] final PDF button disabled: true; Excel disabled: true
+[slice8] screenshot docs/evidence/ui-refresh/screenshots/06-report-does-not-reconcile.png
+[gate] final export through the API: 409 does_not_reconcile: Difference ₹-0.01 between the report and the ledger; export a draft or correct the records first
+[gate] draft export downloaded: daily_collection_2026-11-27_2026-12-18_DRAFT.pdf 87588 bytes
+[gate] allocation put back: 999.92; reconciliation difference 0.00, matches true
+[slice8] screenshot docs/evidence/ui-refresh/screenshots/07-agent-a-dashboard-360.png
+[gate] Agent A: loans they collect or whose customers they registered (psql): DUMMY-LN-0001,NWL-2026-000001,NWL-2026-000002,NWL-2026-000003,NWL-2026-000004,NWL-2026-000005
+[gate] Agent A daily_collection  rows  9  loans NWL-2026-000001,NWL-2026-000002,NWL-2026-000003,NWL-2026-000004  foreign 0
+[gate] Agent A active_loan       rows  5  loans NWL-2026-000001,NWL-2026-000002,NWL-2026-000003,NWL-2026-000004,NWL-2026-000005  foreign 0
+[gate] Agent A overdue           rows  3  loans NWL-2026-000003,NWL-2026-000004,NWL-2026-000005  foreign 0
+[gate] Agent A sales             rows  1  loans -  foreign 0
+[gate] Agent A dashboard: target 5115.00 = Daily Collection due 5115.00; remaining 4615.00 from 5; overdue 4092.00
+[gate] Agent A disbursement: 403 forbidden
+[gate] Agent A financial_summary: 403 forbidden
+[slice8] screenshot docs/evidence/ui-refresh/screenshots/08-agent-b-dashboard-360.png
+[gate] Agent B: loans they collect or whose customers they registered (psql): NWL-2026-000004,NWL-2026-000005
+[gate] Agent B daily_collection  rows  1  loans NWL-2026-000004  foreign 0
+[gate] Agent B active_loan       rows  2  loans NWL-2026-000004,NWL-2026-000005  foreign 0
+[gate] Agent B overdue           rows  2  loans NWL-2026-000004,NWL-2026-000005  foreign 0
+[gate] Agent B sales             rows  1  loans -  foreign 0
+[gate] Agent B dashboard: target 2046.00 = Daily Collection due 2046.00; remaining 2046.00 from 2; overdue 3069.00
+[gate] Agent B disbursement: 403 forbidden
+[gate] Agent B financial_summary: 403 forbidden
+[slice8] screenshot docs/evidence/ui-refresh/screenshots/09-agent-b-active-loan-360.png
+[slice8] done

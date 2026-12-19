@@ -6,6 +6,7 @@ import {
   applicationPatchRequest,
   applicationSubmitRequest,
   requestCorrectionRequest,
+  responsibleAgentQuery,
   startReviewRequest,
 } from '@newwin/contracts';
 import type { z } from 'zod';
@@ -28,6 +29,13 @@ export class ApplicationsController {
   @RequirePermission('application.write')
   async create(@Ctx() ctx: RequestContext, @Body(new ZodPipe(applicationCreateRequest)) b: z.infer<typeof applicationCreateRequest>) {
     return { data: await this.applications.create(ctx, b) };
+  }
+
+  /** Decision 0009: who a new application would belong to, so the admin's form can fill it in. Before :id. */
+  @Get('responsible-agent')
+  @RequirePermission('application.write')
+  async responsibleAgent(@Ctx() ctx: RequestContext, @Query(new ZodPipe(responsibleAgentQuery)) q: z.infer<typeof responsibleAgentQuery>) {
+    return { data: await this.applications.responsibleAgent(ctx.principal!, q) };
   }
 
   @Get(':id')

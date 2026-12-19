@@ -62,7 +62,7 @@ function ReportList() {
       <PageHeader title="Reports" crumbs={['Reports']}>Run a report on screen, then export it as PDF or Excel. Reports marked &ldquo;checked&rdquo; rebuild principal and compare it with the ledger.</PageHeader>
       <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
         {allowed(isAgent).map((c) => (
-          <Link key={c} to={`/reports/${c}`} className="block rounded-[8px] border border-line bg-surface p-3 hover:border-primary">
+          <Link key={c} to={`/reports/${c}`} className="block rounded-card border border-line bg-surface shadow-card p-3 hover:border-primary">
             <span className="block font-semibold">{REPORT_TITLES[c]}</span>
             <span className="block text-sm text-muted">{DESCRIPTIONS[c]}</span>
             {RECONCILED_REPORTS.includes(c) && <span className="mt-1 inline-block rounded bg-primary/10 px-2 text-xs text-primary">checked against the ledger</span>}
@@ -133,7 +133,7 @@ function ReportBody({ report, filters }: { report: Report; filters: Record<strin
   return (
     <>
       {rc && !rc.matches && (
-        <div role="alert" className="mb-3 rounded-[8px] border-2 border-danger bg-danger/10 p-3 text-danger">
+        <div role="alert" className="mb-3 rounded-card border-2 border-danger bg-danger/10 p-3 text-danger">
           <b>Does not reconcile.</b> The principal rebuilt from disbursements and payments differs from the ledger by <b className="tabular">₹{rc.difference}</b>. A final export is refused until the records are corrected; a draft export is marked DRAFT.
         </div>
       )}

@@ -128,7 +128,7 @@ export function DisbursementDetailPage() {
           {x.attempts.length === 0 ? <p className="text-sm text-muted">No attempt recorded yet.</p> : (
             <ol className="space-y-2 text-sm">
               {x.attempts.map((a) => (
-                <li key={a.id} className="rounded-[8px] border border-line p-2">
+                <li key={a.id} className="rounded-card border border-line p-2">
                   <p className="font-medium">#{a.attempt_no} · <DisbStatus status={a.result} /> · {rupees(a.amount)}</p>
                   <p className="text-muted">{fmtDateTime(a.occurred_at)} · recorded by {a.recorded_by}{a.transaction_reference ? ` · UTR ${a.transaction_reference}` : ''}</p>
                   {a.failure_reason && <p className="text-danger">{a.failure_reason}</p>}
@@ -371,7 +371,7 @@ function ClosureCard({ c, onReload }: { c: NonNullable<LoanDetail['closure']>; o
 }
 
 const Stat = ({ label, value }: { label: string; value: string }) => (
-  <div className="rounded-[8px] border border-line bg-surface p-3">
+  <div className="rounded-card border border-line bg-surface shadow-card p-3">
     <p className="text-xs text-muted">{label}</p>
     <p className="tabular text-lg font-semibold">{value}</p>
   </div>
@@ -601,7 +601,7 @@ function Findings({ runId }: { runId: string }) {
       <h2 className="mb-2 font-semibold">Differences on {r.data!.run_date}</h2>
       <ul className="space-y-2 text-sm">
         {r.data!.findings.map((f) => (
-          <li key={f.id} className="rounded-[8px] border border-danger/30 p-2">
+          <li key={f.id} className="rounded-card border border-danger/30 p-2">
             <p className="font-medium">{f.check_code.replace(/_/g, ' ')}{f.loan_id && <> · <Link className="font-mono text-primary underline" to={`/disbursement/loans/${f.loan_id}?tab=ledger`}>{f.loan_no}</Link></>}</p>
             <p>{f.detail}</p>
             <p className="text-muted">Expected {f.expected ?? '—'} · found {f.actual ?? '—'}</p>

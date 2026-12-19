@@ -16,7 +16,7 @@ export function ApprovalQueuePage() {
   const q = useLoad(() => api<List<QueueRow>>('GET', '/approvals/queue?limit=100'), []);
   return (
     <>
-      <PageHeader title="Approval queue" crumbs={['Approval']}>Applications with checks done or under review, oldest first.</PageHeader>
+      <PageHeader title="Loan Approval" crumbs={['Loan Approval']}>Applications with checks done or under review, oldest first.</PageHeader>
       {q.loading ? <Skeleton /> : q.error ? <ErrorState error={q.error} onRetry={q.reload} /> : (
         <DataTable
           rows={q.data?.data ?? []}
@@ -104,17 +104,17 @@ export function ApprovalWorkspacePage() {
 
   return (
     <>
-      <PageHeader title={`Application ${w.application_no}`} crumbs={['Approval', w.application_no]}>
+      <PageHeader title={`Application ${w.application_no}`} crumbs={['Loan Approval', w.application_no]}>
         <StatusBadge status={w.status} tone={w.status === 'approved' ? 'green' : w.status === 'rejected' ? 'red' : 'blue'} /> · {w.product_name} · {w.group_name ? `${w.group_name} (${w.group_code})` : 'Individual'} · {w.branch_name} · agent {w.agent_name} · waiting {w.waiting_days} days
       </PageHeader>
       {w.warnings.length > 0 && (
-        <div role="status" className="mb-4 rounded-[8px] border border-warning/40 bg-warning/5 p-3 text-sm">
+        <div role="status" className="mb-4 rounded-card border border-warning/40 bg-warning/5 p-3 text-sm">
           <p className="font-medium text-warning">Warnings (they inform; they do not block, §16.3)</p>
           <ul className="list-disc pl-5">{w.warnings.map((x) => <li key={x.code + x.message}>{x.message}</li>)}</ul>
         </div>
       )}
       {result && (
-        <div role="status" className="mb-4 rounded-[8px] border border-success/40 bg-success/5 p-3 text-sm">
+        <div role="status" className="mb-4 rounded-card border border-success/40 bg-success/5 p-3 text-sm">
           <p className="font-medium text-success">Sanctioned. No money has moved; principal stays ₹0.00 until a disbursement succeeds.</p>
           <ul className="mt-1">{result.loans.map((l) => <li key={l.id}><Link className="font-mono text-primary underline" to={`/disbursement/loans/${l.id}`}>{l.loan_no}</Link> {rupees(l.sanctioned_amount)}</li>)}</ul>
         </div>
@@ -123,7 +123,7 @@ export function ApprovalWorkspacePage() {
         <h2 className="mb-2 font-semibold">Borrowers</h2>
         <div className="space-y-3">
           {w.members.map((m) => (
-            <div key={m.application_member_id} className="rounded-[8px] border border-line p-3">
+            <div key={m.application_member_id} className="rounded-card border border-line p-3">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <p className="font-medium">{m.full_name} <span className="font-mono text-xs text-muted">{m.customer_code} · {m.member_application_no}</span></p>
                 <p className="text-sm">Requested <span className="tabular font-medium">{rupees(m.requested_amount)}</span> · {m.cycle_type === 'first' ? 'First cycle' : 'Repeat cycle'}{m.loan_no && <> · <Link className="font-mono text-primary underline" to={`/disbursement/loans/${m.loan_id}`}>{m.loan_no}</Link> <StatusBadge status={m.loan_status!} /></>}</p>
@@ -260,7 +260,7 @@ export function PoliciesPage() {
   const set = (k: keyof typeof EMPTY) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
   return (
     <>
-      <PageHeader title="Interest policies" crumbs={['Approval', 'Interest policies']}>
+      <PageHeader title="Interest policies" crumbs={['Loan Approval', 'Interest policies']}>
         A policy is drafted, then approved with the signed approval document and a fresh password check. An approved policy is never edited: draft a new version. Production refuses DUMMY policies.
       </PageHeader>
       {list.loading ? <Skeleton /> : list.error ? <ErrorState error={list.error} onRetry={list.reload} /> : (

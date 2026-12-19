@@ -1,0 +1,17 @@
+[gate] week all loans              2026-12-14 collected      0.00 = report      0.00; due 0.00
+[gate] week all loans              2026-12-15 collected      0.00 = report      0.00; due 0.00
+[gate] week all loans              2026-12-16 collected      0.00 = report      0.00; due 0.00
+[gate] week all loans              2026-12-17 collected      0.00 = report      0.00; due 0.00
+[gate] week all loans              2026-12-18 collected    500.00 = report    500.00; due 5115.00
+[gate] week agent B only           2026-12-14 collected      0.00 = report      0.00; due 0.00
+[gate] week agent B only           2026-12-15 collected      0.00 = report      0.00; due 0.00
+[gate] week agent B only           2026-12-16 collected      0.00 = report      0.00; due 0.00
+[gate] week agent B only           2026-12-17 collected      0.00 = report      0.00; due 0.00
+[gate] week agent B only           2026-12-18 collected      0.00 = report      0.00; due 2046.00
+[gate] week branch 1, group loans  2026-12-14 collected      0.00 = report      0.00; due 0.00
+[gate] week branch 1, group loans  2026-12-15 collected      0.00 = report      0.00; due 0.00
+[gate] week branch 1, group loans  2026-12-16 collected      0.00 = report      0.00; due 0.00
+[gate] week branch 1, group loans  2026-12-17 collected      0.00 = report      0.00; due 0.00
+[gate] week branch 1, group loans  2026-12-18 collected    500.00 = report    500.00; due 5115.00
+ ✓ test/reports.test.ts > gate 1: every money KPI equals its report > weekly chart: each past day equals that day's daily collection report; today equals the KPIs 287ms
+      Tests  1 passed | 6 skipped (7)

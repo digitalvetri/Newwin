@@ -3,7 +3,7 @@
 @import '@fontsource/noto-sans-tamil/600.css';
 @import 'tailwindcss';
 
-/* §28.1 design tokens — Cherry (primary) + shifted danger so the two reds don't collide */
+/* §28.1 design tokens — Cherry primary + type scale revised by decision 0008 (UI refresh) */
 @theme {
   --color-bg: #faf8f8;
   --color-surface: #ffffff;
@@ -23,8 +23,25 @@
   --color-chart-4: #2a5fa5;
   --color-chart-5: #1e7a46;
   --font-sans: 'Inter Variable', 'Noto Sans Tamil', system-ui, sans-serif;
-  --radius-card: 14px;
+  --radius-card: 16px;
+  --radius-control: 12px;
   --radius-pill: 999px;
+  /* Type scale 13 / 15 / 17 / 22 / 32 px (was 12 / 14 / 16 / 20 / 28) */
+  --text-xs: 13px;
+  --text-xs--line-height: 18px;
+  --text-sm: 15px;
+  --text-sm--line-height: 22px;
+  --text-base: 17px;
+  --text-base--line-height: 26px;
+  --text-lg: 19px;
+  --text-lg--line-height: 28px;
+  --text-xl: 22px;
+  --text-xl--line-height: 30px;
+  --text-2xl: 26px;
+  --text-2xl--line-height: 34px;
+  --text-3xl: 32px;
+  --text-3xl--line-height: 40px;
+  --shadow-card: 0 1px 2px rgb(23 32 31 / 0.04), 0 4px 16px rgb(23 32 31 / 0.05);
   --shadow-soft: 0 1px 2px rgba(26, 16, 18, 0.04), 0 4px 16px rgba(26, 16, 18, 0.05);
   --shadow-ring: 0 0 0 4px rgba(210, 4, 45, 0.12);
   --breakpoint-md: 768px;
@@ -47,11 +64,14 @@ h3 { font-size: clamp(0.95rem, 0.75rem + 0.3vw, 1.1rem); font-weight: 600; }
 .nw-sidebar::-webkit-scrollbar { width: 0; height: 0; display: none; }
 
 /* ---------- Card + button polish ---------- */
-.nw-card { background: var(--color-surface); border-radius: var(--radius-card); border: 1px solid var(--color-line); box-shadow: var(--shadow-soft); }
-.nw-card-dark { background: #1a1012; color: #fff; border-radius: var(--radius-card); box-shadow: var(--shadow-soft); }
+.nw-card { background: var(--color-surface); border-radius: var(--radius-card); border: 1px solid var(--color-line); box-shadow: var(--shadow-card); }
+.nw-card-dark { background: #1a1012; color: #fff; border-radius: var(--radius-card); box-shadow: var(--shadow-card); }
 .nw-kpi-pill { display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.15rem 0.55rem; border-radius: var(--radius-pill); font-size: 0.7rem; font-weight: 600; background: var(--color-primary-soft); color: var(--color-primary); }
 .nw-kpi-pill.up { background: rgba(30, 122, 70, 0.1); color: var(--color-success); }
 .nw-kpi-pill.down { background: rgba(127, 29, 29, 0.1); color: var(--color-danger); }
+
+/* Hatched fill for scheduled-but-not-yet-collected bars in the weekly chart. */
+.hatch { background-image: repeating-linear-gradient(135deg, var(--color-line) 0 2px, transparent 2px 7px); }
 
 /* ---------- Chart defaults ---------- */
 .recharts-wrapper { font-family: var(--font-sans) !important; }
