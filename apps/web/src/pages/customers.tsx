@@ -1050,12 +1050,21 @@ export function CustomerProfilePage() {
 
         {incomplete ? (
           <Card className="border-warning/40 bg-warning/5">
-            <p className="text-sm text-muted">Finish registration — PAN and credit bureau checks become available here after the wizard is complete.</p>
+            <p className="text-sm text-muted">Finish registration — PAN, credit bureau checks and the application form download become available here after the wizard is complete.</p>
           </Card>
         ) : (
           <>
             <PanVerifyPanel p={p} onChanged={() => void profile.reload()} />
             <CreditBureauPanel customerId={p.id} hasPan={p.identifiers.some((i) => i.type === 'pan' && i.current)} hasLoanProcessingConsent={p.consents.some((c) => c.purpose === 'loan_processing' && !c.withdrawn_at)} />
+            <Card>
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-base font-semibold">Loan application form</h3>
+                  <p className="text-sm text-muted">Filled with the details captured during registration. Prints as 2 pages: the application and the Tamil terms.</p>
+                </div>
+                <a className="min-h-11 rounded-[8px] bg-primary px-4 py-2 text-sm font-medium text-white" href={`/api/v1/customers/${p.id}/documents/application-form.pdf`} target="_blank" rel="noreferrer">Download</a>
+              </div>
+            </Card>
           </>
         )}
 

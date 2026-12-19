@@ -18,27 +18,53 @@ function SideNav({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: (
   const { session, can } = useSession();
   const items = useNav();
   const isAgent = session?.base_role === 'FIELD_AGENT';
+  const location = useLocation();
+  const activeParent = items.find((n) => {
+    if (location.pathname === n.path) return true;
+    const kids = n.children?.filter((c) => c.anyOf.length === 0 || can(...c.anyOf)) ?? [];
+    return kids.some((c) => location.pathname === c.path || location.pathname.startsWith(`${c.path}/`));
+  })?.key;
+  const [open, setOpen] = useState<Set<string>>(() => (activeParent ? new Set([activeParent]) : new Set()));
+  useEffect(() => { if (activeParent) setOpen((s) => (s.has(activeParent) ? s : new Set([...s, activeParent]))); }, [activeParent]);
+  const toggle = (key: string) => setOpen((s) => { const n = new Set(s); if (n.has(key)) n.delete(key); else n.add(key); return n; });
   return (
     <nav aria-label="Main" className="flex flex-col gap-0.5 p-2">
       {items.map((n) => {
         const label = isAgent && n.agentLabel ? n.agentLabel : n.label;
         const children = n.children?.filter((c) => c.anyOf.length === 0 || can(...c.anyOf)) ?? [];
+        const hasChildren = children.length >= 1;
+        const expanded = open.has(n.key);
         return (
           <div key={n.key}>
-            <NavLink
-              to={n.path}
-              end={n.path === '/'}
-              onClick={onNavigate}
-              title={collapsed ? label : undefined}
-              className={({ isActive }) =>
-                cx('flex min-h-11 items-center gap-3 rounded-[8px] px-3 text-sm', isActive ? 'bg-primary-soft font-semibold text-primary' : 'text-ink hover:bg-bg', collapsed && 'justify-center px-0')
-              }
-            >
-              <Icon name={n.key} />
-              {!collapsed && <span className="flex-1">{label}</span>}
-              {!collapsed && n.slice > 1 && <span className="text-[11px] text-muted">S{n.slice}</span>}
-            </NavLink>
-            {!collapsed && children.length > 1 && (
+            <div className="flex items-stretch">
+              <NavLink
+                to={n.path}
+                end={n.path === '/'}
+                onClick={onNavigate}
+                title={collapsed ? label : undefined}
+                className={({ isActive }) =>
+                  cx('flex min-h-11 flex-1 items-center gap-3 rounded-[8px] px-3 text-sm', isActive ? 'bg-primary-soft font-semibold text-primary' : 'text-ink hover:bg-bg', collapsed && 'justify-center px-0')
+                }
+              >
+                <Icon name={n.key} />
+                {!collapsed && <span className="flex-1">{label}</span>}
+                {!collapsed && !hasChildren && n.slice > 1 && <span className="text-[11px] text-muted">S{n.slice}</span>}
+              </NavLink>
+              {!collapsed && hasChildren && (
+                <button
+                  type="button"
+                  aria-label={`${expanded ? 'Hide' : 'Show'} ${label} sub items`}
+                  aria-expanded={expanded}
+                  onClick={() => toggle(n.key)}
+                  className="ml-1 grid min-h-11 w-8 place-items-center rounded-[8px] text-muted hover:bg-bg hover:text-ink"
+                >
+                  <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" className={cx('transition-transform', expanded && 'rotate-180')}>
+                    <path d="M4 6 L8 10 L12 6" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                </button>
+              )}
+            </div>
+            {!collapsed && hasChildren && expanded && (
               <div className="ml-8 flex flex-col">
                 {children.map((c) => (
                   <NavLink key={c.path} to={c.path} end onClick={onNavigate} className={({ isActive }) => cx('flex min-h-9 items-center rounded-[8px] px-3 text-sm', isActive ? 'font-semibold text-primary' : 'text-muted hover:text-ink')}>
@@ -96,7 +122,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <DummyDataBanner />
       <div className="flex">
         {/* 240 px at 1200 and up; icons only from 768 to 1199; drawer below 768 (§28.3). */}
-        <aside className="sticky top-0 hidden h-dvh w-16 shrink-0 overflow-y-auto border-r border-line bg-surface md:block xl:w-60">
+        <aside className="nw-sidebar sticky top-0 hidden h-dvh w-16 shrink-0 overflow-y-auto border-r border-line bg-surface md:block xl:w-60">
           <div className="flex h-14 items-center justify-center border-b border-line px-4 xl:justify-start">
             <span className="text-base font-bold text-primary xl:hidden">NW</span>
             <span className="hidden text-base font-bold text-primary xl:inline">New Win CRM</span>

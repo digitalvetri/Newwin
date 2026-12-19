@@ -28,7 +28,6 @@ export const NAVIGATION: readonly NavItem[] = [
     anyOf: ['approval.decide', 'policy.manage'],
     slice: 6,
     children: [
-      { label: 'Queue', path: '/approval', anyOf: ['approval.decide'] },
       { label: 'Interest policies', path: '/approval/policies', anyOf: ['policy.manage'] },
     ],
   },
@@ -40,7 +39,6 @@ export const NAVIGATION: readonly NavItem[] = [
     anyOf: ['disbursement.prepare', 'disbursement.authorise', 'loan.read'],
     slice: 6,
     children: [
-      { label: 'Disbursements', path: '/disbursement', anyOf: ['disbursement.prepare', 'disbursement.authorise'], adminOnly: true },
       { label: 'Loans', path: '/disbursement/loans', anyOf: ['loan.read'] },
       { label: 'Reconciliation', path: '/disbursement/reconciliation', anyOf: ['disbursement.authorise'], adminOnly: true },
     ],
@@ -54,27 +52,18 @@ export const NAVIGATION: readonly NavItem[] = [
     children: [],
   },
   { key: 'overdue', label: 'Overdue Management', agentLabel: 'Overdue', path: '/overdue', anyOf: ['overdue.read'], slice: 7 },
-  {
-    key: 'agents',
-    label: 'Field Agents',
-    path: '/agents',
-    anyOf: ['agent.manage', 'assignment.manage'],
-    slice: 1,
-    children: [
-      { label: 'Agents', path: '/agents', anyOf: ['agent.manage'] },
-      { label: 'Assignments', path: '/agents/assignments', anyOf: ['assignment.manage'] },
-    ],
-  },
   { key: 'reports', label: 'Reports', path: '/reports', anyOf: ['report.run'], slice: 8 },
   {
     key: 'settings',
     label: 'Settings',
     path: '/settings',
-    anyOf: ['settings.manage', 'branch.manage', 'user.manage', 'audit.read', 'template.manage'],
+    anyOf: ['settings.manage', 'branch.manage', 'user.manage', 'audit.read', 'template.manage', 'agent.manage', 'assignment.manage'],
     slice: 1,
     children: [
       { label: 'Organization', path: '/settings/organization', anyOf: ['settings.manage'] },
       { label: 'Branches and centers', path: '/settings/branches', anyOf: ['branch.manage'] },
+      { label: 'Field agents', path: '/agents', anyOf: ['agent.manage'] },
+      { label: 'Agent assignments', path: '/agents/assignments', anyOf: ['assignment.manage'] },
       { label: 'Users', path: '/settings/users', anyOf: ['user.manage'] },
       { label: 'Holidays', path: '/settings/holidays', anyOf: ['settings.manage'] },
       { label: 'System settings', path: '/settings/system', anyOf: ['settings.manage'] },

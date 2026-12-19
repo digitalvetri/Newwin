@@ -558,6 +558,201 @@ export class DocumentsService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
+  /**
+   * On-demand PDF for a customer: builds a snapshot from registration data (no application needed)
+   * and renders the latest INCOME_GEN_APPLICATION template. Used by the Download button on the
+   * customer profile once registration is complete.
+   */
+  async renderCustomerApplicationPdf(principal: Principal, customerId: string): Promise<{ bytes: Buffer; filename: string }> {
+    if ((await this.scope.customerAccess(principal, customerId)) !== 'full') throw notFound();
+    const template = await this.latestTemplate('INCOME_GEN_APPLICATION');
+    if (!template) throw new AppError(409, 'template_not_active', { detail: 'No INCOME_GEN_APPLICATION template is loaded' });
+
+    const c = await this.db.selectFrom('customers').selectAll().where('id', '=', customerId).executeTakeFirstOrThrow();
+    const branchRow = await this.db.selectFrom('branches').select(['name', 'city', 'code', 'address']).where('id', '=', c.branch_id).executeTakeFirstOrThrow();
+    const centerRow = c.center_id ? await this.db.selectFrom('centers').select(['name', 'code', 'meeting_weekday', 'meeting_time']).where('id', '=', c.center_id).executeTakeFirst() : null;
+    const idsRows = await this.db.selectFrom('customer_identifiers').select(['id_type', 'masked_value']).where('customer_id', '=', customerId).where('superseded_at', 'is', null).execute();
+    const addr = await this.db
+      .selectFrom('customer_addresses')
+      .select(['door_number', 'street', 'area', 'landmark', 'city', 'village', 'state', 'pin_code', 'residence_years', 'ownership_status'])
+      .where('customer_id', '=', customerId)
+      .where('address_type', '=', 'present')
+      .where('is_current', '=', true)
+      .executeTakeFirst();
+    const nominee = await this.db
+      .selectFrom('nominees')
+      .select(['full_name', 'relationship', 'age_at_capture'])
+      .where('customer_id', '=', customerId)
+      .where('is_current', '=', true)
+      .executeTakeFirst();
+    const guarantor = await this.db
+      .selectFrom('guarantors')
+      .select(['full_name', 'relationship', 'relationship_other'])
+      .where('customer_id', '=', customerId)
+      .where('is_current', '=', true)
+      .executeTakeFirst();
+    const family = await this.db
+      .selectFrom('family_members')
+      .select(['serial_no', 'full_name', 'age', 'relationship', 'education', 'occupation', 'is_earning'])
+      .where('customer_id', '=', customerId)
+      .orderBy('serial_no')
+      .execute();
+    const income = await this.db
+      .selectFrom('income_assessments')
+      .select(['area_type', 'family_size', 'earning_members', 'dependent_members', 'customer_monthly_income', 'household_annual_income'])
+      .where('customer_id', '=', customerId)
+      .orderBy('assessed_at', 'desc')
+      .executeTakeFirst();
+    const housing = await this.db.selectFrom('housing_assessments').selectAll().where('customer_id', '=', customerId).orderBy('assessed_at', 'desc').executeTakeFirst();
+    const assets = await this.db.selectFrom('customer_assets').select(['asset_type']).where('customer_id', '=', customerId).execute();
+    const bank = await this.db
+      .selectFrom('customer_bank_accounts')
+      .select(['account_holder_name', 'account_last4', 'bank_name', 'ifsc', 'branch_address'])
+      .where('customer_id', '=', customerId)
+      .where('is_primary', '=', true)
+      .executeTakeFirst();
+    const lender = await this.lender(this.db);
+    const dob = String(c.date_of_birth).slice(0, 10);
+
+    const snapshot = {
+      document: { document_no: `NWD-ONDEMAND-${customerId.slice(0, 8)}`, template_label: `${template.code} v${template.version}`, agent_copy: false, date: todayIst() },
+      lender: { legal_name: lender.legal_name },
+      application: { application_no: null, application_date: todayIst() },
+      branch: { name: branchRow.name, city: branchRow.city, code: branchRow.code, address: branchRow.address },
+      center: { name: centerRow?.name ?? null, code: centerRow?.code ?? null },
+      group: { rc_no: null, vc_no: null, name: null, group_code: null, member_count: null },
+      identifiers: {
+        aadhaar: idsRows.find((i) => i.id_type === 'aadhaar')?.masked_value ?? null,
+        pan: idsRows.find((i) => i.id_type === 'pan')?.masked_value ?? null,
+      },
+      member: { cycle_type: 'first' },
+      customer: {
+        customer_code: c.customer_code,
+        full_name: c.full_name,
+        date_of_birth: dob,
+        age: ageOn(dob, todayIst()),
+        marital_status: c.marital_status,
+        father_name: c.father_name,
+        father_dob: c.father_dob ? String(c.father_dob).slice(0, 10) : null,
+        spouse_name: c.spouse_name,
+        spouse_dob: c.spouse_dob ? String(c.spouse_dob).slice(0, 10) : null,
+        primary_mobile: c.primary_mobile,
+        photo: null,
+      },
+      demographics: { religion: null, caste_category: null },
+      address: addr
+        ? { door_no: addr.door_number, street: addr.street, area: addr.area, landmark: addr.landmark, city: addr.city, village: addr.village, state: addr.state, pin_code: addr.pin_code, residence_years: addr.residence_years === null ? null : Number(addr.residence_years), ownership_status: addr.ownership_status, owned_by: null }
+        : {},
+      housing: housing ?? {},
+      assets: Object.fromEntries((assets ?? []).map((a) => [a.asset_type, true])),
+      nominee: nominee ? { full_name: nominee.full_name, relationship: nominee.relationship, age: nominee.age_at_capture } : {},
+      guarantor: guarantor ? { full_name: guarantor.full_name, relationship: guarantor.relationship, relationship_other: guarantor.relationship_other, date_of_birth: null } : {},
+      loan: { amount_applied: null, amount_not_on_form: false, options: [] },
+      family: { family_size: income?.family_size ?? null, earning_members: income?.earning_members ?? null, dependent_members: income?.dependent_members ?? null, members: family ?? [] },
+      income: { annual_household_income: income?.household_annual_income ?? null, rural_bands: [], urban_bands: [] },
+      bank: bank ? { account_holder_name: bank.account_holder_name, account_number: `XXXX${bank.account_last4}`, bank_name: bank.bank_name, ifsc: bank.ifsc, branch_address: bank.branch_address } : {},
+      terms: { clauses: [], undertaking_body: null },
+    };
+    const html = renderHtml(template, snapshot);
+    const bytes = await this.pdf.render(html);
+    return { bytes, filename: `application-${c.customer_code}.pdf` };
+  }
+
+  /**
+   * On-demand loan card PDF: used by the Download button on the loan detail once approved/active.
+   */
+  async renderLoanCardPdf(principal: Principal, loanId: string): Promise<{ bytes: Buffer; filename: string }> {
+    if (!(await this.scope.loanVisible(principal, loanId))) throw notFound();
+    const template = await this.latestTemplate('LOAN_CARD');
+    if (!template) throw new AppError(409, 'template_not_active', { detail: 'No LOAN_CARD template is loaded' });
+
+    const loan = await this.db
+      .selectFrom('loans as l')
+      .innerJoin('customers as c', 'c.id', 'l.customer_id')
+      .leftJoin('loan_applications as a', 'a.id', 'l.application_id')
+      .leftJoin('groups as g', 'g.id', 'a.group_id')
+      .leftJoin('branches as b', 'b.id', 'l.branch_id')
+      .leftJoin('centers as ce', 'ce.id', 'a.center_id')
+      .select([
+        'l.loan_no', 'l.sanctioned_amount', 'l.disbursed_amount', 'l.activated_at', 'l.status',
+        'c.full_name as customer_name', 'c.customer_code', 'c.primary_mobile', 'c.alternate_mobile',
+        'g.name as group_name', 'g.group_code',
+        'b.name as branch_name', 'b.code as branch_code', 'b.address as branch_address',
+        'ce.name as center_name', 'ce.meeting_weekday', 'ce.meeting_time',
+      ])
+      .where('l.id', '=', loanId)
+      .executeTakeFirstOrThrow();
+    const guarantor = await this.db
+      .selectFrom('guarantors as g')
+      .innerJoin('loans as l', 'l.customer_id', 'g.customer_id')
+      .select(['g.full_name', 'g.phone'])
+      .where('l.id', '=', loanId)
+      .where('g.is_current', '=', true)
+      .executeTakeFirst();
+    const schedule = (await this.currentSchedule(this.db, loanId)) ?? [];
+    const lender = await this.lender(this.db);
+    const memberCount = loan.group_code
+      ? Number((await this.db.selectFrom('group_members').select((eb) => eb.fn.countAll<string>().as('n')).where('group_id', 'in', (eb) => eb.selectFrom('groups').select('id').where('group_code', '=', loan.group_code!)).where('left_on', 'is', null).executeTakeFirstOrThrow()).n)
+      : null;
+    const weekdays = ['', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
+    const firstEmi = schedule[0]?.due_date ?? null;
+    const lastEmi = schedule.length ? schedule[schedule.length - 1]!.due_date : null;
+    const snapshot = {
+      document: { document_no: `NWD-LC-${loanId.slice(0, 8)}`, template_label: `${template.code} v${template.version}`, agent_copy: false, date: todayIst() },
+      lender: { legal_name: lender.legal_name, contact_phones: lender.grievance_contact ?? '' },
+      branch: { name: loan.branch_name, code: loan.branch_code, address: loan.branch_address },
+      center: { name: loan.center_name, meeting_day: loan.meeting_weekday ? weekdays[loan.meeting_weekday] : '', meeting_time: loan.meeting_time ? String(loan.meeting_time).slice(0, 5) : '' },
+      group: { name: loan.group_name ?? '', group_code: loan.group_code ?? '', member_count: memberCount ?? '' },
+      customer: { customer_code: loan.customer_code, full_name: loan.customer_name, primary_mobile: loan.primary_mobile, alternate_mobile: loan.alternate_mobile ?? '', photo: null },
+      guarantor: guarantor ? { full_name: guarantor.full_name, phone: guarantor.phone ?? '' } : {},
+      loan: {
+        loan_no: loan.loan_no,
+        amount: new Decimal(loan.disbursed_amount ?? loan.sanctioned_amount).toFixed(2),
+        tenure_weeks: schedule.length,
+        emi_mode: 'Weekly',
+        disbursed_on: loan.activated_at ? String(loan.activated_at).slice(0, 10) : null,
+        first_emi_date: firstEmi,
+        end_emi_date: lastEmi,
+        processing_charges: null,
+        document_charges: null,
+        payment_qr_label: loan.loan_no,
+      },
+      schedule: schedule.map((r, i) => ({
+        instalment_no: r.instalment_no,
+        due_date: r.due_date,
+        due_day: r.due_date ? weekdays[new Date(r.due_date).getUTCDay() === 0 ? 7 : new Date(r.due_date).getUTCDay()] : '',
+        outstanding_before: i === 0 ? new Decimal(loan.sanctioned_amount).toFixed(2) : schedule[i - 1]!.balance,
+        principal: r.principal,
+        interest: r.interest,
+        total: r.total,
+      })),
+    };
+    const html = renderHtml(template, snapshot);
+    const bytes = await this.pdf.render(html);
+    return { bytes, filename: `loan-card-${loan.loan_no}.pdf` };
+  }
+
+  /** Latest version of a template, regardless of status. Lets the on-demand downloads use draft versions. */
+  private async latestTemplate(code: string): Promise<TemplateVersion | null> {
+    const row = await this.db
+      .selectFrom('document_templates')
+      .select(['code', 'version', 'language', 'html_body', 'css_body', 'field_schema', 'page_setup'])
+      .where('code', '=', code)
+      .orderBy('version', 'desc')
+      .executeTakeFirst();
+    if (!row) return null;
+    return {
+      code: row.code,
+      version: row.version,
+      language: row.language as TemplateVersion['language'],
+      html_body: row.html_body,
+      css_body: row.css_body,
+      field_schema: row.field_schema as unknown as FieldSchema,
+      page_setup: row.page_setup as unknown as PageSetup,
+    };
+  }
+
   private async currentSchedule(db: Executor, loanId: string) {
     const rows = await db
       .selectFrom('repayment_instalments as i')
