@@ -264,7 +264,7 @@ export interface ConsentRecords {
 export interface CreditReports {
   active_loan_count: number | null;
   bureau: string;
-  customer_id: string;
+  customer_id: string | null;
   expires_at: Timestamp;
   id: Generated<string>;
   is_mock: boolean;
@@ -277,6 +277,7 @@ export interface CreditReports {
   score_note: string | null;
   total_outstanding: Numeric | null;
   verification_attempt_id: string | null;
+  walk_in_id: string | null;
 }
 
 export interface CustomerAddresses {
@@ -1125,7 +1126,17 @@ export interface WalkInDocuments {
   id: Generated<string>;
   is_masked: boolean;
   page_no: Generated<number>;
+  photo_file_id: string | null;
+  printed_last4: string | null;
   qr_found: Generated<boolean>;
+  qr_is_test: Generated<boolean>;
+  qr_last4: string | null;
+  qr_made_on: string | null;
+  qr_mismatch: string[] | null;
+  /**
+   * genuine = signed by UIDAI. NULL on rows from before decision 0022.
+   */
+  qr_status: string | null;
   uploaded_at: Generated<Timestamp>;
   uploaded_by: string;
   walk_in_id: string;
@@ -1143,11 +1154,16 @@ export interface WalkIns {
   created_by: string;
   customer_id: string | null;
   date_of_birth: string;
+  father_name: string | null;
   full_name: string;
   gender: string | null;
   id: Generated<string>;
   organization_id: string;
+  pan_enc: Buffer | null;
+  pan_file_id: string | null;
+  pan_masked: string | null;
   primary_mobile: string;
+  spouse_name: string | null;
   status: Generated<string>;
   updated_at: Generated<Timestamp>;
   version: Generated<number>;

@@ -5,6 +5,7 @@ import { AuditService } from '../../common/audit.service';
 import { AppError } from '../../common/errors';
 import { CONFIG, type AppConfig } from '../../config/config';
 import { DATABASE, type Database, type Executor } from '../../db/database';
+import { FieldCipher } from '../auth/crypto';
 
 export class UnconfirmedSettingError extends AppError {
   constructor(key: string, questionRef: string | null) {
@@ -19,11 +20,23 @@ export class UnconfirmedSettingError extends AppError {
  */
 @Injectable()
 export class SettingsService {
+  private readonly cipher: FieldCipher;
+
   constructor(
     @Inject(DATABASE) private readonly db: Database,
     @Inject(CONFIG) private readonly config: AppConfig,
     private readonly audit: AuditService,
-  ) {}
+  ) {
+    this.cipher = new FieldCipher(config.keys.field);
+  }
+
+  /** A secret setting (an API key) is stored as { enc }; only this method opens it. */
+  private open(key: string, value: unknown): unknown {
+    if (!SETTINGS_BY_KEY.get(key)?.secret || value === null) return value;
+    const enc = (value as { enc?: unknown }).enc;
+    if (typeof enc !== 'string') throw new Error(`Setting ${key} is not stored encrypted; save it again under Settings → Integrations`);
+    return this.cipher.decrypt(Buffer.from(enc, 'base64'), `setting:${key}`).toString('utf8');
+  }
 
   /** Inside a transaction pass it as `db`, so the read does not wait for a second pool connection. */
   async get<T>(key: SettingKey, db: Executor = this.db): Promise<T> {
@@ -31,7 +44,7 @@ export class SettingsService {
     if (!row) throw new Error(`Setting ${key} is missing; run the seeds`);
     if (!row.is_confirmed && this.config.env === 'production') throw new UnconfirmedSettingError(key, row.question_ref);
     if (row.value === null) throw new UnconfirmedSettingError(key, row.question_ref);
-    return row.value as T;
+    return this.open(key, row.value) as T;
   }
 
   /**
@@ -42,14 +55,17 @@ export class SettingsService {
     const row = await db.selectFrom('settings').select(['value', 'is_confirmed', 'question_ref']).where('key', '=', key).executeTakeFirst();
     if (!row) throw new Error(`Setting ${key} is missing; run the seeds`);
     if (!row.is_confirmed && this.config.env === 'production') throw new UnconfirmedSettingError(key, row.question_ref);
-    return (row.value ?? null) as T | null;
+    return this.open(key, row.value ?? null) as T | null;
   }
 
   async list() {
     const rows = await this.db.selectFrom('settings').selectAll().orderBy('key').execute();
     return rows.map((r) => ({
       key: r.key,
-      value: r.value,
+      // A secret never goes back to a screen: only whether one is saved.
+      value: SETTINGS_BY_KEY.get(r.key)?.secret ? null : r.value,
+      is_secret: SETTINGS_BY_KEY.get(r.key)?.secret ?? false,
+      is_set: r.value !== null,
       value_type: r.value_type,
       is_confirmed: r.is_confirmed,
       question_ref: r.question_ref,
@@ -66,14 +82,16 @@ export class SettingsService {
     if (isConfirmed && value === null) {
       throw new AppError(422, 'validation_failed', { errors: [{ field: 'value', message: 'A confirmed setting needs a value' }] });
     }
+    const stored = def.secret && typeof value === 'string' ? { enc: this.cipher.encrypt(value.trim(), `setting:${key}`).toString('base64') } : value;
     return this.db.transaction().execute(async (trx) => {
       const before = await trx.selectFrom('settings').select(['value', 'is_confirmed']).where('key', '=', key).forUpdate().executeTakeFirstOrThrow();
       await trx
         .updateTable('settings')
-        .set({ value: JSON.stringify(value), is_confirmed: isConfirmed, updated_by: ctx.principal!.userId, updated_at: new Date() })
+        .set({ value: JSON.stringify(stored), is_confirmed: isConfirmed, updated_by: ctx.principal!.userId, updated_at: new Date() })
         .where('key', '=', key)
         .execute();
-      await this.audit.write(ctx, { action: 'settings.change', entityType: 'setting', entityId: key, before, after: { value, is_confirmed: isConfirmed }, reason }, trx);
+      const hide = <T extends { value: unknown }>(v: T) => (def.secret ? { ...v, value: v.value === null ? null : '(hidden)' } : v);
+      await this.audit.write(ctx, { action: 'settings.change', entityType: 'setting', entityId: key, before: hide(before), after: hide({ value, is_confirmed: isConfirmed }), reason }, trx);
       return { key, is_confirmed: isConfirmed };
     });
   }

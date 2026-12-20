@@ -6,6 +6,7 @@
  * left out, never guessed: the agent types it. Tamil text is not read (rule 7, and the OCR runs
  * in English only).
  */
+import { readRelative } from './aadhaar-qr-details';
 
 export interface AadhaarAddress {
   door_number?: string;
@@ -23,6 +24,9 @@ export interface AadhaarDetails {
   full_name?: string;
   date_of_birth?: string; // YYYY-MM-DD
   gender?: 'female' | 'male' | 'other';
+  /** From "S/O" or "D/O" (father) and "W/O" (husband). "C/O" is never guessed. */
+  father_name?: string;
+  spouse_name?: string;
   address?: AadhaarAddress;
 }
 
@@ -163,6 +167,8 @@ export function parseAadhaarText(raw: string): AadhaarDetails {
   const gender = readGender(text);
   if (gender) out.gender = gender;
   const block = addressBlock(lines, name);
+  const careOf = block && /\b[SDW]\s*\/\s*O\b[^,]*/i.exec(block)?.[0];
+  if (careOf) Object.assign(out, readRelative(careOf));
   const address = block ? readAddress(block) : undefined;
   if (address) out.address = address;
   return out;
@@ -175,6 +181,8 @@ export function mergeDetails(...all: AadhaarDetails[]): AadhaarDetails {
     out.full_name ??= d.full_name;
     out.date_of_birth ??= d.date_of_birth;
     out.gender ??= d.gender;
+    out.father_name ??= d.father_name;
+    out.spouse_name ??= d.spouse_name;
     if (d.address) out.address = { ...d.address, ...(out.address ?? {}) };
   }
   for (const k of Object.keys(out) as (keyof AadhaarDetails)[]) if (out[k] === undefined) delete out[k];

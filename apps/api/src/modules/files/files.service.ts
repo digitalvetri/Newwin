@@ -150,9 +150,10 @@ export class FilesService {
     for (const o of owners.rows) {
       if ((await this.scope.customerAccess(principal, o.customer_id, db)) === 'full') return file;
     }
-    // Masked Aadhaar images and consent evidence of a walk-in the caller can see (decision 0011).
+    // Masked Aadhaar images, the QR photo, the PAN card and consent evidence of a walk-in the caller can see (decision 0011).
     const walkIns = await sql<{ walk_in_id: string }>`
-      SELECT walk_in_id FROM walk_in_documents WHERE file_id = ${fileId}
+      SELECT walk_in_id FROM walk_in_documents WHERE file_id = ${fileId} OR photo_file_id = ${fileId}
+      UNION SELECT id FROM walk_ins WHERE pan_file_id = ${fileId}
       UNION SELECT walk_in_id FROM consent_records WHERE evidence_file_id = ${fileId} AND walk_in_id IS NOT NULL`.execute(db);
     for (const w of walkIns.rows) {
       if (await this.scope.walkInVisible(principal, w.walk_in_id, db)) return file;

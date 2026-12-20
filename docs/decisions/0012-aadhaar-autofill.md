@@ -1,5 +1,7 @@
 # 0012. Fill the basic details from the Aadhaar
 
+> Reading from the signed QR, and the shorter form after it, are in decision 0022.
+
 Status: accepted (owner, chat 19 Dec 2026: "once register as a customer is given all basic details
 must be automatically filled. never use or claude api anywhere without consent"; plan approved:
 "Approve, build it"). Builds on decision 0011.

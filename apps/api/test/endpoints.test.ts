@@ -184,6 +184,9 @@ const CASES: Record<string, Case> = {
   'PUT /api/v1/walk-ins/:id/aadhaar': { admin: () => ({ path: `/api/v1/walk-ins/${made.walkIn}/aadhaar?part=front` }), adminStatus: 400, agent: () => ({ path: `/api/v1/walk-ins/${NONE}/aadhaar?part=front` }), agentStatus: 404 },
   'POST /api/v1/walk-ins/:id/aadhaar/submit': { admin: () => ({ path: `/api/v1/walk-ins/${made.walkIn}/aadhaar/submit` }), adminStatus: 422, agent: () => ({ path: `/api/v1/walk-ins/${NONE}/aadhaar/submit` }), agentStatus: 404 },
   'POST /api/v1/walk-ins/:id/aadhaar/review': { admin: () => ({ path: `/api/v1/walk-ins/${made.walkIn}/aadhaar/review`, body: { decision: 'accept', remarks: 'Endpoint test' } }), adminStatus: 409, agent: () => ({ path: `/api/v1/walk-ins/${NONE}/aadhaar/review`, body: { decision: 'accept', remarks: 'Endpoint test' } }), agentStatus: 403 },
+  'PUT /api/v1/walk-ins/:id/pan': { admin: () => ({ path: `/api/v1/walk-ins/${made.walkIn}/pan`, body: { pan_number: 'ABCDE1234F' } }), adminStatus: 200, agent: () => ({ path: `/api/v1/walk-ins/${NONE}/pan`, body: { pan_number: 'ABCDE1234F' } }), agentStatus: 404 },
+  // The provider is off by default: 503 once the PAN is there.
+  'POST /api/v1/walk-ins/:id/credit-report/pull': { admin: () => ({ path: `/api/v1/walk-ins/${made.walkIn}/credit-report/pull`, body: {} }), adminStatus: 503, agent: () => ({ path: `/api/v1/walk-ins/${NONE}/credit-report/pull`, body: {} }), agentStatus: 404 },
   'POST /api/v1/walk-ins/:id/convert': { admin: () => ({ path: `/api/v1/walk-ins/${made.walkIn}/convert`, body: {} }), adminStatus: 422, agent: () => ({ path: `/api/v1/walk-ins/${NONE}/convert`, body: {} }), agentStatus: 404 },
 
   'GET /api/v1/consents/notices': { admin: () => ({ path: '/api/v1/consents/notices' }), adminStatus: 200, agent: () => ({ path: '/api/v1/consents/notices' }), agentStatus: 200 },
@@ -208,6 +211,8 @@ const CASES: Record<string, Case> = {
     agent: () => ({ path: `/api/v1/customers/${h.ids.customers.agentB}/documents`, body: { document_type: 'aadhaar_front', file_id: made.file } }),
     agentStatus: 404,
   },
+  'GET /api/v1/customers/:id/credit-report': { admin: () => ({ path: `/api/v1/customers/${NONE}/credit-report` }), adminStatus: 404, agent: () => ({ path: `/api/v1/customers/${NONE}/credit-report` }), agentStatus: 404 },
+  'POST /api/v1/customers/:id/credit-report/pull': { admin: () => ({ path: `/api/v1/customers/${NONE}/credit-report/pull`, body: {} }), adminStatus: 404, agent: () => ({ path: `/api/v1/customers/${NONE}/credit-report/pull`, body: {} }), agentStatus: 404 },
   'GET /api/v1/customers/:id/documents': { admin: () => ({ path: `/api/v1/customers/${h.ids.customers.nobody}/documents` }), adminStatus: 200, agent: () => ({ path: `/api/v1/customers/${h.ids.customers.agentB}/documents` }), agentStatus: 404 },
   // The admin's file belongs to a customer outside Agent A's scope.
   'POST /api/v1/files/:id/view-link': { admin: () => ({ path: `/api/v1/files/${made.file}/view-link`, body: { purpose: 'Endpoint test' } }), adminStatus: 200, agent: () => ({ path: `/api/v1/files/${made.file}/view-link`, body: { purpose: 'Endpoint test' } }), agentStatus: 404 },

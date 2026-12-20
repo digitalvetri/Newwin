@@ -7,6 +7,8 @@ import { CONFIG, type AppConfig } from '../../config/config';
 import { AppError } from '../../common/errors';
 import { log } from '../../common/logger';
 import { AadhaarMaskCheck } from '../files/aadhaar-check';
+import { aadhaarPhotoToJpeg } from './aadhaar-photo';
+import { loadUidaiCertificates, readAadhaarQr, type AadhaarQrData } from './aadhaar-qr';
 
 /**
  * Turns an uploaded Aadhaar (photo or e-Aadhaar PDF) into a masked image that is safe to store
@@ -32,8 +34,23 @@ export type ProcessedImage = {
 type Box = { left: number; top: number; width: number; height: number };
 type Word = Box & { text: string; line: string };
 
+/** A QR's corners as shares of the upright image, so they fit a copy of any size. */
+type Share = { left: number; top: number; width: number; height: number };
+
+/**
+ * What the Secure QR said (decision 0022). `data` and `photo` exist only for a genuine QR and stay in
+ * memory: the caller stores the last four digits, the outcome and the photo, never the QR's text.
+ */
+export type QrReading = { boxes: Share[] } & (
+  | { status: 'genuine'; isTest: boolean; data: AadhaarQrData; photo: Buffer | null }
+  | { status: 'not_genuine' | 'old_format' | 'unreadable' | 'not_aadhaar' | 'none' }
+);
+
 const MAX_SIDE_PX = 2400;
 const PDF_DPI = 200;
+/** A Secure QR on an e-Aadhaar is about 3 cm wide with over 100 squares a side: 200 dpi is too coarse. */
+const PDF_QR_DPI = 450;
+const MAX_PIXELS = 60_000_000;
 
 /** pdftoppm writes its errors to stderr; a wrong or missing password says so there. */
 export function isPasswordError(stderr: string): boolean {
@@ -104,6 +121,15 @@ export function parseTsv(tsv: string): Word[] {
   return words;
 }
 
+type Corner = { x: number; y: number };
+function boxOf(p: { topLeft: Corner; topRight: Corner; bottomLeft: Corner; bottomRight: Corner }): Box {
+  const xs = [p.topLeft.x, p.topRight.x, p.bottomLeft.x, p.bottomRight.x];
+  const ys = [p.topLeft.y, p.topRight.y, p.bottomLeft.y, p.bottomRight.y];
+  const left = Math.min(...xs);
+  const top = Math.min(...ys);
+  return { left, top, width: Math.max(...xs) - left, height: Math.max(...ys) - top };
+}
+
 type ZxingReader = typeof import('zxing-wasm/reader');
 let zxing: Promise<ZxingReader> | null = null;
 
@@ -119,16 +145,97 @@ function reader(): Promise<ZxingReader> {
   return zxing;
 }
 
+const isSecure = (t: string) => /^\d{100,}$/.test(t.trim());
+const isOldXml = (t: string) => t.includes('PrintLetterBarcodeData');
+
 @Injectable()
 export class AadhaarImageProcessor {
+  /** Read once at start-up: a missing certificate stops the API instead of failing genuine cards later. */
+  private readonly uidai = loadUidaiCertificates();
+
   constructor(
     @Inject(CONFIG) private readonly config: AppConfig,
     private readonly maskCheck: AadhaarMaskCheck,
   ) {}
 
+  /**
+   * Finds the Aadhaar QR in the original upload and checks UIDAI's signature. The stored image is
+   * shrunk and its QR blacked out, so this is the only moment it can be read.
+   */
+  async readQr(file: Buffer, part: 'front' | 'back' | 'pdf', password: string | undefined, requestId: string): Promise<QrReading> {
+    const image = part === 'pdf' ? await this.renderPdf(file, password, requestId, PDF_QR_DPI) : file;
+    const { text, boxes } = await this.scanQr(image, requestId);
+    if (text === null) return { status: 'none', boxes };
+    if (!isSecure(text) && !isOldXml(text)) return { status: 'not_aadhaar', boxes };
+    const r = readAadhaarQr(text, this.uidai);
+    if (!r.ok) {
+      // `step` names a place in the layout, never what the QR holds.
+      log.warn('aadhaar QR not usable', { request_id: requestId, reason: r.reason, step: r.step });
+      return { status: r.reason === 'OLD_XML_QR' ? 'old_format' : r.reason === 'NOT_SECURE_QR' ? 'not_aadhaar' : 'unreadable', boxes };
+    }
+    let isTest = false;
+    if (r.signature !== 'VALID') {
+      const pem = this.config.env === 'production' ? null : this.config.aadhaarQr.testSignerPem;
+      const test = pem ? readAadhaarQr(text, [pem]) : null;
+      if (!test?.ok || test.signature !== 'VALID') return { status: 'not_genuine', boxes };
+      isTest = true;
+    }
+    let photo: Buffer | null = null;
+    if (r.decoded.photoJp2) {
+      try {
+        photo = await aadhaarPhotoToJpeg(r.decoded.photoJp2);
+      } catch (err) {
+        // The details still count; without a photo to compare, an admin checks the card.
+        log.warn('aadhaar QR photo could not be opened', { request_id: requestId, error: (err as Error).message });
+      }
+    }
+    return { status: 'genuine', isTest, data: r.decoded.data, photo, boxes };
+  }
+
+  /** Tries the image at several sizes until an Aadhaar QR is read. Returns every QR position seen. */
+  private async scanQr(image: Buffer, requestId: string): Promise<{ text: string | null; boxes: Share[] }> {
+    const boxes: Share[] = [];
+    let other: string | null = null;
+    try {
+      const open = () => sharp(image, { failOn: 'error', limitInputPixels: MAX_PIXELS }).rotate().flatten({ background: '#ffffff' });
+      const meta = await sharp(image, { limitInputPixels: MAX_PIXELS }).metadata();
+      const side = Math.max(meta.width ?? 0, meta.height ?? 0);
+      const fit = (s: number) => open().resize(s, s, { fit: 'inside', withoutEnlargement: true });
+      const passes = [
+        () => fit(MAX_SIDE_PX),
+        () => fit(MAX_SIDE_PX).greyscale().normalise(),
+        ...(side > MAX_SIDE_PX ? [() => fit(6000).greyscale()] : []),
+        ...(side > 1400 ? [() => fit(1200).greyscale().normalise()] : []),
+      ];
+      const z = await reader();
+      for (const pass of passes) {
+        const { data, info } = await pass().toColourspace('srgb').ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+        const found = await z.readBarcodes({ data: new Uint8ClampedArray(data.buffer, data.byteOffset, data.byteLength), width: info.width, height: info.height, colorSpace: 'srgb' } as unknown as ImageData, {
+          formats: ['QRCode'],
+          tryHarder: true,
+          tryRotate: true,
+          tryDownscale: true,
+          maxNumberOfSymbols: 4,
+        });
+        for (const r of found) {
+          const b = boxOf(r.position);
+          boxes.push({ left: b.left / info.width, top: b.top / info.height, width: b.width / info.width, height: b.height / info.height });
+        }
+        const texts = found.filter((r) => r.isValid && r.text).map((r) => r.text);
+        const text = texts.find(isSecure) ?? texts.find(isOldXml);
+        if (text) return { text, boxes };
+        other ??= texts[0] ?? null;
+      }
+      return { text: other, boxes };
+    } catch (err) {
+      log.warn('aadhaar image cannot be searched for a QR', { request_id: requestId, error: (err as Error).message });
+      throw new AppError(422, 'file_unusable', { detail: 'The image cannot be read. Take the photo again' });
+    }
+  }
+
   /** Renders page 1 of an e-Aadhaar PDF (front and back are on one page). */
-  async renderPdf(pdf: Buffer, password: string | undefined, requestId: string): Promise<Buffer> {
-    const args = ['-png', '-r', String(PDF_DPI), '-f', '1', '-l', '1', '-singlefile'];
+  async renderPdf(pdf: Buffer, password: string | undefined, requestId: string, dpi: number = PDF_DPI): Promise<Buffer> {
+    const args = ['-png', '-r', String(dpi), '-f', '1', '-l', '1', '-singlefile'];
     // The password is an argument of a child process inside the API container. It is never
     // logged and never stored.
     if (password) args.push('-upw', password);
@@ -151,7 +258,8 @@ export class AadhaarImageProcessor {
     });
   }
 
-  async process(image: Buffer, requestId: string): Promise<ProcessedImage> {
+  /** `seen`: QR positions found in the original upload; they are blacked out too. */
+  async process(image: Buffer, requestId: string, seen: Share[] = []): Promise<ProcessedImage> {
     let base: Buffer;
     try {
       base = await sharp(image, { failOn: 'error', limitInputPixels: 50_000_000 })
@@ -168,7 +276,7 @@ export class AadhaarImageProcessor {
     const W = meta.width!;
     const H = meta.height!;
 
-    const qrBoxes = await this.findQr(base, requestId);
+    const qrBoxes = [...(await this.findQr(base, requestId)), ...seen.map((b) => ({ left: b.left * W, top: b.top * H, width: b.width * W, height: b.height * H }))];
     let words: Word[];
     try {
       words = parseTsv(await this.ocrTsv(base));
@@ -245,14 +353,7 @@ export class AadhaarImageProcessor {
         tryHarder: true,
         maxNumberOfSymbols: 4,
       });
-      return found.map((r) => {
-        const p = r.position;
-        const xs = [p.topLeft.x, p.topRight.x, p.bottomLeft.x, p.bottomRight.x];
-        const ys = [p.topLeft.y, p.topRight.y, p.bottomLeft.y, p.bottomRight.y];
-        const left = Math.min(...xs);
-        const top = Math.min(...ys);
-        return { left, top, width: Math.max(...xs) - left, height: Math.max(...ys) - top };
-      });
+      return found.map((r) => boxOf(r.position));
     } catch (err) {
       // A QR that cannot be searched for could stay visible: refuse rather than store (rule 8).
       log.error('QR search could not run', { request_id: requestId, error: (err as Error).message });

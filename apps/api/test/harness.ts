@@ -27,6 +27,7 @@ export function testConfig(overrides: Partial<AppConfig> = {}): Omit<AppConfig, 
     files: { dir: mkdtempSync(join(tmpdir(), 'newwin-files-')) },
     ocr: { command: process.env.OCR_COMMAND ?? 'tesseract', timeoutMs: 20000 },
     pdfRender: { command: process.env.PDF_RENDER_COMMAND ?? 'pdftoppm', timeoutMs: 20000 },
+    aadhaarQr: { testSignerPem: null },
     // No pdf service unless a test starts one (startPdfService); port 9 refuses, so a render fails loudly.
     pdf: { url: process.env.PDF_SERVICE_URL ?? 'http://127.0.0.1:9', timeoutMs: 30000 },
     ...overrides,

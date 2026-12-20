@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { AadhaarPart, ConsentPurpose, walkInConvertRequest, walkInCreateRequest, walkInListQuery, walkInReviewRequest } from '@newwin/contracts';
+import type { AadhaarPart, ConsentPurpose, creditPullRequest, walkInConvertRequest, walkInCreateRequest, walkInListQuery, walkInPanRequest, walkInReviewRequest } from '@newwin/contracts';
 import { createHash, randomUUID } from 'node:crypto';
 import { sql } from 'kysely';
 import type { z } from 'zod';
@@ -10,15 +10,19 @@ import { AppError, invalid, notFound } from '../../common/errors';
 import { log } from '../../common/logger';
 import { ScopeService } from '../../common/scope.service';
 import { DATABASE, type Database, type Executor } from '../../db/database';
+import { FieldCipher } from '../auth/crypto';
+import { CreditBureauService } from '../credit/credit-bureau.service';
 import { CustomersService } from '../customers/customers.service';
 import { countAadhaarLike } from '../files/aadhaar-check';
 import { FileStorage } from '../files/file-storage';
 import { FilesService } from '../files/files.service';
 import { sniffType } from '../files/file-type';
+import { normalizeIdentifier } from '../customers/identifiers';
 import { SettingsService } from '../settings/settings.service';
 import { mergeDetails, parseAadhaarText, type AadhaarDetails } from './aadhaar-details';
 import { AadhaarImageProcessor } from './aadhaar-image';
-import { DummyAadhaarVerifier, type AadhaarCheckResult } from './aadhaar-verifier';
+import { detailsFromQr, qrMismatch } from './aadhaar-qr-details';
+import { checkAadhaar, type CheckedSide } from './aadhaar-verifier';
 
 const DOC_TYPE: Record<AadhaarPart, 'aadhaar_front' | 'aadhaar_back' | 'aadhaar_pdf_page'> = {
   front: 'aadhaar_front',
@@ -28,18 +32,19 @@ const DOC_TYPE: Record<AadhaarPart, 'aadhaar_front' | 'aadhaar_back' | 'aadhaar_
 
 /**
  * Walk-ins (decision 0011). A person is recorded with their consent, their Aadhaar is uploaded and
- * masked, an admin reviews it, and only then can the agent register them as a customer.
+ * masked, and its Secure QR is checked against UIDAI's signature (decision 0022). An admin reviews
+ * what the QR cannot settle. Only a verified person can be registered as a customer.
  *
  * Scope: an admin sees every walk-in; an agent sees the ones they created and the ones at their
  * centers (ScopeService.walkInsOf). Anything else is 404.
  */
 @Injectable()
 export class WalkInsService {
-  private readonly verifier = new DummyAadhaarVerifier();
+  private readonly cipher: FieldCipher;
 
   constructor(
     @Inject(DATABASE) private readonly db: Database,
-    @Inject(CONFIG) private readonly config: AppConfig,
+    @Inject(CONFIG) config: AppConfig,
     private readonly scope: ScopeService,
     private readonly audit: AuditService,
     private readonly settings: SettingsService,
@@ -47,7 +52,10 @@ export class WalkInsService {
     private readonly storage: FileStorage,
     private readonly images: AadhaarImageProcessor,
     private readonly customers: CustomersService,
-  ) {}
+    private readonly credit: CreditBureauService,
+  ) {
+    this.cipher = new FieldCipher(config.keys.field);
+  }
 
   // ---------- Create ----------
 
@@ -94,6 +102,8 @@ export class WalkInsService {
           gender: b.gender ?? null,
           primary_mobile: b.primary_mobile,
           address: b.address && Object.keys(b.address).length ? JSON.stringify(b.address) : null,
+          father_name: b.father_name ?? null,
+          spouse_name: b.spouse_name ?? null,
           created_by: principal.userId,
         })
         .returning('id')
@@ -164,7 +174,7 @@ export class WalkInsService {
       .innerJoin('users as u', 'u.id', 'w.created_by')
       .leftJoin('customers as cu', 'cu.id', 'w.customer_id')
       .select([
-        'w.id', 'w.walk_in_code', 'w.full_name', 'w.date_of_birth', 'w.gender', 'w.primary_mobile', 'w.status', 'w.aadhaar_last4', 'w.address',
+        'w.id', 'w.walk_in_code', 'w.full_name', 'w.date_of_birth', 'w.gender', 'w.primary_mobile', 'w.status', 'w.aadhaar_last4', 'w.address', 'w.father_name', 'w.spouse_name', 'w.pan_masked', 'w.pan_file_id',
         'w.branch_id', 'w.center_id', 'w.customer_id', 'w.version', 'w.created_at', 'b.name as branch_name', 'c.name as center_name',
         'u.full_name as created_by_name', 'cu.customer_code',
       ])
@@ -173,7 +183,7 @@ export class WalkInsService {
     const documents = await this.db
       .selectFrom('walk_in_documents as d')
       .innerJoin('files as f', 'f.id', 'd.file_id')
-      .select(['d.id', 'd.document_type', 'd.file_id', 'd.qr_found', 'd.uploaded_at', 'f.scan_status'])
+      .select(['d.id', 'd.document_type', 'd.file_id', 'd.qr_found', 'd.qr_status', 'd.qr_is_test', 'd.qr_made_on', 'd.photo_file_id', 'd.uploaded_at', 'f.scan_status'])
       .where('d.walk_in_id', '=', id)
       .orderBy('d.uploaded_at', 'desc')
       .execute();
@@ -200,6 +210,7 @@ export class WalkInsService {
       ...w,
       aadhaar_masked: w.aadhaar_last4 ? `XXXXXXXX${w.aadhaar_last4}` : null,
       documents: [...latest.values()],
+      credit: await this.credit.overview(principal, { kind: 'walk_in', id }),
       verification: verification ?? null,
       attempts,
       ready_to_submit: this.hasEvidence(latest),
@@ -217,7 +228,7 @@ export class WalkInsService {
    * Nothing is stored and nothing read is logged: the agent checks the details, then saves the
    * walk-in with the consent, and the same file is uploaded and masked as usual.
    */
-  async readAadhaar(ctx: RequestContext, part: AadhaarPart, body: unknown, password: string | undefined, consent: string | undefined): Promise<{ data: AadhaarDetails & { fields_read: string[] } }> {
+  async readAadhaar(ctx: RequestContext, part: AadhaarPart, body: unknown, password: string | undefined, consent: string | undefined) {
     if (consent !== 'given') {
       throw new AppError(422, 'consent_required', { detail: 'Read the notice to the person and tick the consent box before reading the Aadhaar' });
     }
@@ -226,15 +237,29 @@ export class WalkInsService {
     if (part === 'pdf' ? real !== 'application/pdf' : real !== 'image/jpeg' && real !== 'image/png') {
       throw new AppError(415, 'unsupported_type', { detail: part === 'pdf' ? 'Upload the e-Aadhaar PDF' : 'Use a JPEG or PNG photo' });
     }
-    const image = part === 'pdf' ? await this.images.renderPdf(body, password, ctx.requestId) : body;
-    const details = mergeDetails(parseAadhaarText(await this.images.readText(image, ctx.requestId)));
+    const qr = (await this.settings.get<boolean>('integration_aadhaar_qr_enabled')) ? await this.images.readQr(body, part, password, ctx.requestId) : null;
+    // A genuine QR holds everything printed on the card, signed by UIDAI: no need to read the print.
+    const details: AadhaarDetails =
+      qr?.status === 'genuine'
+        ? detailsFromQr(qr.data)
+        : mergeDetails(parseAadhaarText(await this.images.readText(part === 'pdf' ? await this.images.renderPdf(body, password, ctx.requestId) : body, ctx.requestId)));
     const fields_read = [
-      ...(['full_name', 'date_of_birth', 'gender'] as const).filter((k) => details[k]),
+      ...(['full_name', 'date_of_birth', 'gender', 'father_name', 'spouse_name'] as const).filter((k) => details[k]),
       ...Object.keys(details.address ?? {}).map((k) => `address.${k}`),
     ];
     // Which fields were found, never their values (rule 5: the OCR text held the full number).
-    log.info('aadhaar details read', { request_id: ctx.requestId, part, fields_read: fields_read.length });
-    return { data: { ...details, fields_read } };
+    log.info('aadhaar details read', { request_id: ctx.requestId, part, qr: qr?.status ?? 'off', fields_read: fields_read.length });
+    return {
+      data: {
+        ...details,
+        fields_read,
+        // Shown to the agent only. Whether the person is verified is decided again from the upload.
+        qr:
+          qr?.status === 'genuine'
+            ? { status: qr.status, is_test: qr.isTest, aadhaar_masked: `XXXXXXXX${qr.data.aadhaarLast4}`, made_on: qr.data.qrMadeOn, photo: qr.photo ? `data:image/jpeg;base64,${qr.photo.toString('base64')}` : null }
+            : { status: qr?.status ?? 'off' },
+      },
+    };
   }
 
   async uploadAadhaar(ctx: RequestContext, id: string, part: AadhaarPart, body: unknown, password: string | undefined) {
@@ -245,16 +270,24 @@ export class WalkInsService {
     if (part === 'pdf' ? real !== 'application/pdf' : real !== 'image/jpeg' && real !== 'image/png') {
       throw new AppError(415, 'unsupported_type', { detail: part === 'pdf' ? 'Upload the e-Aadhaar PDF' : 'Use a JPEG or PNG photo' });
     }
-    const w = await this.db.selectFrom('walk_ins').select(['status']).where('id', '=', id).executeTakeFirstOrThrow();
+    const w = await this.db.selectFrom('walk_ins').select(['status', 'full_name', 'date_of_birth', 'gender']).where('id', '=', id).executeTakeFirstOrThrow();
     if (w.status !== 'new' && w.status !== 'rejected') throw new AppError(409, 'walk_in_locked', { detail: 'The Aadhaar was already sent for checking' });
 
     const image = part === 'pdf' ? await this.images.renderPdf(body, password, ctx.requestId) : body;
-    const processed = await this.images.process(image, ctx.requestId);
+    // From the original bytes: the stored copy is smaller and has the QR blacked out. Read even when
+    // the check is switched off, so that every QR is found and covered.
+    const qr = await this.images.readQr(body, part, password, ctx.requestId);
+    const processed = await this.images.process(image, ctx.requestId, qr.boxes);
+    const genuine = qr.status === 'genuine' ? qr : null;
+    const mismatch = genuine ? qrMismatch(genuine.data, w) : null;
 
     const fileId = randomUUID();
     const key = this.storage.newKey('jpg');
+    const photoKey = genuine?.photo ? this.storage.newKey('jpg') : null;
+    const photoId = photoKey ? randomUUID() : null;
     await this.storage.write(key, processed.masked);
     try {
+      if (photoKey) await this.storage.write(photoKey, genuine!.photo!);
       await this.db.transaction().execute(async (trx) => {
         await trx
           .insertInto('files')
@@ -270,26 +303,60 @@ export class WalkInsService {
             uploaded_by: principal.userId,
           })
           .execute();
+        if (photoKey && photoId) {
+          await trx
+            .insertInto('files')
+            .values({
+              id: photoId,
+              storage_key: photoKey,
+              original_name: 'aadhaar-qr-photo.jpg',
+              mime_type: 'image/jpeg',
+              size_bytes: String(genuine!.photo!.length),
+              sha256: createHash('sha256').update(genuine!.photo!).digest('hex'),
+              classification: 'photo',
+              scan_status: 'pending',
+              uploaded_by: principal.userId,
+            })
+            .execute();
+        }
         await trx
           .insertInto('walk_in_documents')
-          .values({ walk_in_id: id, document_type: DOC_TYPE[part], file_id: fileId, is_masked: true, qr_found: processed.qrFound, uploaded_by: principal.userId })
+          .values({
+            walk_in_id: id,
+            document_type: DOC_TYPE[part],
+            file_id: fileId,
+            is_masked: true,
+            qr_found: processed.qrFound,
+            qr_status: qr.status,
+            qr_is_test: genuine?.isTest ?? false,
+            qr_last4: genuine?.data.aadhaarLast4 ?? null,
+            qr_made_on: genuine?.data.qrMadeOn ?? null,
+            qr_mismatch: mismatch,
+            printed_last4: processed.last4,
+            photo_file_id: photoId,
+            uploaded_by: principal.userId,
+          })
           .execute();
-        if (processed.last4) {
-          await trx.updateTable('walk_ins').set({ aadhaar_last4: processed.last4, updated_at: new Date(), version: sql<number>`version + 1` }).where('id', '=', id).execute();
+        // The signed digits win over the ones read from the print.
+        const sides = [...(await this.latestDocs(trx, id)).values()];
+        const last4 = sides.find((s) => s.qr_last4)?.qr_last4 ?? processed.last4;
+        if (last4) {
+          await trx.updateTable('walk_ins').set({ aadhaar_last4: last4, updated_at: new Date(), version: sql<number>`version + 1` }).where('id', '=', id).execute();
         }
         // Never the digits: only whether a QR and the last four were found.
-        await this.audit.write(ctx, { action: 'walk_in.aadhaar_upload', entityType: 'walk_in', entityId: id, after: { part, file_id: fileId, qr_found: processed.qrFound, last4_read: Boolean(processed.last4) } }, trx);
+        await this.audit.write(ctx, { action: 'walk_in.aadhaar_upload', entityType: 'walk_in', entityId: id, after: { part, file_id: fileId, qr_found: processed.qrFound, qr_status: qr.status, qr_mismatch: mismatch, last4_read: Boolean(genuine || processed.last4) } }, trx);
       });
     } catch (err) {
       await this.storage.remove(key);
+      if (photoKey) await this.storage.remove(photoKey);
       throw err;
     }
-    return { file_id: fileId, part, qr_found: processed.qrFound, last4_read: Boolean(processed.last4) };
+    return { file_id: fileId, part, qr_found: processed.qrFound, qr_status: qr.status, mismatch: mismatch ?? [], last4_read: Boolean(genuine || processed.last4) };
   }
 
   // ---------- Submit ----------
 
-  async submit(ctx: RequestContext, id: string) {
+  async submit(ctx: RequestContext, id: string, photoMatches: boolean) {
     const principal = ctx.principal!;
     if (!(await this.scope.walkInVisible(principal, id))) throw notFound();
     // Production refuses while the OVSE registration is unconfirmed (Q-19, CLAUDE.md rule 1).
@@ -309,19 +376,16 @@ export class WalkInsService {
         .executeTakeFirst();
       if (!consent) throw new AppError(422, 'consent_required');
 
-      const qrFound = await this.anyQr(trx, id);
-      const result: AadhaarCheckResult =
-        this.config.providers.aadhaar === 'mock'
-          ? this.verifier.check({ qrFound })
-          : { outcome: 'manual', provider: 'none', isMock: false, reason: qrFound ? 'qr_signature_check_not_available' : 'no_secure_qr_found' };
+      const sides = [...latest.values()];
+      const enabled = await this.settings.get<boolean>('integration_aadhaar_qr_enabled', trx);
+      const result = checkAadhaar(sides, { enabled, photoMatches });
 
       const now = new Date();
-      const status = result.outcome === 'verified' ? 'verified' : result.outcome === 'failed' ? 'failed' : 'manual_review';
+      const status = result.outcome === 'verified' ? 'verified' : 'manual_review';
       const v = await trx
         .insertInto('verifications')
-        // 'manual', not 'offline_qr': no UIDAI signature is checked yet, so the row must not claim an
-        // offline verification. Whether a QR was seen is kept in result_summary.
-        .values({ walk_in_id: id, verification_type: 'aadhaar', consent_id: consent.id, status, method: 'manual' })
+        // 'offline_qr' only when UIDAI's signature settled it; an admin's decision stays 'manual'.
+        .values({ walk_in_id: id, verification_type: 'aadhaar', consent_id: consent.id, status, method: result.method })
         .returning('id')
         .executeTakeFirstOrThrow();
       await trx
@@ -332,30 +396,30 @@ export class WalkInsService {
           provider: result.provider,
           is_mock: result.isMock,
           outcome: result.outcome,
-          result_summary: JSON.stringify({ reason: result.reason, qr_found: qrFound }),
+          result_summary: JSON.stringify({ reason: result.reason, qr_status: sides.map((d) => d.qr_status), mismatch: result.mismatch, photo_confirmed: photoMatches }),
           initiated_by: principal.userId,
           started_at: now,
           completed_at: now,
         })
         .execute();
-      const walkInStatus = status === 'verified' ? 'verified' : status === 'failed' ? 'rejected' : 'in_review';
+      const walkInStatus = status === 'verified' ? 'verified' : 'in_review';
       await trx.updateTable('walk_ins').set({ status: walkInStatus, updated_at: now, version: sql<number>`version + 1` }).where('id', '=', id).execute();
       if (status === 'manual_review') await this.notifyAdmins(trx, id, v.id);
-      await this.audit.write(ctx, { action: 'walk_in.aadhaar_submit', entityType: 'walk_in', entityId: id, after: { verification_id: v.id, status, provider: result.provider, is_mock: result.isMock, reason: result.reason } }, trx);
+      await this.audit.write(ctx, { action: 'walk_in.aadhaar_submit', entityType: 'walk_in', entityId: id, after: { verification_id: v.id, status, provider: result.provider, is_mock: result.isMock, reason: result.reason, mismatch: result.mismatch, photo_confirmed: photoMatches } }, trx);
       return { verification_id: v.id, status, walk_in_status: walkInStatus, reason: result.reason, is_mock: result.isMock };
     });
   }
 
   private async latestDocs(trx: Executor, id: string) {
-    const docs = await trx.selectFrom('walk_in_documents').select(['document_type', 'file_id', 'qr_found']).where('walk_in_id', '=', id).orderBy('uploaded_at', 'desc').execute();
-    const latest = new Map<string, { document_type: string; file_id: string; qr_found: boolean }>();
+    const docs = await trx
+      .selectFrom('walk_in_documents')
+      .select(['document_type', 'file_id', 'qr_found', 'qr_status', 'qr_is_test', 'qr_last4', 'printed_last4', 'qr_mismatch', 'photo_file_id'])
+      .where('walk_in_id', '=', id)
+      .orderBy('uploaded_at', 'desc')
+      .execute();
+    const latest = new Map<string, CheckedSide & { document_type: string; file_id: string }>();
     for (const d of docs) if (!latest.has(d.document_type)) latest.set(d.document_type, d);
     return latest;
-  }
-
-  private async anyQr(trx: Executor, id: string): Promise<boolean> {
-    const latest = await this.latestDocs(trx, id);
-    return [...latest.values()].some((d) => d.qr_found);
   }
 
   private async notifyAdmins(trx: Executor, walkInId: string, verificationId: string) {
@@ -420,6 +484,46 @@ export class WalkInsService {
     });
   }
 
+  // ---------- PAN and credit score (decision 0022) ----------
+
+  /** The walk-in, inside the caller's scope and not yet a customer. */
+  private async open(principal: Principal, id: string, db: Executor) {
+    if (!(await this.scope.walkInVisible(principal, id, db))) throw notFound();
+    const w = await db.selectFrom('walk_ins').selectAll().where('id', '=', id).forUpdate().executeTakeFirstOrThrow();
+    if (w.status === 'converted') throw new AppError(409, 'already_converted');
+    return w;
+  }
+
+  async putPan(ctx: RequestContext, id: string, b: z.infer<typeof walkInPanRequest>) {
+    const principal = ctx.principal!;
+    return this.db.transaction().execute(async (trx) => {
+      const w = await this.open(principal, id, trx);
+      if (b.file_id) {
+        const f = await this.files.visible(principal, b.file_id, trx);
+        if (!f || f.classification !== 'identity') throw invalid('file_id', 'Upload the PAN card first');
+        if (f.scan_status === 'infected') throw new AppError(409, 'file_unusable', { detail: 'The virus scan rejected this file' });
+        const elsewhere = await trx.selectFrom('customer_documents').select('id').where('file_id', '=', b.file_id).executeTakeFirst();
+        if (elsewhere) throw new AppError(409, 'file_unusable', { detail: 'This file belongs to another record' });
+      }
+      await this.customers.assertPanFree(ctx, b.pan_number, trx);
+      const masked = normalizeIdentifier('pan', b.pan_number).masked;
+      await trx
+        .updateTable('walk_ins')
+        .set({ pan_masked: masked, pan_enc: this.cipher.encrypt(b.pan_number, `walk_in:pan:${id}`), pan_file_id: b.file_id ?? w.pan_file_id, updated_at: new Date(), version: sql<number>`version + 1` })
+        .where('id', '=', id)
+        .execute();
+      await this.audit.write(ctx, { action: 'walk_in.pan', entityType: 'walk_in', entityId: id, after: { pan_masked: masked, file_id: b.file_id ?? null } }, trx);
+      return { pan_masked: masked };
+    });
+  }
+
+  async pullCredit(ctx: RequestContext, id: string, b: z.infer<typeof creditPullRequest>) {
+    const w = await this.db.transaction().execute((trx) => this.open(ctx.principal!, id, trx));
+    if (!w.pan_enc) throw invalid('pan_number', 'Save the PAN first');
+    const pan = this.cipher.decrypt(w.pan_enc, `walk_in:pan:${id}`).toString('utf8');
+    return this.credit.pull(ctx, { kind: 'walk_in', id }, { full_name: w.full_name, date_of_birth: String(w.date_of_birth).slice(0, 10), primary_mobile: w.primary_mobile, gender: w.gender, pan }, b.consent);
+  }
+
   // ---------- Convert to customer ----------
 
   async convert(ctx: RequestContext, id: string, b: z.infer<typeof walkInConvertRequest>) {
@@ -440,7 +544,18 @@ export class WalkInsService {
       });
       const customerId = created.data.id;
       const now = new Date();
-      if (w.gender) await trx.updateTable('customers').set({ gender: w.gender }).where('id', '=', customerId).execute();
+      const latest = await this.latestDocs(trx, id);
+      // Everything the Aadhaar gave is filled in, so the agent does not type it again (decision 0022).
+      await trx
+        .updateTable('customers')
+        .set({
+          gender: w.gender,
+          father_name: w.father_name,
+          spouse_name: w.spouse_name,
+          photo_file_id: [...latest.values()].find((d) => d.photo_file_id)?.photo_file_id ?? null,
+        })
+        .where('id', '=', customerId)
+        .execute();
       // The Aadhaar address becomes the present and permanent address (decision 0012) when it has
       // the parts a customer address needs; otherwise the agent types it in the address step.
       const addr = (w.address ?? null) as Record<string, string> | null;
@@ -471,14 +586,17 @@ export class WalkInsService {
       if (w.aadhaar_last4) {
         await trx.insertInto('customer_identifiers').values({ customer_id: customerId, id_type: 'aadhaar', masked_value: `XXXXXXXX${w.aadhaar_last4}` }).execute();
       }
-      const latest = await this.latestDocs(trx, id);
-      const copies: { type: 'aadhaar_front' | 'aadhaar_back'; file: string }[] = [];
+      if (w.pan_enc) await this.customers.addPanIn(trx, ctx, customerId, this.cipher.decrypt(w.pan_enc, `walk_in:pan:${id}`).toString('utf8'));
+      await trx.updateTable('credit_reports').set({ customer_id: customerId }).where('walk_in_id', '=', id).execute();
+      const copies: { type: 'aadhaar_front' | 'aadhaar_back' | 'pan'; file: string }[] = [];
       const front = latest.get('aadhaar_front') ?? latest.get('aadhaar_pdf_page');
       if (front) copies.push({ type: 'aadhaar_front', file: front.file_id });
-      const back = latest.get('aadhaar_back');
+      // An e-Aadhaar page shows both sides.
+      const back = latest.get('aadhaar_back') ?? latest.get('aadhaar_pdf_page');
       if (back) copies.push({ type: 'aadhaar_back', file: back.file_id });
+      if (w.pan_file_id) copies.push({ type: 'pan', file: w.pan_file_id });
       for (const c of copies) {
-        await trx.insertInto('customer_documents').values({ customer_id: customerId, document_type: c.type, file_id: c.file, version: 1, is_current: true, is_masked: true, uploaded_by: principal.userId }).execute();
+        await trx.insertInto('customer_documents').values({ customer_id: customerId, document_type: c.type, file_id: c.file, version: 1, is_current: true, is_masked: c.type !== 'pan', uploaded_by: principal.userId }).execute();
       }
 
       await trx.updateTable('walk_ins').set({ status: 'converted', customer_id: customerId, updated_at: now, version: sql<number>`version + 1` }).where('id', '=', id).execute();

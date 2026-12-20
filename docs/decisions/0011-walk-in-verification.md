@@ -1,5 +1,7 @@
 # 0011. Verify a walk-in before registering them as a customer
 
+> The QR signature check it left open is in decision 0022.
+
 Status: accepted (owner decision in chat, 19 Dec 2026: "If someone comes, first their verification
 should be completed, and then only they will be registered as a customer"; plan approved the same
 day). Change request to §8 (verification), §9.3 (customer registration) and the §5.1 menu.

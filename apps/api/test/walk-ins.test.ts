@@ -148,12 +148,12 @@ describe('walk-in to customer', () => {
     expect(list.body.data.map((r: { id: string }) => r.id)).not.toContain(id);
   });
 
-  it('submission goes to manual review, labelled DUMMY', async () => {
+  it('a QR that is not an Aadhaar QR goes to an admin', async () => {
     const res = await post(agentA, `/api/v1/walk-ins/${id}/aadhaar/submit`);
     expect(res.status, JSON.stringify(res.body)).toBe(202);
-    expect(res.body.data).toMatchObject({ status: 'manual_review', walk_in_status: 'in_review', reason: 'qr_signature_check_not_available', is_mock: true });
+    expect(res.body.data).toMatchObject({ status: 'manual_review', walk_in_status: 'in_review', reason: 'not_aadhaar_qr', is_mock: false });
     const [a] = await ownerQuery(h, 'SELECT a.provider, a.is_mock, a.outcome FROM verification_attempts a JOIN verifications v ON v.id=a.verification_id WHERE v.walk_in_id=$1', [id]);
-    expect(a).toEqual({ provider: 'DUMMY-offline-qr', is_mock: true, outcome: 'manual' });
+    expect(a).toEqual({ provider: 'uidai-secure-qr', is_mock: false, outcome: 'manual' });
     const notes = await ownerQuery(h, "SELECT count(*)::int AS n FROM notifications WHERE template_code='aadhaar_review'");
     expect(notes[0].n).toBeGreaterThan(0);
   });
@@ -256,7 +256,10 @@ describe('reading the details from the Aadhaar (decision 0012)', () => {
     const b = await read(agentA, 'back', back);
     expect(b.body.data.address).toMatchObject({ door_number: '12/4 A', street: 'Gandhi Street', district: 'Coimbatore', state: 'Tamil Nadu', pin_code: '641009' });
     expect(b.body.data.fields_read).toContain('address.pin_code');
-    for (const r of [f, b]) expect(JSON.stringify(r.body)).not.toMatch(/2345|6789|Selvam/);
+    for (const r of [f, b]) expect(JSON.stringify(r.body)).not.toMatch(/2345|6789/);
+    // W/O names the husband, so the form is filled with it (decision 0022).
+    expect(b.body.data.spouse_name).toBe('DUMMY Selvam');
+    expect(b.body.data.qr).toEqual({ status: 'none' });
   });
 
   it('refuses a PDF sent as a photo', async () => {

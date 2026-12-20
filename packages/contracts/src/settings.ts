@@ -20,6 +20,8 @@ export interface SettingDef {
   readonly description: string;
   /** Production start-up refuses while this setting is unconfirmed. */
   readonly requiredAtStartup: boolean;
+  /** Encrypted at rest, never sent back to a screen and never written to the audit log. */
+  readonly secret?: boolean;
   /** Integer bounds, where they apply. */
   readonly min?: number;
   readonly max?: number;
@@ -346,8 +348,9 @@ export const SETTINGS = [
     type: 'text',
     value: null,
     questionRef: '§8.7',
-    description: 'API key / bearer token for the credit bureau provider. Stored in plain text; swap to encrypted storage before production.',
+    description: 'API key of the credit bureau provider. Stored encrypted; it is never shown again after saving.',
     requiredAtStartup: false,
+    secret: true,
   },
   {
     key: 'integration_credit_bureau_enabled',
@@ -355,6 +358,14 @@ export const SETTINGS = [
     value: false,
     questionRef: '§8.7',
     description: 'Switch the credit bureau provider on. When off the Pull button is disabled.',
+    requiredAtStartup: false,
+  },
+  {
+    key: 'integration_aadhaar_qr_enabled',
+    type: 'boolean',
+    value: true,
+    questionRef: 'Q-19',
+    description: 'Check the Aadhaar Secure QR on our own server. When off, an admin checks every Aadhaar.',
     requiredAtStartup: false,
   },
 ] as const satisfies readonly SettingDef[];

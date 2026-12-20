@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { phoneSchema } from './schemas.js';
-import { CONSENT_METHODS, GENDERS, isoDate } from './customers.js';
+import { CONSENT_METHODS, GENDERS, isoDate, panNumber } from './customers.js';
 
 /**
  * Walk-ins (decision 0011): a person is verified before they become a customer. The agent records
@@ -44,6 +44,8 @@ export const walkInAddress = z.strictObject({
   landmark: addrText(120),
 });
 
+const relative = z.string().trim().min(2, 'At least 2 characters').max(100, 'At most 100 characters').optional();
+
 export const walkInCreateRequest = z.strictObject({
   full_name: z.string().trim().min(2, 'At least 2 characters').max(100, 'At most 100 characters'),
   date_of_birth: pastDate,
@@ -59,6 +61,18 @@ export const walkInCreateRequest = z.strictObject({
    */
   loan_processing_notice_version: z.string().trim().min(1).max(40).optional(),
   address: walkInAddress.optional(),
+  /** From "S/O", "D/O" or "W/O" on the Aadhaar, checked by the agent (decision 0022). */
+  father_name: relative,
+  spouse_name: relative,
+});
+
+/** Sending the Aadhaar for checking. The tick says the person in front of the agent is the one in the photo. */
+export const walkInSubmitRequest = z.strictObject({ photo_matches: z.boolean().default(false) }).prefault({});
+
+export const walkInPanRequest = z.strictObject({
+  pan_number: panNumber,
+  /** A photo or PDF of the PAN card, uploaded first. */
+  file_id: uuid.optional(),
 });
 
 export const walkInListQuery = z.strictObject({

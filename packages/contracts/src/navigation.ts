@@ -70,6 +70,7 @@ export const NAVIGATION: readonly NavItem[] = [
       { label: 'Users & agents', path: '/settings/users', anyOf: ['user.manage', 'agent.manage'] },
       { label: 'Loan products', path: '/settings/products', anyOf: ['product.manage'] },
       { label: 'Agent assignments', path: '/agents/assignments', anyOf: ['assignment.manage'] },
+      { label: 'Integrations', path: '/settings/integrations', anyOf: ['settings.manage'] },
       { label: 'System settings', path: '/settings/system', anyOf: ['settings.manage'] },
       { label: 'Audit log', path: '/settings/audit', anyOf: ['audit.read'] },
     ],

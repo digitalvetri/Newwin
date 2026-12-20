@@ -32,6 +32,8 @@ export function useLoad<T>(load: () => Promise<T>, deps: unknown[] = []) {
 export function Button({ variant = 'secondary', busy, children, className, disabled, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'secondary' | 'danger' | 'ghost'; busy?: boolean }) {
   return (
     <button
+      // A button with its own action never also submits the form around it.
+      type={rest.onClick ? 'button' : undefined}
       {...rest}
       disabled={disabled || busy}
       aria-busy={busy || undefined}
@@ -86,7 +88,7 @@ export function FormError({ error }: { error: ApiError | null }) {
         <ul className="mt-1 list-disc pl-5">
           {errs.map((f) => (
             <li key={f.field + f.message}>
-              {f.field}: {f.message}
+              <span className="first-letter:uppercase inline-block">{f.field.replace(/[._]/g, ' ')}</span>: {f.message}
             </li>
           ))}
         </ul>

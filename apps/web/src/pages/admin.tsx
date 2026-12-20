@@ -5,7 +5,7 @@ import { Button, Card, DataTable, EmptyState, ErrorState, Field, fieldErrors, fm
 import { useSession } from '../session';
 import { useSubmit } from './organization';
 
-interface Setting { key: string; value: unknown; value_type: string; is_confirmed: boolean; question_ref: string | null; description: string | null }
+interface Setting { key: string; is_secret?: boolean; is_set?: boolean; value: unknown; value_type: string; is_confirmed: boolean; question_ref: string | null; description: string | null }
 
 const show = (v: unknown) => (v === null || v === undefined ? <span className="text-muted">Not set</span> : <span className="break-all font-mono">{typeof v === 'string' ? v : JSON.stringify(v)}</span>);
 
@@ -28,7 +28,7 @@ export function SystemSettingsPage() {
           empty={<EmptyState title="No settings">Run the database seed.</EmptyState>}
           columns={[
             { key: 'key', label: 'Setting', render: (s) => (<div><p className="break-all font-mono text-xs">{s.key}</p><p className="text-xs text-muted">{s.description}</p></div>) },
-            { key: 'value', label: 'Value', render: (s) => show(s.value) },
+            { key: 'value', label: 'Value', render: (s) => (s.is_secret ? <span className="text-muted">{s.is_set ? 'Saved (hidden)' : 'Not set'}</span> : show(s.value)) },
             { key: 'state', label: 'State', render: (s) => (s.is_confirmed ? <StatusBadge status="confirmed" tone="green" /> : <UnconfirmedBadge questionRef={s.question_ref} />) },
             { key: 'live', label: 'Needed to go live', render: (s) => (required.has(s.key) ? 'Yes' : 'No') },
             { key: 'edit', label: '', render: (s) => <Button aria-label={`Change ${s.key}`} onClick={() => { setEditing(s); window.scrollTo({ top: 0 }); }}>Change</Button> },
@@ -63,7 +63,7 @@ function SettingForm({ setting, onDone }: { setting: Setting; onDone: () => void
           <p className="text-sm text-muted">{setting.description}</p>
         </div>
         <div className="md:col-span-2"><FormError error={s.error} /></div>
-        <Field label={`Value (${setting.value_type})`} error={fe.value}><Input value={raw} onChange={(e) => setRaw(e.target.value)} /></Field>
+        <Field label={`Value (${setting.value_type})`} error={fe.value}><Input type={setting.is_secret ? 'password' : 'text'} autoComplete={setting.is_secret ? 'new-password' : 'off'} value={raw} onChange={(e) => setRaw(e.target.value)} /></Field>
         <Field label="Reason for the change" required error={fe.reason}><Input value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
         <label className="flex items-center gap-2 text-sm md:col-span-2">
           <input type="checkbox" className="size-5" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />

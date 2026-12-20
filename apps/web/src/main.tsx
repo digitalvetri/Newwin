@@ -9,6 +9,7 @@ import { ErrorState, Skeleton } from './components/ui';
 import { AssignmentsPage } from './pages/agents';
 import { CustomerCompletePage, CustomerProfilePage, CustomersPage, CustomerWizardPage } from './pages/customers';
 import { CompanyBranchesPage, UsersAgentsPage } from './pages/settings-tabs';
+import { IntegrationsPage } from './pages/integrations';
 import { ExpensesPage } from './pages/expenses';
 import { ProductsPage } from './pages/products';
 import { ApplicationPage, GroupPage, GroupsPage, GroupWizard, IndividualWizard, SalesPage } from './pages/sales';
@@ -83,6 +84,7 @@ function App() {
       <Route path="/settings/branches" element={<Navigate to="/settings/company?tab=branches" replace />} />
       <Route path="/settings/users" element={p(<UsersAgentsPage />, ['user.manage', 'agent.manage'])} />
       <Route path="/settings/system" element={p(<SystemSettingsPage />, ['settings.manage'])} />
+      <Route path="/settings/integrations" element={p(<IntegrationsPage />, ['settings.manage'])} />
       <Route path="/settings/products" element={p(<ProductsPage />, ['product.manage'])} />
       <Route path="/settings/audit" element={p(<AuditLogPage />, ['audit.read'])} />
       <Route path="/profile" element={p(<ProfilePage />)} />

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Patch, Post, Put, Query } from '@nestjs/common';
 import {
   addressPutRequest,
   bankAccountRequest,
@@ -10,6 +10,7 @@ import {
   identifierPutRequest,
   incomeAssessmentRequest,
   nomineeRequest,
+  creditPullRequest,
   panCaptureRequest,
 } from '@newwin/contracts';
 import type { z } from 'zod';
@@ -102,13 +103,14 @@ export class CustomersController {
 
   @Post(':id/credit-report/pull')
   @RequirePermission('customer.write')
-  async pullCreditReport(@Ctx() ctx: RequestContext, @Param('id', UuidParam) id: string) {
-    return { data: await this.customers.pullCreditReport(ctx, id) };
+  @HttpCode(200)
+  async pullCreditReport(@Ctx() ctx: RequestContext, @Param('id', UuidParam) id: string, @Body(new ZodPipe(creditPullRequest)) b: z.infer<typeof creditPullRequest>) {
+    return { data: await this.customers.pullCreditReport(ctx, id, b) };
   }
 
   @Get(':id/credit-report')
   @RequirePermission('customer.read')
   async latestCreditReport(@Ctx() ctx: RequestContext, @Param('id', UuidParam) id: string) {
-    return { data: await this.customers.latestCreditReport(ctx.principal!, id) };
+    return { data: await this.customers.creditOverview(ctx.principal!, id) };
   }
 }

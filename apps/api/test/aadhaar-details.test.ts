@@ -51,7 +51,9 @@ describe('reading Aadhaar details from OCR text', () => {
     const back = parseAadhaarText(BACK);
     expect(back.address).toMatchObject({ door_number: '7/22', street: 'Kamaraj Road', district: 'Coimbatore', state: 'Tamil Nadu', pin_code: '641009', city: 'Coimbatore' });
     expect(back.address!.area).toContain('Ram Nagar');
-    expect(JSON.stringify(back)).not.toContain('Murugan'); // care-of is a person, not the address
+    // S/O names the father (decision 0022); the name never ends up in the address.
+    expect(back.father_name).toBe('DUMMY Murugan');
+    expect(JSON.stringify(back.address)).not.toContain('Murugan');
     const both = mergeDetails(front, back);
     expect(both.full_name).toBe('DUMMY Ravi Kumar');
     expect(both.address?.pin_code).toBe('641009');

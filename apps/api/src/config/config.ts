@@ -28,6 +28,12 @@ export interface AppConfig {
   ocr: { command: string; timeoutMs: number };
   /** poppler's pdftoppm, used to render an e-Aadhaar PDF in memory (decision 0011). */
   pdfRender: { command: string; timeoutMs: number };
+  /**
+   * Aadhaar Secure QR check (decision 0022). UIDAI's certificates are in the image. testSignerPem is
+   * the public key of a DUMMY signer for tests and the sample copy: refused in production, and every
+   * result it gives is labelled DUMMY (rule 6).
+   */
+  aadhaarQr: { testSignerPem: string | null };
   /** PDF service on the internal data network (§23.2, §34.3). */
   pdf: { url: string; timeoutMs: number };
 }
@@ -64,6 +70,8 @@ function bool(name: string, fallback: boolean): boolean {
 export function loadConfig(): AppConfig {
   const appEnv = env('APP_ENV') as AppEnv;
   if (!APP_ENVS.includes(appEnv)) throw new ConfigError(`APP_ENV must be one of ${APP_ENVS.join(', ')}`);
+  const testSigner = process.env.AADHAAR_QR_TEST_SIGNER_FILE;
+  if (testSigner && appEnv === 'production') throw new ConfigError('AADHAAR_QR_TEST_SIGNER_FILE is a DUMMY test key and cannot be set in production');
 
   const providers = {} as Record<ProviderName, ProviderMode>;
   for (const p of PROVIDER_NAMES) {
@@ -105,6 +113,7 @@ export function loadConfig(): AppConfig {
     files: { dir: env('FILES_DIR', '/files') },
     ocr: { command: env('OCR_COMMAND', 'tesseract'), timeoutMs: Number(env('OCR_TIMEOUT_MS', '20000')) },
     pdfRender: { command: env('PDF_RENDER_COMMAND', 'pdftoppm'), timeoutMs: Number(env('PDF_RENDER_TIMEOUT_MS', '20000')) },
+    aadhaarQr: { testSignerPem: testSigner ? readFileSync(testSigner, 'utf8') : null },
     pdf: { url: env('PDF_SERVICE_URL', 'http://pdf:3100'), timeoutMs: Number(env('PDF_TIMEOUT_MS', '45000')) },
   };
 }

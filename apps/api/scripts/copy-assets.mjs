@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const assets = ['modules/auth/data'];
+const assets = ['modules/auth/data', 'modules/walk-ins/uidai-certs'];
 for (const rel of assets) {
   const from = join(root, 'src', rel);
   if (!existsSync(from)) {

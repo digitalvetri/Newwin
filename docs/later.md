@@ -225,3 +225,14 @@ Each line says where it came from.
 - The Documents tab still offers three forms that decision 0014 removed (terms statement, sanction
   letter, disbursement acknowledgement); their buttons only answer "no active template".
 - A prepared payment cannot be cancelled before it is authorised.
+
+## From decision 0022 (Aadhaar QR check, PAN and credit score)
+- A paid Aadhaar API (OTP): only after New Win chooses a provider and signs with it.
+- New Win must confirm its UIDAI (OVSE) registration [Q-19] before live use. Production refuses the
+  Aadhaar check until `aadhaar_ovse_registration` is confirmed.
+- UIDAI certificates: the newest one shipped ends on 3 Feb 2029. Add each new certificate to
+  `apps/api/src/modules/walk-ins/uidai-certs` when UIDAI publishes it, or new QRs go to an admin.
+- The Aadhaar upload on an existing customer is masked by hand. Use the walk-in's automatic masking there too.
+- The quick form takes one existing loan; several are added up by the agent.
+- Manual results record the provider as `uidai-secure-qr` even when the check was off or no QR was read.
+- The System settings page is 87 px too wide on a 360 px phone (older than decision 0022).

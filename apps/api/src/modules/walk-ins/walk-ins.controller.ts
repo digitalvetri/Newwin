@@ -1,5 +1,5 @@
 import { Body, Controller, Get, HttpCode, Param, Post, Put, Query, Req } from '@nestjs/common';
-import { aadhaarReadQuery, aadhaarUploadQuery, walkInConvertRequest, walkInCreateRequest, walkInListQuery, walkInReviewRequest } from '@newwin/contracts';
+import { aadhaarReadQuery, aadhaarUploadQuery, creditPullRequest, walkInConvertRequest, walkInCreateRequest, walkInListQuery, walkInPanRequest, walkInReviewRequest, walkInSubmitRequest } from '@newwin/contracts';
 import type { z } from 'zod';
 import { Ctx, CurrentPrincipal, RequirePermission, type AppRequest, type Principal, type RequestContext } from '../../common/access';
 import { UuidParam, ZodPipe } from '../../common/zod.pipe';
@@ -57,8 +57,21 @@ export class WalkInsController {
   @Post(':id/aadhaar/submit')
   @RequirePermission('verification.initiate')
   @HttpCode(202)
-  async submit(@Ctx() ctx: RequestContext, @Param('id', UuidParam) id: string) {
-    return { data: await this.walkIns.submit(ctx, id) };
+  async submit(@Ctx() ctx: RequestContext, @Param('id', UuidParam) id: string, @Body(new ZodPipe(walkInSubmitRequest)) b: z.infer<typeof walkInSubmitRequest>) {
+    return { data: await this.walkIns.submit(ctx, id, b.photo_matches) };
+  }
+
+  @Put(':id/pan')
+  @RequirePermission('verification.initiate')
+  async pan(@Ctx() ctx: RequestContext, @Param('id', UuidParam) id: string, @Body(new ZodPipe(walkInPanRequest)) b: z.infer<typeof walkInPanRequest>) {
+    return { data: await this.walkIns.putPan(ctx, id, b) };
+  }
+
+  @Post(':id/credit-report/pull')
+  @RequirePermission('verification.initiate')
+  @HttpCode(200)
+  async pullCredit(@Ctx() ctx: RequestContext, @Param('id', UuidParam) id: string, @Body(new ZodPipe(creditPullRequest)) b: z.infer<typeof creditPullRequest>) {
+    return { data: await this.walkIns.pullCredit(ctx, id, b) };
   }
 
   @Post(':id/aadhaar/review')

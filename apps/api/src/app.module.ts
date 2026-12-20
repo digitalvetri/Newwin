@@ -29,6 +29,7 @@ import { AadhaarImageProcessor } from './modules/walk-ins/aadhaar-image';
 import { AadhaarMaskCheck } from './modules/files/aadhaar-check';
 import { FileStorage } from './modules/files/file-storage';
 import { FilesController } from './modules/files/files.controller';
+import { CreditBureauService } from './modules/credit/credit-bureau.service';
 import { FilesService } from './modules/files/files.service';
 import { ProductsController } from './modules/products/products.controller';
 import { ProductsService } from './modules/products/products.service';
@@ -76,10 +77,13 @@ class SettingsModule {}
 @Module({ controllers: [FilesController], providers: [FilesService, FileStorage, AadhaarMaskCheck], exports: [FilesService, FileStorage, AadhaarMaskCheck] })
 class FilesModule {}
 
-@Module({ imports: [FilesModule], controllers: [CustomersController], providers: [CustomersService], exports: [CustomersService] })
+@Module({ providers: [CreditBureauService], exports: [CreditBureauService] })
+class CreditModule {}
+
+@Module({ imports: [FilesModule, CreditModule], controllers: [CustomersController], providers: [CustomersService], exports: [CustomersService] })
 class CustomersModule {}
 
-@Module({ imports: [FilesModule, CustomersModule], controllers: [WalkInsController], providers: [WalkInsService, AadhaarImageProcessor] })
+@Module({ imports: [FilesModule, CustomersModule, CreditModule], controllers: [WalkInsController], providers: [WalkInsService, AadhaarImageProcessor] })
 class WalkInsModule {}
 
 /** Decision 0014: expenses and the monthly profit and loss. */
