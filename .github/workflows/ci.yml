@@ -112,7 +112,8 @@ jobs:
           $C logs migrate | grep 'templates:'
           for r in run1 run2; do $C exec -T api node dist/cli/render-samples.js /tmp/$r; docker cp newwin-api-1:/tmp/$r /tmp/$r; done
           for f in /tmp/run1/*.html; do c=$(basename "$f" .html); cmp "/tmp/run1/$c.html" "/tmp/run2/$c.html"; diff <(pdftotext "/tmp/run1/$c.pdf" -) <(pdftotext "/tmp/run2/$c.pdf" -); echo "$c same twice"; done
-          pdftotext -layout /tmp/run1/INCOME_GEN_APPLICATION.pdf /tmp/app.txt
+          # Both reading orders: a value that wraps inside its cell is whole only in the second.
+          { pdftotext -layout /tmp/run1/INCOME_GEN_APPLICATION.pdf -; pdftotext /tmp/run1/INCOME_GEN_APPLICATION.pdf -; } > /tmp/app.txt
           pnpm install --frozen-lockfile --filter @newwin/documents...
           pnpm --filter @newwin/documents exec tsx scripts/application-checklist.ts /tmp/run1/INCOME_GEN_APPLICATION.html /tmp/app.txt /tmp/checklist.md
           pdftotext /tmp/run1/TAMIL_RENDER_CHECK.pdf - | tee /tmp/tamil.txt
