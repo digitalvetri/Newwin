@@ -4,6 +4,7 @@
 # /infra/coolify/docker-compose.yml, domain on the "proxy" service (port 80).
 # SERVICE_PASSWORD_LOGIN is made by Coolify: the sign-in password of the DUMMY users, shown on the
 # resource's Environment Variables page. Every other secret is made once on the server (init).
+# The memory and CPU limits protect the other apps on the same server.
 x-app: &app
   APP_ENV: staging
   PGHOST: db
@@ -32,6 +33,8 @@ services:
     restart: "no"
     exclude_from_hc: true
   db:
+    mem_limit: 512m
+    cpus: 1.0
     image: postgres:16.6
     environment: { POSTGRES_DB: newwin, POSTGRES_PASSWORD_FILE: /run/secrets/db_owner_password }
     volumes: ["db_data:/var/lib/postgresql/data", "secrets:/run/secrets:ro"]
@@ -55,21 +58,29 @@ services:
     restart: "no"
     exclude_from_hc: true
   api:
+    mem_limit: 1g
+    cpus: 1.5
     build: { context: ., dockerfile: infra/docker/Dockerfile, target: api }
     environment: { <<: *app }
     volumes: ["files:/files", "secrets:/run/secrets:ro"]
     depends_on: { migrate: { condition: service_completed_successfully } }
     restart: unless-stopped
   worker:
+    mem_limit: 384m
+    cpus: 0.5
     build: { context: ., dockerfile: infra/docker/Dockerfile, target: worker }
     environment: { <<: *app }
     volumes: ["files:/files", "secrets:/run/secrets:ro"]
     depends_on: { migrate: { condition: service_completed_successfully } }
     restart: unless-stopped
   pdf:
+    mem_limit: 1g
+    cpus: 1.0
     build: { context: ., dockerfile: infra/docker/Dockerfile, target: pdf }
     restart: unless-stopped
   proxy:
+    mem_limit: 128m
+    cpus: 0.5
     build: { context: ., dockerfile: infra/docker/Dockerfile, target: web }
     environment: { SERVICE_URL_PROXY_80: / }
     depends_on: { api: { condition: service_healthy } }

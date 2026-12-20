@@ -14,3 +14,5 @@ deploy it in"; the domain is attached later).
   never printed. Deleting the volumes deletes the site's data and keys together.
 - Providers and the virus scan are labelled mocks. There are no backups: the data is DUMMY.
 - Nobody may enter a real person's details or upload a real Aadhaar here.
+- The server is shared with other live apps, so each service has a memory and CPU limit (3 GB in all)
+  and automatic deploys are off: an update happens only when someone presses Deploy.
