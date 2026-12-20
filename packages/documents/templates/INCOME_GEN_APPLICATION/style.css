@@ -1,7 +1,7 @@
 body { font-family: 'Inter', Arial, sans-serif; color: #111; font-size: 8.5pt; line-height: 1.25; }
 .app-sheet { border: 0.5mm solid #000; padding: 2.5mm; }
 .app-head { display: grid; grid-template-columns: 22mm 1fr 30mm; align-items: center; gap: 3mm; border-bottom: 0.4mm solid #000; padding-bottom: 2mm; margin-bottom: 2mm; }
-.brand-mark { width: 20mm; height: 22mm; border: 0.3mm solid #666; display: flex; align-items: center; justify-content: center; font-size: 7pt; color: #444; text-align: center; }
+.brand-mark { width: 20mm; height: 22mm; display: flex; align-items: center; justify-content: center; font-size: 7pt; color: #444; text-align: center; }
 .brand-name { font-size: 14pt; font-weight: 800; letter-spacing: 0.4mm; text-align: center; margin: 0; }
 .brand-tag { text-align: center; font-size: 7pt; letter-spacing: 0.6mm; margin: 0.5mm 0 1mm; color: #333; }
 .brand-sub { text-align: center; font-size: 10pt; font-weight: 700; margin: 0; }
@@ -45,3 +45,6 @@ body { font-family: 'Inter', Arial, sans-serif; color: #111; font-size: 8.5pt; l
 .nw-sign-space { display: block; width: 100%; height: 10mm; border-bottom: 0.3mm solid #000; }
 .nw-sign-label { font-size: 7.5pt; margin-top: 0.5mm; }
 .foot { margin-top: 2mm; font-size: 7pt; color: #555; text-align: right; }
+.brand-mark { flex-direction: column; gap: 0.5mm; }
+.brand-word { font-family: Georgia, serif; font-weight: 700; color: #4a2a6a; font-size: 8pt; letter-spacing: 0.3mm; }
+.terms-page { page-break-before: always; break-before: page; }

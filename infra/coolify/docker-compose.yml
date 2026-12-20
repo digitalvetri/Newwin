@@ -1,0 +1,91 @@
+# NEW WIN TEST SITE on Coolify (decision 0023). DUMMY data only, APP_ENV=staging. Not for real loans:
+# production is the office computer (docs/NEW_WIN_MICROFINANCE_CRM.md §34.1).
+# Coolify: build pack "Docker Compose", Base Directory /, Docker Compose Location
+# /infra/coolify/docker-compose.yml, domain on the "proxy" service (port 80).
+# SERVICE_PASSWORD_LOGIN is made by Coolify: the sign-in password of the DUMMY users, shown on the
+# resource's Environment Variables page. Every other secret is made once on the server (init).
+# The memory and CPU limits protect the other apps on the same server.
+x-app: &app
+  APP_ENV: staging
+  PGHOST: db
+  PGPORT: "5432"
+  PGDATABASE: newwin
+  PGUSER: newwin_app
+  APP_DB_PASSWORD_FILE: /run/secrets/app_db_password
+  FIELD_KEY_FILE: /run/secrets/field_key
+  INDEX_KEY_FILE: /run/secrets/index_key
+  SESSION_KEY_FILE: /run/secrets/session_key
+  PROVIDER_AADHAAR: mock
+  PROVIDER_PAN: mock
+  PROVIDER_CREDIT_BUREAU: mock
+  PROVIDER_MESSAGING: mock
+  COOKIE_SECURE: "true"
+  TRUST_PROXY: "true"
+  FILES_DIR: /files
+  SCAN_PROVIDER: mock
+services:
+  init:
+    build: { context: ., dockerfile: infra/docker/Dockerfile, target: migrate }
+    user: "0:0"
+    entrypoint: ["sh", "/app/src/init-volumes.sh"]
+    environment: { APP_ENV: staging }
+    volumes: ["secrets:/run/secrets", "files:/files"]
+    restart: "no"
+    exclude_from_hc: true
+  db:
+    mem_limit: 512m
+    cpus: 1.0
+    image: postgres:16.6
+    environment: { POSTGRES_DB: newwin, POSTGRES_PASSWORD_FILE: /run/secrets/db_owner_password }
+    volumes: ["db_data:/var/lib/postgresql/data", "secrets:/run/secrets:ro"]
+    depends_on: { init: { condition: service_completed_successfully } }
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d newwin"], interval: 10s, timeout: 5s, retries: 12 }
+    restart: unless-stopped
+  migrate:
+    build: { context: ., dockerfile: infra/docker/Dockerfile, target: migrate }
+    entrypoint: ["sh", "-c", "node_modules/.bin/tsx src/cli.ts migrate && node_modules/.bin/tsx src/cli.ts demo && node_modules/.bin/tsx src/cli.ts templates"]
+    environment:
+      APP_ENV: staging
+      PGHOST: db
+      PGUSER: postgres
+      PGDATABASE: newwin
+      PGPASSWORD_FILE: /run/secrets/db_owner_password
+      APP_DB_PASSWORD_FILE: /run/secrets/app_db_password
+      BACKUP_DB_PASSWORD_FILE: /run/secrets/backup_db_password
+      DEMO_LOGIN_PASSWORD: ${SERVICE_PASSWORD_LOGIN}
+    volumes: ["secrets:/run/secrets:ro"]
+    depends_on: { db: { condition: service_healthy } }
+    restart: "no"
+    exclude_from_hc: true
+  api:
+    mem_limit: 1g
+    cpus: 1.5
+    build: { context: ., dockerfile: infra/docker/Dockerfile, target: api }
+    environment: { <<: *app }
+    volumes: ["files:/files", "secrets:/run/secrets:ro"]
+    depends_on: { migrate: { condition: service_completed_successfully } }
+    restart: unless-stopped
+  worker:
+    mem_limit: 384m
+    cpus: 0.5
+    build: { context: ., dockerfile: infra/docker/Dockerfile, target: worker }
+    environment: { <<: *app }
+    volumes: ["files:/files", "secrets:/run/secrets:ro"]
+    depends_on: { migrate: { condition: service_completed_successfully } }
+    restart: unless-stopped
+  pdf:
+    mem_limit: 1g
+    cpus: 1.0
+    build: { context: ., dockerfile: infra/docker/Dockerfile, target: pdf }
+    restart: unless-stopped
+  proxy:
+    mem_limit: 128m
+    cpus: 0.5
+    build: { context: ., dockerfile: infra/docker/Dockerfile, target: web }
+    environment: { SERVICE_URL_PROXY_80: / }
+    depends_on: { api: { condition: service_healthy } }
+    restart: unless-stopped
+volumes:
+  db_data: {}
+  files: {}
+  secrets: {}

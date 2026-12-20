@@ -1,32 +1,35 @@
+import { WalkInDetailPage, WalkInNewPage, WalkInsPage } from './pages/walk-ins';
+import { VerificationDetailPage, VerificationPage } from './pages/verification';
 import './styles.css';
 import { StrictMode, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
 import { AppShell } from './components/AppShell';
 import { ErrorState, Skeleton } from './components/ui';
-import { AgentsPage, AssignmentsPage } from './pages/agents';
-import { CustomerProfilePage, CustomersPage, CustomerWizardPage } from './pages/customers';
-import { TemplatesPage } from './pages/templates';
+import { AssignmentsPage } from './pages/agents';
+import { CustomerCompletePage, CustomerProfilePage, CustomersPage, CustomerWizardPage } from './pages/customers';
+import { CompanyBranchesPage, UsersAgentsPage } from './pages/settings-tabs';
+import { IntegrationsPage } from './pages/integrations';
+import { ExpensesPage } from './pages/expenses';
+import { ProductsPage } from './pages/products';
 import { ApplicationPage, GroupPage, GroupsPage, GroupWizard, IndividualWizard, SalesPage } from './pages/sales';
 import { ApprovalQueuePage, ApprovalWorkspacePage, PoliciesPage } from './pages/approval';
 import { DisbursementDetailPage, DisbursementsPage, LoanDetailPage, LoansPage, ReconciliationPage } from './pages/disbursement';
-import { AuditLogPage, ProfilePage, SystemSettingsPage, UsersPage } from './pages/admin';
-import { LoginPage, MfaSetupPage, ResetPasswordPage } from './pages/auth';
+import { AuditLogPage, ProfilePage, SystemSettingsPage } from './pages/admin';
+import { LoginPage, ResetPasswordPage } from './pages/auth';
 import { CollectionPage, CollectPage, GroupSheetPage, PaymentDetailPage, PaymentsPage, ReceiptPage, TodayPage } from './pages/collection';
 import { MorePage, NotFoundPage } from './pages/common';
 import { DashboardPage } from './pages/dashboard';
 import { ReportsPage } from './pages/reports';
 import { FollowupPage, OverduePage } from './pages/overdue';
-import { BranchesPage, HolidaysPage, OrganizationPage } from './pages/organization';
 import { SessionProvider, useSession } from './session';
 
-/** Signed-in area: redirects to sign-in or MFA setup, and hides pages the user lacks permission for. */
+/** Signed-in area: redirects to sign-in, and hides pages the user lacks permission for. */
 function Protected({ children, anyOf = [] }: { children: ReactNode; anyOf?: string[] }) {
   const { session, loading, error, refresh, can } = useSession();
   if (loading && !session) return <div className="p-6"><Skeleton /></div>;
   if (error) return <div className="p-6"><ErrorState error={error} onRetry={refresh} /></div>;
   if (!session) return <Navigate to="/login" replace />;
-  if (session.mfa_setup_required) return <Navigate to="/mfa-setup" replace />;
   return <AppShell>{can(...anyOf) ? children : <NotFoundPage />}</AppShell>;
 }
 
@@ -35,12 +38,17 @@ function App() {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
-      <Route path="/mfa-setup" element={<MfaSetupPage />} />
       <Route path="/reset-password" element={<ResetPasswordPage />} />
       <Route path="/" element={p(<DashboardPage />, ['dashboard.view'])} />
+      <Route path="/verification" element={p(<WalkInsPage />, ['verification.read'])} />
+      <Route path="/verification/new" element={p(<WalkInNewPage />, ['verification.initiate'])} />
+      <Route path="/verification/checks" element={p(<VerificationPage />, ['verification.read'])} />
+      <Route path="/verification/checks/:id" element={p(<VerificationDetailPage />, ['verification.read'])} />
+      <Route path="/verification/:id" element={p(<WalkInDetailPage />, ['verification.read'])} />
       <Route path="/customers" element={p(<CustomersPage />, ['customer.read'])} />
-      <Route path="/customers/new" element={p(<CustomerWizardPage />, ['customer.write'])} />
+      <Route path="/customers/new" element={<Navigate to="/verification/new" replace />} />
       <Route path="/customers/:id/register" element={p(<CustomerWizardPage />, ['customer.write'])} />
+      <Route path="/customers/:id/complete" element={p(<CustomerCompletePage />, ['customer.write'])} />
       <Route path="/customers/:id" element={p(<CustomerProfilePage />, ['customer.read'])} />
       <Route path="/sales" element={p(<SalesPage />, ['application.read', 'application.write'])} />
       <Route path="/sales/new/group" element={p(<GroupWizard />, ['application.write'])} />
@@ -67,16 +75,18 @@ function App() {
       <Route path="/overdue/loans/:id" element={p(<FollowupPage />, ['overdue.read'])} />
       <Route path="/reports" element={p(<ReportsPage />, ['report.run'])} />
       <Route path="/reports/:code" element={p(<ReportsPage />, ['report.run'])} />
-      <Route path="/agents" element={p(<AgentsPage />, ['agent.manage'])} />
+      <Route path="/expenses" element={p(<ExpensesPage />, ['expense.read'])} />
+      <Route path="/agents" element={<Navigate to="/settings/users?tab=agents" replace />} />
       <Route path="/agents/assignments" element={p(<AssignmentsPage />, ['assignment.manage'])} />
-      <Route path="/settings" element={<Navigate to="/settings/branches" replace />} />
-      <Route path="/settings/organization" element={p(<OrganizationPage />, ['settings.manage'])} />
-      <Route path="/settings/branches" element={p(<BranchesPage />, ['branch.manage', 'branch.read'])} />
-      <Route path="/settings/users" element={p(<UsersPage />, ['user.manage'])} />
-      <Route path="/settings/holidays" element={p(<HolidaysPage />, ['settings.manage'])} />
+      <Route path="/settings" element={<Navigate to="/settings/company" replace />} />
+      <Route path="/settings/company" element={p(<CompanyBranchesPage />, ['settings.manage', 'branch.manage', 'branch.read'])} />
+      <Route path="/settings/organization" element={<Navigate to="/settings/company?tab=company" replace />} />
+      <Route path="/settings/branches" element={<Navigate to="/settings/company?tab=branches" replace />} />
+      <Route path="/settings/users" element={p(<UsersAgentsPage />, ['user.manage', 'agent.manage'])} />
       <Route path="/settings/system" element={p(<SystemSettingsPage />, ['settings.manage'])} />
+      <Route path="/settings/integrations" element={p(<IntegrationsPage />, ['settings.manage'])} />
+      <Route path="/settings/products" element={p(<ProductsPage />, ['product.manage'])} />
       <Route path="/settings/audit" element={p(<AuditLogPage />, ['audit.read'])} />
-      <Route path="/settings/templates" element={p(<TemplatesPage />, ['template.manage'])} />
       <Route path="/profile" element={p(<ProfilePage />)} />
       <Route path="/more" element={p(<MorePage />)} />
       <Route path="*" element={p(<NotFoundPage />)} />

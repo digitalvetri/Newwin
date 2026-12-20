@@ -4,7 +4,6 @@ import {
   branchPatchRequest,
   centerCreateRequest,
   centerPatchRequest,
-  holidaysPutRequest,
   listQuery,
   organizationPatchRequest,
 } from '@newwin/contracts';
@@ -16,7 +15,6 @@ import { OrganizationService } from './organization.service';
 
 const branchQuery = listQuery.extend({ status: z.enum(['active', 'inactive']).optional() });
 const centerQuery = listQuery.extend({ branch_id: z.uuid().optional() });
-const holidayQuery = z.object({ branch_id: z.uuid().optional() });
 
 class YearPipe extends ParseIntPipe {
   override async transform(value: string, metadata: Parameters<ParseIntPipe['transform']>[1]) {
@@ -26,7 +24,7 @@ class YearPipe extends ParseIntPipe {
   }
 }
 
-/** §27.6 Branches, §27.7 Centers, and the organization and holiday parts of §27.28. */
+/** §27.6 Branches, §27.7 Centers, and the organization part of §27.28 (holidays removed by decision 0014). */
 @Controller()
 export class OrganizationController {
   constructor(private readonly org: OrganizationService) {}
@@ -90,18 +88,5 @@ export class OrganizationController {
   @RequirePermission('branch.manage')
   async patchCenter(@Ctx() ctx: RequestContext, @Param('id', UuidParam) id: string, @Body(new ZodPipe(centerPatchRequest)) b: z.infer<typeof centerPatchRequest>) {
     return { data: await this.org.patchCenter(ctx, id, b) };
-  }
-
-  @Get('holidays/:year')
-  @RequirePermission('settings.manage')
-  async holidays(@Param('year', YearPipe) year: number, @Query(new ZodPipe(holidayQuery)) q: z.infer<typeof holidayQuery>) {
-    const rows = await this.org.listHolidays(year, q.branch_id ?? null);
-    return { data: rows, meta: { next_cursor: null, total: rows.length } };
-  }
-
-  @Put('holidays/:year')
-  @RequirePermission('settings.manage')
-  async putHolidays(@Ctx() ctx: RequestContext, @Param('year', YearPipe) year: number, @Body(new ZodPipe(holidaysPutRequest)) b: z.infer<typeof holidaysPutRequest>) {
-    return { data: await this.org.putHolidays(ctx, year, b.branch_id, b.dates) };
   }
 }

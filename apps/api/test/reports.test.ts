@@ -226,7 +226,8 @@ describe('gate 3: agent reports hold only the agent’s loans', () => {
       console.log(`[gate] ${who} dashboard target ${d.collection_target_today} = report ${daily.totals.due_on_date}; overdue ${d.overdue.amount} = report ${od.totals.overdue_amount}`);
       expect(d.collection_target_today).toBe(daily.totals.due_on_date);
       expect(d.overdue.amount).toBe(od.totals.overdue_amount);
-      expect(Number(d.collection_target_today)).toBeGreaterThan(0);
+      // The test loans are due on a weekday, so nothing falls due on a Saturday or Sunday.
+      if (due.includes(today)) expect(Number(d.collection_target_today)).toBeGreaterThan(0);
     }
     const ranking = (await admin.agent.get(`/api/v1/dashboard/widgets?from=${from}&to=${today}`)).body.data.agent_ranking;
     console.log('[gate] ranking due:', ranking.map((x: Record<string, string>) => `${x.agent} ${x.due}`).join(', '));

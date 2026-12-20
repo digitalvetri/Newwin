@@ -9,7 +9,11 @@
  * Plus: re-check, separate people (Q-64), signed documents before disbursement, agents see status
  * only, reversal before any repayment, and the closure quote refused while Q-35 is open.
  */
+import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { AppConfig } from '../src/config/config';
 import { DocumentsService } from '../src/modules/documents/documents.service';
@@ -169,7 +173,8 @@ describe('gate 1: approval is refused while the policy is not approved', () => {
     console.log('[gate] approve policy without re-check:', noCheck.status, noCheck.body.code);
     expect([noCheck.status, noCheck.body.code]).toEqual([403, 'reauth_required']);
     await reauth(admin);
-    const ok = await admin.agent.post(`/api/v1/policies/${state.policyId}/approve`).set(csrf(admin)).send({ approval_document_file_id: doc, effective_from: '2026-01-01' });
+    // Decision 0016: the signed document is optional; the password re-check is not.
+    const ok = await admin.agent.post(`/api/v1/policies/${state.policyId}/approve`).set(csrf(admin)).send({ effective_from: '2026-01-01' });
     console.log('[gate] approve policy after re-check:', ok.status, JSON.stringify(ok.body.data));
     expect(ok.status, JSON.stringify(ok.body)).toBe(200);
 
@@ -226,13 +231,38 @@ describe('gate 3: disbursement needs evidence; a failed transfer is retried as a
     const unsigned = await admin.agent.post('/api/v1/disbursements').set(csrf(admin)).send(prepare);
     console.log('[gate] prepare before signed documents:', unsigned.status, unsigned.body.code, unsigned.body.detail);
     expect([unsigned.status, unsigned.body.code]).toEqual([409, 'documents_unsigned']);
+
+    // Decision 0018: the guided screen is told the same thing the prepare rule enforces.
+    const ready = async (s: Session) => (await s.agent.get(`/api/v1/disbursements/readiness?loan_id=${loan.id}`)).body.data;
+    const before = await ready(admin);
+    expect(before).toMatchObject({ sanctioned_amount: '10000.00', fee_deducted: '0.00', net_amount: '10000.00', separate_people: true, sanctioned_by: admin.userId });
+    const needed = (before.documents as { code: string; signed: boolean; template_active: boolean }[]).map((d) => [d.code, d.signed, d.template_active]);
+    expect(needed.length).toBeGreaterThan(0);
+    expect(needed.every(([, signed, active]) => signed === false && active === true)).toBe(true);
+    // The sanctioner may prepare and one other admin can authorise. If that other admin prepared
+    // instead, nobody would be left.
+    expect(before.authorisers).toHaveLength(1);
+    expect((await ready(admin2)).authorisers).toEqual([]);
+    // Without an active form the newest draft is offered, and generating says what to do.
+    await ownerQuery(h, "UPDATE document_templates SET status = 'draft' WHERE code = 'INCOME_GEN_APPLICATION' AND status = 'active'");
+    const [form] = await ownerQuery(h, "SELECT id FROM document_templates WHERE code = 'INCOME_GEN_APPLICATION' AND status = 'draft' ORDER BY version DESC LIMIT 1");
+    const off = ((await ready(admin)).documents as { code: string; template_active: boolean; draft: { id: string } | null }[]).find((d) => d.code === 'INCOME_GEN_APPLICATION')!;
+    expect([off.template_active, off.draft?.id]).toEqual([false, form.id]);
+    const notOn = await admin.agent.post('/api/v1/documents/generate').set(csrf(admin)).send({ template_code: 'INCOME_GEN_APPLICATION', loan_id: loan.id });
+    expect([notOn.status, notOn.body.code]).toEqual([409, 'template_not_active']);
+    expect((await admin.agent.post(`/api/v1/templates/${form.id}/activate`).set(csrf(admin)).send({})).status).toBe(200);
+
     await generateAndSign(loan.id, ['INCOME_GEN_APPLICATION', 'TERMS_STATEMENT']);
+    expect((await ready(admin)).documents.every((d: { signed: boolean }) => d.signed)).toBe(true);
 
     const p = await admin.agent.post('/api/v1/disbursements').set(csrf(admin)).send(prepare);
     expect(p.status, JSON.stringify(p.body)).toBe(201);
     const id = p.body.data.id as string;
     state.disbursementId = id;
     expect((await admin.agent.post('/api/v1/disbursements').set(csrf(admin)).send(prepare)).body.code).toBe('live_disbursement_exists');
+
+    const pending = (await admin.agent.get(`/api/v1/disbursements/${id}`)).body.data;
+    expect([pending.separate_people, pending.authorisers.length]).toEqual([true, 1]);
 
     // Q-64: the admin who sanctioned and prepared may not authorise.
     await reauth(admin);
@@ -251,6 +281,11 @@ describe('gate 3: disbursement needs evidence; a failed transfer is retried as a
       .send({ result: 'successful', transaction_reference: 'DUMMY-UTR-6001', occurred_at: new Date().toISOString(), first_due_date: '2027-01-11' });
     console.log('[gate] success without evidence:', noEvidence.status, noEvidence.body.code, JSON.stringify(noEvidence.body.errors));
     expect([noEvidence.status, noEvidence.body.code]).toEqual([422, 'evidence_required']);
+    // Decision 0020: with the setting on, saying "without proof" does not get round it.
+    await ownerQuery(h, "UPDATE settings SET value = 'true'::jsonb WHERE key = 'disbursement_proof_required'");
+    const refused = await admin.agent.post(`/api/v1/disbursements/${id}/result`).set(csrf(admin)).set('Idempotency-Key', randomUUID()).send({ result: 'successful', without_proof: true, occurred_at: new Date().toISOString(), first_due_date: '2027-01-11' });
+    await ownerQuery(h, "UPDATE settings SET value = 'false'::jsonb WHERE key = 'disbursement_proof_required'");
+    expect([refused.status, refused.body.code]).toEqual([422, 'evidence_required']);
 
     const failed = await admin.agent.post(`/api/v1/disbursements/${id}/result`).set(csrf(admin)).set('Idempotency-Key', randomUUID()).send({ result: 'failed', failure_reason: 'DUMMY: beneficiary bank rejected the transfer', occurred_at: new Date().toISOString() });
     expect(failed.body.data, JSON.stringify(failed.body)).toMatchObject({ status: 'failed', attempt_no: 1 });
@@ -290,6 +325,31 @@ describe('gate 3: disbursement needs evidence; a failed transfer is retried as a
     expect([quote.status, quote.body.code]).toEqual([409, 'policy_tbd']);
   });
 
+  it('prints the disbursement date on the loan card as the IST day the money went out', async () => {
+    const loanId = state.loans![0]!.id;
+    // Decision 0021: the customer's page lists each loan with its amount, for the two downloads.
+    const [own] = await ownerQuery(h, 'SELECT customer_id, sanctioned_amount::text AS amount FROM loans WHERE id = $1', [loanId]);
+    const history = await admin.agent.get(`/api/v1/customers/${own.customer_id}/history`);
+    expect(history.body.data.loans).toEqual(expect.arrayContaining([expect.objectContaining({ id: loanId, status: 'active', sanctioned_amount: own.amount })]));
+    // Another agent reaches neither the list nor either document (rule 4).
+    for (const path of [`/customers/${own.customer_id}/history`, `/customers/${own.customer_id}/documents/application-form.pdf`, `/loans/${loanId}/documents/loan-card.pdf`, `/documents/generated?loan_id=${loanId}`]) {
+      expect([path, (await agentB.agent.get(`/api/v1${path}`)).status]).toEqual([path, 404]);
+    }
+    const [row] = await ownerQuery(h, "SELECT to_char(activated_at AT TIME ZONE 'Asia/Kolkata', 'DD-MM-YYYY') AS d FROM loans WHERE id = $1", [loanId]);
+    const res = await admin.agent.get(`/api/v1/loans/${loanId}/documents/loan-card.pdf`).buffer(true).parse((r, cb) => {
+      const chunks: Buffer[] = [];
+      r.on('data', (c: Buffer) => chunks.push(c));
+      r.on('end', () => cb(null, Buffer.concat(chunks)));
+    });
+    expect(res.status, String(res.body)).toBe(200);
+    const f = join(mkdtempSync(join(tmpdir(), 'nwcard-')), 'card.pdf');
+    writeFileSync(f, res.body as Buffer);
+    const text = execFileSync('pdftotext', [f, '-'], { encoding: 'utf8' }).replace(/\s+/g, ' ');
+    const printed = /LOAN DISBURSEMENT DATE: (\S+)/.exec(text)?.[1];
+    console.log('[gate] loan card disbursement date:', printed, 'activated_at (IST):', row.d);
+    expect(printed).toBe(row.d);
+  }, 60_000);
+
   it('shows Agent A the disbursement status only, and Agent B nothing', async () => {
     const asAgent = await agentA.agent.get(`/api/v1/disbursements/${state.disbursementId}`);
     console.log('[gate] agent view of a disbursement:', JSON.stringify(asAgent.body.data));
@@ -302,9 +362,19 @@ describe('gate 3: disbursement needs evidence; a failed transfer is retried as a
 
   it('reverses a disbursement before any repayment: principal back to ₹0.00, loan cancelled', async () => {
     const loan = state.loans![1]!;
-    await generateAndSign(loan.id, ['INCOME_GEN_APPLICATION', 'TERMS_STATEMENT']);
-    const p = await admin.agent.post('/api/v1/disbursements').set(csrf(admin)).send({ loan_id: loan.id, net_amount: '10000.00', deductions: [], payment_method: 'cash', beneficiary_name: 'DUMMY Gate6 Member 2' });
+    // Decision 0019: without a photo, the preparer confirms the form is signed on paper, unless the setting is off.
+    const body = { loan_id: loan.id, net_amount: '10000.00', deductions: [], payment_method: 'cash', beneficiary_name: 'DUMMY Gate6 Member 2' };
+    const send = (extra: object) => admin.agent.post('/api/v1/disbursements').set(csrf(admin)).send({ ...body, ...extra });
+    expect((await send({})).body.code).toBe('documents_unsigned');
+    expect((await send({ form_signed_on_paper: false })).body.code).toBe('documents_unsigned');
+    await ownerQuery(h, "UPDATE settings SET value = 'false'::jsonb WHERE key = 'disbursement_paper_signature_accepted'");
+    expect((await send({ form_signed_on_paper: true })).body.code).toBe('documents_unsigned');
+    await ownerQuery(h, "UPDATE settings SET value = 'true'::jsonb WHERE key = 'disbursement_paper_signature_accepted'");
+    const p = await send({ form_signed_on_paper: true });
+    expect(p.status, JSON.stringify(p.body)).toBe(201);
     const id = p.body.data.id as string;
+    expect((await admin.agent.get(`/api/v1/disbursements/${id}`)).body.data.form_signed_on_paper).toBe(true);
+    expect((await admin.agent.get(`/api/v1/disbursements/${state.disbursementId}`)).body.data.form_signed_on_paper).toBe(false);
     await reauth(admin2);
     expect((await admin2.agent.post(`/api/v1/disbursements/${id}/authorise`).set(csrf(admin2)).send({ confirm_amount: '10000.00' })).status).toBe(200);
     const dupRef = await admin.agent
@@ -317,8 +387,11 @@ describe('gate 3: disbursement needs evidence; a failed transfer is retried as a
       .post(`/api/v1/disbursements/${id}/result`)
       .set(csrf(admin))
       .set('Idempotency-Key', randomUUID())
-      .send({ result: 'successful', transaction_reference: 'DUMMY-UTR-6002', evidence_file_id: await cleanFile(admin.userId, 'financial', 'application/pdf'), occurred_at: new Date().toISOString(), first_due_date: '2027-01-11' });
+      .send({ result: 'successful', without_proof: true, occurred_at: new Date().toISOString(), first_due_date: '2027-01-11' });
     expect(ok.status, JSON.stringify(ok.body)).toBe(200);
+    // Decision 0020: recorded without proof, under the payment's own number, and the record says so.
+    const bare = await ownerQuery(h, 'SELECT t.transaction_reference = d.disbursement_no AS own_number, t.evidence_file_id, t.without_proof, l.status FROM disbursement_transactions t JOIN disbursements d ON d.id = t.disbursement_id JOIN loans l ON l.id = d.loan_id WHERE d.id = $1', [id]);
+    expect(bare).toEqual([{ own_number: true, evidence_file_id: null, without_proof: true, status: 'active' }]);
     await reauth(admin2);
     const rev = await admin2.agent.post(`/api/v1/disbursements/${id}/reverse`).set(csrf(admin2)).send({ reason: 'DUMMY: paid to the wrong account', evidence_file_id: await cleanFile(admin2.userId, 'financial', 'application/pdf') });
     expect(rev.body.data, JSON.stringify(rev.body)).toMatchObject({ status: 'reversed', loan_status: 'cancelled' });

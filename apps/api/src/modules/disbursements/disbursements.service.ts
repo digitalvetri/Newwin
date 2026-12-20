@@ -22,7 +22,7 @@ import { SettingsService } from '../settings/settings.service';
 const money = (v: unknown) => new Decimal(String(v ?? 0)).toFixed(2);
 
 /**
- * §17 disbursement: prepare → authorise (another person, fresh password or TOTP) → record the
+ * §17 disbursement: prepare → authorise (another person, fresh password) → record the
  * bank's answer. Only a recorded success with a reference and evidence moves money in the books:
  * principal posted, loan active, schedule built. A failure is retried on the same instruction as
  * the next attempt, after a fresh authorisation. A reversal is allowed only before any repayment.
@@ -107,6 +107,7 @@ export class DisbursementsService {
         'd.deductions',
         'd.payment_method',
         'd.beneficiary_name',
+        'd.form_signed_on_paper',
         'd.bank_account_id',
         'd.disbursed_on',
         'd.created_at',
@@ -135,7 +136,66 @@ export class DisbursementsService {
       .orderBy('x.attempt_no')
       .execute();
     const sanctioner = await this.db.selectFrom('approvals').select('decided_by').where('application_id', '=', d.application_id).executeTakeFirst();
-    return { ...d, approved_amount: money(d.approved_amount), net_amount: money(d.net_amount), sanctioned_by: sanctioner?.decided_by ?? null, attempts: attempts.map((a) => ({ ...a, amount: money(a.amount) })) };
+    const separate = await this.settings.get<boolean>('separate_approver_and_disburser');
+    const authorisers = d.status === 'pending' ? await this.authorisers(separate ? [d.prepared_by, sanctioner?.decided_by] : []) : [];
+    return { ...d, approved_amount: money(d.approved_amount), net_amount: money(d.net_amount), sanctioned_by: sanctioner?.decided_by ?? null, separate_people: separate, proof_required: await this.settings.get<boolean>('disbursement_proof_required'), authorisers, attempts: attempts.map((a) => ({ ...a, amount: money(a.amount) })) };
+  }
+
+  /** Names of active users who may authorise, leaving out those the separation rule (Q-64) excludes. */
+  private async authorisers(excluded: (string | null | undefined)[]): Promise<string[]> {
+    const out = excluded.filter((x): x is string => !!x);
+    let q = this.db
+      .selectFrom('users as u')
+      .select('u.full_name')
+      .where('u.status', '=', 'active')
+      .where((eb) =>
+        eb.exists(
+          eb.selectFrom('user_roles as ur').innerJoin('role_permissions as rp', 'rp.role_id', 'ur.role_id').select('ur.user_id').whereRef('ur.user_id', '=', 'u.id').where('rp.permission_code', '=', 'disbursement.authorise'),
+        ),
+      );
+    if (out.length) q = q.where('u.id', 'not in', out);
+    return (await q.orderBy('u.full_name').execute()).map((r) => r.full_name);
+  }
+
+  /** The fee the frozen policy deducts, and the net left to pay. Prepare checks against the same figures. */
+  private async split(db: Executor, loanId: string, sanctioned: string) {
+    const terms = await db.selectFrom('loan_terms').select('interest_policy_id').where('loan_id', '=', loanId).executeTakeFirstOrThrow();
+    const policy = (await loadPolicy(db, terms.interest_policy_id))!;
+    const approved = new Decimal(sanctioned);
+    const fee = policy.processing_fee_collection === 'deducted' ? new Decimal(feeAmount(policy, approved.toFixed(2))) : new Decimal(0);
+    return { policy, approved, fee };
+  }
+
+  /** Decision 0018: what the guided screen shows before and while a loan is paid. Reads only. */
+  async readiness(principal: Principal, loanId: string) {
+    if (!(await this.scope.loanVisible(principal, loanId))) throw notFound();
+    const loan = await this.db.selectFrom('loans').select(['id', 'application_id', 'customer_id', 'sanctioned_amount']).where('id', '=', loanId).executeTakeFirstOrThrow();
+    const [required, separate] = await Promise.all([this.settings.get<string[]>('disbursement_required_signed_documents'), this.settings.get<boolean>('separate_approver_and_disburser')]);
+    const { policy, approved, fee } = await this.split(this.db, loanId, loan.sanctioned_amount);
+    const missing = await this.documents.unsigned(this.db, loanId, required);
+    const templates = required.length
+      ? await this.db.selectFrom('document_templates').select(['id', 'code', 'version', 'name', 'status']).where('code', 'in', required).where('status', 'in', ['draft', 'active']).orderBy('version', 'desc').execute()
+      : [];
+    const sanction = await this.db.selectFrom('approvals as a').innerJoin('users as u', 'u.id', 'a.decided_by').select(['a.decided_by', 'u.full_name']).where('a.application_id', '=', loan.application_id).executeTakeFirst();
+    const banks = await this.db.selectFrom('customer_bank_accounts').select(['id', 'bank_name', 'account_last4', 'ifsc', 'is_primary']).where('customer_id', '=', loan.customer_id).where('retired_at', 'is', null).orderBy('is_primary', 'desc').execute();
+    return {
+      sanctioned_amount: money(approved),
+      fee_deducted: fee.toFixed(2),
+      net_amount: approved.minus(fee).toFixed(2),
+      policy: `${policy.code} v${policy.version}`,
+      documents: required.map((code) => {
+        const active = templates.find((t) => t.code === code && t.status === 'active');
+        const draft = active ? undefined : templates.find((t) => t.code === code);
+        return { code, signed: !missing.includes(code), template_active: !!active, draft: draft ? { id: draft.id, version: draft.version, name: draft.name } : null };
+      }),
+      paper_form_accepted: await this.settings.get<boolean>('disbursement_paper_signature_accepted'),
+      separate_people: separate,
+      sanctioned_by: sanction?.decided_by ?? null,
+      sanctioned_by_name: sanction?.full_name ?? null,
+      /** Who could authorise if the person asking prepares the instruction. */
+      authorisers: await this.authorisers(separate ? [principal.userId, sanction?.decided_by] : []),
+      bank_accounts: banks,
+    };
   }
 
   // ---------- Prepare ----------
@@ -150,12 +210,10 @@ export class DisbursementsService {
         const live = await trx.selectFrom('disbursements').select(['disbursement_no', 'status']).where('loan_id', '=', b.loan_id).where('status', 'in', ['pending', 'processing', 'successful']).executeTakeFirst();
         if (live) throw new AppError(409, 'live_disbursement_exists', { detail: `${live.disbursement_no} is ${live.status}` });
         const missing = await this.documents.unsigned(trx, b.loan_id, required);
-        if (missing.length) throw new AppError(409, 'documents_unsigned', { detail: `Upload the signed ${missing.join(', ')} first`, errors: missing.map((m) => ({ field: 'documents', message: `${m} has no signed copy` })) });
+        const onPaper = missing.length > 0 && b.form_signed_on_paper === true && (await this.settings.get<boolean>('disbursement_paper_signature_accepted', trx));
+        if (missing.length && !onPaper) throw new AppError(409, 'documents_unsigned', { detail: `Upload the signed ${missing.join(', ')} first`, errors: missing.map((m) => ({ field: 'documents', message: `${m} has no signed copy` })) });
 
-        const terms = await trx.selectFrom('loan_terms').select('interest_policy_id').where('loan_id', '=', b.loan_id).executeTakeFirstOrThrow();
-        const policy = (await loadPolicy(trx, terms.interest_policy_id))!;
-        const approved = new Decimal(loan.sanctioned_amount);
-        const fee = policy.processing_fee_collection === 'deducted' ? new Decimal(feeAmount(policy, approved.toFixed(2))) : new Decimal(0);
+        const { policy, approved, fee } = await this.split(trx, b.loan_id, loan.sanctioned_amount);
         const deducted = b.deductions.reduce((s, x) => s.plus(x.amount), new Decimal(0));
         const net = new Decimal(b.net_amount);
         if (!deducted.eq(fee) || !net.plus(deducted).eq(approved)) {
@@ -181,11 +239,12 @@ export class DisbursementsService {
             beneficiary_name: b.beneficiary_name,
             bank_account_id: b.bank_account_id ?? null,
             status: 'pending',
+            form_signed_on_paper: onPaper,
             prepared_by: ctx.principal!.userId,
           })
           .returning(['id', 'disbursement_no', 'status', 'net_amount', 'approved_amount'])
           .executeTakeFirstOrThrow();
-        await this.audit.write(ctx, { action: 'disbursement.prepare', entityType: 'disbursement', entityId: row.id, after: { loan: loan.loan_no, net_amount: net.toFixed(2), deductions: deducted.toFixed(2), method: b.payment_method } }, trx);
+        await this.audit.write(ctx, { action: 'disbursement.prepare', entityType: 'disbursement', entityId: row.id, after: { loan: loan.loan_no, net_amount: net.toFixed(2), deductions: deducted.toFixed(2), method: b.payment_method, ...(onPaper ? { signed_on_paper: missing } : {}) } }, trx);
         return { ...row, net_amount: money(row.net_amount), approved_amount: money(row.approved_amount) };
       });
     } catch (e) {
@@ -231,12 +290,20 @@ export class DisbursementsService {
 
   async recordResult(ctx: RequestContext, id: string, key: string, b: z.infer<typeof disbursementResultRequest>) {
     const me = ctx.principal!.userId;
-    if (b.result === 'successful' && !b.evidence_file_id) {
-      throw new AppError(422, 'evidence_required', { errors: [{ field: 'evidence_file_id', message: 'Attach the bank confirmation or receipt' }] });
+    if (b.result === 'successful' && !(b.evidence_file_id && b.transaction_reference)) {
+      // Decision 0020: proof may be left out only when the recorder says so and the setting allows it.
+      if (!b.without_proof || (await this.settings.get<boolean>('disbursement_proof_required'))) {
+        throw new AppError(422, 'evidence_required', {
+          errors: [
+            ...(b.evidence_file_id ? [] : [{ field: 'evidence_file_id', message: 'Attach the bank confirmation or receipt' }]),
+            ...(b.transaction_reference ? [] : [{ field: 'transaction_reference', message: 'Enter the UTR or receipt number' }]),
+          ],
+        });
+      }
     }
     if (new Date(b.occurred_at).getTime() > Date.now() + 60_000) throw new AppError(422, 'validation_failed', { errors: [{ field: 'occurred_at', message: 'Cannot be in the future' }] });
-    if (b.result === 'successful') {
-      const f = await this.files.visible(ctx.principal!, b.evidence_file_id!);
+    if (b.result === 'successful' && b.evidence_file_id) {
+      const f = await this.files.visible(ctx.principal!, b.evidence_file_id);
       if (!f) throw new AppError(422, 'evidence_required', { errors: [{ field: 'evidence_file_id', message: 'Evidence file not found' }] });
       if (f.scan_status !== 'clean') throw new AppError(409, 'file_not_ready');
     }
@@ -258,11 +325,14 @@ export class DisbursementsService {
 
         const disbursedOn = todayIst(at);
         if (b.first_due_date <= disbursedOn) throw new AppError(422, 'validation_failed', { errors: [{ field: 'first_due_date', message: 'Must be after the disbursement date' }] });
-        const dup = await trx.selectFrom('disbursement_transactions').select('id').where('transaction_reference', '=', b.transaction_reference).where('result', '=', 'successful').executeTakeFirst();
+        // Without a bank reference the payment carries its own number.
+        const reference = b.transaction_reference ?? d.disbursement_no;
+        const withoutProof = !b.evidence_file_id;
+        const dup = await trx.selectFrom('disbursement_transactions').select('id').where('transaction_reference', '=', reference).where('result', '=', 'successful').executeTakeFirst();
         if (dup) throw new AppError(409, 'reference_in_use', { detail: 'This UTR is already recorded on another disbursement' });
         await trx
           .insertInto('disbursement_transactions')
-          .values({ disbursement_id: id, attempt_no: attemptNo, amount: d.net_amount, result: 'successful', transaction_reference: b.transaction_reference, evidence_file_id: b.evidence_file_id!, occurred_at: at, recorded_by: me })
+          .values({ disbursement_id: id, attempt_no: attemptNo, amount: d.net_amount, result: 'successful', transaction_reference: reference, evidence_file_id: b.evidence_file_id ?? null, without_proof: withoutProof, occurred_at: at, recorded_by: me })
           .execute();
         await trx.updateTable('disbursements').set({ status: 'successful', disbursed_on: disbursedOn, updated_at: new Date() }).where('id', '=', id).execute();
 
@@ -292,7 +362,7 @@ export class DisbursementsService {
           .execute();
         await this.audit.write(
           ctx,
-          { action: 'disbursement.successful', entityType: 'disbursement', entityId: id, after: { attempt_no: attemptNo, loan: d.loan_no, principal: approved, fee: fee.toFixed(2), first_due_date: b.first_due_date, instalments: built.schedule.instalments.length } },
+          { action: 'disbursement.successful', entityType: 'disbursement', entityId: id, after: { attempt_no: attemptNo, reference, without_proof: withoutProof, loan: d.loan_no, principal: approved, fee: fee.toFixed(2), first_due_date: b.first_due_date, instalments: built.schedule.instalments.length } },
           trx,
         );
         const ack = await this.documents.queue(trx, ctx, 'DISBURSEMENT_ACK', d.loan_id);

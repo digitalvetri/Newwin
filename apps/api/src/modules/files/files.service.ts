@@ -19,7 +19,8 @@ import { signLink, verifyLink } from './signed-link';
 export const UPLOAD_LINK_SECONDS = 300;
 export const VIEW_LINK_SECONDS = 60;
 /** Classifications that must be images: they are shown on screen and, for identity, OCR-checked. */
-const IMAGE_ONLY = new Set(['photo', 'signed_document']);
+// Identity documents are photos only, so the Aadhaar masking check can read them (rule 5).
+const IMAGE_ONLY = new Set(['photo', 'signed_document', 'identity']);
 const AADHAAR_TYPES = new Set(['aadhaar_front', 'aadhaar_back']);
 /** Longest side after re-encoding. Large enough to read a card, small enough to store and OCR quickly. */
 const MAX_SIDE_PX = 2400;
@@ -81,6 +82,8 @@ export class FilesService {
     if (real !== 'application/pdf') {
       bytes = await this.reencode(body, real, ctx.requestId);
     }
+    // Rule 5: an identity photo with a readable full Aadhaar number is refused before anything is stored.
+    if (claims.c === 'identity') await this.maskCheck.assertMasked(bytes, ctx.requestId);
 
     const key = this.storage.newKey(EXTENSION[real]);
     await this.storage.write(key, bytes);
@@ -139,13 +142,21 @@ export class FilesService {
     const owners = await sql<{ customer_id: string }>`
       SELECT customer_id FROM customer_documents WHERE file_id = ${fileId}
       UNION SELECT id FROM customers WHERE photo_file_id = ${fileId}
-      UNION SELECT customer_id FROM consent_records WHERE evidence_file_id = ${fileId}
+      UNION SELECT customer_id FROM consent_records WHERE evidence_file_id = ${fileId} AND customer_id IS NOT NULL
       UNION SELECT customer_id FROM guarantors WHERE document_file_id = ${fileId}
       UNION SELECT l.customer_id FROM generated_documents g JOIN loans l ON l.id = g.loan_id WHERE g.file_id = ${fileId}
       UNION SELECT m.customer_id FROM generated_documents g JOIN application_members m ON m.id = g.application_member_id WHERE g.file_id = ${fileId} AND g.loan_id IS NULL
       UNION SELECT l.customer_id FROM signed_documents s JOIN generated_documents g ON g.id = s.generated_document_id JOIN loans l ON l.id = g.loan_id WHERE s.file_id = ${fileId}`.execute(db);
     for (const o of owners.rows) {
       if ((await this.scope.customerAccess(principal, o.customer_id, db)) === 'full') return file;
+    }
+    // Masked Aadhaar images, the QR photo, the PAN card and consent evidence of a walk-in the caller can see (decision 0011).
+    const walkIns = await sql<{ walk_in_id: string }>`
+      SELECT walk_in_id FROM walk_in_documents WHERE file_id = ${fileId} OR photo_file_id = ${fileId}
+      UNION SELECT id FROM walk_ins WHERE pan_file_id = ${fileId}
+      UNION SELECT walk_in_id FROM consent_records WHERE evidence_file_id = ${fileId} AND walk_in_id IS NOT NULL`.execute(db);
+    for (const w of walkIns.rows) {
+      if (await this.scope.walkInVisible(principal, w.walk_in_id, db)) return file;
     }
     return null;
   }
@@ -203,8 +214,22 @@ export class FilesService {
         .values({ customer_id: customerId, document_type: b.document_type, file_id: b.file_id, version, is_current: true, is_masked: isMasked, uploaded_by: ctx.principal!.userId })
         .returning('id')
         .executeTakeFirstOrThrow();
-      void replaced;
-      await this.audit.write(ctx, { action: 'customer.document_attach', entityType: 'customer', entityId: customerId, after: { document_id: row.id, document_type: b.document_type, file_id: b.file_id, version } }, trx);
+      // §8.1 rule 5: a check of the replaced document goes back to Pending, now about the new one.
+      // Rejected and failed checks keep their result; walk-in checks have no customer document.
+      const reset = replaced.length
+        ? await trx
+            .updateTable('verifications')
+            .set({ status: 'pending', subject_document_id: row.id, valid_until: null, updated_at: new Date() })
+            .where('customer_id', '=', customerId)
+            .where('subject_document_id', 'in', replaced.map((r) => r.id))
+            .where('status', 'in', ['processing', 'manual_review', 'verified', 'expired'])
+            .returning(['id', 'status'])
+            .execute()
+        : [];
+      for (const v of reset) {
+        await this.audit.write(ctx, { action: 'verification.document_replaced', entityType: 'verification', entityId: v.id, after: { status: 'pending', subject_document_id: row.id } }, trx);
+      }
+      await this.audit.write(ctx, { action: 'customer.document_attach', entityType: 'customer', entityId: customerId, after: { document_id: row.id, document_type: b.document_type, file_id: b.file_id, version, checks_reset: reset.map((v) => v.id) } }, trx);
       return { id: row.id, version, scan_status: file.scan_status };
     });
   }

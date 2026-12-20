@@ -1,10 +1,10 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
-import { randomUUID } from 'node:crypto';
+import { Inject, Injectable } from '@nestjs/common';
 import type {
   addressPutRequest,
   bankAccountRequest,
   customerCreateRequest,
   customerListQuery,
+  creditPullRequest,
   customerPatchRequest,
   guarantorRequest,
   householdPutRequest,
@@ -22,6 +22,7 @@ import { ScopeService } from '../../common/scope.service';
 import { CONFIG, type AppConfig } from '../../config/config';
 import { DATABASE, type Database, type Executor } from '../../db/database';
 import { FieldCipher, hmacBase64Url } from '../auth/crypto';
+import { CreditBureauService } from '../credit/credit-bureau.service';
 import { FilesService } from '../files/files.service';
 import { SettingsService } from '../settings/settings.service';
 import { matchPanAgainstCustomer, normalizeIdentifier } from './identifiers';
@@ -49,11 +50,10 @@ export class CustomersService {
     private readonly audit: AuditService,
     private readonly settings: SettingsService,
     private readonly files: FilesService,
+    private readonly credit: CreditBureauService,
   ) {
     this.cipher = new FieldCipher(config.keys.field);
   }
-
-  private readonly log = new Logger(CustomersService.name);
 
   private blindIndex(idType: string, value: string): Buffer {
     return Buffer.from(hmacBase64Url(this.config.keys.index, `${idType}:${value}`), 'base64url');
@@ -137,8 +137,13 @@ export class CustomersService {
   // ---------- Create ----------
 
   async create(ctx: RequestContext, b: z.infer<typeof customerCreateRequest>) {
+    return this.db.transaction().execute((trx) => this.createIn(trx, ctx, b));
+  }
+
+  /** The create steps inside a caller's transaction (walk-in conversion uses this, decision 0011). */
+  async createIn(trx: Executor, ctx: RequestContext, b: z.infer<typeof customerCreateRequest>) {
     const principal = ctx.principal!;
-    return this.db.transaction().execute(async (trx) => {
+    {
       const center = await trx.selectFrom('centers').select(['id', 'branch_id']).where('id', '=', b.center_id).executeTakeFirst();
       if (!center || center.branch_id !== b.branch_id) throw invalid('center_id', 'Choose a center in this branch');
       const branches = await this.scope.branchIds(principal, trx);
@@ -186,7 +191,7 @@ export class CustomersService {
         warnings.push(SHARED_MOBILE);
       }
       return { data: { id: row.id, customer_code: code }, warnings };
-    });
+    }
   }
 
   // ---------- Read ----------
@@ -232,7 +237,8 @@ export class CustomersService {
       basics: true,
       personal: Boolean(c.gender && c.marital_status && c.occupation),
       consent: activeConsent('loan_processing'),
-      address: addresses.some((a) => a.is_current && a.address_type === 'present'),
+      // An address taken from the Aadhaar (decision 0012) lacks years and ownership: the step stays open.
+      address: addresses.some((a) => a.is_current && a.address_type === 'present' && a.residence_years !== null && a.ownership_status !== null),
       identity: Boolean(c.photo_file_id) && current.some((i) => i.id_type === 'aadhaar') && docTypes.has('aadhaar_front') && docTypes.has('aadhaar_back'),
       household: Boolean(housing) && income.length > 0,
       nominee: nominees.some((n) => n.is_current),
@@ -595,133 +601,51 @@ export class CustomersService {
     });
   }
 
-  /**
-   * Pull a fresh credit report for the customer through the configured bureau provider and store
-   * a redacted summary in credit_reports. No cache: each call hits the provider (and the wallet).
-   */
-  async pullCreditReport(ctx: RequestContext, id: string) {
-    const principal = ctx.principal!;
-    if ((await this.scope.customerAccess(principal, id)) !== 'full') throw notFound();
-
-    const enabled = await this.settings.getOrNull<boolean>('integration_credit_bureau_enabled');
-    const providerKey = (await this.settings.getOrNull<string>('integration_credit_bureau_provider')) ?? 'none';
-    if (!enabled || providerKey === 'none') {
-      throw new AppError(503, 'provider_not_configured', { detail: 'Credit bureau is switched off. Enable a provider under Settings → Integrations.' });
-    }
-    if (!providerKey.startsWith('surepass_')) {
-      throw new AppError(503, 'provider_not_configured', { detail: `No adapter for provider ${providerKey}` });
-    }
-    const bureau = providerKey.slice('surepass_'.length) as 'cibil' | 'experian' | 'equifax';
-    if (bureau !== 'cibil' && bureau !== 'experian' && bureau !== 'equifax') {
-      throw new AppError(503, 'provider_not_configured', { detail: `Unsupported SurePass bureau: ${bureau}` });
-    }
-    const apiKey = await this.settings.getOrNull<string>('integration_credit_bureau_api_key');
-    if (!apiKey) throw new AppError(503, 'provider_not_configured', { detail: 'Credit bureau API key is not configured' });
-    const baseUrl = (await this.settings.getOrNull<string>('integration_credit_bureau_base_url')) ?? 'https://kyc-api.surepass.io';
-
-    const customer = await this.db
-      .selectFrom('customers')
-      .select(['id', 'full_name', 'date_of_birth', 'primary_mobile', 'gender'])
-      .where('id', '=', id)
-      .executeTakeFirst();
-    if (!customer) throw notFound();
-
-    const panRow = await this.db
+  /** The stored PAN, opened for a credit pull. Null when none is on record. */
+  private async storedPan(id: string): Promise<string | null> {
+    const row = await this.db
       .selectFrom('customer_identifiers')
-      .select(['value_enc'])
+      .select('value_enc')
       .where('customer_id', '=', id)
       .where('id_type', '=', 'pan')
       .where('superseded_at', 'is', null)
       .executeTakeFirst();
-    if (!panRow?.value_enc) {
-      throw new AppError(422, 'validation_failed', { errors: [{ field: 'pan', message: 'Capture the PAN before pulling a credit report' }] });
-    }
-    let pan: string;
-    try { pan = this.cipher.decrypt(panRow.value_enc, `identifier:pan:${id}`).toString('utf-8'); }
-    catch (e) {
-      this.log.warn(`Could not decrypt PAN for ${id}: ${e instanceof Error ? e.message : String(e)}`);
-      throw new AppError(500, 'validation_failed', { detail: 'Could not read the stored PAN' });
-    }
-
-    const attemptRef = randomUUID();
-    const { SurepassCreditBureauProvider } = await import('@newwin/integrations');
-    const provider = new SurepassCreditBureauProvider({ bureau, baseUrl, apiKey });
-
-    const started = new Date();
-    const result = await provider.verify({
-      check: 'credit_bureau',
-      attemptReference: attemptRef,
-      fullName: customer.full_name,
-      dateOfBirth: String(customer.date_of_birth).slice(0, 10),
-      pan,
-      ...(customer.primary_mobile ? { mobile: String(customer.primary_mobile) } : {}),
-      ...(customer.gender ? { gender: String(customer.gender) } : {}),
-    });
-
-    const validDays = (await this.settings.getOrNull<Record<string, number | null>>('verification_validity_days'))?.credit_bureau ?? 90;
-    const expiresAt = new Date(Date.now() + Math.max(1, validDays) * 86_400_000);
-
-    let credit_report_id: string | null = null;
-    if (result.credit) {
-      const inserted = await this.db
-        .insertInto('credit_reports')
-        .values({
-          verification_attempt_id: null,
-          customer_id: id,
-          bureau,
-          report_reference: result.credit.reference,
-          score: result.credit.score,
-          score_note: result.credit.scoreNote,
-          active_loan_count: result.credit.activeLoanCount,
-          is_mock: provider.isMock,
-          pulled_at: started,
-          expires_at: expiresAt,
-        })
-        .returning('id')
-        .executeTakeFirstOrThrow();
-      credit_report_id = inserted.id;
-    }
-
-    await this.audit.write(ctx, {
-      action: 'customer.credit_pull',
-      entityType: 'customer',
-      entityId: id,
-      after: {
-        provider: provider.name,
-        bureau,
-        outcome: result.outcome,
-        error_code: result.errorCode,
-        score: result.credit?.score ?? null,
-        active_loan_count: result.credit?.activeLoanCount ?? null,
-        attempt_reference: attemptRef,
-      },
-    });
-
-    return {
-      id: credit_report_id,
-      bureau,
-      provider: provider.name,
-      is_mock: provider.isMock,
-      outcome: result.outcome,
-      error_code: result.errorCode,
-      score: result.credit?.score ?? null,
-      score_note: result.credit?.scoreNote ?? null,
-      active_loan_count: result.credit?.activeLoanCount ?? null,
-      pulled_at: started.toISOString(),
-      expires_at: expiresAt.toISOString(),
-      summary: result.summary,
-    };
+    return row?.value_enc ? this.cipher.decrypt(row.value_enc, `identifier:pan:${id}`).toString('utf8') : null;
   }
 
-  async latestCreditReport(principal: Principal, id: string) {
+  async pullCreditReport(ctx: RequestContext, id: string, b: z.infer<typeof creditPullRequest>) {
+    if ((await this.scope.customerAccess(ctx.principal!, id)) !== 'full') throw notFound();
+    const c = await this.db.selectFrom('customers').select(['full_name', 'date_of_birth', 'primary_mobile', 'gender']).where('id', '=', id).executeTakeFirstOrThrow();
+    const pan = await this.storedPan(id);
+    if (!pan) throw invalid('pan', 'Add the PAN before pulling a credit score');
+    return this.credit.pull(ctx, { kind: 'customer', id }, { ...c, date_of_birth: String(c.date_of_birth).slice(0, 10), pan }, b.consent);
+  }
+
+  async creditOverview(principal: Principal, id: string) {
     if ((await this.scope.customerAccess(principal, id)) !== 'full') throw notFound();
-    const row = await this.db
-      .selectFrom('credit_reports')
-      .select(['id', 'bureau', 'report_reference', 'score', 'score_note', 'active_loan_count', 'is_mock', 'pulled_at', 'expires_at'])
-      .where('customer_id', '=', id)
-      .orderBy('pulled_at', 'desc')
+    return this.credit.overview(principal, { kind: 'customer', id });
+  }
+
+  /** Refuses a PAN that another customer already has (§9.4). Used before a walk-in's PAN is kept. */
+  async assertPanFree(ctx: RequestContext, pan: string, trx: Executor): Promise<void> {
+    const holder = await trx
+      .selectFrom('customer_identifiers')
+      .select('customer_id')
+      .where('id_type', '=', 'pan')
+      .where('blind_index', '=', this.blindIndex('pan', pan))
+      .where('superseded_at', 'is', null)
       .executeTakeFirst();
-    return row ?? null;
+    if (holder) throw new AppError(409, 'duplicate_strong', { existingCustomerId: await this.inScopeId(ctx.principal!, [holder.customer_id], trx) });
+  }
+
+  /** Saves a walk-in's PAN on the customer made from it (decision 0022). */
+  async addPanIn(trx: Executor, ctx: RequestContext, id: string, pan: string): Promise<void> {
+    await this.assertPanFree(ctx, pan, trx);
+    const n = normalizeIdentifier('pan', pan);
+    await trx
+      .insertInto('customer_identifiers')
+      .values({ customer_id: id, id_type: 'pan', masked_value: n.masked, value_enc: this.cipher.encrypt(pan, `identifier:pan:${id}`), blind_index: this.blindIndex('pan', pan), key_version: FieldCipher.KEY_VERSION })
+      .execute();
   }
 
   async history(principal: Principal, id: string) {
@@ -734,7 +658,7 @@ export class CustomersService {
         .where('m.customer_id', '=', id)
         .orderBy('a.created_at', 'desc')
         .execute(),
-      this.db.selectFrom('loans').select(['id', 'loan_no', 'status', 'sanctioned_at', 'activated_at', 'closed_at']).where('customer_id', '=', id).orderBy('sanctioned_at', 'desc').execute(),
+      this.db.selectFrom('loans').select(['id', 'loan_no', 'status', 'sanctioned_amount', 'sanctioned_at', 'activated_at', 'closed_at']).where('customer_id', '=', id).orderBy('sanctioned_at', 'desc').execute(),
       this.db.selectFrom('verifications').select(['id', 'verification_type', 'status', 'created_at']).where('customer_id', '=', id).orderBy('created_at', 'desc').execute(),
       this.db
         .selectFrom('audit_logs as l')

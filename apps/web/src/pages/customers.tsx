@@ -1,6 +1,11 @@
+import { CHECK_NAME, neededConsents, requiredChecks } from './loan-checks';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { api, ApiError, openFile, uploadFile, type List } from '../api';
+import { CustomerForms } from '../components/customer-forms';
+import { CreditScore, type CreditOverview } from '../components/credit-report';
+import { DocumentChecklist } from '../components/document-checklist';
+import { QuickRegistration } from '../components/quick-registration';
 import { DocumentUploader } from '../components/DocumentUploader';
 import { Button, Card, cx, DataTable, EmptyState, ErrorState, Field, fieldErrors, fmtDateTime, FormError, Input, PageHeader, Select, Skeleton, StatusBadge, useLoad } from '../components/ui';
 import { useSession } from '../session';
@@ -10,24 +15,24 @@ import { loadBranches, type Center } from './organization';
 interface CustomerRow { id: string; customer_code: string; full_name: string; primary_mobile: string; center: string | null; active_loans: number; status: string }
 interface Consent { id: string; purpose: string; notice_version: string; language: string; method: string; granted_at: string; withdrawn_at: string | null }
 interface Doc { id: string; document_type: string; version: number; file_id: string; is_masked: boolean }
-interface Profile {
+export interface Profile {
   id: string; customer_code: string; full_name: string; full_name_ta: string | null; date_of_birth: string; age: number; gender: string | null; marital_status: string | null;
   father_name: string | null; spouse_name: string | null; occupation: string | null; education: string | null; primary_mobile: string; alternate_mobile: string | null; email: string | null;
   branch_name: string; center_name: string | null; status: string; version: number; photo_file_id: string | null; access: 'full';
   identifiers: { type: string; masked: string; status: string; current: boolean }[];
-  addresses: { id: string; address_type: string; door_number: string | null; street: string | null; area: string | null; city: string; pin_code: string; is_current: boolean; latitude: string | null }[];
+  addresses: { id: string; address_type: string; door_number: string | null; street: string | null; area: string | null; village: string | null; city: string; district: string | null; state: string; pin_code: string; landmark: string | null; residence_years: string | null; ownership_status: string | null; is_current: boolean; latitude: string | null }[];
   nominees: { id: string; full_name: string; relationship: string; age_at_capture: number; is_current: boolean }[];
   guarantors: { id: string; full_name: string; relationship: string }[];
   bank_accounts: { id: string; bank_name: string; account_last4: string; ifsc: string; is_primary: boolean }[];
   family: { serial_no: number; full_name: string; age: number | null; relationship: string; is_earning: boolean }[];
   housing: Record<string, boolean | null> | null;
   assets: { asset_type: string }[];
-  income_assessments: { id: string; household_annual_income: string; customer_monthly_income: string | null; existing_monthly_obligations: string; assessed_at: string }[];
+  income_assessments: { id: string; family_size: number; earning_members: number; household_annual_income: string; customer_monthly_income: string | null; existing_monthly_obligations: string; assessed_at: string }[];
   consents: Consent[];
   documents: Doc[];
   readiness: { steps: { step: Step; done: boolean }[]; first_incomplete: Step | null };
 }
-type Step = 'basics' | 'personal' | 'consent' | 'address' | 'identity' | 'household' | 'nominee';
+export type Step = 'basics' | 'personal' | 'consent' | 'address' | 'identity' | 'household' | 'nominee';
 const STEPS: { key: Step; label: string }[] = [
   { key: 'basics', label: 'Basic details' },
   { key: 'identity', label: 'Aadhaar' },
@@ -56,7 +61,7 @@ export function CustomersPage() {
   const isAgent = session?.base_role === 'FIELD_AGENT';
   return (
     <>
-      <PageHeader title={isAgent ? 'My customers' : 'Customers'} crumbs={['Customers']} actions={can('customer.write') ? <Link to="/customers/new"><Button variant="primary">Register customer</Button></Link> : undefined} />
+      <PageHeader title={isAgent ? 'My customers' : 'Customers'} crumbs={['Customers']} actions={can('verification.initiate') ? <Link to="/verification/new"><Button variant="primary">+ New walk-in</Button></Link> : undefined} />
       <form className="mb-4 flex gap-2" onSubmit={(e) => { e.preventDefault(); setSearch(q.trim()); }}>
         <Input aria-label="Search by name, customer ID or mobile" placeholder="Name, customer ID or mobile" value={q} onChange={(e) => setQ(e.target.value)} />
         <Button type="submit">Search</Button>
@@ -160,7 +165,7 @@ export function CustomerWizardPage() {
       </ol>
       <p className="mb-2 text-sm text-muted">Step {idx + 1} of {STEPS.length}</p>
       <Card>
-        {step === 'basics' && <BasicsStep onCreated={(newId) => navigate(`/customers/${newId}/register?step=personal`)} />}
+        {step === 'basics' && <BasicsStep onCreated={(newId) => navigate(`/customers/${newId}/complete`)} />}
         {profile && (
           <>
             {step === 'personal' && <PersonalStep p={profile} onSaved={next} />}
@@ -178,6 +183,160 @@ export function CustomerWizardPage() {
           <Link to={`/customers/${profile.id}`} className="self-center text-sm text-primary underline">Open profile</Link>
         </div>
       )}
+    </>
+  );
+}
+
+// ---------- Complete customer (one page): every part still needed, each saved on its own ----------
+
+const SECTIONS: { key: Exclude<Step, 'basics'>; title: string }[] = [
+  { key: 'identity', title: 'Photo and ID' },
+  { key: 'personal', title: 'Personal details' },
+  { key: 'consent', title: 'Consent' },
+  { key: 'address', title: 'Address' },
+  { key: 'household', title: 'Household and income' },
+  { key: 'nominee', title: 'Nominee and bank' },
+];
+const OWNERSHIP: Record<string, string> = { self_owned: 'own house', rented: 'rented', parental: 'parental' };
+
+/** Parts the short form on top can finish. */
+const QUICK: Exclude<Step, 'basics'>[] = ['personal', 'consent', 'address', 'household', 'nominee'];
+
+/** A short line saying what is already saved in a finished section. */
+function sectionSummary(key: Exclude<Step, 'basics'>, p: Profile): string {
+  const nominee = p.nominees.find((n) => n.is_current);
+  const addr = p.addresses.find((a) => a.is_current && a.address_type === 'present');
+  const income = p.income_assessments[0];
+  const aadhaar = p.identifiers.find((i) => i.type === 'aadhaar' && i.current)?.masked;
+  switch (key) {
+    case 'identity': return [p.photo_file_id ? 'Photo saved' : 'No photo', aadhaar ? `Aadhaar ${aadhaar}` : null].filter(Boolean).join(' · ');
+    case 'personal': return [p.gender, p.marital_status, p.occupation].filter(Boolean).join(' · ');
+    case 'consent': return p.consents.filter((c) => !c.withdrawn_at).map((c) => c.purpose.replace(/_/g, ' ')).join(', ');
+    case 'address': return addr ? [addr.city, addr.pin_code, addr.residence_years ? `${addr.residence_years} years` : null, addr.ownership_status ? OWNERSHIP[addr.ownership_status] ?? addr.ownership_status : null].filter(Boolean).join(' · ') : '';
+    case 'household': return income ? `Household income ₹${Number(income.household_annual_income).toLocaleString('en-IN', { minimumFractionDigits: 2 })} a year` : '';
+    case 'nominee': return nominee ? `${nominee.full_name} (${nominee.relationship})` : '';
+  }
+}
+
+/** Only an in-app path may be a return address: never another site. */
+const safeBack = (v: string | null) => (v && v.startsWith('/') && !v.startsWith('//') ? v : null);
+
+export function CustomerCompletePage() {
+  const { id } = useParams();
+  const [params] = useSearchParams();
+  const back = safeBack(params.get('back'));
+  const { can } = useSession();
+  const [profile, setProfile] = useState<Profile | null>(null);
+  const [error, setError] = useState<ApiError | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  // A product that requires the PAN check makes the PAN card needed. If the list cannot be read, say so (rule 8).
+  const products = useLoad(() => api<List<{ loan_type: string; is_active: boolean; required_verifications: string[] }>>('GET', '/products').then((r) => r.data));
+  const checks = requiredChecks(products.data ?? []);
+  const panNeeded = checks.includes('pan');
+  const consentsNeeded = neededConsents(checks);
+
+  const done = (key: Exclude<Step, 'basics'>, p: Profile) => {
+    const ready = p.readiness.steps.find((r) => r.step === key)?.done ?? false;
+    if (key === 'identity' && panNeeded) return ready && p.documents.some((d) => d.document_type === 'pan');
+    if (key === 'consent') return ready && consentsNeeded.every((n) => p.consents.some((c) => c.purpose === n.purpose && !c.withdrawn_at));
+    return ready;
+  };
+  const firstOpen = (p: Profile) => SECTIONS.find((x) => !done(x.key, p))?.key ?? null;
+
+  const reload = async () => {
+    try {
+      const p = await loadProfile(id!);
+      setProfile(p);
+      return p;
+    } catch (e) {
+      setError(toApiError(e));
+      return null;
+    }
+  };
+  useEffect(() => {
+    void reload();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id]);
+  // Open the first unfinished part once both the profile and the products (which say what is needed) are in.
+  const opened = useRef(false);
+  useEffect(() => {
+    if (opened.current || !profile || products.loading) return;
+    opened.current = true;
+    // The short form on top covers the other parts; only the photo and ID need their own part.
+    setOpen(!done('identity', profile) ? 'identity' : QUICK.some((k) => !done(k, profile)) ? null : firstOpen(profile));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [profile, products.loading]);
+  /** After a save, open the next unfinished part below this one, then any unfinished part above it. */
+  const savedFrom = (key: string) => async () => {
+    const p = await reload();
+    if (!p) return;
+    const at = SECTIONS.findIndex((x) => x.key === key);
+    const ordered = [...SECTIONS.slice(at + 1), ...SECTIONS.slice(0, at + 1)];
+    const nextKey = ordered.find((x) => !done(x.key, p))?.key ?? null;
+    setOpen(nextKey);
+    requestAnimationFrame(() => document.getElementById(`section-${nextKey ?? key}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  };
+
+  if (error) return <ErrorState error={error} onRetry={() => { setError(null); void reload(); }} />;
+  if (!profile) return <Skeleton />;
+  const finished = SECTIONS.filter((x) => done(x.key, profile)).length;
+  const all = finished === SECTIONS.length;
+  const hasAddress = profile.addresses.some((a) => a.is_current && a.address_type === 'present');
+  const quick = QUICK.filter((k) => !done(k, profile) && (k !== 'address' || hasAddress));
+  const given = (purpose: string) => profile.consents.some((c) => c.purpose === purpose && !c.withdrawn_at);
+  const askConsents = quick.includes('consent')
+    ? PURPOSES.filter((x) => !given(x.key) && (x.required || consentsNeeded.some((n) => n.purpose === x.key))).map((x) => ({ key: x.key, label: consentsNeeded.some((n) => n.purpose === x.key) ? `${x.label}, needed for a loan` : x.label, required: Boolean(x.required) }))
+    : [];
+  return (
+    <>
+      <PageHeader title={`Complete ${profile.full_name}`} crumbs={['Customers', 'Complete']}>
+        <span className="font-mono">{profile.customer_code}</span> · {finished} of {SECTIONS.length} done · each part is saved on its own
+      </PageHeader>
+      {products.error && <p role="alert" className="mb-3 rounded-card bg-warning/10 p-2 text-sm text-warning">Could not check whether a PAN card is needed: {products.error.message}</p>}
+      {all && (
+        <Card className="mb-4 border-success bg-success/10">
+          <p className="font-semibold text-success">✓ Ready for a loan</p>
+          <div className="mt-3 flex flex-col gap-2 md:flex-row">
+            {back ? <Link to={back}><Button variant="primary" className="w-full md:w-auto">Back to the loan</Button></Link>
+              : can('application.write') && <Link to={`/sales/new/individual?customer=${profile.id}`}><Button variant="primary" className="w-full md:w-auto">Start an individual loan</Button></Link>}
+            <Link to={`/customers/${profile.id}`}><Button className="w-full md:w-auto">Open profile</Button></Link>
+          </div>
+        </Card>
+      )}
+      {quick.length > 0 && !products.loading && <QuickRegistration p={profile} missing={new Set(quick)} consents={askConsents} onSaved={reload} />}
+      {quick.length > 0 && <h2 className="mb-2 mt-6 text-sm font-semibold text-muted">All details, to check or change</h2>}
+      <div className="space-y-3">
+        {SECTIONS.map((x) => {
+          const ok = done(x.key, profile);
+          const isOpen = open === x.key;
+          return (
+            <Card key={x.key} className="p-0! md:p-0! xl:p-0!">
+              <span id={`section-${x.key}`} className="block scroll-mt-20" />
+              <button type="button" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : x.key)} className="flex min-h-14 w-full items-center justify-between gap-3 px-4 py-3 text-left">
+                <span>
+                  <span className="font-semibold">{x.title}</span>
+                  {ok && !isOpen && <span className="block text-xs text-muted">{sectionSummary(x.key, profile)}</span>}
+                </span>
+                <span className={cx('shrink-0 text-sm', ok ? 'text-success' : 'text-warning')}>{ok ? '✓ Done' : '⚠ Needed'} <span aria-hidden>{isOpen ? '▴' : '▾'}</span></span>
+              </button>
+              {isOpen && (
+                <div className="border-t border-line px-4 pb-4 pt-2">
+                  {x.key === 'identity' && <IdentityStep key={profile.version} p={profile} panNeeded={panNeeded} onSaved={savedFrom(x.key)} onChanged={() => void reload()} />}
+                  {x.key === 'personal' && <PersonalStep p={profile} onSaved={savedFrom(x.key)} />}
+                  {x.key === 'consent' && <ConsentStep p={profile} needed={consentsNeeded} onSaved={savedFrom(x.key)} />}
+                  {x.key === 'address' && <AddressStep p={profile} onSaved={savedFrom(x.key)} />}
+                  {x.key === 'household' && <HouseholdStep p={profile} onSaved={savedFrom(x.key)} />}
+                  {x.key === 'nominee' && <NomineeStep p={profile} onSaved={savedFrom(x.key)} />}
+                </div>
+              )}
+            </Card>
+          );
+        })}
+      </div>
+      <div className="mt-4 flex justify-between">
+        {back ? <Link to={back}><Button>Back to the loan</Button></Link> : <Button onClick={() => history.back()}>Close</Button>}
+        <Link to={`/customers/${profile.id}`} className="self-center text-sm text-primary underline">Open profile</Link>
+      </div>
     </>
   );
 }
@@ -294,7 +453,7 @@ function PersonalStep({ p, onSaved }: { p: Profile; onSaved: () => Promise<void>
       <Field label="Occupation" required error={s.fe.occupation}><Input value={f.occupation} onChange={(e) => setF({ ...f, occupation: e.target.value })} /></Field>
       <Field label="Education" error={s.fe.education}><Input value={f.education} onChange={(e) => setF({ ...f, education: e.target.value })} /></Field>
       <Field label="Father's name" error={s.fe.father_name}><Input value={f.father_name} onChange={(e) => setF({ ...f, father_name: e.target.value })} /></Field>
-      {['married', 'widow'].includes(f.marital_status) && <Field label="Husband's name" error={s.fe.spouse_name}><Input value={f.spouse_name} onChange={(e) => setF({ ...f, spouse_name: e.target.value })} /></Field>}
+      {['married', 'widow'].includes(f.marital_status) && <Field label="Husband’s / wife’s name" error={s.fe.spouse_name}><Input value={f.spouse_name} onChange={(e) => setF({ ...f, spouse_name: e.target.value })} /></Field>}
       <Field label="Alternate mobile" error={s.fe.alternate_mobile}><Input inputMode="numeric" maxLength={10} value={f.alternate_mobile} onChange={(e) => setF({ ...f, alternate_mobile: e.target.value.replace(/\D/g, '') })} /></Field>
       <Field label="Email" error={s.fe.email}><Input type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></Field>
       <div className="md:col-span-2"><StepButtons busy={s.busy} /></div>
@@ -311,10 +470,12 @@ const PURPOSES: { key: string; label: string; required?: boolean }[] = [
 ];
 
 /** One record per purpose (§8.2). The notice text is a labelled placeholder: no legal text is written here (rule 7). */
-function ConsentStep({ p, onSaved }: { p: Profile; onSaved: () => Promise<void> }) {
+function ConsentStep({ p, onSaved, needed = [] }: { p: Profile; onSaved: () => Promise<void>; needed?: { purpose: string; check: string }[] }) {
   const notices = useLoad(() => api<{ data: Record<string, string> }>('GET', '/consents/notices').then((r) => r.data));
   const active = new Set(p.consents.filter((c) => !c.withdrawn_at).map((c) => c.purpose));
+  // Consents the loan products' checks need are labelled, never ticked for the customer.
   const [chosen, setChosen] = useState<Set<string>>(new Set(['loan_processing', ...active]));
+  const neededFor = (purpose: string) => needed.find((n) => n.purpose === purpose);
   const [language, setLanguage] = useState<'ta' | 'en'>('ta');
   const [method, setMethod] = useState<'in_app' | 'signature' | 'thumb_impression'>('in_app');
   const [evidence, setEvidence] = useState<string | null>(null);
@@ -342,7 +503,7 @@ function ConsentStep({ p, onSaved }: { p: Profile; onSaved: () => Promise<void> 
         {PURPOSES.map((x) => (
           <label key={x.key} className="flex min-h-11 items-center gap-3 rounded-card border border-line px-3">
             <input type="checkbox" className="size-5" checked={chosen.has(x.key)} disabled={x.required || active.has(x.key)} onChange={(e) => { const n = new Set(chosen); if (e.target.checked) n.add(x.key); else n.delete(x.key); setChosen(n); }} />
-            <span className="text-sm">{x.label}{x.required ? ' (required)' : ''}{active.has(x.key) ? ' · recorded' : ''}</span>
+            <span className="text-sm">{x.label}{x.required ? ' (required)' : neededFor(x.key) ? ` (needed for the ${CHECK_NAME[neededFor(x.key)!.check] ?? neededFor(x.key)!.check} check)` : ''}{active.has(x.key) ? ' · recorded' : ''}</span>
           </label>
         ))}
       </fieldset>
@@ -366,7 +527,7 @@ function ConsentStep({ p, onSaved }: { p: Profile; onSaved: () => Promise<void> 
 
 function AddressStep({ p, onSaved }: { p: Profile; onSaved: () => Promise<void> }) {
   const cur = p.addresses.find((a) => a.is_current && a.address_type === 'present');
-  const [f, setF] = useState({ door_number: cur?.door_number ?? '', street: cur?.street ?? '', area: cur?.area ?? '', village: '', city: cur?.city ?? '', district: '', state: 'Tamil Nadu', pin_code: cur?.pin_code ?? '', landmark: '', residence_years: '', ownership_status: '' });
+  const [f, setF] = useState({ door_number: cur?.door_number ?? '', street: cur?.street ?? '', area: cur?.area ?? '', village: cur?.village ?? '', city: cur?.city ?? '', district: cur?.district ?? '', state: cur?.state ?? 'Tamil Nadu', pin_code: cur?.pin_code ?? '', landmark: cur?.landmark ?? '', residence_years: cur?.residence_years ?? '', ownership_status: cur?.ownership_status ?? '' });
   const [gps, setGps] = useState<{ latitude: number; longitude: number; accuracy_m: number } | null>(null);
   const [gpsError, setGpsError] = useState<string | null>(null);
   const locationConsent = p.consents.find((c) => c.purpose === 'location_capture' && !c.withdrawn_at);
@@ -423,13 +584,13 @@ function AddressStep({ p, onSaved }: { p: Profile; onSaved: () => Promise<void> 
 }
 
 
-function IdentityStep({ p, onSaved, onChanged }: { p: Profile; onSaved: () => Promise<void>; onChanged: () => void }) {
+function IdentityStep({ p, onSaved, onChanged, panNeeded = false }: { p: Profile; onSaved: () => Promise<void>; onChanged: () => void; panNeeded?: boolean }) {
   const has = (t: string) => p.documents.some((d) => d.document_type === t);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
   const [f, setF] = useState({ aadhaar: '', pan: '' });
 
-  const pick = (document_type: 'aadhaar_front' | 'aadhaar_back' | 'pan') => async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const pick = (document_type: 'pan') => async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setBusy(true); setError(null);
@@ -459,22 +620,22 @@ function IdentityStep({ p, onSaved, onChanged }: { p: Profile; onSaved: () => Pr
         <Field label="Aadhaar: last four digits only" hint={current('aadhaar') ? `Saved: ${current('aadhaar')}` : 'Never type the full number'}>
           <Input inputMode="numeric" maxLength={4} autoComplete="off" value={f.aadhaar} onChange={(e) => setF({ ...f, aadhaar: e.target.value.replace(/\D/g, '') })} />
         </Field>
-        <Field label="PAN" hint={current('pan') ? `Saved: ${current('pan')}` : 'If the customer has one'}>
+        <Field label="PAN" hint={current('pan') ? `Saved: ${current('pan')}` : panNeeded ? 'Needed: a loan product checks the PAN' : 'If the customer has one'}>
           <Input autoComplete="off" maxLength={10} value={f.pan} onChange={(e) => setF({ ...f, pan: e.target.value.toUpperCase() })} />
         </Field>
       </div>
       <div className="grid gap-3 md:grid-cols-2">
         <Field label="Aadhaar front">
           {has('aadhaar_front') ? <p className="text-sm text-success">Saved.</p> : (
-            <input type="file" accept="image/jpeg,image/png,application/pdf" disabled={busy} className="block min-h-11 w-full text-sm file:mr-3 file:min-h-11 file:rounded-[8px] file:border file:border-line file:bg-surface file:px-3" onChange={pick('aadhaar_front')} />
+            <DocumentUploader label="Aadhaar front" classification="identity" mask onUploaded={async (file_id) => { await api('POST', `/customers/${p.id}/documents`, { document_type: 'aadhaar_front', file_id }); onChanged(); }} />
           )}
         </Field>
         <Field label="Aadhaar back">
           {has('aadhaar_back') ? <p className="text-sm text-success">Saved.</p> : (
-            <input type="file" accept="image/jpeg,image/png,application/pdf" disabled={busy} className="block min-h-11 w-full text-sm file:mr-3 file:min-h-11 file:rounded-[8px] file:border file:border-line file:bg-surface file:px-3" onChange={pick('aadhaar_back')} />
+            <DocumentUploader label="Aadhaar back" classification="identity" mask onUploaded={async (file_id) => { await api('POST', `/customers/${p.id}/documents`, { document_type: 'aadhaar_back', file_id }); onChanged(); }} />
           )}
         </Field>
-        <Field label="PAN card (optional)">
+        <Field label={panNeeded ? 'PAN card (needed for loans)' : 'PAN card (optional)'}>
           {has('pan') ? <p className="text-sm text-success">Saved.</p> : (
             <input type="file" accept="image/jpeg,image/png,application/pdf" disabled={busy} className="block min-h-11 w-full text-sm file:mr-3 file:min-h-11 file:rounded-[8px] file:border file:border-line file:bg-surface file:px-3" onChange={pick('pan')} />
           )}
@@ -606,7 +767,7 @@ export function CustomerProfilePage() {
   const { id } = useParams();
   const { can } = useSession();
   const profile = useLoad(() => loadProfile(id!), [id]);
-  if (profile.loading) return <Skeleton />;
+  if (profile.loading && !profile.data) return <Skeleton />;
   if (profile.error) return <ErrorState error={profile.error} onRetry={profile.reload} />;
   const p = profile.data!;
   if ((p as { access: string }).access === 'collection_only') {
@@ -615,7 +776,7 @@ export function CustomerProfilePage() {
   const incomplete = p.readiness.first_incomplete;
   return (
     <>
-      <PageHeader title={p.full_name} crumbs={['Customers', p.customer_code]} actions={incomplete && can('customer.write') ? <Link to={`/customers/${p.id}/register`}><Button variant="primary">Continue registration</Button></Link> : undefined}>
+      <PageHeader title={p.full_name} crumbs={['Customers', p.customer_code]} actions={incomplete && can('customer.write') ? <Link to={`/customers/${p.id}/complete`}><Button variant="primary">Complete registration</Button></Link> : undefined}>
         <span className="font-mono">{p.customer_code}</span> · {p.age} years · {p.center_name ?? '—'}
       </PageHeader>
 
@@ -628,6 +789,10 @@ export function CustomerProfilePage() {
           ]} />
         </ProfileSection>
 
+        <ProfileSection title="Forms to download" customerId={p.id}>
+          <CustomerForms customerId={p.id} customerCode={p.customer_code} registered={!incomplete} />
+        </ProfileSection>
+
         <ProfileSection title="Personal details" editStep={!incomplete ? 'personal' : null} customerId={p.id}>
           <Facts rows={[['Name', p.full_name], ['Tamil name', p.full_name_ta ?? '—'], ['Date of birth', p.date_of_birth], ['Gender', p.gender ?? '—'], ['Marital status', p.marital_status ?? '—'], ['Father / guardian', p.father_name ?? '—'], ['Spouse', p.spouse_name ?? '—'], ['Occupation', p.occupation ?? '—'], ['Education', p.education ?? '—'], ['Alternate mobile', p.alternate_mobile ? maskPhone(p.alternate_mobile) : '—'], ['Email', p.email ?? '—']]} />
         </ProfileSection>
@@ -638,12 +803,12 @@ export function CustomerProfilePage() {
           ) : <EmptyState title="No address yet" />}
         </ProfileSection>
 
-        <ProfileSection title="Documents" editStep={!incomplete ? 'identity' : null} customerId={p.id}>
-          <DocumentsTab p={p} />
+        <ProfileSection title="Documents" customerId={p.id}>
+          <DocumentChecklist p={p} onChanged={profile.reload} />
         </ProfileSection>
 
         <ProfileSection title="Household" editStep={!incomplete ? 'household' : null} customerId={p.id}>
-          <Facts rows={p.family.map((m) => [`${m.serial_no}. ${m.full_name}`, `${m.relationship}${m.age !== null ? `, ${m.age}` : ''}${m.is_earning ? ', earns' : ''}`])} />
+          <Facts rows={[...(p.income_assessments[0] ? [['Family size', `${p.income_assessments[0].family_size}, ${p.income_assessments[0].earning_members} earning`] as [string, ReactNode]] : []), ...p.family.map((m): [string, ReactNode] => [`${m.serial_no}. ${m.full_name}`, `${m.relationship}${m.age !== null ? `, ${m.age}` : ''}${m.is_earning ? ', earns' : ''}`])]} />
           <p className="mt-3 text-sm">Assets: {p.assets.map((a) => a.asset_type.replace(/_/g, ' ')).join(', ') || '—'}</p>
         </ProfileSection>
 
@@ -665,25 +830,8 @@ export function CustomerProfilePage() {
           <Facts rows={p.consents.map((c) => [c.purpose.replace(/_/g, ' '), `${c.withdrawn_at ? 'withdrawn' : 'given'} ${fmtDateTime(c.withdrawn_at ?? c.granted_at)} · ${c.notice_version}`] as [string, ReactNode])} />
         </ProfileSection>
 
-        {incomplete ? (
-          <Card className="border-warning/40 bg-warning/5">
-            <p className="text-sm text-muted">Finish registration — PAN capture and the application form download become available once the wizard is complete.</p>
-          </Card>
-        ) : (
-          <>
-            <PanCaptureCard p={p} onDone={() => void profile.reload()} />
-            <CreditReportCard p={p} />
-            <Card>
-              <div className="flex items-center justify-between gap-3">
-                <div>
-                  <h3 className="text-base font-semibold">Loan application form</h3>
-                  <p className="text-sm text-muted">Filled with the details captured during registration. Prints as 2 pages: the application and the Tamil terms.</p>
-                </div>
-                <a className="min-h-11 rounded-full bg-primary px-5 py-2 text-sm font-semibold text-white hover:bg-[var(--color-primary-hover)]" href={`/api/v1/customers/${p.id}/documents/application-form.pdf`} target="_blank" rel="noreferrer">Download</a>
-              </div>
-            </Card>
-          </>
-        )}
+        <PanCaptureCard p={p} onDone={() => void profile.reload()} />
+        <CreditReportCard p={p} />
 
         <ProfileSection title="History" customerId={p.id}>
           <HistoryTab id={p.id} />
@@ -714,40 +862,6 @@ function Facts({ rows }: { rows: [string, ReactNode][] }) {
     <dl className="grid grid-cols-1 gap-x-6 gap-y-2 text-sm md:grid-cols-[200px_1fr]">
       {rows.map(([k, v], i) => <div key={i} className="contents"><dt className="text-muted">{k}</dt><dd>{v}</dd></div>)}
     </dl>
-  );
-}
-
-function DocumentsTab({ p }: { p: Profile }) {
-  const { can } = useSession();
-  const docs = useLoad(() => api<List<Doc & { scan_status: string; verification_status: string }>>('GET', `/customers/${p.id}/documents`), [p.id]);
-  const [shown, setShown] = useState<{ url: string; label: string } | null>(null);
-  const [error, setError] = useState<ApiError | null>(null);
-  useEffect(() => () => { if (shown) URL.revokeObjectURL(shown.url); }, [shown]);
-  if (!can('document.view')) return <p className="text-sm text-muted">You cannot open documents.</p>;
-  if (docs.loading) return <Skeleton rows={2} />;
-  if (docs.error) return <ErrorState error={docs.error} onRetry={docs.reload} />;
-  return (
-    <>
-      <FormError error={error} />
-      <DataTable
-        rows={docs.data?.data ?? []}
-        rowKey={(d) => d.id}
-        empty={<EmptyState title="No documents yet" />}
-        columns={[
-          { key: 't', label: 'Document', render: (d) => d.document_type.replace(/_/g, ' ') },
-          { key: 'v', label: 'Version', align: 'right', render: (d) => d.version },
-          { key: 's', label: 'Virus check', render: (d) => <StatusBadge status={d.scan_status} tone={d.scan_status === 'clean' ? 'green' : d.scan_status === 'pending' ? 'blue' : 'red'} /> },
-          { key: 'x', label: 'Check', render: (d) => <StatusBadge status={d.verification_status} tone="blue" /> },
-          { key: 'o', label: '', render: (d) => <Button variant="ghost" disabled={d.scan_status !== 'clean'} onClick={async () => { setError(null); try { setShown({ url: await openFile(d.file_id, 'Customer profile review'), label: d.document_type }); } catch (e) { setError(toApiError(e)); } }}>View</Button> },
-        ]}
-      />
-      {shown && (
-        <div className="mt-4">
-          <img src={shown.url} alt={shown.label.replace(/_/g, ' ')} className="max-h-[70vh] rounded-card border border-line" />
-          <Button className="mt-2" onClick={() => setShown(null)}>Close</Button>
-        </div>
-      )}
-    </>
   );
 }
 
@@ -850,103 +964,16 @@ function PanCaptureCard({ p, onDone }: { p: Profile; onDone: () => void }) {
   );
 }
 
-interface CreditReportRow {
-  id: string;
-  bureau: string;
-  report_reference: string;
-  score: number | null;
-  score_note: string | null;
-  active_loan_count: number | null;
-  is_mock: boolean;
-  pulled_at: string;
-  expires_at: string;
-}
-interface CreditPullResult {
-  id: string | null;
-  bureau: string;
-  provider: string;
-  is_mock: boolean;
-  outcome: string;
-  error_code: string | null;
-  score: number | null;
-  score_note: string | null;
-  active_loan_count: number | null;
-  pulled_at: string;
-  expires_at: string;
-  summary: Record<string, unknown>;
-}
-
-function scoreTone(score: number | null): 'green' | 'amber' | 'red' | 'grey' {
-  if (score === null) return 'grey';
-  if (score >= 750) return 'green';
-  if (score >= 650) return 'amber';
-  return 'red';
-}
-
 function CreditReportCard({ p }: { p: Profile }) {
-  const { can } = useSession();
-  const panSaved = p.identifiers.some((i) => i.type === 'pan' && i.current);
-  const latest = useLoad<CreditReportRow | null>(() => api<{ data: CreditReportRow | null }>('GET', `/customers/${p.id}/credit-report`).then((r) => r.data), [p.id]);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<ApiError | null>(null);
-  const [just, setJust] = useState<CreditPullResult | null>(null);
-
-  const pull = async () => {
-    setBusy(true); setError(null); setJust(null);
-    try {
-      const r = await api<{ data: CreditPullResult }>('POST', `/customers/${p.id}/credit-report/pull`, {});
-      setJust(r.data);
-      void latest.reload();
-    } catch (err) { setError(toApiError(err)); }
-    finally { setBusy(false); }
-  };
-
-  const current = just ?? latest.data;
-  const score = current?.score ?? null;
-  const tone = scoreTone(score);
-
+  const credit = useLoad(() => api<{ data: CreditOverview }>('GET', `/customers/${p.id}/credit-report`).then((r) => r.data), [p.id]);
+  const notices = useLoad(() => api<{ data: Record<string, string> }>('GET', '/consents/notices').then((r) => r.data));
+  const failed = credit.error ?? notices.error;
   return (
     <Card>
-      <div className="mb-3 flex flex-wrap items-center gap-3">
-        <h3 className="text-base font-semibold">Credit report</h3>
-        {current && <StatusBadge status={`${current.bureau?.toUpperCase?.() ?? 'CIBIL'} pulled`} tone="grey" />}
-        {current && 'is_mock' in current && current.is_mock && <StatusBadge status="MOCK" tone="amber" />}
-        {can('customer.write') && (
-          <button
-            type="button"
-            className="ml-auto rounded-full bg-primary px-4 py-1.5 text-xs font-semibold text-white hover:bg-[var(--color-primary-hover)] disabled:opacity-50"
-            disabled={busy || !panSaved}
-            onClick={() => void pull()}
-            title={!panSaved ? 'Capture PAN first' : undefined}
-          >
-            {busy ? 'Pulling…' : current ? 'Re-pull CIBIL' : 'Pull CIBIL'}
-          </button>
-        )}
-      </div>
-
-      {!panSaved && <p className="text-sm text-muted">Capture PAN above to enable a credit pull.</p>}
-      <FormError error={error} />
-
-      {current && (
-        <div className="mt-2 grid gap-3 md:grid-cols-[auto_1fr]">
-          <div className={cx('flex h-24 w-24 flex-col items-center justify-center rounded-full border-4 font-bold tabular', tone === 'green' ? 'border-success text-success' : tone === 'amber' ? 'border-warning text-warning' : tone === 'red' ? 'border-danger text-danger' : 'border-line text-muted')}>
-            <span className="text-2xl">{score ?? '—'}</span>
-            <span className="text-[10px] font-normal uppercase tracking-wider text-muted">score</span>
-          </div>
-          <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm">
-            <dt className="text-muted">Bureau</dt><dd className="font-medium capitalize">{current.bureau}</dd>
-            <dt className="text-muted">Score note</dt><dd>{current.score_note ?? '—'}</dd>
-            <dt className="text-muted">Active loans</dt><dd className="tabular">{current.active_loan_count ?? '—'}</dd>
-            <dt className="text-muted">Pulled</dt><dd className="tabular">{fmtDateTime(current.pulled_at)}</dd>
-            <dt className="text-muted">Valid until</dt><dd className="tabular">{fmtDateTime(current.expires_at)}</dd>
-            {just && 'outcome' in just && <>
-              <dt className="text-muted">Outcome</dt><dd className="capitalize">{just.outcome.replace(/_/g, ' ')}{just.error_code ? ` (${just.error_code})` : ''}</dd>
-            </>}
-          </dl>
-        </div>
+      <h2 className="mb-3 text-base font-semibold">Credit score</h2>
+      {failed ? <ErrorState error={failed} onRetry={() => { void credit.reload(); void notices.reload(); }} /> : !credit.data ? <Skeleton rows={2} /> : (
+        <CreditScore path={`/customers/${p.id}/credit-report/pull`} credit={credit.data} hasPan={p.identifiers.some((i) => i.type === 'pan' && i.current)} noticeVersion={notices.data?.credit_bureau} onDone={credit.reload} />
       )}
-
-      {!current && !busy && !error && <p className="text-sm text-muted">{panSaved ? 'No report pulled yet.' : 'Capture PAN to enable pulls.'}</p>}
     </Card>
   );
 }

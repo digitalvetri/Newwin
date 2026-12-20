@@ -5,7 +5,7 @@ import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { MIGRATIONS_DIR, migrate } from '../src/migrate.js';
 import { seed } from '../seeds/seed.js';
-import { loadDemo } from '../demo/demo.js';
+import { DEMO_PASSWORD, demoPassword, loadDemo } from '../demo/demo.js';
 import { freshDatabase } from './helpers.js';
 
 let db: { url: string; drop: () => Promise<void> };
@@ -54,10 +54,10 @@ describe('migration runner (§24.10)', () => {
 });
 
 describe('seeds', () => {
-  it('seeds 49 permissions, 2 system roles and unconfirmed settings, idempotently', async () => {
+  it('seeds 51 permissions, 2 system roles and unconfirmed settings, idempotently', async () => {
     await seed(c, () => undefined);
     const n = async (sql: string) => (await c.query(sql)).rows[0].n as number;
-    expect(await n('SELECT count(*)::int n FROM permissions')).toBe(49);
+    expect(await n('SELECT count(*)::int n FROM permissions')).toBe(51);
     expect(await n('SELECT count(*)::int n FROM roles WHERE is_system')).toBe(2);
     expect(await n('SELECT count(*)::int n FROM settings WHERE is_confirmed')).toBe(0);
     expect(await n(`SELECT count(*)::int n FROM role_permissions rp JOIN roles r ON r.id = rp.role_id WHERE r.code = 'FIELD_AGENT' AND rp.permission_code = 'disbursement.authorise'`)).toBe(0);
@@ -84,5 +84,13 @@ describe('demo data', () => {
     expect(r.rows[0].n).toBe(0);
     const b = await c.query(`SELECT count(*)::int n FROM branches`);
     expect(b.rows[0].n).toBe(2);
+  });
+});
+
+describe('sample logins on a site reached from the internet (decision 0023)', () => {
+  it('staging refuses the public sample password, a short one and none', () => {
+    for (const own of [undefined, '', 'short', DEMO_PASSWORD]) expect(() => demoPassword('staging', own)).toThrow(/DEMO_LOGIN_PASSWORD/);
+    expect(demoPassword('staging', 'a-password-of-its-own')).toBe('a-password-of-its-own');
+    expect(demoPassword('test', undefined)).toBe(DEMO_PASSWORD);
   });
 });

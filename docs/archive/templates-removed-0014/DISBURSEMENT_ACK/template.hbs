@@ -1,0 +1,14 @@
+<div class="doc-head"><div class="nw-brand">{{logo}}<div><div class="lender">{{lender.legal_name}}</div><div class="reg">Registration No. {{lender.registration_no}}</div></div></div><div class="reg">{{document.document_no}}</div></div><div class="nw-dummy-banner">DUMMY LAYOUT – format to be supplied by the company (Q-59); Tamil wording from the company (§23.5)</div>
+<h1>Disbursement Acknowledgement</h1>
+<table class="kv">
+<tr><th>Loan ID</th><td>{{loan.loan_no}}</td></tr>
+<tr><th>Borrower</th><td>{{customer.full_name}} ({{customer.customer_code}})</td></tr>
+<tr><th>Group</th><td>{{group.name}}</td></tr>
+<tr><th>Amount disbursed</th><td>{{inr disbursement.amount}} ({{inr_words disbursement.amount}})</td></tr>
+<tr><th>Date and time</th><td>{{datetime disbursement.disbursed_at}}</td></tr>
+<tr><th>Mode</th><td>{{disbursement.mode}}</td></tr>
+<tr><th>Reference</th><td>{{disbursement.reference}}</td></tr>
+<tr><th>Disbursed by</th><td>{{disbursement.by_name}} ({{disbursement.by_code}})</td></tr>
+</table>
+<div>{{signature "borrower"}}{{signature "borrower_thumb"}}{{signature "agent"}}</div>
+<div class="grievance"><b>Grievance contact:</b> {{lender.grievance_contact}}</div><div class="foot">Template {{document.template_label}}</div>

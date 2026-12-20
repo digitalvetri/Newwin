@@ -15,13 +15,16 @@ export async function freshDatabase(prefix: string): Promise<{ url: string; drop
   await server.connect();
   await server.query(`CREATE DATABASE ${name}`);
   // Roles are server-wide. Packages run their tests in parallel, and two migrations creating
-  // newwin_app at once collide on pg_authid even with IF NOT EXISTS. Create it here, once,
-  // under an advisory lock on the maintenance database; migration 0002 then finds it.
+  // newwin_app or newwin_backup at once collide on pg_authid even with IF NOT EXISTS. Create them here, once,
+  // under an advisory lock on the maintenance database; migrations 0002 and 0008 then find them.
   await server.query('SELECT pg_advisory_lock(424242)');
   try {
     await server.query(`DO $$ BEGIN
       IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'newwin_app') THEN
         CREATE ROLE newwin_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION;
+      END IF;
+      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'newwin_backup') THEN
+        CREATE ROLE newwin_backup LOGIN REPLICATION NOSUPERUSER NOCREATEDB NOCREATEROLE;
       END IF; END $$`);
   } finally {
     await server.query('SELECT pg_advisory_unlock(424242)');

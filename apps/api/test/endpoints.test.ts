@@ -47,8 +47,6 @@ const CASES: Record<string, Case> = {
     agentStatus: 404,
   },
   'POST /api/v1/auth/login': { admin: () => ({ path: '/api/v1/auth/login', body: { identifier: '9111111111', password: 'not-it-at-all' } }), adminStatus: 401, agent: () => ({ path: '/api/v1/auth/login', body: { identifier: '9111111111', password: 'not-it-at-all' } }), agentStatus: 401 },
-  'POST /api/v1/auth/mfa/verify': { admin: () => ({ path: '/api/v1/auth/mfa/verify', body: { challenge_id: 'x'.repeat(43), code: '123456' } }), adminStatus: 410, agent: () => ({ path: '/api/v1/auth/mfa/verify', body: { challenge_id: 'x'.repeat(43), code: '123456' } }), agentStatus: 410 },
-  'POST /api/v1/auth/mfa/setup': { admin: () => ({ path: '/api/v1/auth/mfa/setup', body: {} }), adminStatus: 409, agent: () => ({ path: '/api/v1/auth/mfa/setup', body: {} }), agentStatus: 200 },
   'POST /api/v1/auth/password/change': { admin: () => ({ path: '/api/v1/auth/password/change', body: { current_password: 'wrong-current-1', new_password: 'Another-long-passphrase-9' } }), adminStatus: 401, agent: () => ({ path: '/api/v1/auth/password/change', body: { current_password: 'wrong-current-1', new_password: 'Another-long-passphrase-9' } }), agentStatus: 401 },
   'POST /api/v1/auth/password/reset-request': { admin: () => ({ path: '/api/v1/auth/password/reset-request', body: { identifier: '9111111111' } }), adminStatus: 200, agent: () => ({ path: '/api/v1/auth/password/reset-request', body: { identifier: '9111111111' } }), agentStatus: 200 },
   'POST /api/v1/auth/password/reset': { admin: () => ({ path: '/api/v1/auth/password/reset', body: { token: 'y'.repeat(43), new_password: 'Another-long-passphrase-9' } }), adminStatus: 410, agent: () => ({ path: '/api/v1/auth/password/reset', body: { token: 'y'.repeat(43), new_password: 'Another-long-passphrase-9' } }), agentStatus: 410 },
@@ -103,8 +101,6 @@ const CASES: Record<string, Case> = {
 
   'GET /api/v1/organizations': { admin: () => ({ path: '/api/v1/organizations' }), adminStatus: 200, agent: () => ({ path: '/api/v1/organizations' }), agentStatus: 403 },
   'PATCH /api/v1/organizations/:id': { admin: () => ({ path: `/api/v1/organizations/${h.ids.organizationId}`, body: { display_name: 'New Win Microfinance' } }), adminStatus: 200, agent: () => ({ path: `/api/v1/organizations/${h.ids.organizationId}`, body: { display_name: 'x' } }), agentStatus: 403 },
-  'GET /api/v1/holidays/:year': { admin: () => ({ path: '/api/v1/holidays/2027' }), adminStatus: 200, agent: () => ({ path: '/api/v1/holidays/2027' }), agentStatus: 403 },
-  'PUT /api/v1/holidays/:year': { admin: () => ({ path: '/api/v1/holidays/2027', body: { branch_id: null, dates: [{ date: '2027-01-26', name: 'DUMMY Holiday' }] } }), adminStatus: 200, agent: () => ({ path: '/api/v1/holidays/2027', body: { branch_id: null, dates: [] } }), agentStatus: 403 },
   'GET /api/v1/settings': { admin: () => ({ path: '/api/v1/settings' }), adminStatus: 200, agent: () => ({ path: '/api/v1/settings' }), agentStatus: 403 },
   'PUT /api/v1/settings/:key': { admin: () => ({ path: '/api/v1/settings/expected_branch_count', body: { value: 3, is_confirmed: false, reason } }), adminStatus: 200, agent: () => ({ path: '/api/v1/settings/expected_branch_count', body: { value: 3, is_confirmed: false, reason } }), agentStatus: 403 },
   'GET /api/v1/system/health': { admin: () => ({ path: '/api/v1/system/health' }), adminStatus: 200, agent: () => ({ path: '/api/v1/system/health' }), agentStatus: 403 },
@@ -167,6 +163,32 @@ const CASES: Record<string, Case> = {
     agentStatus: 404,
   },
   'GET /api/v1/customers/:id/history': { admin: () => ({ path: `/api/v1/customers/${h.ids.customers.agentB}/history` }), adminStatus: 200, agent: () => ({ path: `/api/v1/customers/${h.ids.customers.agentB}/history` }), agentStatus: 404 },
+  // ----- Walk-ins (decision 0011). Agents probe an ID outside their scope: 404. -----
+  'GET /api/v1/walk-ins': { admin: () => ({ path: '/api/v1/walk-ins' }), adminStatus: 200, agent: () => ({ path: '/api/v1/walk-ins' }), agentStatus: 200 },
+  'POST /api/v1/walk-ins': {
+    admin: () => ({ path: '/api/v1/walk-ins', body: { full_name: 'DUMMY Walk In', date_of_birth: '1990-01-01', primary_mobile: '9876500001', branch_id: h.ids.branch1, center_id: h.ids.center1, consent: { notice_version: 'DUMMY-v1', language: 'ta', method: 'in_app' } } }),
+    adminStatus: 201,
+    agent: () => ({ path: '/api/v1/walk-ins', body: { full_name: 'DUMMY Walk In', date_of_birth: '1990-01-01', primary_mobile: '9876500002', branch_id: h.ids.branch2, center_id: h.ids.center3, consent: { notice_version: 'DUMMY-v1', language: 'ta', method: 'in_app' } } }),
+    agentStatus: 422,
+  },
+  // No consent header: 422 before any file is read. Reading itself is covered in walk-ins.test.ts.
+  'GET /api/v1/expense-categories': { admin: () => ({ path: '/api/v1/expense-categories' }), adminStatus: 200, agent: () => ({ path: '/api/v1/expense-categories' }), agentStatus: 403 },
+  'POST /api/v1/expense-categories': { admin: () => ({ path: '/api/v1/expense-categories', body: { name: `DUMMY Cat ${unique()}` } }), adminStatus: 201, agent: () => ({ path: '/api/v1/expense-categories', body: { name: 'DUMMY X' } }), agentStatus: 403 },
+  'PATCH /api/v1/expense-categories/:id': { admin: () => ({ path: `/api/v1/expense-categories/${made.expenseCategory}`, body: { is_active: true } }), adminStatus: 200, agent: () => ({ path: `/api/v1/expense-categories/${made.expenseCategory}`, body: { is_active: false } }), agentStatus: 403 },
+  'GET /api/v1/expenses': { admin: () => ({ path: '/api/v1/expenses?month=2027-01' }), adminStatus: 200, agent: () => ({ path: '/api/v1/expenses?month=2027-01' }), agentStatus: 403 },
+  'POST /api/v1/expenses': { admin: () => ({ path: '/api/v1/expenses', body: { branch_id: h.ids.branch1, category_id: made.expenseCategory, expense_date: '2027-01-02', amount: '10.00' } }), adminStatus: 201, agent: () => ({ path: '/api/v1/expenses', body: { branch_id: h.ids.branch1, category_id: made.expenseCategory, expense_date: '2027-01-02', amount: '10.00' } }), agentStatus: 403 },
+  'POST /api/v1/expenses/:id/reverse': { admin: () => ({ path: `/api/v1/expenses/${made.expense}/reverse`, body: { reason: 'DUMMY mistake' } }), adminStatus: 201, agent: () => ({ path: `/api/v1/expenses/${made.expense}/reverse`, body: { reason: 'DUMMY mistake' } }), agentStatus: 403 },
+  'POST /api/v1/walk-ins/read-aadhaar': { admin: () => ({ path: '/api/v1/walk-ins/read-aadhaar?part=front' }), adminStatus: 422, agent: () => ({ path: '/api/v1/walk-ins/read-aadhaar?part=front' }), agentStatus: 422 },
+  'GET /api/v1/walk-ins/:id': { admin: () => ({ path: `/api/v1/walk-ins/${made.walkIn}` }), adminStatus: 200, agent: () => ({ path: `/api/v1/walk-ins/${NONE}` }), agentStatus: 404 },
+  // No file bytes: 400. The upload itself is covered in walk-ins.test.ts.
+  'PUT /api/v1/walk-ins/:id/aadhaar': { admin: () => ({ path: `/api/v1/walk-ins/${made.walkIn}/aadhaar?part=front` }), adminStatus: 400, agent: () => ({ path: `/api/v1/walk-ins/${NONE}/aadhaar?part=front` }), agentStatus: 404 },
+  'POST /api/v1/walk-ins/:id/aadhaar/submit': { admin: () => ({ path: `/api/v1/walk-ins/${made.walkIn}/aadhaar/submit` }), adminStatus: 422, agent: () => ({ path: `/api/v1/walk-ins/${NONE}/aadhaar/submit` }), agentStatus: 404 },
+  'POST /api/v1/walk-ins/:id/aadhaar/review': { admin: () => ({ path: `/api/v1/walk-ins/${made.walkIn}/aadhaar/review`, body: { decision: 'accept', remarks: 'Endpoint test' } }), adminStatus: 409, agent: () => ({ path: `/api/v1/walk-ins/${NONE}/aadhaar/review`, body: { decision: 'accept', remarks: 'Endpoint test' } }), agentStatus: 403 },
+  'PUT /api/v1/walk-ins/:id/pan': { admin: () => ({ path: `/api/v1/walk-ins/${made.walkIn}/pan`, body: { pan_number: 'ABCDE1234F' } }), adminStatus: 200, agent: () => ({ path: `/api/v1/walk-ins/${NONE}/pan`, body: { pan_number: 'ABCDE1234F' } }), agentStatus: 404 },
+  // The provider is off by default: 503 once the PAN is there.
+  'POST /api/v1/walk-ins/:id/credit-report/pull': { admin: () => ({ path: `/api/v1/walk-ins/${made.walkIn}/credit-report/pull`, body: {} }), adminStatus: 503, agent: () => ({ path: `/api/v1/walk-ins/${NONE}/credit-report/pull`, body: {} }), agentStatus: 404 },
+  'POST /api/v1/walk-ins/:id/convert': { admin: () => ({ path: `/api/v1/walk-ins/${made.walkIn}/convert`, body: {} }), adminStatus: 422, agent: () => ({ path: `/api/v1/walk-ins/${NONE}/convert`, body: {} }), agentStatus: 404 },
+
   'GET /api/v1/consents/notices': { admin: () => ({ path: '/api/v1/consents/notices' }), adminStatus: 200, agent: () => ({ path: '/api/v1/consents/notices' }), agentStatus: 200 },
   'POST /api/v1/consents': {
     admin: () => ({ path: '/api/v1/consents', body: { customer_id: h.ids.customers.nobody, purpose: 'loan_processing', notice_version: 'DUMMY-v1', language: 'ta', method: 'in_app' } }),
@@ -189,6 +211,10 @@ const CASES: Record<string, Case> = {
     agent: () => ({ path: `/api/v1/customers/${h.ids.customers.agentB}/documents`, body: { document_type: 'aadhaar_front', file_id: made.file } }),
     agentStatus: 404,
   },
+  'POST /api/v1/customers/:id/pan-capture': { admin: () => ({ path: `/api/v1/customers/${NONE}/pan-capture`, body: { pan_number: 'ABCPD1234F', name_on_pan: 'DUMMY', date_of_birth_on_pan: '1990-01-01' } }), adminStatus: 404, agent: () => ({ path: `/api/v1/customers/${h.ids.customers.agentB}/pan-capture`, body: { pan_number: 'ABCPD1234F', name_on_pan: 'DUMMY', date_of_birth_on_pan: '1990-01-01' } }), agentStatus: 404 },
+  'GET /api/v1/customers/:id/documents/application-form.pdf': { admin: () => ({ path: `/api/v1/customers/${NONE}/documents/application-form.pdf` }), adminStatus: 404, agent: () => ({ path: `/api/v1/customers/${h.ids.customers.agentB}/documents/application-form.pdf` }), agentStatus: 404 },
+  'GET /api/v1/customers/:id/credit-report': { admin: () => ({ path: `/api/v1/customers/${NONE}/credit-report` }), adminStatus: 404, agent: () => ({ path: `/api/v1/customers/${NONE}/credit-report` }), agentStatus: 404 },
+  'POST /api/v1/customers/:id/credit-report/pull': { admin: () => ({ path: `/api/v1/customers/${NONE}/credit-report/pull`, body: {} }), adminStatus: 404, agent: () => ({ path: `/api/v1/customers/${NONE}/credit-report/pull`, body: {} }), agentStatus: 404 },
   'GET /api/v1/customers/:id/documents': { admin: () => ({ path: `/api/v1/customers/${h.ids.customers.nobody}/documents` }), adminStatus: 200, agent: () => ({ path: `/api/v1/customers/${h.ids.customers.agentB}/documents` }), agentStatus: 404 },
   // The admin's file belongs to a customer outside Agent A's scope.
   'POST /api/v1/files/:id/view-link': { admin: () => ({ path: `/api/v1/files/${made.file}/view-link`, body: { purpose: 'Endpoint test' } }), adminStatus: 200, agent: () => ({ path: `/api/v1/files/${made.file}/view-link`, body: { purpose: 'Endpoint test' } }), agentStatus: 404 },
@@ -208,6 +234,8 @@ const CASES: Record<string, Case> = {
   // ----- Slice 5: groups (§27.12, §27.13), applications (§27.16, two §27.18 actions), verification (§27.17). -----
   // The admin works on a group in Agent B's center; Agent A probing it gets 404.
   'GET /api/v1/products': { admin: () => ({ path: '/api/v1/products' }), adminStatus: 200, agent: () => ({ path: '/api/v1/products' }), agentStatus: 200 },
+  'PATCH /api/v1/products/:id': { admin: () => ({ path: `/api/v1/products/${made.businessProduct}`, body: { name: 'Business Loan' } }), adminStatus: 200, agent: () => ({ path: `/api/v1/products/${made.businessProduct}`, body: { name: 'x' } }), agentStatus: 403 },
+  'PUT /api/v1/products/:id/options': { admin: () => ({ path: `/api/v1/products/${made.businessProduct}/options`, body: { option_set: 'crm_requested', option_type: 'tenure_weeks', values: [] } }), adminStatus: 200, agent: () => ({ path: `/api/v1/products/${made.businessProduct}/options`, body: { option_set: 'crm_requested', option_type: 'tenure_weeks', values: [] } }), agentStatus: 403 },
   'GET /api/v1/groups': { admin: () => ({ path: '/api/v1/groups' }), adminStatus: 200, agent: () => ({ path: '/api/v1/groups' }), agentStatus: 200 },
   'POST /api/v1/groups': {
     admin: () => ({ path: '/api/v1/groups', body: { name: `DUMMY Endpoint Group ${unique()}`, branch_id: h.ids.branch2, center_id: h.ids.center3, main_location: 'DUMMY', formed_on: '2026-12-01', agent_id: h.ids.agentB } }),
@@ -262,6 +290,7 @@ const CASES: Record<string, Case> = {
     agent: () => ({ path: `/api/v1/applications/${made.app}`, body: { version: 1, purpose: 'x' } }),
     agentStatus: 404,
   },
+  'DELETE /api/v1/applications/:id': { admin: () => ({ path: `/api/v1/applications/${NONE}` }), adminStatus: 404, agent: () => ({ path: `/api/v1/applications/${made.app}` }), agentStatus: 404 },
   'PUT /api/v1/applications/:id/members': {
     admin: () => ({ path: `/api/v1/applications/${made.app}/members`, body: { members: [{ customer_id: h.ids.customers.agentB, requested_amount: '20000.00' }] } }),
     adminStatus: 200,
@@ -323,7 +352,7 @@ const CASES: Record<string, Case> = {
     agentStatus: 404,
   },
   'GET /api/v1/policies/:id': { admin: () => ({ path: `/api/v1/policies/${made.policy}` }), adminStatus: 200, agent: () => ({ path: `/api/v1/policies/${NONE}` }), agentStatus: 403 },
-  // No fresh password or TOTP in this session: refused before anything changes.
+  // No fresh password in this session: refused before anything changes.
   'POST /api/v1/policies/:id/approve': {
     admin: () => ({ path: `/api/v1/policies/${made.policy}/approve`, body: { approval_document_file_id: made.file, effective_from: '2026-01-01' } }),
     adminStatus: 403,
@@ -348,10 +377,12 @@ const CASES: Record<string, Case> = {
   'POST /api/v1/applications/:id/remarks': { admin: () => ({ path: `/api/v1/applications/${made.app}/remarks`, body: { text: 'DUMMY remark' } }), adminStatus: 409, agent: () => ({ path: `/api/v1/applications/${NONE}/remarks`, body: { text: 'DUMMY remark' } }), agentStatus: 403 },
   'GET /api/v1/loans': { admin: () => ({ path: '/api/v1/loans' }), adminStatus: 200, agent: () => ({ path: '/api/v1/loans' }), agentStatus: 200 },
   'GET /api/v1/loans/:id': { admin: () => ({ path: `/api/v1/loans/${NONE}` }), adminStatus: 404, agent: () => ({ path: `/api/v1/loans/${NONE}` }), agentStatus: 404 },
+  'GET /api/v1/loans/:id/documents/loan-card.pdf': { admin: () => ({ path: `/api/v1/loans/${NONE}/documents/loan-card.pdf` }), adminStatus: 404, agent: () => ({ path: `/api/v1/loans/${NONE}/documents/loan-card.pdf` }), agentStatus: 404 },
   'GET /api/v1/loans/:id/ledger': { admin: () => ({ path: `/api/v1/loans/${NONE}/ledger` }), adminStatus: 404, agent: () => ({ path: `/api/v1/loans/${NONE}/ledger` }), agentStatus: 404 },
   'GET /api/v1/loans/:id/schedule': { admin: () => ({ path: `/api/v1/loans/${NONE}/schedule` }), adminStatus: 404, agent: () => ({ path: `/api/v1/loans/${NONE}/schedule` }), agentStatus: 404 },
   'GET /api/v1/loans/:id/closure-quote': { admin: () => ({ path: `/api/v1/loans/${NONE}/closure-quote` }), adminStatus: 404, agent: () => ({ path: `/api/v1/loans/${NONE}/closure-quote` }), agentStatus: 404 },
   'GET /api/v1/disbursements': { admin: () => ({ path: '/api/v1/disbursements' }), adminStatus: 200, agent: () => ({ path: '/api/v1/disbursements' }), agentStatus: 200 },
+  'GET /api/v1/disbursements/readiness': { admin: () => ({ path: `/api/v1/disbursements/readiness?loan_id=${NONE}` }), adminStatus: 404, agent: () => ({ path: `/api/v1/disbursements/readiness?loan_id=${NONE}` }), agentStatus: 403 },
   'GET /api/v1/disbursements/:id': { admin: () => ({ path: `/api/v1/disbursements/${NONE}` }), adminStatus: 404, agent: () => ({ path: `/api/v1/disbursements/${NONE}` }), agentStatus: 404 },
   'POST /api/v1/disbursements': { admin: () => ({ path: '/api/v1/disbursements', body: prepareBody }), adminStatus: 404, agent: () => ({ path: '/api/v1/disbursements', body: prepareBody }), agentStatus: 403 },
   'POST /api/v1/disbursements/:id/authorise': { admin: () => ({ path: `/api/v1/disbursements/${NONE}/authorise`, body: { confirm_amount: '100.00' } }), adminStatus: 403, agent: () => ({ path: `/api/v1/disbursements/${NONE}/authorise`, body: { confirm_amount: '100.00' } }), agentStatus: 403 },
@@ -428,6 +459,9 @@ beforeAll(async () => {
   await loadShippedTemplates(h);
   made.template = (await ownerQuery(h, "SELECT id FROM document_templates WHERE code = 'SANCTION_LETTER'"))[0].id;
   made.groupProduct = (await ownerQuery(h, "SELECT id FROM loan_products WHERE code = 'DUMMY-GROUP'"))[0].id;
+  made.businessProduct = (await ownerQuery(h, "SELECT id FROM loan_products WHERE code = 'BUSINESS'"))[0].id;
+  made.expenseCategory = (await ownerQuery(h, "INSERT INTO expense_categories (name, created_by) VALUES ('DUMMY Endpoint category', $1) RETURNING id", [admin.userId]))[0].id;
+  made.expense = (await ownerQuery(h, "INSERT INTO expenses (branch_id, category_id, expense_date, amount, created_by) VALUES ($1, $2, '2027-01-01', 5, $3) RETURNING id", [h.ids.branch1, made.expenseCategory, admin.userId]))[0].id;
   made.panConsent = (
     await ownerQuery(h, "INSERT INTO consent_records (customer_id, purpose, notice_version, language, method, captured_by) VALUES ($1,'pan_verification','DUMMY-1','en','in_app',$2) RETURNING id", [h.ids.customers.nobody, h.ids.adminId])
   )[0].id;
@@ -471,6 +505,7 @@ describe('admin', () => {
       if (key === 'POST /api/v1/agents' && res.status === 201) made.agentC = res.body.data.id;
       if (key === 'POST /api/v1/users' && res.status === 201) made.user2 = res.body.data.id;
       if (key === 'POST /api/v1/consents' && res.status === 201) made.consent = res.body.data.id;
+      if (key === 'POST /api/v1/walk-ins' && res.status === 201) made.walkIn = res.body.data.id;
       if (key === 'POST /api/v1/groups' && res.status === 201) made.group = res.body.data.id;
       if (key === 'POST /api/v1/groups/:id/members' && res.status === 201) made.groupMember = res.body.data.id;
       if (key === 'POST /api/v1/applications' && res.status === 201) made.app = res.body.data.id;
@@ -531,7 +566,7 @@ describe('agent scope: outside scope is 404 (§4.3, rule 4)', () => {
 
 describe('audit', () => {
   it('writes an audit row for each admin change, with masked values', async () => {
-    const expected = ['agent.create', 'agent.update', 'assignment.bulk', 'branch.create', 'branch.update', 'center.create', 'center.update', 'holidays.replace', 'organization.update', 'settings.change', 'user.create', 'user.deactivate'];
+    const expected = ['agent.create', 'agent.update', 'assignment.bulk', 'branch.create', 'branch.update', 'center.create', 'center.update', 'organization.update', 'settings.change', 'user.create', 'user.deactivate'];
     const rows = await ownerQuery(h, 'SELECT DISTINCT action FROM audit_logs WHERE action = ANY($1)', [expected]);
     expect(rows.map((r) => r.action).sort()).toEqual([...expected].sort());
     // Masking: no audit row holds a raw session token, password or TOTP secret.

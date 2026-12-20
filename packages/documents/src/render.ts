@@ -58,6 +58,10 @@ table{border-collapse:collapse;width:100%}th,td{border:0.2mm solid #000;padding:
 thead{display:table-header-group}tr{break-inside:avoid}
 .nw-cb{display:inline-block;width:3.4mm;height:3.4mm;border:0.3mm solid #000;vertical-align:-0.6mm;margin-right:1mm;position:relative}
 .nw-cb-on::after{content:"";position:absolute;left:1mm;top:0.1mm;width:1.1mm;height:2.2mm;border:solid #000;border-width:0 0.45mm 0.45mm 0;transform:rotate(45deg)}
+.nw-logo{display:block;width:18mm;height:18mm;object-fit:contain}
+.nw-brand{display:flex;align-items:center;gap:3mm}
+.nw-scan-page{display:block;width:100%;height:auto;max-height:270mm;object-fit:contain;border:0.4mm solid #000}
+.brand-mark .nw-logo{width:100%;height:auto;max-height:22mm}
 .nw-photo{display:inline-block;width:30mm;height:38mm;border:0.3mm solid #000;object-fit:cover}
 .nw-photo-empty{display:inline-flex;align-items:center;justify-content:center;color:#555}
 .nw-sign{display:inline-block;width:55mm;margin:6mm 4mm 0 0;vertical-align:top}

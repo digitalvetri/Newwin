@@ -20,6 +20,8 @@ export interface SettingDef {
   readonly description: string;
   /** Production start-up refuses while this setting is unconfirmed. */
   readonly requiredAtStartup: boolean;
+  /** Encrypted at rest, never sent back to a screen and never written to the audit log. */
+  readonly secret?: boolean;
   /** Integer bounds, where they apply. */
   readonly min?: number;
   readonly max?: number;
@@ -55,14 +57,6 @@ export const SETTINGS = [
     requiredAtStartup: true,
     min: 1,
     max: 24,
-  },
-  {
-    key: 'agent_mfa_enabled',
-    type: 'boolean',
-    value: false,
-    questionRef: '§4.4 [R]',
-    description: 'Require TOTP for field agents as well as admins.',
-    requiredAtStartup: true,
   },
   {
     key: 'hierarchy_model',
@@ -192,6 +186,14 @@ export const SETTINGS = [
     requiredAtStartup: false,
   },
   {
+    key: 'aadhaar_ovse_registration',
+    type: 'text',
+    value: 'DUMMY-NOT-REGISTERED',
+    questionRef: 'Q-19',
+    description: 'UIDAI OVSE registration number under which New Win checks Aadhaar offline. Walk-in Aadhaar checks are refused in production until this is confirmed.',
+    requiredAtStartup: false,
+  },
+  {
     key: 'verification_consent_purposes',
     type: 'json',
     value: {
@@ -217,9 +219,25 @@ export const SETTINGS = [
   {
     key: 'disbursement_required_signed_documents',
     type: 'json',
-    value: ['INCOME_GEN_APPLICATION', 'TERMS_STATEMENT'],
+    value: ['INCOME_GEN_APPLICATION'],
     questionRef: 'Q-60, §17.5 rule 6',
-    description: 'Document templates that need an uploaded signed copy before a disbursement can be prepared. DUMMY: the application form and the terms statement. The Tamil undertaking joins the list only once its verified text exists (Q-57).',
+    description: 'Document templates that need an uploaded signed copy before a disbursement can be prepared. DUMMY: the application form, whose page 2 holds the company Tamil terms and loan form (decision 0014).',
+    requiredAtStartup: false,
+  },
+  {
+    key: 'disbursement_paper_signature_accepted',
+    type: 'boolean',
+    value: true,
+    questionRef: 'Q-60, §17.5 rule 6',
+    description: 'Whether the person preparing a payment may tick that the required forms are signed on paper, instead of uploading a photo. On by the owner’s choice (decision 0019), not yet checked by a lawyer. When off, the signed copy must be uploaded first.',
+    requiredAtStartup: false,
+  },
+  {
+    key: 'disbursement_proof_required',
+    type: 'boolean',
+    value: false,
+    questionRef: 'Q-65, §17.5 rules 1 and 7',
+    description: 'Whether recording a payment as given needs a bank reference and a proof file. Off by the owner’s choice (decision 0020), not yet checked by a lawyer. When on, a payment without both is refused.',
     requiredAtStartup: false,
   },
   {
@@ -330,8 +348,9 @@ export const SETTINGS = [
     type: 'text',
     value: null,
     questionRef: '§8.7',
-    description: 'API key / bearer token for the credit bureau provider. Stored in plain text; swap to encrypted storage before production.',
+    description: 'API key of the credit bureau provider. Stored encrypted; it is never shown again after saving.',
     requiredAtStartup: false,
+    secret: true,
   },
   {
     key: 'integration_credit_bureau_enabled',
@@ -339,6 +358,14 @@ export const SETTINGS = [
     value: false,
     questionRef: '§8.7',
     description: 'Switch the credit bureau provider on. When off the Pull button is disabled.',
+    requiredAtStartup: false,
+  },
+  {
+    key: 'integration_aadhaar_qr_enabled',
+    type: 'boolean',
+    value: true,
+    questionRef: 'Q-19',
+    description: 'Check the Aadhaar Secure QR on our own server. When off, an admin checks every Aadhaar.',
     requiredAtStartup: false,
   },
 ] as const satisfies readonly SettingDef[];

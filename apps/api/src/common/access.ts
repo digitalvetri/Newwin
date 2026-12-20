@@ -12,14 +12,11 @@ export type AccessRule =
   | { kind: 'permission'; permission: PermissionCode };
 
 export const ACCESS_KEY = 'newwin:access';
-export const MFA_SETUP_ALLOWED_KEY = 'newwin:mfa-setup-allowed';
 
 export const Public = () => SetMetadata(ACCESS_KEY, { kind: 'public' } satisfies AccessRule);
 export const SignedIn = () => SetMetadata(ACCESS_KEY, { kind: 'signed_in' } satisfies AccessRule);
 export const RequirePermission = (permission: PermissionCode) =>
   SetMetadata(ACCESS_KEY, { kind: 'permission', permission } satisfies AccessRule);
-/** Reachable by an admin who has not set up MFA yet (§4.5: only MFA setup, plus sign-out). */
-export const AllowDuringMfaSetup = () => SetMetadata(MFA_SETUP_ALLOWED_KEY, true);
 
 export interface Principal {
   userId: string;
@@ -30,8 +27,6 @@ export interface Principal {
   permissions: ReadonlySet<string>;
   /** Set when the user is a field agent: their agent_profiles.user_id (same as userId). */
   agentId: string | null;
-  /** True for an admin who must finish TOTP setup before anything else. */
-  mfaSetupRequired: boolean;
   expiresAt: Date;
   csrfToken: string;
 }

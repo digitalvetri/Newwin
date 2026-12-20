@@ -139,8 +139,10 @@ describe('preview with DUMMY data', () => {
 describe('gate: same data and template version produce the same text twice', () => {
   it('two renders of every shipped template: identical HTML; identical PDF text', async () => {
     const lines: string[] = [];
-    for (const code of ['INCOME_GEN_APPLICATION', 'WEEKLY_RECEIPT', 'TERMS_STATEMENT']) {
-      const a = (await post(admin, `/api/v1/templates/${ids[code]}/preview`)).body.data.html as string;
+    for (const code of ['INCOME_GEN_APPLICATION', 'LOAN_CARD']) {
+      const ra = await post(admin, `/api/v1/templates/${ids[code]}/preview`);
+      expect(ra.status, JSON.stringify(ra.body)).toBe(200);
+      const a = ra.body.data.html as string;
       const b = (await post(admin, `/api/v1/templates/${ids[code]}/preview`)).body.data.html as string;
       expect(sha(a)).toBe(sha(b));
       const pa = await h.built.app.get(TemplatesService).previewPdf(ids[code]!);
@@ -217,6 +219,6 @@ describe('activation and versions (§23.4)', () => {
   it('production refuses a DUMMY layout (422 dummy_layout)', async () => {
     const prod = new TemplatesService(h.built.db, { ...testConfig(), env: 'production' } as AppConfig, h.built.app.get(AuditService), h.built.app.get(FilesService), h.built.app.get(PdfClient));
     const ctx = { principal: { userId: admin.userId } } as never;
-    await expect(prod.activate(ctx, ids.LOAN_CARD!, {})).rejects.toMatchObject({ status: 422, code: 'dummy_layout' });
+    await expect(prod.activate(ctx, ids.WEEKLY_RECEIPT!, {})).rejects.toMatchObject({ status: 422, code: 'dummy_layout' });
   });
 });

@@ -151,7 +151,7 @@ function Kpi({ label, value, title, to, big, hint, delta }: { label: string; val
   );
 }
 
-const CHART_COLOURS = ['#d2042d', '#ff7a8a', '#ffd1d8', '#2a5fa5', '#1e7a46'];
+const CHART_COLOURS = ['#7e22ce', '#b078f8', '#e9d5ff', '#2a5fa5', '#1e7a46'];
 
 const DAY = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
@@ -163,7 +163,7 @@ export function WeekChart({ week, today, caption }: { week: WeekDay[]; today: st
   const max = Math.max(1, ...week.flatMap((d) => [Number(d.due), Number(d.collected ?? 0)]));
   const total = (k: 'due' | 'collected') => week.reduce((a, d) => a + Number(d[k] ?? 0), 0);
   return (
-    <figure>
+    <figure className="relative">
       <div className="flex h-48 items-end justify-between gap-2 sm:gap-3" aria-hidden>
         {week.map((d, i) => {
           const due = (Number(d.due) / max) * 100;
@@ -184,7 +184,8 @@ export function WeekChart({ week, today, caption }: { week: WeekDay[]; today: st
         <span className="flex items-center gap-1.5"><span className="size-3 rounded-full bg-primary" aria-hidden /> Collected {rupees(total('collected'))}</span>
         <span className="flex items-center gap-1.5"><span className="hatch size-3 rounded-full border border-line" aria-hidden /> Due {rupees(total('due'))}</span>
       </figcaption>
-      <table className="sr-only">
+      {/* A table ignores the 1px width of sr-only, so its wrapper carries it. */}
+      <div className="sr-only"><table>
         <caption>{caption}</caption>
         <thead><tr><th scope="col">Day</th><th scope="col">Due</th><th scope="col">Collected</th></tr></thead>
         <tbody>
@@ -192,7 +193,7 @@ export function WeekChart({ week, today, caption }: { week: WeekDay[]; today: st
             <tr key={d.date}><th scope="row">{d.date}</th><td>₹{d.due}</td><td>{d.future ? 'not yet' : `₹${d.collected}`}</td></tr>
           ))}
         </tbody>
-      </table>
+      </table></div>
     </figure>
   );
 }
@@ -227,7 +228,7 @@ function WeeklyBarChart({ data }: { data: { day: string; amount: number }[] }) {
           <XAxis dataKey="day" axisLine={false} tickLine={false} />
           <YAxis axisLine={false} tickLine={false} tickFormatter={(v) => (v >= 1000 ? `${(v / 1000).toFixed(0)}k` : String(v))} domain={[0, Math.ceil(max * 1.1)]} />
           <Tooltip
-            cursor={{ fill: 'rgba(210, 4, 45, 0.06)' }}
+            cursor={{ fill: 'rgba(126, 34, 206, 0.06)' }}
             formatter={(v) => rupees(Number(v).toFixed(2))}
             contentStyle={{ borderRadius: 12, border: '1px solid var(--color-line)', fontSize: 12 }}
           />
@@ -409,7 +410,7 @@ interface AgentDash {
 }
 interface DueRow { loan_id: string; loan_no: string; customer: string; group_id: string | null; group: string | null; due_today: string; arrears: string; total_due: string; instalment_no: number }
 
-/** §6.4, built for a 360 px phone. */
+/** §6.4: one column on a phone, the full page width with cards side by side on a computer. */
 function AgentDashboard() {
   const { session } = useSession();
   const d = useLoad(() => api<{ data: AgentDash }>('GET', '/dashboard/agent').then((r) => r.data));
@@ -428,9 +429,11 @@ function AgentDashboard() {
     groups.set(k, g);
   }
   return (
-    <div className="mx-auto max-w-md">
+    <div>
       <PageHeader title={`Hello, ${session?.full_name ?? 'agent'}`} crumbs={['My dashboard']}>Today is {a.today}.</PageHeader>
-      <Card className="mb-4 p-5">
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
+      <div className="space-y-4">
+      <Card className="p-5">
         <div className="flex items-center gap-4">
           <div className="min-w-0 flex-1">
             <p className="text-sm font-medium text-muted">Collected today</p>
@@ -447,15 +450,17 @@ function AgentDashboard() {
         <p className="text-sm">Remaining <b className="tabular">{rupees(a.remaining_target)}</b> from {a.remaining_people} {a.remaining_people === 1 ? 'person' : 'people'}</p>
         {Number(a.collection_target_today) === 0 && <p className="text-xs text-muted">Nothing is due today on loans you collect.</p>}
       </Card>
-      <div className="mb-4 grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-2 gap-3">
         <Link to="/sales" className="flex min-h-14 items-center justify-center rounded-full border border-line bg-surface text-base font-semibold shadow-card">+ New sale</Link>
         <Link to="/collection/today" className="flex min-h-14 items-center justify-center rounded-full bg-primary text-base font-semibold text-white shadow-card">Collect</Link>
       </div>
-      <Card className="mb-4 p-5">
+      <Card className="p-5">
         <h2 className="mb-4 text-lg font-semibold">My collections this week</h2>
         <WeekChart week={a.week} today={a.today} caption="Due and collected each day this week, on loans you collect" />
       </Card>
-      <Card className="mb-4 p-5">
+      </div>
+      <div className="space-y-4">
+      <Card className="p-5">
         <h2 className="mb-2 text-lg font-semibold">Due today</h2>
         {due.loading && !due.data ? <Skeleton rows={2} /> : groups.size === 0 ? <p className="text-sm text-muted">No one is due today.</p> : (
           <ul className="divide-y divide-line">
@@ -470,7 +475,7 @@ function AgentDashboard() {
           </ul>
         )}
       </Card>
-      <Card className="mb-4 p-0 md:p-0">
+      <Card className="p-0 md:p-0">
         <ul className="divide-y divide-line">
           <li><Link className="flex min-h-11 items-center justify-between px-3 py-2" to="/overdue"><span>Overdue ({a.overdue.loans})</span><span className="tabular">{rupees(a.overdue.amount)} ›</span></Link></li>
           <li><Link className="flex min-h-11 items-center justify-between px-3 py-2" to="/sales"><span>Pending applications ({a.pending_applications})</span><span>›</span></Link></li>
@@ -486,6 +491,8 @@ function AgentDashboard() {
           </li>
         </ul>
       </Card>
+      </div>
+      </div>
     </div>
   );
 }

@@ -1,6 +1,6 @@
 {
   "code": "LOAN_CARD",
-  "name": "Borrower's loan card (DUMMY layout)",
+  "name": "Borrower's loan card (company layout, decision 0014)",
   "language": "en",
   "page_setup": {
     "size": "A4",

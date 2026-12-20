@@ -31,9 +31,10 @@ const get = (path: string, from: unknown = sample): unknown =>
 const str = (v: unknown) => (v === null || v === undefined ? '' : String(v));
 const inText = (s: string) => text.includes(s.replace(/\s+/g, ' '));
 
-// Tick boxes in the rendered HTML, in order, with the text that follows each one.
+// Tick boxes in the rendered HTML, in order, with the text that follows each one
+// (the company layout of decision 0014 wraps it in a <span>).
 const decode = (s: string) => s.replace(/&amp;/g, '&').replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&#x3D;/g, '=').trim();
-const boxes = [...html.matchAll(/<span class="nw-cb[^"]*" data-checked="(true|false)"[^>]*><\/span>([^<]*)/g)].map((m) => ({
+const boxes = [...html.matchAll(/<span class="nw-cb[^"]*" data-checked="(true|false)"[^>]*><\/span>(?:<span>)?([^<]*)/g)].map((m) => ({
   on: m[1] === 'true',
   label: decode(m[2] ?? ''),
   used: false,
@@ -46,7 +47,7 @@ const takeBox = (label: string) => {
 
 // {{checkbox field "option"}}Label pairs from the template source.
 const options = new Map<string, { option: unknown; label: string }[]>();
-for (const m of t.html_body.matchAll(/\{\{checkbox ([\w.]+) ("[^"]*"|true)\}\}([^{<]*)/g)) {
+for (const m of t.html_body.matchAll(/\{\{checkbox ([\w.]+) ("[^"]*"|true)\}\}(?:<span>)?([^{<]*)/g)) {
   const [, field = '', option = '', label = ''] = m;
   if (!options.has(field)) options.set(field, []);
   options.get(field)!.push({ option: option === 'true' ? true : JSON.parse(option), label: label.trim() });
@@ -123,10 +124,9 @@ for (const [field, def] of Object.entries(fields)) {
   }
 }
 
-// §13 rows that are layout, not data: the signature and thumb boxes.
-for (const role of ['borrower', 'borrower_thumb', 'group_leader', 'contact_officer']) {
-  add('I', `signature:${role}`, 'Signature / thumb box', role, 'HTML box', html.includes(`data-signer="${role}"`));
-}
+// §13 row that is layout, not data. Since decision 0014 the form is signed on the company's own Tamil
+// terms page, embedded as their scan, so only the page's presence can be checked here.
+add('I', 'terms_page', "Company's Tamil terms page", 'scan embedded once', 'HTML img', html.split('<img class="nw-scan-page"').length === 2);
 
 const failed = rows.filter((r) => !r.ok);
 const esc = (s: string) => s.replace(/\|/g, '\\|');

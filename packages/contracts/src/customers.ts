@@ -153,9 +153,19 @@ export const nomineeRequest = z.strictObject({
   address: optionalText(300),
 });
 
+export const panNumber = z.string().trim().toUpperCase().pipe(z.string().regex(/^[A-Z]{5}\d{4}[A-Z]$/, 'Enter a 10-character PAN like ABCDE1234F'));
+
+/**
+ * A credit report pull (§8.8). The consent is sent when the person agrees on the same screen; without
+ * it the server needs a credit-bureau consent already on record.
+ */
+export const creditPullRequest = z.strictObject({
+  consent: z.strictObject({ notice_version: z.string().trim().min(1).max(40), language: z.enum(['ta', 'en']) }).optional(),
+}).prefault({});
+
 /** Admin enters what they read on the PAN card; server compares against the Aadhaar-sourced record. */
 export const panCaptureRequest = z.strictObject({
-  pan_number: z.string().trim().toUpperCase().pipe(z.string().regex(/^[A-Z]{5}\d{4}[A-Z]$/, 'Enter a 10-character PAN like ABCDE1234F')),
+  pan_number: panNumber,
   name_on_pan: text(100),
   date_of_birth_on_pan: pastDate,
   father_name_on_pan: optionalText(100),

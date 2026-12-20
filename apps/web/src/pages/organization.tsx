@@ -23,7 +23,7 @@ export function BranchesPage() {
 
   return (
     <>
-      <PageHeader title="Branches and centers" crumbs={['Settings']} actions={manage && !busy ? <Button variant="primary" onClick={() => setAdding('branch')}>Add branch</Button> : undefined} />
+      <PageHeader title="Branches and centers" crumbs={['Settings', 'Company & branches']} actions={manage && !busy ? <Button variant="primary" onClick={() => setAdding('branch')}>Add branch</Button> : undefined} />
       {adding === 'branch' && <BranchForm orgId={orgs.data?.[0]?.id} onDone={() => { setAdding(null); void branches.reload(); }} />}
       {adding === 'center' && branches.data && <CenterForm branches={branches.data} onDone={() => { setAdding(null); void centers.reload(); }} />}
       {editingBranch && <BranchEditForm branch={editingBranch} onDone={() => { setEditingBranch(null); void branches.reload(); }} />}
@@ -249,7 +249,7 @@ export function OrganizationPage() {
   const o = orgs.data?.[0];
   return (
     <>
-      <PageHeader title="Organization" crumbs={['Settings']}>Legal details come from the company. Until they are confirmed the CRM treats them as unconfirmed (Q-01, Q-03).</PageHeader>
+      <PageHeader title="Company details" crumbs={['Settings', 'Company & branches']}>Legal details come from the company. Until they are confirmed the CRM treats them as unconfirmed (Q-01, Q-03).</PageHeader>
       {orgs.loading ? <Skeleton rows={4} /> : orgs.error ? <ErrorState error={orgs.error} onRetry={orgs.reload} /> : !o ? <EmptyState title="No organization row">Run the database seed.</EmptyState> : (
         <Card>
           <dl className="grid gap-x-6 gap-y-3 text-sm md:grid-cols-[200px_1fr]">
@@ -260,46 +260,6 @@ export function OrganizationPage() {
             <dt className="text-muted">TN money-lending registration</dt><dd>{o.tn_mle_registration_no ?? '—'}</dd>
           </dl>
         </Card>
-      )}
-    </>
-  );
-}
-
-export function HolidaysPage() {
-  const [year, setYear] = useState(new Date().getFullYear() + (new Date().getMonth() === 11 ? 1 : 0));
-  const list = useLoad(() => api<{ data: { id: string; holiday_date: string; name: string }[] }>('GET', `/holidays/${year}`).then((r) => r.data), [year]);
-  const [date, setDate] = useState('');
-  const [name, setName] = useState('');
-  const s = useSubmit(
-    () => api('PUT', `/holidays/${year}`, { branch_id: null, dates: [...(list.data ?? []).map((d) => ({ date: d.holiday_date, name: d.name })), { date, name }] }),
-    () => { setDate(''); setName(''); void list.reload(); },
-  );
-  return (
-    <>
-      <PageHeader title="Holidays" crumbs={['Settings']}>Company-wide holidays for {year}. Changes apply to schedules made after the change.</PageHeader>
-      <div className="mb-4 flex items-center gap-2">
-        <Button onClick={() => setYear(year - 1)} aria-label="Previous year">‹</Button>
-        <span className="min-w-16 text-center font-semibold tabular">{year}</span>
-        <Button onClick={() => setYear(year + 1)} aria-label="Next year">›</Button>
-      </div>
-      <Card className="mb-6">
-        <form onSubmit={s.submit} className="grid items-end gap-4 md:grid-cols-[1fr_2fr_auto]" noValidate>
-          <div className="md:col-span-3"><FormError error={s.error} /></div>
-          <Field label="Date" required><Input type="date" min={`${year}-01-01`} max={`${year}-12-31`} value={date} onChange={(e) => setDate(e.target.value)} /></Field>
-          <Field label="Name" required><Input value={name} onChange={(e) => setName(e.target.value)} /></Field>
-          <Button variant="primary" type="submit" busy={s.busy}>Add holiday</Button>
-        </form>
-      </Card>
-      {list.loading ? <Skeleton rows={3} /> : list.error ? <ErrorState error={list.error} onRetry={list.reload} /> : (
-        <DataTable
-          rows={list.data ?? []}
-          rowKey={(d) => d.id}
-          empty={<EmptyState title={`No holidays for ${year}`}>Add the dates the company confirms for this year.</EmptyState>}
-          columns={[
-            { key: 'date', label: 'Date', render: (d) => new Date(`${d.holiday_date}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' }) },
-            { key: 'name', label: 'Name', render: (d) => d.name },
-          ]}
-        />
       )}
     </>
   );

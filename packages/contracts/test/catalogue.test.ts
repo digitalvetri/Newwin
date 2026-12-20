@@ -2,12 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { PERMISSIONS, permissionsForBaseRole, SENSITIVE_PERMISSIONS, SETTINGS, validateSettingValue, SETTINGS_BY_KEY } from '../src/index.js';
 
 describe('permission catalogue (§4.2)', () => {
-  it('has the 49 rows of the matrix with unique codes', () => {
-    expect(PERMISSIONS).toHaveLength(49);
-    expect(new Set(PERMISSIONS.map((p) => p.code)).size).toBe(49);
+  it('has the 49 rows of the matrix plus the 2 expense permissions (decision 0014), with unique codes', () => {
+    expect(PERMISSIONS).toHaveLength(51);
+    expect(new Set(PERMISSIONS.map((p) => p.code)).size).toBe(51);
   });
-  it('marks exactly the 16 starred permissions as sensitive', () => {
-    expect(SENSITIVE_PERMISSIONS.size).toBe(16);
+  it('marks exactly the 16 starred permissions and expense.write as sensitive', () => {
+    expect(SENSITIVE_PERMISSIONS.size).toBe(17);
   });
   it('enforces the three agent limits stated under §4.2', () => {
     const agent = permissionsForBaseRole('FIELD_AGENT');

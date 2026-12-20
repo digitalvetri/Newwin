@@ -1,6 +1,6 @@
 import { Injectable, type CanActivate, type ExecutionContext } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { ACCESS_KEY, MFA_SETUP_ALLOWED_KEY, type AccessRule, type AppRequest } from './access';
+import { ACCESS_KEY, type AccessRule, type AppRequest } from './access';
 import { AppError } from './errors';
 import { LIMITS, RateLimiter } from './rate-limit';
 import { SESSION_COOKIE, SessionService } from '../modules/auth/session.service';
@@ -10,7 +10,7 @@ const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 /**
  * The single global guard (§29.2 "Authorization: guard on every endpoint").
- * Order: declared rule → session → MFA setup gate → CSRF → permission → per-user rate limit.
+ * Order: declared rule → session → CSRF → permission → per-user rate limit.
  * Agent scope is applied in services through ScopeService, and returns 404 (§4.3).
  */
 @Injectable()
@@ -35,8 +35,6 @@ export class AccessGuard implements CanActivate {
     if (!principal) throw new AppError(401, 'unauthenticated');
     req.ctx.principal = principal;
 
-    const mfaSetupAllowed = this.reflector.getAllAndOverride<boolean>(MFA_SETUP_ALLOWED_KEY, [context.getHandler(), context.getClass()]);
-    if (principal.mfaSetupRequired && !mfaSetupAllowed) throw new AppError(403, 'mfa_setup_required');
 
     if (!SAFE_METHODS.has(req.method)) {
       const sent = req.header('x-csrf-token');

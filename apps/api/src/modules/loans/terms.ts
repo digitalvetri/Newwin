@@ -52,14 +52,15 @@ export function feeOf(p: PolicyRow): Fee {
 }
 
 /**
- * Holidays for the branch (and every branch) plus the weekly days off. The days off are a company
+ * The weekly days off (holidays were removed by decision 0014). The days off are a company
  * answer (Q-27): a policy that keeps due dates where they fall does not need them, so it works
  * without; a policy that moves due dates is refused until the setting is filled in.
  */
 export async function workingCalendar(db: Executor, settings: SettingsService, branchId: string | null, holidayRule: string): Promise<WorkingCalendar> {
-  let q = db.selectFrom('holidays').select('holiday_date');
-  q = branchId ? q.where((eb) => eb.or([eb('branch_id', 'is', null), eb('branch_id', '=', branchId)])) : q.where('branch_id', 'is', null);
-  const holidays = (await q.execute()).map((h) => String(h.holiday_date).slice(0, 10));
+  // Decision 0014: the company keeps no holiday list, so no due date moves for a holiday.
+  void db;
+  void branchId;
+  const holidays: string[] = [];
   if (holidayRule === 'no_shift') return { holidays, weeklyOffDays: [] };
   const off = await settings.getOrNull<number[]>('weekly_off_days');
   if (!off) throw new AppError(409, 'calendar_unconfirmed', { detail: 'Set weekly_off_days (Q-27) before using a policy that moves due dates' });

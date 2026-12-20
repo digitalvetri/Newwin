@@ -68,6 +68,8 @@ export const PERMISSIONS = [
   p('overdue.read', 'all', 'own', 'Overdue list'),
   p('followup.write', 'all', 'own', 'Record a borrower contact'),
   p('report.run', 'all', 'own', 'Run and export reports'),
+  p('expense.read', 'all', null, 'Expenses and monthly profit and loss'),
+  p('expense.write', 'all', null, 'Record and reverse expenses', true),
   p('template.manage', 'all', null, 'Draft and activate templates', true),
   p('generated_document.create', 'all', 'own', 'Generate and print documents'),
   p('notification.read', 'own', 'own', 'Personal notifications'),

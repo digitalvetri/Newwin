@@ -11,6 +11,13 @@ import type pg from 'pg';
  */
 export const DEMO_PASSWORD = 'Dummy-Passw0rd-2026';
 
+/** DEMO_PASSWORD is public (it is in the repository), so a site on the internet must bring its own. */
+export function demoPassword(env: string, own: string | undefined = process.env.DEMO_LOGIN_PASSWORD): string {
+  if (env !== 'staging') return own || DEMO_PASSWORD;
+  if (!own || own.length < 12 || own === DEMO_PASSWORD) throw new Error('DEMO_LOGIN_PASSWORD must be set to a password of at least 12 characters of its own before demo data is loaded on staging');
+  return own;
+}
+
 export const DEMO = {
   admin: { phone: '9000000001', email: 'admin@dummy.test', name: 'DUMMY Admin' },
   /** A second admin, so "a different person authorises the disbursement" (Q-64) can be shown. */
@@ -47,7 +54,8 @@ export async function loadDemo(client: pg.ClientBase, env: string, log: (m: stri
     log('demo data already loaded');
     return readDemoIds(client);
   }
-  const hash = await argon2.hash(DEMO_PASSWORD, { type: argon2.argon2id, memoryCost: 19456, timeCost: 2 });
+  const password = demoPassword(env);
+  const hash = await argon2.hash(password, { type: argon2.argon2id, memoryCost: 19456, timeCost: 2 });
 
   await client.query('BEGIN');
   try {
@@ -207,7 +215,7 @@ export async function loadDemo(client: pg.ClientBase, env: string, log: (m: stri
     );
 
     await client.query('COMMIT');
-    log(`DUMMY demo data loaded. Every demo user's password is ${DEMO_PASSWORD} (DUMMY, development only).`);
+  log(password === DEMO_PASSWORD ? `DUMMY demo data loaded. Every demo user's password is ${DEMO_PASSWORD} (DUMMY, development only).` : "DUMMY demo data loaded. Every demo user's password is the one in DEMO_LOGIN_PASSWORD.");
     return readDemoIds(client);
   } catch (err) {
     await client.query('ROLLBACK');

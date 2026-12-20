@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
-import { api, type List } from '../api';
+import { afterScan, api, type List } from '../api';
 import { addDays, DummyLabel, FilePick, istToday, rupees, useSensitive } from '../components/loan-ui';
 import { Button, Card, DataTable, EmptyState, ErrorState, Field, fieldErrors, fmtDateTime, FormError, Input, PageHeader, Select, Skeleton, StatusBadge, useLoad } from '../components/ui';
 import { useSession } from '../session';
@@ -261,7 +261,7 @@ export function PoliciesPage() {
   return (
     <>
       <PageHeader title="Interest policies" crumbs={['Loan Approval', 'Interest policies']}>
-        A policy is drafted, then approved with the signed approval document and a fresh password check. An approved policy is never edited: draft a new version. Production refuses DUMMY policies.
+        A policy is drafted, then approved with one click and a password check; attaching the signed decision is optional. An approved policy is never edited: draft a new version. Production refuses DUMMY policies.
       </PageHeader>
       {list.loading ? <Skeleton /> : list.error ? <ErrorState error={list.error} onRetry={list.reload} /> : (
         <DataTable
@@ -334,21 +334,29 @@ function ApprovePolicy({ policy, onDone, onCancel }: { policy: PolicyRow; onDone
   const [fileId, setFileId] = useState<string | null>(null);
   const [from, setFrom] = useState(istToday());
   const act = useSensitive();
+  const fee =
+    policy.processing_fee_type === 'none'
+      ? 'None'
+      : `${policy.processing_fee_type === 'fixed' ? `₹${policy.processing_fee_value}` : `${policy.processing_fee_value}%`}, ${policy.processing_fee_collection === 'paid_separately' ? 'paid separately' : 'deducted from the loan'}`;
   return (
     <Card className="mt-4">
-      <h2 className="mb-2 font-semibold">Approve {policy.code} v{policy.version}</h2>
-      {policy.is_dummy && <p className="mb-2 text-sm"><DummyLabel /> Staging only: production refuses to approve a DUMMY policy.</p>}
+      <h2 className="mb-2 font-semibold">Approve {policy.code} v{policy.version}?</h2>
+      {policy.is_dummy && <p className="mb-2 text-sm"><DummyLabel /> Testing only: production refuses to approve a DUMMY policy.</p>}
+      <dl className="mb-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+        <dt className="text-muted">Method</dt><dd>{policy.method === 'flat' ? 'Flat' : 'Reducing balance'}, {Number(policy.annual_rate_pct)}% a year, {policy.periods_per_year} payments a year</dd>
+        <dt className="text-muted">Processing fee</dt><dd>{fee}</dd>
+      </dl>
       <div className="grid gap-3 md:grid-cols-2">
-        <FilePick label="Signed approval document (PDF)" classification="financial" accept="application/pdf,image/jpeg,image/png" onUploaded={(id) => setFileId(id)} />
-        <Field label="Effective from" required><Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
+        <Field label="Starts from" required><Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
+        <FilePick optional label="Signed decision (optional)" classification="financial" accept="application/pdf,image/jpeg,image/png" onUploaded={(id) => setFileId(id)} />
       </div>
+      <p className="mt-2 text-xs text-muted">Loans already approved keep their old terms. You may be asked for your password.</p>
       <FormError error={act.error} />
       {act.prompt}
       <div className="mt-3 flex gap-2">
-        <Button variant="primary" busy={act.busy} disabled={!fileId} onClick={() => void act.run(async () => { await api('POST', `/policies/${policy.id}/approve`, { approval_document_file_id: fileId, effective_from: from }); await onDone(); })}>Approve policy</Button>
+        <Button variant="primary" busy={act.busy} onClick={() => void act.run(async () => { await afterScan(() => api('POST', `/policies/${policy.id}/approve`, { effective_from: from, ...(fileId ? { approval_document_file_id: fileId } : {}) })); await onDone(); })}>Approve</Button>
         <Button variant="ghost" onClick={onCancel}>Cancel</Button>
       </div>
-      <p className="mt-2 text-xs text-muted">The document must pass the virus check first; if the answer is “not ready”, wait a moment and try again.</p>
     </Card>
   );
 }

@@ -1,0 +1,11 @@
+<div class="doc-head"><div class="nw-brand">{{logo}}<div><div class="lender">{{lender.legal_name}}</div><div class="reg">Registration No. {{lender.registration_no}}</div></div></div><div class="reg">{{document.document_no}}</div></div><div class="nw-dummy-banner">DUMMY LAYOUT – statement format and Tamil wording to be supplied by the company (§23.1, §23.5)</div>
+<h1>Group collection statement</h1>
+<table class="kv">
+<tr><th>Group</th><td>{{group.name}} ({{group.group_code}})</td><th>Center</th><td>{{center.name}}</td></tr>
+<tr><th>Meeting date</th><td>{{date statement.meeting_date}}</td><th>Agent</th><td>{{agent.name}} ({{agent.code}})</td></tr>
+</table>
+<table class="grid"><thead><tr><th>Member</th><th>Customer ID</th><th>Loan ID</th><th class="num">Due</th><th class="num">Paid</th><th class="num">Balance</th></tr></thead>
+<tbody>{{#each members}}<tr><td>{{full_name}}</td><td>{{customer_code}}</td><td>{{loan_no}}</td><td class="num">{{inr due}}</td><td class="num">{{inr paid}}</td><td class="num">{{inr balance}}</td></tr>{{/each}}</tbody>
+<tfoot><tr><th colspan="3">Total</th><th class="num">{{inr statement.total_due}}</th><th class="num">{{inr statement.total_paid}}</th><th class="num">{{inr statement.total_balance}}</th></tr></tfoot></table>
+<div>{{signature "agent"}}{{signature "group_leader"}}</div>
+<div class="grievance"><b>Grievance contact:</b> {{lender.grievance_contact}}</div><div class="foot">Template {{document.template_label}}</div>

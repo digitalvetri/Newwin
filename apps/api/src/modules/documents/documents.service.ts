@@ -48,6 +48,9 @@ export interface QueuedDocument {
  * or failed (never silently dropped). Signed copies are scans uploaded against a generated
  * document, one row per signer.
  */
+/** The loan amounts printed on the company's application form (decision 0014). */
+const FORM_AMOUNTS = ['5000.00', '7000.00', '10000.00', '12000.00', '15000.00', '20000.00'];
+
 @Injectable()
 export class DocumentsService implements OnModuleInit, OnModuleDestroy {
   private readonly log = new Logger('Documents');
@@ -109,7 +112,7 @@ export class DocumentsService implements OnModuleInit, OnModuleDestroy {
    */
   async queue(trx: Executor, ctx: RequestContext, code: LoanDocumentCode, loanId: string): Promise<QueuedDocument> {
     const template = await trx.selectFrom('document_templates').select(['id', 'version']).where('code', '=', code).where('status', '=', 'active').executeTakeFirst();
-    if (!template) return { template_code: code, id: null, document_no: null, status: 'not_generated', reason: `No active ${code} template; an admin activates one under Templates` };
+    if (!template) return { template_code: code, id: null, document_no: null, status: 'not_generated', reason: code === 'INCOME_GEN_APPLICATION' ? 'The application form is not switched on yet: an admin does it from step 1 of the Disbursement tab' : `No active ${code} template: the company prints only the application and the loan card (decision 0014)` };
     const documentNo = await nextYearlyNumber(trx, 'document', 'NWD');
     const loan = await trx.selectFrom('loans').select(['application_id', 'application_member_id']).where('id', '=', loanId).executeTakeFirstOrThrow();
     const data = await this.snapshot(trx, code, loanId, { document_no: documentNo, template_label: `${code} v${template.version}` });
@@ -141,7 +144,7 @@ export class DocumentsService implements OnModuleInit, OnModuleDestroy {
     const template = await trx.selectFrom('document_templates').select(['id', 'version']).where('code', '=', code).where('status', '=', 'active').executeTakeFirst();
     const members = await trx.selectFrom('application_members').select(['id', 'customer_id']).where('application_id', '=', applicationId).where('member_status', '!=', 'removed').orderBy('member_application_no').execute();
     if (!template) {
-      const reason = `No active ${code} template; an admin activates one under Templates`;
+      const reason = `No active ${code} template; an admin switches it on from a sanctioned loan’s Disbursement tab (decision 0018)`;
       await this.audit.write(ctx, { action: 'document.not_generated', entityType: 'application', entityId: applicationId, after: { template: code, reason } }, trx);
       return members.map(() => ({ template_code: code, id: null, document_no: null, status: 'not_generated', reason }));
     }
@@ -218,7 +221,7 @@ export class DocumentsService implements OnModuleInit, OnModuleDestroy {
       .executeTakeFirstOrThrow();
     const code = p.loan_type === 'group' ? 'WEEKLY_RECEIPT' : p.loan_type === 'business' ? 'BUSINESS_RECEIPT' : 'INDIVIDUAL_RECEIPT';
     const template = await trx.selectFrom('document_templates').select(['id', 'version']).where('code', '=', code).where('status', '=', 'active').executeTakeFirst();
-    if (!template) return { template_code: code, id: null, document_no: null, status: 'not_generated', reason: `No active ${code} template; an admin activates one under Templates` };
+    if (!template) return { template_code: code, id: null, document_no: null, status: 'not_generated', reason: `No active ${code} template: the company prints only the application and the loan card (decision 0014)` };
     const split = await trx
       .selectFrom('payment_allocations as a')
       .leftJoin('repayment_instalments as i', 'i.id', 'a.instalment_id')
@@ -552,9 +555,9 @@ export class DocumentsService implements OnModuleInit, OnModuleDestroy {
         primary_mobile: m.primary_mobile,
       },
       address: addr ? { door_no: addr.door_number, street: addr.street, area: addr.area, landmark: addr.landmark, city: addr.city, village: addr.village, state: addr.state, pin_code: addr.pin_code, residence_years: addr.residence_years === null ? null : Number(addr.residence_years), ownership_status: addr.ownership_status } : {},
-      loan: { amount_applied: new Decimal(m.requested_amount).toFixed(2), amount_not_on_form: true, options: [] },
+      loan: { amount_applied: new Decimal(m.requested_amount).toFixed(2), amount_other: !FORM_AMOUNTS.includes(new Decimal(m.requested_amount).toFixed(2)) },
       family: { family_size: m.family_size, earning_members: m.earning_members, dependent_members: m.dependent_members, members: [] },
-      income: { annual_household_income: m.household_annual_income === null ? null : new Decimal(m.household_annual_income).toFixed(2), rural_bands: [], urban_bands: [] },
+      income: { band: null },
     };
   }
 
@@ -647,9 +650,10 @@ export class DocumentsService implements OnModuleInit, OnModuleDestroy {
       assets: Object.fromEntries((assets ?? []).map((a) => [a.asset_type, true])),
       nominee: nominee ? { full_name: nominee.full_name, relationship: nominee.relationship, age: nominee.age_at_capture } : {},
       guarantor: guarantor ? { full_name: guarantor.full_name, relationship: guarantor.relationship, relationship_other: guarantor.relationship_other, date_of_birth: null } : {},
-      loan: { amount_applied: null, amount_not_on_form: false, options: [] },
+      loan: { amount_applied: null, amount_other: false },
       family: { family_size: income?.family_size ?? null, earning_members: income?.earning_members ?? null, dependent_members: income?.dependent_members ?? null, members: family ?? [] },
-      income: { annual_household_income: income?.household_annual_income ?? null, rural_bands: [], urban_bands: [] },
+      // The income band is ticked by the audit officer on paper (the form says so).
+      income: { band: null },
       bank: bank ? { account_holder_name: bank.account_holder_name, account_number: `XXXX${bank.account_last4}`, bank_name: bank.bank_name, ifsc: bank.ifsc, branch_address: bank.branch_address } : {},
       terms: { clauses: [], undertaking_body: null },
     };
@@ -690,6 +694,7 @@ export class DocumentsService implements OnModuleInit, OnModuleDestroy {
       .where('g.is_current', '=', true)
       .executeTakeFirst();
     const schedule = (await this.currentSchedule(this.db, loanId)) ?? [];
+    const terms = await this.db.selectFrom('loan_terms').select('processing_fee').where('loan_id', '=', loanId).executeTakeFirst();
     const lender = await this.lender(this.db);
     const memberCount = loan.group_code
       ? Number((await this.db.selectFrom('group_members').select((eb) => eb.fn.countAll<string>().as('n')).where('group_id', 'in', (eb) => eb.selectFrom('groups').select('id').where('group_code', '=', loan.group_code!)).where('left_on', 'is', null).executeTakeFirstOrThrow()).n)
@@ -711,10 +716,12 @@ export class DocumentsService implements OnModuleInit, OnModuleDestroy {
         amount: new Decimal(loan.disbursed_amount ?? loan.sanctioned_amount).toFixed(2),
         tenure_weeks: schedule.length,
         emi_mode: 'Weekly',
-        disbursed_on: loan.activated_at ? String(loan.activated_at).slice(0, 10) : null,
+        // activated_at is a timestamp (a Date): String(date).slice(0, 10) gave 'Sat Oct 03', printed as 2001.
+        disbursed_on: loan.activated_at ? todayIst(loan.activated_at as Date) : null,
         first_emi_date: firstEmi,
         end_emi_date: lastEmi,
-        processing_charges: null,
+        processing_charges: terms ? new Decimal(terms.processing_fee).toFixed(2) : null,
+        // No document charge exists in the CRM (no policy given); the box stays blank.
         document_charges: null,
         payment_qr_label: loan.loan_no,
       },

@@ -1,19 +1,22 @@
 {
   "fields": {
-    "document.document_no": {
-      "label": "Document no"
+    "branch.address": {
+      "label": "Address"
     },
-    "document.template_label": {
-      "label": "Template label"
+    "branch.code": {
+      "label": "Code"
     },
-    "lender.legal_name": {
-      "label": "Legal name"
+    "branch.name": {
+      "label": "Name"
     },
-    "lender.registration_no": {
-      "label": "Registration no"
+    "center.meeting_day": {
+      "label": "Meeting day"
     },
-    "lender.grievance_contact": {
-      "label": "Grievance contact"
+    "center.meeting_time": {
+      "label": "Meeting time"
+    },
+    "customer.alternate_mobile": {
+      "label": "Alternate mobile"
     },
     "customer.customer_code": {
       "label": "Customer code"
@@ -21,46 +24,95 @@
     "customer.full_name": {
       "label": "Full name"
     },
-    "loan.loan_no": {
-      "label": "Loan no"
+    "customer.photo": {
+      "label": "Photo"
+    },
+    "customer.primary_mobile": {
+      "label": "Primary mobile"
+    },
+    "document.document_no": {
+      "label": "Document no"
+    },
+    "document.template_label": {
+      "label": "Template label"
+    },
+    "group.group_code": {
+      "label": "Group code"
+    },
+    "group.member_count": {
+      "label": "Member count"
+    },
+    "group.name": {
+      "label": "Name"
+    },
+    "guarantor.full_name": {
+      "label": "Full name"
+    },
+    "guarantor.phone": {
+      "label": "Phone"
+    },
+    "lender.contact_phones": {
+      "label": "Contact phones"
+    },
+    "lender.legal_name": {
+      "label": "Legal name"
     },
     "loan.amount": {
       "label": "Amount",
       "type": "money"
     },
-    "loan.interest_method": {
-      "label": "Interest method"
-    },
-    "loan.interest_rate": {
-      "label": "Interest rate"
-    },
     "loan.disbursed_on": {
       "label": "Disbursed on",
       "type": "date"
     },
-    "group.name": {
-      "label": "Name"
+    "loan.document_charges": {
+      "label": "Document charges",
+      "type": "money"
     },
-    "center.name": {
-      "label": "Name"
+    "loan.emi_mode": {
+      "label": "Emi mode"
     },
-    "agent.name": {
-      "label": "Name"
+    "loan.end_emi_date": {
+      "label": "End emi date",
+      "type": "date"
     },
-    "agent.code": {
-      "label": "Code"
+    "loan.first_emi_date": {
+      "label": "First emi date",
+      "type": "date"
+    },
+    "loan.processing_charges": {
+      "label": "Processing charges",
+      "type": "money"
+    },
+    "loan.tenure_weeks": {
+      "label": "Tenure weeks"
     },
     "schedule": {
       "label": "Schedule",
       "type": "list"
     },
+    "schedule[].due_date": {
+      "label": "Due date",
+      "type": "date"
+    },
+    "schedule[].due_day": {
+      "label": "Due day"
+    },
     "schedule[].instalment_no": {
       "label": "Instalment no",
       "type": "number"
     },
-    "schedule[].due_date": {
-      "label": "Due date",
-      "type": "date"
+    "schedule[].interest": {
+      "label": "Interest",
+      "type": "money"
+    },
+    "schedule[].outstanding_before": {
+      "label": "Outstanding before",
+      "type": "money"
+    },
+    "schedule[].principal": {
+      "label": "Principal",
+      "type": "money"
     },
     "schedule[].total": {
       "label": "Total",

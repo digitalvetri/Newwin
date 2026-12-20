@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Headers, HttpCode, Param, Post, Query } from '@nestjs/common';
-import { disbursementAuthoriseRequest, disbursementListQuery, disbursementPrepareRequest, disbursementResultRequest, disbursementRetryRequest, disbursementReverseRequest } from '@newwin/contracts';
+import { disbursementAuthoriseRequest, disbursementListQuery, disbursementPrepareRequest, disbursementReadinessQuery, disbursementResultRequest, disbursementRetryRequest, disbursementReverseRequest } from '@newwin/contracts';
 import type { z } from 'zod';
 import { Ctx, RequirePermission, type RequestContext } from '../../common/access';
 import { IdempotencyService } from '../../common/idempotency.service';
@@ -15,6 +15,13 @@ export class DisbursementsController {
   @RequirePermission('disbursement.read')
   list(@Ctx() ctx: RequestContext, @Query(new ZodPipe(disbursementListQuery)) q: z.infer<typeof disbursementListQuery>) {
     return this.disbursements.list(ctx.principal!, q);
+  }
+
+  /** Decision 0018: what is still needed before this loan can be paid. Declared before ':id'. */
+  @Get('readiness')
+  @RequirePermission('disbursement.prepare')
+  async readiness(@Ctx() ctx: RequestContext, @Query(new ZodPipe(disbursementReadinessQuery)) q: z.infer<typeof disbursementReadinessQuery>) {
+    return { data: await this.disbursements.readiness(ctx.principal!, q.loan_id) };
   }
 
   @Get(':id')
