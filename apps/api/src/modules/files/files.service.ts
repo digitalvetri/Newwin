@@ -128,6 +128,8 @@ export class FilesService {
   /**
    * A file is visible to an admin, to the user who uploaded it, and to an agent who has the full
    * profile of a customer it belongs to (§4.3), or a receipt of a loan they collect. Anything else is 404.
+   * A Branch or Credit Manager keeps their own upload only until it is attached to a record; then the
+   * record's branch decides, so nothing stays open after a temporary role or a branch ends (A7).
    */
   async visible(principal: Principal, fileId: string, db: Executor = this.db) {
     const file = await db
@@ -136,7 +138,8 @@ export class FilesService {
       .where('id', '=', fileId)
       .executeTakeFirst();
     if (!file || file.deleted_at) return null;
-    if (this.scope.of(principal).all || file.uploaded_by === principal.userId) return file;
+    if (this.scope.of(principal).all) return file;
+    if (file.uploaded_by === principal.userId && (principal.agentId || !(await this.attached(db, fileId)))) return (await this.exportStillAllowed(db, fileId)) ? file : null;
     // §23.7: an agent opens receipts of the loans they collect, even without the customer's full profile.
     const receipt = await db.selectFrom('generated_documents').select('loan_id').where('file_id', '=', fileId).where('payment_id', 'is not', null).executeTakeFirst();
     if (receipt?.loan_id && (await this.scope.loanVisible(principal, receipt.loan_id, db))) return file;
@@ -147,6 +150,7 @@ export class FilesService {
         SELECT 1 FROM expenses WHERE receipt_file_id = ${fileId} AND branch_id = ${own}
         UNION ALL SELECT 1 FROM disbursement_transactions x JOIN disbursements d ON d.id = x.disbursement_id JOIN loans l ON l.id = d.loan_id WHERE x.evidence_file_id = ${fileId} AND l.branch_id = ${own}
         UNION ALL SELECT 1 FROM payment_reversals x JOIN payments p ON p.id = x.payment_id JOIN loans l ON l.id = p.loan_id WHERE x.evidence_file_id = ${fileId} AND l.branch_id = ${own}
+        UNION ALL SELECT 1 FROM groups WHERE photo_file_id = ${fileId} AND branch_id = ${own}
         LIMIT 1`.execute(db);
       if (office.rows.length) return file;
     }
@@ -157,7 +161,8 @@ export class FilesService {
       UNION SELECT customer_id FROM guarantors WHERE document_file_id = ${fileId}
       UNION SELECT l.customer_id FROM generated_documents g JOIN loans l ON l.id = g.loan_id WHERE g.file_id = ${fileId}
       UNION SELECT m.customer_id FROM generated_documents g JOIN application_members m ON m.id = g.application_member_id WHERE g.file_id = ${fileId} AND g.loan_id IS NULL
-      UNION SELECT l.customer_id FROM signed_documents s JOIN generated_documents g ON g.id = s.generated_document_id JOIN loans l ON l.id = g.loan_id WHERE s.file_id = ${fileId}`.execute(db);
+      UNION SELECT l.customer_id FROM signed_documents s JOIN generated_documents g ON g.id = s.generated_document_id JOIN loans l ON l.id = g.loan_id WHERE s.file_id = ${fileId}
+      UNION SELECT m.customer_id FROM signed_documents s JOIN generated_documents g ON g.id = s.generated_document_id JOIN application_members m ON m.id = g.application_member_id WHERE s.file_id = ${fileId}`.execute(db);
     for (const o of owners.rows) {
       if ((await this.scope.customerAccess(principal, o.customer_id, db)) === 'full') return file;
     }
@@ -170,6 +175,41 @@ export class FilesService {
       if (await this.scope.walkInVisible(principal, w.walk_in_id, db)) return file;
     }
     return null;
+  }
+
+  /** Whether a record of the business uses this file. A report export is not one: it belongs to who asked for it. */
+  private async attached(db: Executor, fileId: string) {
+    const r = await sql`
+      SELECT 1 FROM customer_documents WHERE file_id = ${fileId}
+      UNION ALL SELECT 1 FROM customers WHERE photo_file_id = ${fileId}
+      UNION ALL SELECT 1 FROM consent_records WHERE evidence_file_id = ${fileId}
+      UNION ALL SELECT 1 FROM guarantors WHERE document_file_id = ${fileId}
+      UNION ALL SELECT 1 FROM generated_documents WHERE file_id = ${fileId}
+      UNION ALL SELECT 1 FROM signed_documents WHERE file_id = ${fileId}
+      UNION ALL SELECT 1 FROM application_documents WHERE file_id = ${fileId}
+      UNION ALL SELECT 1 FROM groups WHERE photo_file_id = ${fileId}
+      UNION ALL SELECT 1 FROM walk_in_documents WHERE file_id = ${fileId} OR photo_file_id = ${fileId}
+      UNION ALL SELECT 1 FROM walk_ins WHERE pan_file_id = ${fileId}
+      UNION ALL SELECT 1 FROM expenses WHERE receipt_file_id = ${fileId}
+      UNION ALL SELECT 1 FROM disbursement_transactions WHERE evidence_file_id = ${fileId}
+      UNION ALL SELECT 1 FROM payment_reversals WHERE evidence_file_id = ${fileId}
+      UNION ALL SELECT 1 FROM interest_policies WHERE approval_document_file_id = ${fileId}
+      UNION ALL SELECT 1 FROM document_templates WHERE source_file_id = ${fileId}
+      LIMIT 1`.execute(db);
+    return r.rows.length > 0;
+  }
+
+  /** An export made under a temporary role that is over, or before the person's role was changed, is closed to them. */
+  private async exportStillAllowed(db: Executor, fileId: string) {
+    const r = await sql`
+      SELECT 1 FROM report_export_results x JOIN report_exports e ON e.id = x.export_id
+       WHERE x.file_id = ${fileId}
+         AND (EXISTS (SELECT 1 FROM role_covers c WHERE c.user_id = e.requested_by
+                       AND (e.requested_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN c.from_date AND c.to_date
+                       AND c.granted_at <= e.requested_at AND (c.ended_at IS NULL OR c.ended_at > e.requested_at)
+                       AND NOT EXISTS (SELECT 1 FROM v_user_access a WHERE a.cover_id = c.id))
+              OR EXISTS (SELECT 1 FROM user_roles ur WHERE ur.user_id = e.requested_by AND ur.granted_at > e.requested_at))`.execute(db);
+    return r.rows.length === 0;
   }
 
   async issueViewLink(ctx: RequestContext, fileId: string, purpose: string) {
@@ -238,7 +278,7 @@ export class FilesService {
             .execute()
         : [];
       // A walk-in's Aadhaar check names no document, so a new picture of the card resets it by type.
-      if (replaced.length && (b.document_type === 'aadhaar_front' || b.document_type === 'aadhaar_back')) await aadhaarChanged(trx, this.audit, ctx, customerId, 'document');
+      if (b.document_type === 'aadhaar_front' || b.document_type === 'aadhaar_back') await aadhaarChanged(trx, this.audit, ctx, customerId, replaced.length ? 'document' : 'first_document');
       for (const v of reset) {
         await this.audit.write(ctx, { action: 'verification.document_replaced', entityType: 'verification', entityId: v.id, after: { status: 'pending', subject_document_id: row.id } }, trx);
       }

@@ -185,7 +185,8 @@ export class DashboardService {
         SELECT a.id, a.application_no, a.loan_type, a.requested_total::text AS amount, a.status, a.created_at, u.full_name AS agent
           FROM loan_applications a LEFT JOIN users u ON u.id = a.agent_id WHERE a.status <> 'draft' ${applicationWhere(this.scope, principal, f)}
          ORDER BY a.created_at DESC LIMIT ${WIDGET_ROWS}`),
-      recent_disbursements: await rows(sql`
+      // A7: a Branch Manager does not see payouts.
+      recent_disbursements: !principal.permissions.has('disbursement.read') ? [] : await rows(sql`
         SELECT d.id, d.disbursement_no, l.loan_no, c.full_name AS borrower, d.approved_amount::text AS amount, d.status, d.disbursed_on::text AS disbursed_on
           FROM disbursements d JOIN loans l ON l.id = d.loan_id JOIN customers c ON c.id = l.customer_id
          WHERE true ${lw} ORDER BY d.updated_at DESC LIMIT ${WIDGET_ROWS}`),
@@ -210,9 +211,9 @@ export class DashboardService {
              (SELECT coalesce(sum(p.amount), 0) FROM payments p JOIN loans l ON l.id = p.loan_id
                WHERE p.collected_by = ap.user_id AND p.status = 'posted' AND ${istDate(sql`p.collected_at`)} BETWEEN ${from} AND ${to} ${loanWhere(this.scope, principal, { ...f, agent_id: undefined })})::text AS collected,
              (SELECT count(DISTINCT ci.application_id)::int FROM application_correction_items ci JOIN loan_applications a ON a.id = ci.application_id
-               WHERE a.agent_id = ap.user_id AND ${istDate(sql`ci.requested_at`)} BETWEEN ${from} AND ${to}) AS returned,
-             (SELECT count(*)::int FROM payment_reversals x JOIN payments p ON p.id = x.payment_id
-               WHERE p.collected_by = ap.user_id AND x.status = 'approved' AND ${istDate(sql`x.decided_at`)} BETWEEN ${from} AND ${to}) AS reversed
+               WHERE a.agent_id = ap.user_id AND ${istDate(sql`ci.requested_at`)} BETWEEN ${from} AND ${to} ${applicationWhere(this.scope, principal, { ...f, agent_id: undefined })}) AS returned,
+             (SELECT count(*)::int FROM payment_reversals x JOIN payments p ON p.id = x.payment_id JOIN loans l ON l.id = p.loan_id
+               WHERE p.collected_by = ap.user_id AND x.status = 'approved' AND ${istDate(sql`x.decided_at`)} BETWEEN ${from} AND ${to} ${loanWhere(this.scope, principal, { ...f, agent_id: undefined })}) AS reversed
         FROM agent_profiles ap JOIN users u ON u.id = ap.user_id
        WHERE u.status = 'active'
          ${f.branch_id ? sql`AND ap.branch_id = ${f.branch_id}` : sql``}

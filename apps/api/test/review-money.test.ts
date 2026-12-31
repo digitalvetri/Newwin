@@ -59,3 +59,9 @@ describe('an approved loan whose weekly plan cannot be made in whole rupees', ()
     expect(await ownerQuery(h, 'SELECT count(*)::int AS n FROM disbursements WHERE loan_id = $1', [loan.id])).toEqual([{ n: 0 }]);
   });
 });
+
+it('the dashboard lists payouts for the Admin and the Credit Manager, not for the Branch Manager', async () => {
+  const manager = await officeSession(h, 'manager');
+  const seen = async (s: Session) => (await get(s, '/dashboard/widgets')).recent_disbursements.length > 0;
+  expect([await seen(admin), await seen(credit), await seen(manager)]).toEqual([true, true, false]);
+});

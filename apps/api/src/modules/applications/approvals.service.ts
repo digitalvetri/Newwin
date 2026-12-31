@@ -20,7 +20,8 @@ import { build, loadPolicy, workingCalendar, type PolicyRow } from '../loans/ter
 import { PoliciesService } from '../policies/policies.service';
 import { SettingsService } from '../settings/settings.service';
 import { isMockResult, refusesMock, shownAs } from '../verifications/shown';
-import { evaluate } from './checks';
+import { minimumAge } from '../../common/age';
+import { reopened } from './checks';
 
 const AADHAAR_RE = /\b\d{4}[ -]?\d{4}[ -]?\d{4}\b/;
 const REVIEWABLE = ['verification_completed', 'under_review'] as const;
@@ -245,7 +246,7 @@ export class ApprovalsService {
    */
   async warnings(db: Executor, appId: string, principal: Principal, proposal: { policy: PolicyRow; weeks: number; amounts: Map<string, string> } | null): Promise<Warning[]> {
     const out: Warning[] = [];
-    const app = await db.selectFrom('loan_applications as a').innerJoin('loan_products as p', 'p.id', 'a.product_id').select(['a.id', 'a.branch_id']).where('a.id', '=', appId).executeTakeFirstOrThrow();
+    const app = await db.selectFrom('loan_applications as a').innerJoin('loan_products as p', 'p.id', 'a.product_id').select(['a.id', 'a.branch_id', 'a.status']).where('a.id', '=', appId).executeTakeFirstOrThrow();
     const members = await db
       .selectFrom('application_members as m')
       .innerJoin('customers as c', 'c.id', 'm.customer_id')
@@ -254,6 +255,9 @@ export class ApprovalsService {
       .where('m.application_id', '=', appId)
       .where('m.member_status', '!=', 'removed')
       .execute();
+    if (['verification_completed', 'under_review'].includes(app.status)) {
+      for (const e of await this.reopened(db, appId)) out.push({ code: 'check_reopened', message: `Cannot be approved yet. ${e.message}`, member_id: e.member_id });
+    }
     const own = await crmLoans(db, members.map((m) => m.customer_id));
     // A6 R-03: lateness first, because it matters most to the decision.
     for (const m of members) {
@@ -295,6 +299,10 @@ export class ApprovalsService {
     return out;
   }
 
+  private async reopened(db: Executor, id: string) {
+    return reopened(db, id, { minimumAge: await minimumAge(this.settings, db), refuseMock: refusesMock(this.config) });
+  }
+
   // ---------- Decisions ----------
 
   private async locked(trx: Executor, id: string) {
@@ -334,12 +342,12 @@ export class ApprovalsService {
         .where('member_status', '!=', 'removed')
         .orderBy('member_application_no')
         .execute();
-      // R-04: production approves nothing on a MOCK result, even on an application sent in before.
-      if (refusesMock(this.config)) {
-        const ev = await evaluate(trx, id, { groupSizeLimits: null, minimumAge: null, refuseMock: true });
-        const mocks = ev.members.flatMap((m) => m.checks.filter((c) => c.shown === 'not_checked').map((c) => ({ field: 'checks', message: `${m.full_name}: the ${c.type.replace(/_/g, ' ')} check was a MOCK and does not count`, member_id: m.application_member_id })));
-        if (mocks.length) throw new AppError(422, 'submission_incomplete', { errors: mocks });
-      }
+      // The borrower's record may have changed since the application came in. Locked, so it cannot change during the approval.
+      const approving = new Set(b.members.filter((m) => m.decision === 'approved').map((m) => m.application_member_id));
+      const customers = live.filter((l) => approving.has(l.id)).map((l) => l.customer_id);
+      if (customers.length) await trx.selectFrom('customers').select('id').where('id', 'in', customers).orderBy('id').forUpdate().execute();
+      const open = (await this.reopened(trx, id)).filter((e) => e.member_id && approving.has(e.member_id));
+      if (open.length) throw new AppError(422, 'submission_incomplete', { errors: open });
       const errors: FieldError[] = [];
       const decided = new Map(b.members.map((m) => [m.application_member_id, m]));
       if (decided.size !== b.members.length) errors.push({ field: 'members', message: 'A borrower is listed twice' });

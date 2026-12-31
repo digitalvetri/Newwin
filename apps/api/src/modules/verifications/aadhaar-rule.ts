@@ -48,15 +48,16 @@ export async function aadhaarOf(db: Executor, customerIds: string[], refuseMock:
 
 /**
  * The checked Aadhaar no longer fits the customer: the card's picture, the digits or the date of
- * birth changed. The check goes back to Pending, so the card is looked at again before a loan.
+ * birth changed. The check goes back to Pending, so the card is looked at again before a loan. A
+ * first picture does the same to a check already settled, but leaves one still waiting for the admin.
  */
-export async function aadhaarChanged(trx: Executor, audit: AuditService, ctx: RequestContext, customerId: string, changed: 'document' | 'last4' | 'date_of_birth') {
+export async function aadhaarChanged(trx: Executor, audit: AuditService, ctx: RequestContext, customerId: string, changed: 'document' | 'first_document' | 'last4' | 'date_of_birth') {
   const reset = await trx
     .updateTable('verifications')
     .set({ status: 'pending', reviewed_by: null, reviewed_at: null, review_remarks: null, valid_until: null, updated_at: sql<Date>`now()` })
     .where('customer_id', '=', customerId)
     .where('verification_type', '=', 'aadhaar')
-    .where('status', 'in', ['manual_review', 'verified', 'expired'])
+    .where('status', 'in', changed === 'first_document' ? ['verified', 'expired'] : ['manual_review', 'verified', 'expired'])
     .returning('id')
     .execute();
   for (const v of reset) await audit.write(ctx, { action: 'verification.aadhaar_changed', entityType: 'verification', entityId: v.id, after: { status: 'pending', changed } }, trx);

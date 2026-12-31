@@ -188,7 +188,8 @@ export class UsersService {
         if (losesAdmin && (await this.activeAdminCount(trx, id)) === 0) throw conflict('last_admin');
         // Moving within the branch roles keeps the branch unless another is given.
         set.branch_id = await this.branchFor(trx, next.base_role, input.branch_id !== undefined ? input.branch_id : BRANCH_ROLES.includes(next.base_role) ? before.branch_id : null);
-        if (input.role_ids) {
+        // Granted anew for a new branch too: reports made before that date close to them.
+        if (input.role_ids || set.branch_id !== before.branch_id) {
           await trx.deleteFrom('user_roles').where('user_id', '=', id).execute();
           await trx.insertInto('user_roles').values({ user_id: id, role_id: next.id, granted_by: ctx.principal!.userId }).execute();
         }

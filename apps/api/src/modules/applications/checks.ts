@@ -241,3 +241,17 @@ export async function evaluate(
 
   return { errors, warnings, members, allocated: allocated.toFixed(2), difference: difference.toFixed(2), verificationsDone };
 }
+
+/**
+ * What changed after an application was sent in and must be settled before it is approved: the Aadhaar
+ * (A6 "Aadhaar first"), the age, and any required check that was opened again, e.g. by a new picture.
+ */
+export async function reopened(db: Executor, appId: string, opts: { minimumAge: number | null; refuseMock: boolean }): Promise<FieldError[]> {
+  const ev = await evaluate(db, appId, { groupSizeLimits: null, ...opts });
+  const checks = ev.members.flatMap((m) =>
+    m.checks
+      .filter((c) => c.type !== 'aadhaar' && !(FINAL_STATUSES as readonly string[]).includes(c.status))
+      .map((c) => ({ field: 'checks', message: `${m.full_name}: the ${c.type.replace(/_/g, ' ')} check ${c.shown === 'not_checked' ? 'was a MOCK and does not count' : 'is not finished'}`, member_id: m.application_member_id })),
+  );
+  return [...ev.errors.filter((e) => e.field === 'aadhaar' || e.field === 'date_of_birth'), ...checks];
+}
