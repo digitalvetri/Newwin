@@ -91,3 +91,35 @@ describe.each(['admin', 'manager', 'credit', 'agentA'] as const)('%s', (who) => 
     expect(wrong).toEqual([]);
   }, 240_000);
 });
+
+describe('C-32: when the server does not answer', () => {
+  it('every page says so with "Try again", and comes back when it is pressed', async () => {
+    const wrong: string[] = [];
+    let tried = 0;
+    const jobs = (['admin', 'manager'] as const).flatMap((who) => PAGES()[who].map((path) => ({ who, path })));
+    for (const { who, path } of jobs) {
+      // The help page of an old address and a blank form need nothing from the server.
+      const p = await ui.open(DEMO[who].phone, '/profile', 1440);
+      let asked = 0;
+      let broken = true;
+      await p.route('**/api/v1/**', async (r) => {
+        if (!broken || r.request().method() !== 'GET' || /\/auth\/|\/attendance\/me$/.test(r.request().url())) return r.fallback();
+        asked++;
+        await r.fulfill({ status: 500, contentType: 'application/problem+json', body: JSON.stringify({ code: 'internal', title: 'DUMMY fault', status: 500, request_id: 'dummy' }) });
+      });
+      await p.goto(path);
+      await p.waitForLoadState('networkidle');
+      if (!asked) { await p.context().close(); continue; }
+      tried++;
+      const again = p.getByRole('button', { name: 'Try again' });
+      if (!(await again.count())) { wrong.push(`${who} ${path}: no "Try again" (${(await p.locator('main').innerText()).replace(/\s+/g, ' ').slice(0, 90)})`); await p.context().close(); continue; }
+      broken = false;
+      for (let i = 0; i < 8 && (await again.count()); i++) { await again.first().click(); await p.waitForLoadState('networkidle'); await p.waitForTimeout(60); }
+      if (await again.count()) wrong.push(`${who} ${path}: still broken after "Try again"`);
+      await p.context().close();
+    }
+    console.log(`[gate] ${tried} pages without the server`);
+    expect(tried).toBeGreaterThan(40);
+    expect(wrong).toEqual([]);
+  }, 300_000);
+});

@@ -45,7 +45,7 @@ export async function startScreens(h: Harness, o: { camera?: string; at?: { lati
       const context = await browser.newContext({ baseURL: base, viewport: { width, height: width < 500 ? 812 : 900 }, timezoneId: 'Asia/Kolkata', locale: 'en-IN', storageState: signedIn.get(who), ...(o.at ? { geolocation: o.at } : {}), permissions: [...(o.camera ? ['camera'] : []), ...(o.at ? ['geolocation'] : [])] });
       const page = await context.newPage();
       page.setDefaultTimeout(8_000);
-      if (!signedIn.has(who)) {
+      if (who && !signedIn.has(who)) {
         const r = await context.request.post(`${base}/api/v1/auth/login`, { data: { identifier: who, password: DEMO_PASSWORD } });
         if (!r.ok()) throw new Error(`sign-in failed: ${r.status()} ${await r.text()}`);
         signedIn.set(who, await context.storageState());

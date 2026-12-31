@@ -129,7 +129,7 @@ const QR_NOTE: Record<string, string> = {
 const PERSON = { full_name: '', date_of_birth: '', gender: '', father_name: '', spouse_name: '' };
 const EMPTY_ADDR: Addr = { door_number: '', street: '', area: '', village: '', city: '', district: '', state: '', pin_code: '', landmark: '' };
 const ADDR_FIELDS: { key: keyof Addr; label: string }[] = [
-  { key: 'door_number', label: 'Door number' }, { key: 'street', label: 'Street' }, { key: 'area', label: 'Area' }, { key: 'village', label: 'Village or town' }, { key: 'city', label: 'City' },
+  { key: 'door_number', label: 'Door number' }, { key: 'street', label: 'Street' }, { key: 'area', label: 'Area' }, { key: 'village', label: 'Village' }, { key: 'city', label: 'City or town' },
   { key: 'district', label: 'District' }, { key: 'state', label: 'State' }, { key: 'pin_code', label: 'PIN code' }, { key: 'landmark', label: 'Landmark' },
 ];
 type Side = 'front' | 'back';
@@ -239,10 +239,13 @@ export function WalkInNewPage() {
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (busy || !consented()) return;
-    setBusy('Saving…');
-    setError(null);
     const some = (x: Record<string, string>) => Object.fromEntries(Object.entries(x).map(([k, v]) => [k, v.trim()]).filter(([, v]) => v));
     const address = some(addr);
+    // A half typed address could not be kept for the customer, so the rest is asked for here.
+    const rest = qr || !Object.keys(address).length ? [] : [...(address.street || address.area ? [] : ['street']), ...(address.city || address.village ? [] : ['city']), ...(['state', 'pin_code'] as const).filter((k) => !address[k])];
+    if (rest.length) return setError(new ApiError({ code: 'validation_failed', title: 'Type the rest of the address on the card', status: 422, errors: rest.map((k) => ({ field: `address.${k}`, message: k === 'street' ? 'Type the street or the area' : 'Fill this in' })) }));
+    setBusy('Saving…');
+    setError(null);
     let id: string;
     try {
       const r = await api<{ data: { id: string } }>('POST', '/walk-ins', {

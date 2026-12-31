@@ -40,7 +40,7 @@ The work order is [NEWWIN_FINAL.md](NEWWIN_FINAL.md). Branch `newwin-final`, sta
 | C-29 | Expenses: from A to Z | done | expenses.tsx, expenses module, 0026_expenses.sql | `1bfae83` | expenses, screens-expenses | phase-8/C-29-* |
 | C-30 | Reports: complete and good to look at | not started | | | | |
 | C-31 | Staff: check in at the top, attendance, salary and pay slip | done | salary.tsx, salary module, attendance, 0024_salary.sql | `1bfae83` | salary, screens-salary | phase-8/C-31-* |
-| C-32 | New look: dark cherry and gold | part: colours, logo, menu done, login tree in phase 9 | styles, AppShell | `4e4173f` | `pages.test.ts` at 375, 768, 1440 | [phase-2](proof/phase-2) |
+| C-32 | The logo is traced from the 512 px picture | done | styles.css, AppShell.tsx, sway-tree.tsx, auth.tsx, ui.tsx | `234e320` | screens-login, pages (contrast, widths, errors) | docs/proof/phase-9 |
 | F-01 | The loan opens and says "This loan has no approved terms". Payment page, payment, closure quote and documents answer with the same reason (c | done before this run | see NEW_WIN_FIX_LOG.md | `87791e4` | `fix-list-money.test.ts`: 3 failed before, 3 pass after. loans 6, collections 13, templates 14 pass | |
 | F-02 | "Fix" on the income line opens "Confirm the income for this loan" with the last saved amounts and other loans, and one "Confirm" button, the | done before this run | see NEW_WIN_FIX_LOG.md | `429a584` | `screens-money.test.ts`: agent starts a repeat loan, Fix, Confirm, back at the loan with the line gone. Passes | |
 | F-03 | A payment, a receipt and the payment record now show the same three lines: "Principal outstanding", "Interest due, unpaid", "Total balance a | done before this run | see NEW_WIN_FIX_LOG.md | `54f8477` | `screens-money.test.ts` failed before (words missing), passes after; `fix-list-money.test.ts` parts add up to the stored | |
@@ -140,6 +140,8 @@ The work order is [NEWWIN_FINAL.md](NEWWIN_FINAL.md). Branch `newwin-final`, sta
 | C-03 | A cancelled payment is not in the number of Collected today; on its page it stays with a line through it |
 | C-27 | The nightly check has no page. When it finds a difference the Admin sees it at the top of the dashboard |
 | C-12 | Signed-in people may send 1,000 requests a minute, because a page with photos needs more than 30. The login limits did not change |
+| C-32 tablet | Below 1024 px lists show as cards, two beside each other, because a fixed status column covered amounts |
+| C-32 amber | Amber labels are written on white with an amber line, so the words reach 4.5 to 1 |
 
 ## Needed from New Win
 

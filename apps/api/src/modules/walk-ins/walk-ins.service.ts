@@ -660,7 +660,9 @@ export class WalkInsService {
       // The Aadhaar address, when it has the parts an address needs. Where the person lives now is
       // asked in the form, with "Same as Aadhaar address" (C-08 part 3).
       const addr = (w.address ?? null) as Record<string, string> | null;
-      if (addr?.city && addr.state && addr.pin_code && (addr.street || addr.area)) {
+      // A village has no city on its card: its name is the place then.
+      const city = addr?.city ?? addr?.village;
+      if (addr && city && addr.state && addr.pin_code) {
         await trx
           .insertInto('customer_addresses')
           .values({
@@ -670,7 +672,7 @@ export class WalkInsService {
             street: addr.street ?? null,
             area: addr.area ?? null,
             village: addr.village ?? null,
-            city: addr.city,
+            city,
             district: addr.district ?? null,
             state: addr.state,
             pin_code: addr.pin_code,
