@@ -164,3 +164,34 @@ describe('F-18: tables at medium width', () => {
   });
 });
 
+describe('F-20: deactivating a customer', () => {
+  it('is not in the list; inside the page it asks first, works, and can be undone', async () => {
+    const c = await completeCustomer(h, 'DUMMY Leaving Person', 'SD');
+    for (const [name, width] of sizes) {
+      const p = await ui.open(DEMO.admin.phone, '/customers', width);
+      await p.locator('text=DUMMY Leaving Person >> visible=true').first().waitFor();
+      expect(await p.getByRole('button', { name: /Deactivate/ }).count()).toBe(0);
+      await shot(p, `F-20-list-${name}`);
+    }
+    const status = async () => (await ownerQuery(h, 'SELECT status FROM customers WHERE id = $1', [c.id]))[0]!.status;
+    const p = await ui.open(DEMO.admin.phone, `/customers/${c.id}`, 375);
+    await p.getByRole('button', { name: 'Deactivate customer' }).click();
+    await p.getByText(/No new loan can start/).waitFor();
+    expect(await status()).toBe('active');
+    await shot(p, 'F-20-confirm-phone');
+    await p.getByRole('button', { name: 'Cancel' }).click();
+    await p.getByRole('button', { name: 'Deactivate customer' }).click();
+    await p.getByRole('button', { name: 'Yes, deactivate' }).click();
+    await p.getByRole('button', { name: 'Activate again' }).waitFor();
+    expect(await status()).toBe('inactive');
+    await p.getByRole('button', { name: 'Activate again' }).click();
+    await p.getByRole('button', { name: 'Deactivate customer' }).waitFor();
+    expect(await status()).toBe('active');
+  });
+  it('the server refuses it while the customer has a loan', async () => {
+    const v = (await s.admin.agent.get(`/api/v1/customers/${customerId}`)).body.data.version;
+    const r = await s.admin.agent.patch(`/api/v1/customers/${customerId}`).set('X-CSRF-Token', s.admin.csrf).send({ version: v, status: 'inactive' });
+    expect(r.status, r.text).toBe(409);
+    expect(r.body.code).toBe('customer_has_loan');
+  });
+});

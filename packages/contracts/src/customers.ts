@@ -60,6 +60,8 @@ export const customerPatchRequest = z
     alternate_mobile: phoneSchema.nullable().optional(),
     email: emailSchema.nullable().optional(),
     photo_file_id: uuid.nullable().optional(),
+    /** Deactivate or activate again (F-20). Not while the customer has a loan or one being decided. */
+    status: z.enum(['active', 'inactive']).optional(),
   })
   .refine((v) => Object.keys(v).length > 1, { message: 'Change at least one field', path: ['version'] });
 

@@ -276,6 +276,22 @@ export class CustomersService {
         const f = await this.files.visible(ctx.principal!, changes.photo_file_id, trx);
         if (!f || f.classification !== 'photo') throw invalid('photo_file_id', 'Upload the photograph first');
       }
+      if (changes.status && changes.status !== before.status) {
+        if (before.status !== 'active' && before.status !== 'inactive') throw invalid('status', `A customer marked ${before.status} cannot be changed here`);
+        if (changes.status === 'inactive') {
+          const loan = await trx.selectFrom('loans').select('id').where('customer_id', '=', id).where('status', 'in', ['sanctioned', 'active']).limit(1).executeTakeFirst();
+          const open = await trx
+            .selectFrom('application_members as m')
+            .innerJoin('loan_applications as a', 'a.id', 'm.application_id')
+            .select('a.id')
+            .where('m.customer_id', '=', id)
+            .where('m.member_status', '!=', 'removed')
+            .where('a.status', 'in', ['submitted', 'verification_pending', 'verification_completed', 'under_review', 'correction_required'])
+            .limit(1)
+            .executeTakeFirst();
+          if (loan || open) throw conflict('customer_has_loan');
+        }
+      }
       const updated = await trx
         .updateTable('customers')
         .set({ ...changes, version: before.version + 1, updated_at: new Date() })

@@ -50,6 +50,7 @@ export const ERROR_TITLES = {
   masking_check_failed: 'The image could not be checked for an Aadhaar number. Try a clearer photo',
   file_not_ready: 'This file is still being checked or failed its check',
   file_unusable: 'This file cannot be used here',
+  customer_has_loan: 'This customer has a loan, or one being decided. Close it first',
   customer_merged: 'This record was merged into another customer. Open the kept record',
   unsafe_html: 'The template contains something that is not allowed',
   unknown_field: 'The template uses a field it does not declare',

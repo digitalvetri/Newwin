@@ -80,17 +80,7 @@ export function CustomersPage() {
             { key: 'center', label: 'Center', render: (c) => c.center ?? '—' },
             { key: 'loans', label: 'Active loans', align: 'right', render: (c) => c.active_loans },
             { key: 'status', label: 'Status', render: (c) => <StatusBadge status={c.status} /> },
-            ...(can('customer.write') ? [{ key: 'deact', label: '', render: (c: CustomerRow) => c.status === 'active' && c.active_loans === 0 ? (
-              <Button variant="danger" onClick={async (e) => {
-                e.preventDefault(); e.stopPropagation();
-                if (!confirm(`Deactivate customer ${c.customer_code}? They can be reactivated later.`)) return;
-                try {
-                  const cur = await api<{ data: { version: number } }>('GET', `/customers/${c.id}`).then((r) => r.data);
-                  await api('PATCH', `/customers/${c.id}`, { version: cur.version, status: 'inactive' });
-                  void list.reload();
-                } catch (err) { alert((err as Error).message); }
-              }}>Deactivate</Button>
-            ) : c.active_loans > 0 ? <span className="text-xs text-muted">has active loans</span> : null }] : []),
+
           ]}
         />
       )}
@@ -939,8 +929,35 @@ export function CustomerProfilePage() {
         <ProfileSection title="History" customerId={p.id}>
           <HistoryTab id={p.id} />
         </ProfileSection>
+
+        {can('customer.write') && (p.status === 'active' || p.status === 'inactive') && <ActiveState p={p} onChanged={() => void profile.reload()} />}
       </div>
     </>
+  );
+}
+
+/** F-20: last on the page and asked twice, so it cannot be pressed by mistake. The server refuses it while there is a loan. */
+function ActiveState({ p, onChanged }: { p: Profile; onChanged: () => void }) {
+  const [asking, setAsking] = useState(false);
+  const s = useSave(() => { setAsking(false); onChanged(); });
+  const set = (status: 'active' | 'inactive') => s.run(() => api('PATCH', `/customers/${p.id}`, { version: p.version, status }));
+  return (
+    <ProfileSection title={p.status === 'active' ? 'Deactivate' : 'This customer is not active'} customerId={p.id}>
+      <FormError error={s.error} />
+      {p.status === 'inactive' ? (
+        <Button busy={s.busy} onClick={() => void set('active')}>Activate again</Button>
+      ) : asking ? (
+        <div role="group" aria-label="Confirm" className="rounded-card border border-danger/40 bg-danger/5 p-3">
+          <p className="text-sm">Deactivate {p.full_name} ({p.customer_code})? No new loan can start for them. Nothing is deleted, and you can activate them again.</p>
+          <div className="mt-3 flex flex-col gap-2 md:flex-row">
+            <Button onClick={() => setAsking(false)}>Cancel</Button>
+            <Button variant="danger" busy={s.busy} onClick={() => void set('inactive')}>Yes, deactivate</Button>
+          </div>
+        </div>
+      ) : (
+        <Button onClick={() => setAsking(true)}>Deactivate customer</Button>
+      )}
+    </ProfileSection>
   );
 }
 
