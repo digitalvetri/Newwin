@@ -430,7 +430,7 @@ const CASES: Record<string, Case> = {
   'GET /api/v1/reversal-requests': { admin: () => ({ path: '/api/v1/reversal-requests' }), adminStatus: 200, agent: () => ({ path: '/api/v1/reversal-requests' }), agentStatus: 200 },
   'POST /api/v1/reversal-requests/:id/decide': { admin: () => ({ path: `/api/v1/reversal-requests/${NONE}/decide`, body: { decision: 'approved' } }), adminStatus: 404, agent: () => ({ path: `/api/v1/reversal-requests/${NONE}/decide`, body: { decision: 'approved' } }), agentStatus: 403 },
   'GET /api/v1/receipts/:receiptNo': { admin: () => ({ path: '/api/v1/receipts/NWR-BR01-2026-000999' }), adminStatus: 404, agent: () => ({ path: '/api/v1/receipts/NWR-BR01-2026-000999' }), agentStatus: 404 },
-  'POST /api/v1/receipts/:receiptNo/print-link': { admin: () => ({ path: '/api/v1/receipts/NWR-BR01-2026-000999/print-link', body: {} }), adminStatus: 404, agent: () => ({ path: '/api/v1/receipts/NWR-BR01-2026-000999/print-link', body: {} }), agentStatus: 404 },
+  'POST /api/v1/receipts/:receiptNo/print-link': { by: 'credit', admin: () => ({ path: '/api/v1/receipts/NWR-BR01-2026-000999/print-link', body: {} }), adminStatus: 404, agent: () => ({ path: '/api/v1/receipts/NWR-BR01-2026-000999/print-link', body: {} }), agentStatus: 404 },
   'GET /api/v1/overdue': { admin: () => ({ path: '/api/v1/overdue' }), adminStatus: 200, agent: () => ({ path: '/api/v1/overdue' }), agentStatus: 200 },
   'GET /api/v1/overdue/summary': { admin: () => ({ path: '/api/v1/overdue/summary?group_by=agent' }), adminStatus: 200, agent: () => ({ path: '/api/v1/overdue/summary' }), agentStatus: 200 },
   'GET /api/v1/loans/:id/followups': { admin: () => ({ path: `/api/v1/loans/${NONE}/followups` }), adminStatus: 404, agent: () => ({ path: `/api/v1/loans/${NONE}/followups` }), agentStatus: 404 },
@@ -560,7 +560,7 @@ const EVERYONE = `
   GET products | POST policies/preview | GET groups | GET groups/:id | GET applications | GET applications/:id | GET applications/:id/history
   GET loans | GET loans/:id | GET loans/:id/documents/loan-card.pdf | GET loans/:id/ledger | GET loans/:id/schedule | GET loans/:id/closure-quote
   POST documents/generate | GET documents/generated | POST documents/generated/:id/signed-copies
-  GET collections | GET collections/due | GET collections/:id | GET collections/groups/:groupId/sheet | GET reversal-requests | GET receipts/:receiptNo | POST receipts/:receiptNo/print-link
+  GET collections | GET collections/due | GET collections/:id | GET collections/groups/:groupId/sheet | GET reversal-requests | GET receipts/:receiptNo
   GET overdue | GET overdue/summary | GET loans/:id/followups
   GET expenses | GET expense-categories
   GET dashboard/summary | GET dashboard/widgets | GET dashboard/agent | GET reports/:code | POST reports/:code/export | GET jobs/:id`;
@@ -577,7 +577,7 @@ const MAY: Record<'BRANCH_MANAGER' | 'CREDIT_MANAGER', string> = {
   // Giving money; collecting, confirming and asking for a reversal; follow-up; adding expenses.
   CREDIT_MANAGER: `
   GET disbursements | GET disbursements/readiness | GET disbursements/:id | POST disbursements | POST disbursements/:id/result | POST disbursements/:id/retry
-  POST collections | POST collections/group | POST collections/:id/confirm | POST collections/:id/reversal-requests
+  POST collections | POST collections/group | POST collections/:id/confirm | POST collections/:id/reversal-requests | POST receipts/:receiptNo/print-link
   POST followups | POST expenses`,
 };
 const routesIn = (text: string) => text.split(/[|\n]/).map((x) => x.trim()).filter(Boolean).map((x) => x.replace(' ', ' /api/v1/'));

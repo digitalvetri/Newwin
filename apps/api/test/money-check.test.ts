@@ -166,4 +166,32 @@ describe('A4: the money check', () => {
       { entry_type: 'payment_reversal', component: 'principal', debit: '523.00', credit: '0.00' },
     ]);
   }, 60_000);
+
+  it('6: every step tried as the wrong role is refused, and no figure moves', async () => {
+    const [bm, admin, cm] = [who.submits, who.approves, who.pays];
+    const [m] = await ownerQuery(h, 'SELECT m.id, m.application_id, m.customer_id FROM application_members m JOIN loans l ON l.application_member_id = m.id WHERE l.id = $1', [loan.id]);
+    const [d] = await ownerQuery(h, 'SELECT id FROM disbursements WHERE loan_id = $1', [loan.id]);
+    const [r] = await ownerQuery(h, 'SELECT id FROM payment_reversals WHERE payment_id = $1', [upi]);
+    const [policy] = await ownerQuery(h, "SELECT id FROM interest_policies WHERE status = 'approved'");
+    const pay = { client_uuid: randomUUID(), loan_id: loan.id, amount: '500.00', payment_mode: 'cash', collected_at: new Date().toISOString() };
+    const steps: [string, Session[], string, object][] = [
+      ['verify', [admin, cm], '/verifications', { customer_id: m.customer_id, verification_type: 'pan', consent_id: randomUUID() }],
+      ['submit', [admin, cm], `/applications/${m.application_id}/submit`, { version: 1 }],
+      ['approve', [bm, cm], `/applications/${m.application_id}/approve`, { interest_policy_id: policy.id, tenure_weeks: 10, members: [{ application_member_id: m.id, decision: 'approved', sanctioned_amount: '10000.00' }], version: 1 }],
+      ['pay', [bm, admin], '/disbursements', { loan_id: loan.id, net_amount: '10000.00', deductions: [], payment_method: 'cash', beneficiary_name: loan.name }],
+      ['record the money given', [bm, admin], `/disbursements/${d.id}/result`, { result: 'successful', transaction_reference: 'DUMMY', evidence_file_id: randomUUID(), occurred_at: new Date().toISOString() }],
+      ['collect', [bm, admin], '/collections', pay],
+      ['confirm the UPI payment', [bm, cm], `/collections/${upi}/confirm`, { decision: 'posted' }],
+      ['ask for a reversal', [bm, admin], `/collections/${upi}/reversal-requests`, { reason: 'DUMMY: money check' }],
+      ['approve the reversal', [bm, cm], `/reversal-requests/${r.id}/decide`, { decision: 'approved' }],
+    ];
+    const got: string[] = [];
+    for (const [step, wrong, path, body] of steps) for (const s of wrong) {
+      const res = await post(s, path, body);
+      got.push(`${step} as ${s === bm ? 'Branch Manager' : s === admin ? 'Admin' : 'Credit Manager'}: ${res.status}`);
+    }
+    console.log(`[money check] wrong role\n  ${got.join('\n  ')}`);
+    expect(got.filter((g) => !g.endsWith(': 403'))).toEqual([]);
+    await sameEverywhere('UPI payment reversed');
+  }, 60_000);
 });

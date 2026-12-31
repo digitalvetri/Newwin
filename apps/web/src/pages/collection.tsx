@@ -570,6 +570,7 @@ export function CollectPage() {
 function ReceiptButtons({ receiptNo, voided }: { receiptNo: string; voided?: boolean }) {
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const { can } = useSession();
   const open = async (duplicate: boolean) => {
     setErr(null);
     setBusy(duplicate ? 'dup' : 'orig');
@@ -585,10 +586,11 @@ function ReceiptButtons({ receiptNo, voided }: { receiptNo: string; voided?: boo
   return (
     <div className="mt-2">
       <p className="text-sm">Receipt <Link className="font-mono text-primary underline" to={`/collection/receipts/${receiptNo}`}>{receiptNo}</Link>{voided && <span className="ml-2 font-bold text-danger">VOID</span>}</p>
-      <div className="mt-1 flex flex-wrap gap-2">
+      {/* A7: whoever records collections prints the receipts. */}
+      {can('collection.record') && <div className="mt-1 flex flex-wrap gap-2">
         <Button busy={busy === 'orig'} onClick={() => open(false)}>{voided ? 'Print (VOID)' : 'Print receipt'}</Button>
         {!voided && <Button variant="ghost" busy={busy === 'dup'} onClick={() => open(true)}>Reprint (DUPLICATE)</Button>}
-      </div>
+      </div>}
       {err && <p className="mt-1 text-sm text-danger" role="alert">{err}</p>}
     </div>
   );

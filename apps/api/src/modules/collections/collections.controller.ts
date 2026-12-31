@@ -118,8 +118,9 @@ export class ReceiptsController {
     return { data: await this.collections.receipt(ctx.principal!, receiptNo(no)) };
   }
 
+  // A7: whoever records collections prints the receipts; the others see the receipt on the screen.
   @Post(':receiptNo/print-link')
-  @RequirePermission('collection.read')
+  @RequirePermission('collection.record')
   @HttpCode(200)
   async printLink(@Ctx() ctx: RequestContext, @Param('receiptNo') no: string, @Body(new ZodPipe(printLinkRequest)) b: z.infer<typeof printLinkRequest>) {
     return { data: await this.collections.printLink(ctx, receiptNo(no), b) };

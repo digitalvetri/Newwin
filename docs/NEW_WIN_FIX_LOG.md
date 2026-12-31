@@ -70,7 +70,8 @@ Line numbers are those of the starting code, `e77707d`.
 | R-03 | The approval page and the list of applications warn with the days late and the unpaid amount of each loan the borrower has here, the same figures as the overdue list. "Existing obligations" now adds the borrower's active loans in this CRM (weekly instalment × periods a year ÷ 12) to what the borrower told us, and shows both parts. One place: `apps/api/src/modules/loans/obligations.ts` | `e29cc03` | `lending-controls.test.ts` 4 pass (11 days late, ₹1,546.00 unpaid, ₹4,433.00 a month, all worked out by hand); `screens-lending.test.ts` 1 pass at desktop and 375 px | fixed |
 | R-01 | Only the Admin can accept an Aadhaar whose QR was not read, and must type the last four digits if none were read. Every screen then says "Checked by hand". The Branch Manager still finishes alone when the QR is read. One place for the wording: `apps/api/src/modules/verifications/shown.ts` | `b952f50` | `aadhaar-first.test.ts` 4 pass; `screens-lending.test.ts` 2 pass at desktop and 375 px; walk-ins 26, aadhaar-qr 25, sales 14, endpoints 13 pass | fixed |
 | Aadhaar first | A loan cannot be submitted until the borrower's Aadhaar was read from its QR, or the Admin accepted the card and the last four digits are saved. Pictures alone are refused, for one borrower and for every group member. The date of birth signed in the QR replaces the typed one and is used for the age. If the card's picture, the digits or the date of birth change later, the check starts again. One place: `apps/api/src/modules/verifications/aadhaar-rule.ts` | `fd40447` | `aadhaar-first.test.ts` 11 pass; `screens-lending.test.ts` 3 pass; every test in the project run, 3 failed because they listed the checks exactly, now list the Aadhaar check too: sales 14, scenarios 9 pass | fixed |
-| R-04 | A result from a MOCK, or from a card signed with the DUMMY test key, says "Not checked" on the walk-in, customer, application, approval and check pages, and on a MOCK credit score. Production does not count one that is already stored: it does not complete an application, register a walk-in or allow an approval. One place: `apps/api/src/modules/verifications/shown.ts` | (this commit) | `aadhaar-first.test.ts` 14 pass, 3 of them for R-04, 2 with the app switched to production; scenarios 9, sales 14, loans 6, aadhaar-qr 25, screens-lending 3 pass | fixed |
+| R-04 | A result from a MOCK, or from a card signed with the DUMMY test key, says "Not checked" on the walk-in, customer, application, approval and check pages, and on a MOCK credit score. Production does not count one that is already stored: it does not complete an application, register a walk-in or allow an approval. One place: `apps/api/src/modules/verifications/shown.ts` | `a170047` | `aadhaar-first.test.ts` 14 pass, 3 of them for R-04, 2 with the app switched to production; scenarios 9, sales 14, loans 6, aadhaar-qr 25, screens-lending 3 pass | fixed |
+| A7 | Found by the gate test: any role that may read collections could also print a receipt. The table gives printing to the Credit Manager and viewing to the others, so the server now asks for the right to record collections (field agents keep theirs), and the buttons are hidden for the others. `apps/api/src/modules/collections/collections.controller.ts`, `apps/web/src/pages/collection.tsx` | (this commit) | `a7-table.test.ts` 15 pass, `endpoints.test.ts` 13, `collections.test.ts` 14, `screens-roles.test.ts` 7 pass | fixed |
 
 ## Gates
 
@@ -78,6 +79,7 @@ Line numbers are those of the starting code, `e77707d`.
 |---|---|
 | 1 | 414 tests pass, 0 fail (API 202, contracts 34, database 62, documents 31, finance engine 63, integrations 7, PDF 4, worker 11). Type check and web build exit 0. Money check: 101 figures compared, all the same, principal difference ₹0.00 after every step: [phase-1-money-check.txt](evidence/fix-dec31/phase-1-money-check.txt). Step 6 (the wrong role is refused) needs the three roles, so it runs at the Phase 3 gate |
 | 2 | 431 tests: 430 passed at the first run. One failed because the new age setting did not cite a section of the document; the reference was corrected and the file passes (34 of 34). Type check and web build exit 0. Every changed screen opened at desktop size and 375 px: [phase-2-screens](evidence/fix-dec31/phase-2-screens/) |
+| 3 | 485 tests pass, 0 fail (API 273, contracts 34, database 62, documents 31, finance engine 63, integrations 7, PDF 4, worker 11). Type check and web build exit 0. One test for every row of the A7 table, on one loan from walk-in to closed with one person in each role: [phase-3-roles-table.txt](evidence/fix-dec31/phase-3-roles-table.txt). Money check: 120 figures compared, all the same, principal difference ₹0.00; all 18 wrong-role attempts answered 403: [phase-3-money-check.txt](evidence/fix-dec31/phase-3-money-check.txt) |
 
 ## Decisions I took (small choices)
 
@@ -113,6 +115,14 @@ Line numbers are those of the starting code, `e77707d`.
 | Aadhaar first | Applications already sent for approval are not stopped by the new submission rule. One still waiting for a check also waits for the Aadhaar |
 | R-04 | Outside production a MOCK result still lets a DUMMY loan go on, so the whole flow can be tested. It only says that nothing was checked |
 | R-04 | A field agent's own list of checks shows the status only (§27.17), so a MOCK there says "Accepted". MOCKs cannot run in production |
+| Phase 3 | `infra/scripts/prep-group-test.sh` and `run-group-test.sh` do everything as one Admin, which the three roles no longer allow. They are helpers for a developer's own copy, not part of the app or its tests. They are left as they are and will stop at the first refused step |
+
+## R-05: settings New Win still has to confirm
+
+All 0 are "Unconfirmed". None was confirmed in this run. The value shown is what a new database starts with. `minimum_customer_age_years` is new (F-19, 18 as decided in A6). An Admin confirms each one under Settings, after New Win answers.
+
+| Setting | Question in the main document | Value now |
+|---|---|---|
 
 ## Needs a decision by Vetri or New Win
 
