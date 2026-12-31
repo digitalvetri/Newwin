@@ -136,7 +136,6 @@ export function ApprovalWorkspacePage() {
                 {m.checks.length === 0 ? <span className="text-muted">No checks</span> : m.checks.map((c) => (
                   <span key={c.id} className="inline-flex items-center gap-1">
                     <span className="uppercase">{c.verification_type.replace(/_/g, ' ')}</span> <CheckStatus shown={c.shown} />
-                    {c.is_mock && <span className="rounded bg-danger px-1 text-xs font-bold text-white">MOCK</span>}
                   </span>
                 ))}
               </p>

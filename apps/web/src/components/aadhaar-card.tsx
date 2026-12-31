@@ -24,14 +24,14 @@ const date = (v: string | null | undefined) => (v ? new Date(`${v.slice(0, 10)}T
 /** What a genuine Aadhaar QR says about the person (decision 0022). */
 export function AadhaarCard({ photo, name, masked, dob, gender, relative, address, madeOn, isTest }: { photo: ReactNode; name: string; masked: string | null; dob: string | null; gender: string | null; relative?: string | null; address: string; madeOn: string | null; isTest: boolean }) {
   return (
-    <div className="rounded-card border border-success/40 bg-success/5 p-4">
+    <div className={`rounded-card border p-4 ${isTest ? 'border-danger/40 bg-danger/5' : 'border-success/40 bg-success/5'}`}>
       <div className="flex flex-col gap-4 sm:flex-row">
         <div className="w-28 shrink-0 [&>*]:aspect-[4/5] [&>*]:w-28 [&>*]:rounded-card [&>*]:object-cover">{photo}</div>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <p className="text-lg font-semibold">{name}</p>
-            <StatusBadge status="Genuine UIDAI QR" tone="green" />
-            {isTest && <span className="rounded bg-danger px-2 py-0.5 text-xs font-bold text-white">DUMMY TEST SIGNATURE</span>}
+            {!isTest && <StatusBadge status="Genuine UIDAI QR" tone="green" />}
+            {isTest && <span className="rounded bg-danger px-2 py-0.5 text-xs font-bold text-white">NOT CHECKED: DUMMY TEST SIGNATURE</span>}
           </div>
           <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
             <dt className="text-muted">Aadhaar</dt><dd className="font-mono">{masked ? masked.replace(/(.{4})(?=.)/g, '$1 ') : '—'}</dd>

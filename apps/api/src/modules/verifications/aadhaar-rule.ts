@@ -2,6 +2,7 @@ import { sql } from 'kysely';
 import type { AuditService } from '../../common/audit.service';
 import type { RequestContext } from '../../common/access';
 import type { Executor } from '../../db/database';
+import { isMockResult } from './shown';
 
 /**
  * "Aadhaar first" (A6), in one place: every loan rests on the Aadhaar. It is enough when it was read
@@ -12,10 +13,12 @@ export interface AadhaarCheck {
   status: string;
   method: string | null;
   reviewed_by: string | null;
+  is_mock: boolean;
 }
 
 /** Why this Aadhaar cannot carry a loan yet, in words for the screen, or null when it can. */
-export function whyAadhaarNotEnough(check: AadhaarCheck | undefined, last4Saved: boolean): string | null {
+export function whyAadhaarNotEnough(check: AadhaarCheck | undefined, last4Saved: boolean, refuseMock: boolean): string | null {
+  if (refuseMock && check?.is_mock && check.status === 'verified') return 'the Aadhaar was only checked with a DUMMY test card, which does not count';
   if (check?.status === 'manual_review') return 'the Admin has not looked at the Aadhaar card yet';
   if (check?.status === 'rejected') return 'the Admin did not accept the Aadhaar card';
   if (check?.status !== 'verified' || (!check.reviewed_by && check.method !== 'offline_qr')) return 'the Aadhaar is not checked yet. Its QR must be read, or the Admin must look at the card';
@@ -24,12 +27,12 @@ export function whyAadhaarNotEnough(check: AadhaarCheck | undefined, last4Saved:
 }
 
 /** Each customer's newest Aadhaar check, and whether the last four digits are saved. */
-export async function aadhaarOf(db: Executor, customerIds: string[]): Promise<Map<string, { check?: AadhaarCheck; why: string | null }>> {
+export async function aadhaarOf(db: Executor, customerIds: string[], refuseMock: boolean): Promise<Map<string, { check?: AadhaarCheck; why: string | null }>> {
   const out = new Map<string, { check?: AadhaarCheck; why: string | null }>();
   if (!customerIds.length) return out;
   const checks = await db
     .selectFrom('verifications')
-    .select(['customer_id', 'status', 'method', 'reviewed_by'])
+    .select(['customer_id', 'status', 'method', 'reviewed_by', isMockResult('verifications.id').as('is_mock')])
     .where('customer_id', 'in', customerIds)
     .where('verification_type', '=', 'aadhaar')
     .orderBy('created_at', 'desc')
@@ -38,7 +41,7 @@ export async function aadhaarOf(db: Executor, customerIds: string[]): Promise<Ma
   const saved = await db.selectFrom('customer_identifiers').select('customer_id').where('customer_id', 'in', customerIds).where('id_type', '=', 'aadhaar').where('superseded_at', 'is', null).execute();
   for (const id of customerIds) {
     const check = checks.find((c) => c.customer_id === id);
-    out.set(id, { check, why: whyAadhaarNotEnough(check, saved.some((s) => s.customer_id === id)) });
+    out.set(id, { check, why: whyAadhaarNotEnough(check, saved.some((s) => s.customer_id === id), refuseMock) });
   }
   return out;
 }

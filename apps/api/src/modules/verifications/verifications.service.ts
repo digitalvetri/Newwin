@@ -13,7 +13,7 @@ import { ScopeService } from '../../common/scope.service';
 import { CONFIG, type AppConfig } from '../../config/config';
 import { DATABASE, type Database, type Executor } from '../../db/database';
 import { ApplicationsService } from '../applications/applications.service';
-import { maskedLast4, savedAadhaar, shownAs } from './shown';
+import { isMockResult, maskedLast4, refusesMock, savedAadhaar, shownAs } from './shown';
 import { countAadhaarLike } from '../files/aadhaar-check';
 import { SettingsService } from '../settings/settings.service';
 
@@ -102,10 +102,10 @@ export class VerificationsService implements OnModuleInit, OnModuleDestroy {
         'v.updated_at',
         'c.full_name as customer_name',
         'c.customer_code',
-        sql<boolean>`EXISTS (SELECT 1 FROM verification_attempts a WHERE a.verification_id = v.id AND a.is_mock)`.as('is_mock'),
+        isMockResult('v.id').as('is_mock'),
       ])
       .execute();
-    return pageResult(rows.map(({ reviewed_by, ...r }) => ({ ...r, shown: shownAs({ status: r.status, reviewed_by }) })), page, total);
+    return pageResult(rows.map(({ reviewed_by, ...r }) => ({ ...r, shown: shownAs({ status: r.status, reviewed_by, is_mock: r.is_mock }) })), page, total);
   }
 
   async get(principal: Principal, id: string) {
@@ -196,7 +196,7 @@ export class VerificationsService implements OnModuleInit, OnModuleDestroy {
         await trx.selectFrom('customers').select('id').where('id', '=', b.customer_id).forUpdate().executeTakeFirstOrThrow();
         let existing = trx
           .selectFrom('verifications')
-          .select(['id', 'status'])
+          .select(['id', 'status', isMockResult('verifications.id').as('is_mock')])
           .where('customer_id', '=', b.customer_id)
           .where('verification_type', '=', type)
           .orderBy('created_at', 'desc')
@@ -204,8 +204,10 @@ export class VerificationsService implements OnModuleInit, OnModuleDestroy {
         existing = subject ? existing.where('subject_document_id', '=', subject) : existing.where('subject_document_id', 'is', null);
         const rows = await existing.execute();
         if (rows.some((r) => (OPEN as readonly string[]).includes(r.status))) throw conflict('already_processing');
-        if (rows.some((r) => r.status === 'verified')) throw conflict('already_verified');
-        const again = rows.find((r) => (RESTARTABLE as readonly string[]).includes(r.status));
+        // R-04: a MOCK result does not count in production, so the real check may be started over it.
+        const notReal = (r: { status: string; is_mock: boolean }) => refusesMock(this.config) && r.is_mock && r.status === 'verified';
+        if (rows.some((r) => r.status === 'verified' && !notReal(r))) throw conflict('already_verified');
+        const again = rows.find((r) => (RESTARTABLE as readonly string[]).includes(r.status) || notReal(r));
         const now = new Date();
         let vid: string;
         if (again) {
@@ -425,7 +427,7 @@ export class VerificationsService implements OnModuleInit, OnModuleDestroy {
   private async visible(principal: Principal, id: string) {
     const v = await this.db
       .selectFrom('verifications')
-      .select(['id', 'customer_id', 'verification_type', 'status', 'consent_id', 'reviewed_by'])
+      .select(['id', 'customer_id', 'verification_type', 'status', 'consent_id', 'reviewed_by', isMockResult('verifications.id').as('is_mock')])
       .where('id', '=', id)
       .where('customer_id', 'is not', null)
       .executeTakeFirst();

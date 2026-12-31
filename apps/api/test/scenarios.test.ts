@@ -207,7 +207,7 @@ describe('E3: the same customer takes a repeat loan', () => {
     expect(again.status, JSON.stringify(again.body)).toBe(202);
     await h.built.app.get(VerificationsService).drain();
     app = (await agentA.agent.get(`/api/v1/applications/${appId}`)).body.data;
-    expect(app.members[0].checks).toEqual([{ type: 'aadhaar', status: 'verified', shown: 'checked_by_hand' }, { type: 'pan', status: 'verified', shown: 'verified' }]);
+    expect(app.members[0].checks).toEqual([{ type: 'aadhaar', status: 'verified', shown: 'checked_by_hand' }, { type: 'pan', status: 'verified', shown: 'not_checked' }]);
     const sub = await agentA.agent.post(`/api/v1/applications/${appId}/submit`).set(csrf(agentA)).send({ version: app.version });
     expect(sub.body.data?.status, JSON.stringify(sub.body)).toBe('verification_completed');
     app = (await admin.agent.get(`/api/v1/applications/${appId}`)).body.data;

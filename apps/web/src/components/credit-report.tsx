@@ -47,7 +47,7 @@ export function CreditScore({ path, credit, hasPan, noticeVersion, onDone }: { p
             </div>
           )}
           <div className="text-sm">
-            <p className="font-medium">{r.restricted ? 'Credit score pulled. An admin can see it.' : `${r.bureau.toUpperCase()} credit score`} {r.is_mock && <StatusBadge status="DUMMY" tone="amber" />}</p>
+            <p className="font-medium">{r.restricted ? 'Credit score pulled. An admin can see it.' : `${r.bureau.toUpperCase()} credit score`} {r.is_mock && <StatusBadge status="Not checked (MOCK)" tone="red" />}</p>
             {!r.restricted && r.score_note && <p>{r.score_note}</p>}
             {!r.restricted && <p>Active loans elsewhere: {r.active_loan_count ?? 'not reported'}</p>}
             <p className="text-muted">Pulled {fmtDateTime(r.pulled_at)}, valid until {fmtDateTime(r.expires_at)}</p>

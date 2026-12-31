@@ -28,6 +28,7 @@ import { DATABASE, type Database, type Executor } from '../../db/database';
 import { SettingsService } from '../settings/settings.service';
 import { DocumentsService } from '../documents/documents.service';
 import { DEPENDS, evaluate } from './checks';
+import { refusesMock } from '../verifications/shown';
 
 /** §15.2: every allowed status change, and nothing else. */
 const TRANSITIONS: Record<ApplicationStatus, ApplicationStatus[]> = {
@@ -163,7 +164,7 @@ export class ApplicationsService {
       .select(['p.name as product_name', 'p.code as product_code', 'p.allocation_must_match_total', 'b.name as branch_name', 'ct.name as center_name', 'g.name as group_name', 'g.group_code', 'u.full_name as agent_name', 'cr.full_name as created_by_name'])
       .where('a.id', '=', id)
       .executeTakeFirstOrThrow();
-    const ev = await evaluate(this.db, id, { groupSizeLimits: await this.groupSizeLimits(), minimumAge: await minimumAge(this.settings) });
+    const ev = await evaluate(this.db, id, { groupSizeLimits: await this.groupSizeLimits(), minimumAge: await minimumAge(this.settings), refuseMock: refusesMock(this.config) });
     const open = await this.openFields(this.db, id);
     const items = await this.db
       .selectFrom('application_correction_items')
@@ -469,7 +470,7 @@ export class ApplicationsService {
       const a = await this.locked(ctx.principal!, id, trx);
       if (a.version !== version) throw conflict('version_conflict');
       if (a.status !== 'draft' && a.status !== 'correction_required') throw new AppError(409, 'invalid_transition', { detail: `A ${a.status.replace(/_/g, ' ')} application cannot be submitted` });
-      const ev = await evaluate(trx, id, { groupSizeLimits: a.loan_type === 'group' ? await this.groupSizeLimits() : null, minimumAge: await minimumAge(this.settings, trx) });
+      const ev = await evaluate(trx, id, { groupSizeLimits: a.loan_type === 'group' ? await this.groupSizeLimits() : null, minimumAge: await minimumAge(this.settings, trx), refuseMock: refusesMock(this.config) });
       if (ev.errors.length) throw new AppError(422, 'submission_incomplete', { errors: ev.errors });
 
       const resubmit = a.status === 'correction_required';
@@ -525,7 +526,7 @@ export class ApplicationsService {
       .forUpdate()
       .execute();
     for (const app of apps) {
-      const ev = await evaluate(trx, app.id, { groupSizeLimits: null, minimumAge: null });
+      const ev = await evaluate(trx, app.id, { groupSizeLimits: null, minimumAge: null, refuseMock: refusesMock(this.config) });
       if (!ev.verificationsDone) continue;
       this.assertTransition(app.status, 'verification_completed');
       await trx.updateTable('loan_applications').set({ status: 'verification_completed', version: sql<number>`version + 1`, updated_at: new Date() }).where('id', '=', app.id).execute();

@@ -21,7 +21,7 @@ import { FilesService } from '../files/files.service';
 import { sniffType } from '../files/file-type';
 import { normalizeIdentifier } from '../customers/identifiers';
 import { SettingsService } from '../settings/settings.service';
-import { maskedLast4, shownAs } from '../verifications/shown';
+import { isMockResult, maskedLast4, refusesMock, shownAs } from '../verifications/shown';
 import { mergeDetails, parseAadhaarText, type AadhaarDetails } from './aadhaar-details';
 import { AadhaarImageProcessor } from './aadhaar-image';
 import { detailsFromQr, qrMismatch } from './aadhaar-qr-details';
@@ -47,7 +47,7 @@ export class WalkInsService {
 
   constructor(
     @Inject(DATABASE) private readonly db: Database,
-    @Inject(CONFIG) config: AppConfig,
+    @Inject(CONFIG) private readonly config: AppConfig,
     private readonly scope: ScopeService,
     private readonly audit: AuditService,
     private readonly settings: SettingsService,
@@ -156,6 +156,7 @@ export class WalkInsService {
         'w.id', 'w.walk_in_code', 'w.full_name', 'w.primary_mobile', 'w.status', 'w.aadhaar_last4', 'w.customer_id', 'w.created_at', 'c.name as center_name', 'u.full_name as created_by_name',
         // Who settled the newest Aadhaar check, if a person did (R-01).
         sql<string | null>`(SELECT v.reviewed_by FROM verifications v WHERE v.walk_in_id = w.id AND v.verification_type = 'aadhaar' ORDER BY v.created_at DESC LIMIT 1)`.as('reviewed_by'),
+        sql<boolean>`COALESCE((SELECT ${isMockResult('v.id')} FROM verifications v WHERE v.walk_in_id = w.id AND v.verification_type = 'aadhaar' ORDER BY v.created_at DESC LIMIT 1), false)`.as('is_mock'),
       ]);
     if (!scope.all) base = base.where('w.id', 'in', sql<string>`(SELECT id FROM (${this.scope.walkInsOf(scope)}) s)`);
     if (q.status) base = base.where('w.status', '=', q.status);
@@ -170,7 +171,7 @@ export class WalkInsService {
       .$if(!scope.all, (qb) => qb.where('w.id', 'in', sql<string>`(SELECT id FROM (${this.scope.walkInsOf(scope as Limited)}) s)`))
       .groupBy('w.status')
       .execute();
-    return { data: rows.map(({ reviewed_by, ...r }) => ({ ...r, shown: shownAs({ status: r.status, reviewed_by }), aadhaar_masked: r.aadhaar_last4 ? maskedLast4(r.aadhaar_last4) : null })), counts: Object.fromEntries(counts.map((c) => [c.status, Number(c.n)])) };
+    return { data: rows.map(({ reviewed_by, ...r }) => ({ ...r, shown: shownAs({ status: r.status, reviewed_by, is_mock: r.is_mock }), aadhaar_masked: r.aadhaar_last4 ? maskedLast4(r.aadhaar_last4) : null })), counts: Object.fromEntries(counts.map((c) => [c.status, Number(c.n)])) };
   }
 
   async get(principal: Principal, id: string) {
@@ -216,7 +217,7 @@ export class WalkInsService {
     for (const d of documents) if (!latest.has(d.document_type)) latest.set(d.document_type, d);
     return {
       ...w,
-      shown: shownAs({ status: w.status, reviewed_by: verification?.reviewed_by ?? null }),
+      shown: shownAs({ status: w.status, reviewed_by: verification?.reviewed_by ?? null, is_mock: attempts.at(-1)?.is_mock ?? false }),
       aadhaar_masked: w.aadhaar_last4 ? maskedLast4(w.aadhaar_last4) : null,
       documents: [...latest.values()],
       credit: await this.credit.overview(principal, { kind: 'walk_in', id }),
@@ -393,6 +394,7 @@ export class WalkInsService {
       const sides = [...latest.values()];
       const enabled = await this.settings.get<boolean>('integration_aadhaar_qr_enabled', trx);
       const result = checkAadhaar(sides, { enabled, photoMatches });
+      if (result.isMock && refusesMock(this.config)) throw new AppError(422, 'aadhaar_not_ready', { detail: 'This card is signed with the DUMMY test key, which does not count' });
 
       const now = new Date();
       const status = result.outcome === 'verified' ? 'verified' : 'manual_review';
@@ -540,6 +542,11 @@ export class WalkInsService {
       const w = await trx.selectFrom('walk_ins').selectAll().where('id', '=', id).forUpdate().executeTakeFirstOrThrow();
       if (w.status === 'converted') throw new AppError(409, 'already_converted');
       if (w.status !== 'verified') throw new AppError(422, 'aadhaar_not_verified');
+      if (refusesMock(this.config)) {
+        // R-04: a card signed with the DUMMY test key never registers anyone in production.
+        const v = await trx.selectFrom('verifications').select(isMockResult('verifications.id').as('is_mock')).where('walk_in_id', '=', id).where('verification_type', '=', 'aadhaar').orderBy('created_at', 'desc').executeTakeFirst();
+        if (v?.is_mock) throw new AppError(422, 'aadhaar_not_verified', { detail: 'The Aadhaar was only checked with a DUMMY test card' });
+      }
 
       const created = await this.customers.createIn(trx, ctx, {
         full_name: w.full_name,

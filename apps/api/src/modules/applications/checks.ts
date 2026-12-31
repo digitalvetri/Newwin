@@ -3,7 +3,7 @@ import Decimal from 'decimal.js';
 import { tooYoung } from '../../common/age';
 import type { Executor } from '../../db/database';
 import { aadhaarOf } from '../verifications/aadhaar-rule';
-import { shownAs } from '../verifications/shown';
+import { isMockResult, shownAs } from '../verifications/shown';
 
 /** Documents each check needs on file before submission (§15.3 check 4). */
 export const DOCUMENTS_FOR_CHECK: Record<VerificationType, string[]> = {
@@ -59,7 +59,7 @@ const rupees = (d: Decimal) => `₹${d.abs().toFixed(2)}`;
 export async function evaluate(
   db: Executor,
   appId: string,
-  opts: { groupSizeLimits: { min: number; max: number } | null; minimumAge: number | null },
+  opts: { groupSizeLimits: { min: number; max: number } | null; minimumAge: number | null; refuseMock: boolean },
 ): Promise<Evaluation> {
   const app = await db
     .selectFrom('loan_applications as a')
@@ -121,10 +121,10 @@ export async function evaluate(
   // checks have no customer_id and never match here. The Aadhaar is needed for every loan (A6).
   const productChecks = (app.required_verifications ?? []).filter((t): t is VerificationType => (VERIFICATION_TYPES as readonly string[]).includes(t));
   const required: VerificationType[] = ['aadhaar', ...productChecks.filter((t) => t !== 'aadhaar')];
-  const aadhaar = await aadhaarOf(db, ids);
+  const aadhaar = await aadhaarOf(db, ids, opts.refuseMock);
   const verifications = await db
     .selectFrom('verifications')
-    .select(['customer_id', 'verification_type', 'status', 'reviewed_by'])
+    .select(['customer_id', 'verification_type', 'status', 'reviewed_by', isMockResult('verifications.id').as('is_mock')])
     .where('customer_id', 'in', q)
     .where('verification_type', 'in', required)
     .orderBy('created_at', 'desc')
@@ -178,8 +178,9 @@ export async function evaluate(
     if (app.guarantor_required === true && !guarantors.some((g) => g.customer_id === r.customer_id)) miss('guarantor', `${name}: guarantor missing`);
 
     const checks = required.map((t) => {
-      const v = verifications.find((x) => x.customer_id === r.customer_id && x.verification_type === t) ?? { status: 'not_submitted', reviewed_by: null };
-      return { type: t as string, status: v.status as string, shown: shownAs(v) };
+      const v = verifications.find((x) => x.customer_id === r.customer_id && x.verification_type === t) ?? { status: 'not_submitted', reviewed_by: null, is_mock: false };
+      const status = opts.refuseMock && v.is_mock && v.status === 'verified' ? 'not_submitted' : (v.status as string);
+      return { type: t as string, status, shown: shownAs(v) };
     });
     if (checks.some((c) => !(FINAL_STATUSES as readonly string[]).includes(c.status))) verificationsDone = false;
     members.push({

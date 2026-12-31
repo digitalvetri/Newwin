@@ -26,8 +26,8 @@ interface Detail {
   attempts: { attempt_no: number; provider: string; is_mock: boolean; outcome: string; result_summary: Record<string, unknown>; completed_at: string }[];
 }
 
-const TONE: Record<string, 'grey' | 'blue' | 'green' | 'amber' | 'red'> = { new: 'blue', in_review: 'amber', verified: 'green', checked_by_hand: 'blue', rejected: 'red', converted: 'grey' };
-const LABEL: Record<string, string> = { new: 'Waiting', in_review: 'Manual review', verified: 'Aadhaar verified', checked_by_hand: 'Checked by hand', rejected: 'Failed', converted: 'Customer' };
+const TONE: Record<string, 'grey' | 'blue' | 'green' | 'amber' | 'red'> = { new: 'blue', in_review: 'amber', verified: 'green', checked_by_hand: 'blue', not_checked: 'red', rejected: 'red', converted: 'grey' };
+const LABEL: Record<string, string> = { new: 'Waiting', in_review: 'Manual review', verified: 'Aadhaar verified', checked_by_hand: 'Checked by hand', not_checked: 'Not checked (DUMMY card)', rejected: 'Failed', converted: 'Customer' };
 /** `shown` comes from the server: "Checked by hand" when the admin looked at the card, never "verified" (R-01). */
 const WalkInStatus = ({ shown }: { shown: string }) => <StatusBadge status={LABEL[shown] ?? shown} tone={TONE[shown]} />;
 const DummyLabel = () => <span className="rounded bg-danger px-2 py-0.5 text-xs font-bold text-white">DUMMY – NOT A UIDAI CHECK</span>;
@@ -41,6 +41,7 @@ const TABS: { key: string; label: string }[] = [
 ];
 const toApiError = (e: unknown) => (e instanceof ApiError ? e : new ApiError({ code: 'client', title: (e as Error).message, status: 0 }));
 const REASON: Record<string, string> = {
+  dummy: 'The QR is signed with the DUMMY test key, not by UIDAI. The details match and the photo was confirmed.',
   qr_genuine: 'UIDAI’s signature on the QR is genuine, the details match, and the agent confirmed the photo.',
   qr_check_off: 'The QR check is switched off, so an admin must compare the card.',
   uploaded_before_check: 'The card was uploaded before the QR check existed. An admin must compare it, or the agent can upload it again.',
@@ -597,7 +598,9 @@ export function WalkInDetailPage() {
       {w.status === 'verified' && (
         w.shown === 'checked_by_hand'
           ? <p role="status" className="mb-3 rounded-card border border-primary/40 bg-primary-soft p-3 text-sm font-medium">Checked by hand. {w.verification?.reviewed_by_name ?? 'The Admin'} looked at the card and accepted it.</p>
-          : <p role="status" className="mb-3 rounded-card border border-success/40 bg-success/10 p-3 text-sm font-medium text-success">✓ Aadhaar verified</p>
+          : w.shown === 'not_checked'
+            ? <p role="status" className="mb-3 rounded-card border border-danger/40 bg-danger/10 p-3 text-sm font-medium">Not checked. This card is signed with the DUMMY test key, so UIDAI did not confirm anything. It works for testing only.</p>
+            : <p role="status" className="mb-3 rounded-card border border-success/40 bg-success/10 p-3 text-sm font-medium text-success">✓ Aadhaar verified</p>
       )}
       <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
         <Card>
@@ -618,7 +621,7 @@ export function WalkInDetailPage() {
             </dl>
           )}
           <p className="mt-3 text-sm text-muted">Mobile {w.primary_mobile} · {w.branch_name} · {w.center_name}<br />Recorded by {w.created_by_name}, {fmtDateTime(w.created_at)}</p>
-          {w.verification && reason && <p className={cx('mt-3 text-sm', reason === 'qr_not_genuine' && 'font-medium text-danger')}>{REASON[reason] ?? reason}{mismatch.length > 0 && <> Different: <b>{mismatch.map((m) => FIELD_NAME[m] ?? m).join(', ')}</b>.</>}</p>}
+          {w.verification && reason && <p className={cx('mt-3 text-sm', reason === 'qr_not_genuine' && 'font-medium text-danger')}>{REASON[reason === 'qr_genuine' && mock ? 'dummy' : reason] ?? reason}{mismatch.length > 0 && <> Different: <b>{mismatch.map((m) => FIELD_NAME[m] ?? m).join(', ')}</b>.</>}</p>}
           {w.verification?.review_remarks && <p className="mt-1 text-sm">Admin remarks: {w.verification.review_remarks} ({w.verification.reviewed_by_name}, {fmtDateTime(w.verification.reviewed_at)})</p>}
           <details className="mt-4" open={w.status === 'in_review'}>
             <summary className="min-h-11 cursor-pointer py-2 text-sm font-medium text-primary">Card images (masked)</summary>

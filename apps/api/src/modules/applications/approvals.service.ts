@@ -13,12 +13,13 @@ import { AppError, conflict, notFound } from '../../common/errors';
 import { nextYearlyNumber } from '../../common/numbers';
 import { decodeOffsetCursor, pageResult } from '../../common/pagination';
 import { ScopeService } from '../../common/scope.service';
+import { CONFIG, type AppConfig } from '../../config/config';
 import { DATABASE, type Database, type Executor } from '../../db/database';
 import { DocumentsService } from '../documents/documents.service';
 import { build, loadPolicy, workingCalendar, type PolicyRow } from '../loans/terms';
 import { PoliciesService } from '../policies/policies.service';
 import { SettingsService } from '../settings/settings.service';
-import { shownAs } from '../verifications/shown';
+import { isMockResult, refusesMock, shownAs } from '../verifications/shown';
 import { evaluate } from './checks';
 
 const AADHAAR_RE = /\b\d{4}[ -]?\d{4}[ -]?\d{4}\b/;
@@ -43,6 +44,7 @@ export interface Warning {
 export class ApprovalsService {
   constructor(
     @Inject(DATABASE) private readonly db: Database,
+    @Inject(CONFIG) private readonly config: AppConfig,
     private readonly scope: ScopeService,
     private readonly audit: AuditService,
     private readonly settings: SettingsService,
@@ -180,7 +182,7 @@ export class ApprovalsService {
             'v.reviewed_by',
             'v.valid_until',
             'v.updated_at',
-            sql<boolean>`EXISTS (SELECT 1 FROM verification_attempts x WHERE x.verification_id = v.id AND x.is_mock)`.as('is_mock'),
+            isMockResult('v.id').as('is_mock'),
           ])
           .where('v.customer_id', 'in', customerIds)
           .orderBy('v.created_at', 'desc')
@@ -225,7 +227,7 @@ export class ApprovalsService {
         ...m,
         ...obligations(m),
         monthly_household_income: m.household_annual_income ? new Decimal(m.household_annual_income).div(12).toFixed(2) : null,
-        checks: latest(m.customer_id).map(({ reviewed_by, ...c }) => ({ ...c, shown: shownAs({ status: c.status, reviewed_by }) })),
+        checks: latest(m.customer_id).map(({ reviewed_by, ...c }) => ({ ...c, shown: shownAs({ status: c.status, reviewed_by, is_mock: c.is_mock }) })),
       })),
       history,
       warnings: await this.warnings(this.db, id, principal, null),
@@ -332,6 +334,12 @@ export class ApprovalsService {
         .where('member_status', '!=', 'removed')
         .orderBy('member_application_no')
         .execute();
+      // R-04: production approves nothing on a MOCK result, even on an application sent in before.
+      if (refusesMock(this.config)) {
+        const ev = await evaluate(trx, id, { groupSizeLimits: null, minimumAge: null, refuseMock: true });
+        const mocks = ev.members.flatMap((m) => m.checks.filter((c) => c.shown === 'not_checked').map((c) => ({ field: 'checks', message: `${m.full_name}: the ${c.type.replace(/_/g, ' ')} check was a MOCK and does not count`, member_id: m.application_member_id })));
+        if (mocks.length) throw new AppError(422, 'submission_incomplete', { errors: mocks });
+      }
       const errors: FieldError[] = [];
       const decided = new Map(b.members.map((m) => [m.application_member_id, m]));
       if (decided.size !== b.members.length) errors.push({ field: 'members', message: 'A borrower is listed twice' });

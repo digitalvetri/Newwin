@@ -28,7 +28,7 @@ import { CreditBureauService } from '../credit/credit-bureau.service';
 import { FilesService } from '../files/files.service';
 import { SettingsService } from '../settings/settings.service';
 import { aadhaarChanged, aadhaarOf } from '../verifications/aadhaar-rule';
-import { shownAs } from '../verifications/shown';
+import { refusesMock, shownAs } from '../verifications/shown';
 import { matchPanAgainstCustomer, normalizeIdentifier } from './identifiers';
 
 type Warning = { code: string; message: string };
@@ -224,7 +224,7 @@ export class CustomersService {
       this.db.selectFrom('consent_records').selectAll().where('customer_id', '=', id).orderBy('granted_at', 'desc').execute(),
       this.db.selectFrom('customer_documents').select(['id', 'document_type', 'version', 'file_id', 'is_masked']).where('customer_id', '=', id).where('is_current', '=', true).execute(),
     ]);
-    const aadhaar = (await aadhaarOf(this.db, [id])).get(id)!;
+    const aadhaar = (await aadhaarOf(this.db, [id], refusesMock(this.config))).get(id)!;
     const current = identifiers.filter((i) => !i.superseded_at);
     const docTypes = new Set(documents.map((d) => d.document_type));
     const activeConsent = (p: string) => consents.some((x) => x.purpose === p && !x.withdrawn_at);
@@ -243,7 +243,7 @@ export class CustomersService {
       ...c,
       access,
       /** Whether the Aadhaar can carry a loan (A6), and how it was checked (R-01). */
-      aadhaar_check: { shown: shownAs(aadhaar.check ?? { status: 'not_submitted', reviewed_by: null }), enough: aadhaar.why === null, why: aadhaar.why },
+      aadhaar_check: { shown: shownAs(aadhaar.check ?? { status: 'not_submitted', reviewed_by: null, is_mock: false }), enough: aadhaar.why === null, why: aadhaar.why },
       identifiers: identifiers.map((i) => ({ type: i.id_type, masked: i.masked_value, status: 'pending', current: !i.superseded_at, created_at: i.created_at })),
       addresses: addresses.map((a) => ({ ...a, gps_consent_id: a.gps_consent_id })),
       nominees,
