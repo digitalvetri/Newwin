@@ -1,0 +1,159 @@
+
+ RUN  v4.1.12 /Users/selva/Downloads/Clients/Newwin-main/apps/api
+
+[money check] money given
+  same  loan page: principal                    10000.00  expected 10000.00
+  same  loan page: interest due                    23.00  expected 23.00
+  same  collection screen: arrears               1023.00  expected 1023.00
+  same  collection screen: waiting                  0.00  expected 0.00
+  same  dashboard: principal                    10000.00  expected 10000.00
+  same  dashboard: interest due                    23.00  expected 23.00
+  same  dashboard: overdue                       1023.00  expected 1023.00
+  same  dashboard: collected today                  0.00  expected 0.00
+  same  dashboard: overdue card                  1023.00  expected 1023.00
+  same  overdue list: arrears                    1023.00  expected 1023.00
+  same  overdue list: left, all weeks           10230.00  expected 10230.00
+  same  report Active Loan: principal           10000.00  expected 10000.00
+  same  report Active Loan: interest left         230.00  expected 230.00
+  same  report Active Loan: interest due           23.00  expected 23.00
+  same  report Overdue: arrears                  1023.00  expected 1023.00
+  same  report Daily Collection: net                0.00  expected 0.00
+  same  report Daily Collection: waiting            0.00  expected 0.00
+  same  report Financial Summary: principal     10000.00  expected 10000.00
+  same  principal check: difference                 0.00  expected 0.00
+ ✓ test/money-check.test.ts > A4: the money check > 1 and 2: submitted, approved, money given: 10 instalments of ₹1,023.00, ₹10,230.00, first due 7 days later 3144ms
+[money check] ₹500 cash collected
+  same  loan page: principal                     9523.00  expected 9523.00
+  same  loan page: interest due                     0.00  expected 0.00
+  same  collection screen: arrears                523.00  expected 523.00
+  same  collection screen: waiting                  0.00  expected 0.00
+  same  dashboard: principal                     9523.00  expected 9523.00
+  same  dashboard: interest due                     0.00  expected 0.00
+  same  dashboard: overdue                        523.00  expected 523.00
+  same  dashboard: collected today                500.00  expected 500.00
+  same  dashboard: overdue card                   523.00  expected 523.00
+  same  overdue list: arrears                     523.00  expected 523.00
+  same  overdue list: left, all weeks            9730.00  expected 9730.00
+  same  report Active Loan: principal            9523.00  expected 9523.00
+  same  report Active Loan: interest left         207.00  expected 207.00
+  same  report Active Loan: interest due            0.00  expected 0.00
+  same  report Overdue: arrears                   523.00  expected 523.00
+  same  report Daily Collection: net              500.00  expected 500.00
+  same  report Daily Collection: waiting            0.00  expected 0.00
+  same  report Financial Summary: principal      9523.00  expected 9523.00
+  same  principal check: difference                 0.00  expected 0.00
+  same  receipt: principal                       9523.00  expected 9523.00
+  same  receipt: interest_due                       0.00  expected 0.00
+  same  receipt: total                           9523.00  expected 9523.00
+ ✓ test/money-check.test.ts > A4: the money check > 3: ₹500 collected in cash 2859ms
+[money check] ₹523 UPI recorded
+  same  loan page: principal                     9523.00  expected 9523.00
+  same  loan page: interest due                     0.00  expected 0.00
+  same  collection screen: arrears                523.00  expected 523.00
+  same  collection screen: waiting                523.00  expected 523.00
+  same  dashboard: principal                     9523.00  expected 9523.00
+  same  dashboard: interest due                     0.00  expected 0.00
+  same  dashboard: overdue                        523.00  expected 523.00
+  same  dashboard: collected today                500.00  expected 500.00
+  same  dashboard: overdue card                   523.00  expected 523.00
+  same  overdue list: arrears                     523.00  expected 523.00
+  same  overdue list: left, all weeks            9730.00  expected 9730.00
+  same  report Active Loan: principal            9523.00  expected 9523.00
+  same  report Active Loan: interest left         207.00  expected 207.00
+  same  report Active Loan: interest due            0.00  expected 0.00
+  same  report Overdue: arrears                   523.00  expected 523.00
+  same  report Daily Collection: net              500.00  expected 500.00
+  same  report Daily Collection: waiting          523.00  expected 523.00
+  same  report Financial Summary: principal      9523.00  expected 9523.00
+  same  principal check: difference                 0.00  expected 0.00
+[money check] ₹523 UPI confirmed
+  same  loan page: principal                     9000.00  expected 9000.00
+  same  loan page: interest due                     0.00  expected 0.00
+  same  collection screen: arrears                  0.00  expected 0.00
+  same  collection screen: waiting                  0.00  expected 0.00
+  same  dashboard: principal                     9000.00  expected 9000.00
+  same  dashboard: interest due                     0.00  expected 0.00
+  same  dashboard: overdue                          0.00  expected 0.00
+  same  dashboard: collected today               1023.00  expected 1023.00
+  same  dashboard: overdue card                     0.00  expected 0.00
+  same  overdue list: arrears                       0.00  expected 0.00
+  same  overdue list: left, all weeks            9207.00  expected 9207.00
+  same  report Active Loan: principal            9000.00  expected 9000.00
+  same  report Active Loan: interest left         207.00  expected 207.00
+  same  report Active Loan: interest due            0.00  expected 0.00
+  same  report Overdue: arrears                     0.00  expected 0.00
+  same  report Daily Collection: net             1023.00  expected 1023.00
+  same  report Daily Collection: waiting            0.00  expected 0.00
+  same  report Financial Summary: principal      9000.00  expected 9000.00
+  same  principal check: difference                 0.00  expected 0.00
+  same  receipt: principal                       9000.00  expected 9000.00
+  same  receipt: interest_due                       0.00  expected 0.00
+  same  receipt: total                           9000.00  expected 9000.00
+ ✓ test/money-check.test.ts > A4: the money check > 4: ₹523 by UPI changes nothing until another person confirms it 5289ms
+[money check] UPI payment reversed
+  same  loan page: principal                     9523.00  expected 9523.00
+  same  loan page: interest due                     0.00  expected 0.00
+  same  collection screen: arrears                523.00  expected 523.00
+  same  collection screen: waiting                  0.00  expected 0.00
+  same  dashboard: principal                     9523.00  expected 9523.00
+  same  dashboard: interest due                     0.00  expected 0.00
+  same  dashboard: overdue                        523.00  expected 523.00
+  same  dashboard: collected today                500.00  expected 500.00
+  same  dashboard: overdue card                   523.00  expected 523.00
+  same  overdue list: arrears                     523.00  expected 523.00
+  same  overdue list: left, all weeks            9730.00  expected 9730.00
+  same  report Active Loan: principal            9523.00  expected 9523.00
+  same  report Active Loan: interest left         207.00  expected 207.00
+  same  report Active Loan: interest due            0.00  expected 0.00
+  same  report Overdue: arrears                   523.00  expected 523.00
+  same  report Daily Collection: net              500.00  expected 500.00
+  same  report Daily Collection: waiting            0.00  expected 0.00
+  same  report Financial Summary: principal      9523.00  expected 9523.00
+  same  principal check: difference                 0.00  expected 0.00
+ ✓ test/money-check.test.ts > A4: the money check > 5: the UPI payment is reversed; every figure goes back 2407ms
+[money check] wrong role
+  verify as Admin: 403
+  verify as Credit Manager: 403
+  submit as Admin: 403
+  submit as Credit Manager: 403
+  approve as Branch Manager: 403
+  approve as Credit Manager: 403
+  pay as Branch Manager: 403
+  pay as Admin: 403
+  record the money given as Branch Manager: 403
+  record the money given as Admin: 403
+  collect as Branch Manager: 403
+  collect as Admin: 403
+  confirm the UPI payment as Branch Manager: 403
+  confirm the UPI payment as Credit Manager: 403
+  ask for a reversal as Branch Manager: 403
+  ask for a reversal as Admin: 403
+  approve the reversal as Branch Manager: 403
+  approve the reversal as Credit Manager: 403
+[money check] UPI payment reversed
+  same  loan page: principal                     9523.00  expected 9523.00
+  same  loan page: interest due                     0.00  expected 0.00
+  same  collection screen: arrears                523.00  expected 523.00
+  same  collection screen: waiting                  0.00  expected 0.00
+  same  dashboard: principal                     9523.00  expected 9523.00
+  same  dashboard: interest due                     0.00  expected 0.00
+  same  dashboard: overdue                        523.00  expected 523.00
+  same  dashboard: collected today                500.00  expected 500.00
+  same  dashboard: overdue card                   523.00  expected 523.00
+  same  overdue list: arrears                     523.00  expected 523.00
+  same  overdue list: left, all weeks            9730.00  expected 9730.00
+  same  report Active Loan: principal            9523.00  expected 9523.00
+  same  report Active Loan: interest left         207.00  expected 207.00
+  same  report Active Loan: interest due            0.00  expected 0.00
+  same  report Overdue: arrears                   523.00  expected 523.00
+  same  report Daily Collection: net              500.00  expected 500.00
+  same  report Daily Collection: waiting            0.00  expected 0.00
+  same  report Financial Summary: principal      9523.00  expected 9523.00
+  same  principal check: difference                 0.00  expected 0.00
+ ✓ test/money-check.test.ts > A4: the money check > 6: every step tried as the wrong role is refused, and no figure moves 2598ms
+
+ Test Files  1 passed (1)
+      Tests  5 passed (5)
+   Start at  19:30:10
+   Duration  23.51s (transform 2.35s, setup 0ms, import 3.94s, tests 19.24s, environment 0ms)
+

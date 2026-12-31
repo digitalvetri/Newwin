@@ -1,0 +1,104 @@
+Commit 269d12a
+
+== Tests, every package
+0 api/a7-table
+0 api/aadhaar-details
+0 api/aadhaar-first
+0 api/aadhaar-qr
+0 api/auth
+0 api/collections
+0 api/customers
+0 api/endpoints
+0 api/expenses
+0 api/fix-list-money
+0 api/lending-controls
+0 api/loans
+0 api/minimum-age
+0 api/money-check
+0 api/products
+0 api/reports
+0 api/review-access
+0 api/review-money
+0 api/roles
+0 api/sales
+0 api/scenarios
+0 api/scope-startup
+0 api/screens-customers
+0 api/screens-lending
+0 api/screens-money
+0 api/screens-roles
+0 api/templates
+0 api/walk-ins
+0 apps/pdf
+0 apps/worker
+0 database
+0 packages/contracts
+0 packages/documents
+0 packages/finance-engine
+0 packages/integrations
+
+api-a7-table:  Tests 15 passed (15)
+api-aadhaar-details:  Tests 3 passed (3)
+api-aadhaar-first:  Tests 14 passed (14)
+api-aadhaar-qr:  Tests 25 passed (25)
+api-auth:  Tests 11 passed (11)
+api-collections:  Tests 14 passed (14)
+api-customers:  Tests 18 passed (18)
+api-endpoints:  Tests 13 passed (13)
+api-expenses:  Tests 7 passed (7)
+api-fix-list-money:  Tests 8 passed (8)
+api-lending-controls:  Tests 4 passed (4)
+api-loans:  Tests 6 passed (6)
+api-minimum-age:  Tests 6 passed (6)
+api-money-check:  Tests 5 passed (5)
+api-products:  Tests 11 passed (11)
+api-reports:  Tests 7 passed (7)
+api-review-access:  Tests 6 passed (6)
+api-review-money:  Tests 4 passed (4)
+api-roles:  Tests 6 passed (6)
+api-sales:  Tests 14 passed (14)
+api-scenarios:  Tests 9 passed (9)
+api-scope-startup:  Tests 9 passed (9)
+api-screens-customers:  Tests 11 passed (11)
+api-screens-lending:  Tests 3 passed (3)
+api-screens-money:  Tests 7 passed (7)
+api-screens-roles:  Tests 7 passed (7)
+api-templates:  Tests 14 passed (14)
+api-walk-ins:  Tests 26 passed (26)
+pkg-contracts:  Tests 34 passed (34)
+pkg-database:  Tests 62 passed (62)
+pkg-documents:  Tests 31 passed (31)
+pkg-finance-engine:  Tests 63 passed (63)
+pkg-integrations:  Tests 7 passed (7)
+pkg-pdf:  Tests 4 passed (4)
+pkg-worker:  Tests 11 passed (11)
+
+== pnpm -r typecheck
+Scope: 9 of 10 workspace projects
+apps/pdf typecheck$ tsc --noEmit && tsc --noEmit -p test
+packages/contracts typecheck$ tsc --noEmit
+packages/documents typecheck$ tsc --noEmit && tsc --noEmit -p test
+packages/finance-engine typecheck$ tsc --noEmit && tsc --noEmit -p test
+packages/contracts typecheck: Done
+packages/integrations typecheck$ tsc --noEmit
+packages/integrations typecheck: Done
+packages/finance-engine typecheck: Done
+packages/documents typecheck: Done
+apps/pdf typecheck: Done
+apps/web typecheck$ tsc --noEmit
+database typecheck$ tsc --noEmit
+apps/worker typecheck$ tsc --noEmit
+apps/worker typecheck: Done
+database typecheck: Done
+apps/web typecheck: Done
+apps/api typecheck$ tsc --noEmit && tsc --noEmit -p test
+apps/api typecheck: Done
+exit code 0
+
+== web build
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 2.30s
+exit code 0
