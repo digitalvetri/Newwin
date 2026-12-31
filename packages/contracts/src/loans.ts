@@ -156,7 +156,8 @@ export const disbursementResultRequest = z.discriminatedUnion('result', [
     /** Decision 0020: the recorder confirms the money was given and has no reference or file to attach. */
     without_proof: z.boolean().optional(),
     occurred_at: z.iso.datetime({ offset: true }),
-    first_due_date: isoDate,
+    /** Not needed: it is always 7 days after the money is given (F-09). If sent, it must be that date. */
+    first_due_date: isoDate.optional(),
   }),
   z.strictObject({
     result: z.literal('failed'),

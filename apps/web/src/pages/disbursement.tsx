@@ -240,13 +240,14 @@ export function RecordResult({ d, onDone, bare, approve }: { d: DisbDetail; onDo
   const [evidence, setEvidence] = useState<string | undefined>();
   const [reason, setReason] = useState('');
   const [occurred, setOccurred] = useState<string | null>(null); // null: the moment the button is pressed
-  const [firstDue, setFirstDue] = useState(addDays(istToday(), 7));
+  // F-09: the server sets this date; shown here so the borrower can be told.
+  const firstDue = addDays(occurred ? occurred.slice(0, 10) : istToday(), 7);
   // One key and one time per form: a retry after a lost answer is recognised and never posts twice (§27.1).
   const [key, setKey] = useState(() => crypto.randomUUID());
   const pressed = useRef<string | null>(null);
   const act = useSensitive();
   const fe = fieldErrors(act.error);
-  useEffect(() => { setKey(crypto.randomUUID()); pressed.current = null; }, [failed, ref, evidence, reason, occurred, firstDue]);
+  useEffect(() => { setKey(crypto.randomUUID()); pressed.current = null; }, [failed, ref, evidence, reason, occurred]);
   const send = (body: object) =>
     act.run(async () => {
       if (!approved) {
@@ -259,9 +260,9 @@ export function RecordResult({ d, onDone, bare, approve }: { d: DisbDetail; onDo
       await afterScan(() => api('POST', `/disbursements/${d.id}/result`, { ...body, occurred_at: at }, { 'Idempotency-Key': key }));
       await onDone();
     });
-  const open = change || !!(fe.occurred_at ?? fe.first_due_date);
+  const open = change || !!fe.occurred_at;
   const complete = !!evidence && !!ref.trim();
-  const blocked = !firstDue || (d.proof_required && !complete) || (!approved && !password);
+  const blocked = (d.proof_required && !complete) || (!approved && !password);
   return (
     <Panel title={approve ? 'Approve and record the payment' : 'Record it'} bare={bare}>
       {failed ? (
@@ -279,7 +280,7 @@ export function RecordResult({ d, onDone, bare, approve }: { d: DisbDetail; onDo
           onSubmit={(e) => {
             e.preventDefault();
             if (blocked) return;
-            void send({ result: 'successful', first_due_date: firstDue, ...(ref.trim() ? { transaction_reference: ref.trim() } : {}), ...(evidence ? { evidence_file_id: evidence } : {}), ...(complete ? {} : { without_proof: true }) });
+            void send({ result: 'successful', ...(ref.trim() ? { transaction_reference: ref.trim() } : {}), ...(evidence ? { evidence_file_id: evidence } : {}), ...(complete ? {} : { without_proof: true }) });
           }}
         >
           {approve && (
@@ -290,12 +291,12 @@ export function RecordResult({ d, onDone, bare, approve }: { d: DisbDetail; onDo
           )}
           {!approved && <div className="max-w-sm"><Field label="Your password" required><Input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} /></Field></div>}
           {open ? (
-            <div className="grid gap-3 md:grid-cols-2">
-              <Field label="First payment due" required error={fe.first_due_date} hint="The weekly schedule starts here (Q-27)"><Input type="date" value={firstDue} onChange={(e) => setFirstDue(e.target.value)} /></Field>
+            <div className="max-w-sm space-y-1">
               <Field label="Paid at (IST)" error={fe.occurred_at} hint="Empty means now"><Input type="datetime-local" max={istNow()} value={occurred ?? ''} onChange={(e) => setOccurred(e.target.value || null)} /></Field>
+              <p className="text-sm">First payment due <strong>{firstDue.split('-').reverse().join('-')}</strong>, 7 days after the money is given</p>
             </div>
           ) : (
-            <p className="text-sm">First payment due <strong>{firstDue.split('-').reverse().join('-')}</strong>, paid now · <button type="button" className="min-h-11 text-primary underline" onClick={() => setChange(true)}>Change</button></p>
+            <p className="text-sm">First payment due <strong>{firstDue.split('-').reverse().join('-')}</strong>, 7 days after the money is given today · <button type="button" className="min-h-11 text-primary underline" onClick={() => setChange(true)}>Paid earlier?</button></p>
           )}
           {proof && (
             <>

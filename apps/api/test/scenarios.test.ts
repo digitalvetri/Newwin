@@ -213,7 +213,7 @@ describe('E3: the same customer takes a repeat loan', () => {
     app = (await admin.agent.get(`/api/v1/applications/${appId}`)).body.data;
     expect((await admin.agent.post(`/api/v1/applications/${appId}/start-review`).set(csrf(admin)).send({ version: app.version })).status).toBe(200);
     const { approveAndDisburse } = await import('./loan-fixtures');
-    const first = weekdayOnOrBefore(addDays(istToday(), 7));
+    const first = addDays(istToday(), 7);
     const [loan] = await approveAndDisburse(h, { admin, admin2 }, appId, { amount: '15000.00', weeks: 10, firstDueDate: first, disbursedAt: new Date().toISOString(), prefix: 'E3' });
     const cycles = await ownerQuery(h, 'SELECT c.cycle_no, l.loan_no, l.status, cu.customer_code FROM loan_cycles c JOIN loans l ON l.id = c.loan_id JOIN customers cu ON cu.id = c.customer_id WHERE c.customer_id = $1 ORDER BY c.cycle_no', [e2.customerId]);
     console.log('[gate] E3 cycles of', before.customer_code, JSON.stringify(cycles));

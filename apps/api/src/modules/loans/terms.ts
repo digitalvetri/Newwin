@@ -1,11 +1,15 @@
 import { buildSchedule, effectiveAnnualRate, freezeTerms, FinanceEngineError, type Fee, type Schedule, type SchedulePolicy, type WorkingCalendar } from '@newwin/finance-engine';
 import Decimal from 'decimal.js';
 import type { Executor } from '../../db/database';
+import { addDays } from '../../common/dates';
 import { AppError } from '../../common/errors';
 import type { SettingsService } from '../settings/settings.service';
 
 /** The engine release recorded on each schedule (repayment_schedules.engine_version). */
 export const ENGINE_VERSION = 'finance-engine@0.2.0';
+
+/** New Win's rule for new loans (F-09, 31 Dec 2026): the first instalment is due 7 days after the money is given, then every 7 days. */
+export const firstDueOn = (givenOn: string) => addDays(givenOn, 7);
 
 export interface PolicyRow {
   id: string;

@@ -2,7 +2,7 @@
  * Builds active DUMMY loans through the real API (Slices 5 and 6): five borrowers in Agent A's
  * scope, a group with photo and leader, PAN checks, submitted application, DUMMY-FLAT approved
  * with a re-check, every member sanctioned, each loan disbursed (prepared by Admin, authorised by
- * Admin 2) with the first due date chosen by the test, so instalments can already be due.
+ * Admin 2) on a past date chosen by the test, so instalments can already be due.
  * Signed documents before disbursement are switched off for the fixture only (setting
  * disbursement_required_signed_documents = []); the Slice 6 tests cover that rule.
  */
@@ -64,7 +64,7 @@ export interface ActiveLoan {
 export async function activeGroupLoans(
   h: Harness,
   s: { admin: Session; admin2: Session; agentA: Session },
-  o: { names: string[]; amount: string; weeks: number; firstDueDate: string; disbursedAt: string; groupName: string; prefix: string } & Variations,
+  o: { names: string[]; amount: string; weeks: number; firstDueDate?: string; disbursedAt: string; groupName: string; prefix: string } & Variations,
 ): Promise<{ groupId: string; loans: ActiveLoan[]; applicationId: string }> {
   const { admin, admin2, agentA } = s;
   const today = new Date().toISOString().slice(0, 10);
@@ -111,13 +111,13 @@ interface Variations {
 
 /**
  * Approves every member of a submitted application under review with DUMMY-FLAT, then disburses
- * each loan (prepared by Admin, authorised by Admin 2) with the test's first due date.
+ * each loan (prepared by Admin, authorised by Admin 2) on the test's date. A first due date, when given, must be 7 days later (F-09).
  */
 export async function approveAndDisburse(
   h: Harness,
   s: { admin: Session; admin2: Session },
   appId: string,
-  o: { amount: string; weeks: number; firstDueDate: string; disbursedAt: string; prefix: string } & Variations,
+  o: { amount: string; weeks: number; firstDueDate?: string; disbursedAt: string; prefix: string } & Variations,
 ): Promise<ActiveLoan[]> {
   const amountOf = (i: number) => o.amounts?.[i] ?? o.amount;
   const { admin, admin2 } = s;
@@ -164,7 +164,7 @@ export async function approveAndDisburse(
       .send(
         fail
           ? { result: 'failed', failure_reason: 'DUMMY: bank returned the transfer', occurred_at: o.disbursedAt }
-          : { result: 'successful', transaction_reference: `DUMMY-UTR-${o.prefix}-${k}`, evidence_file_id: await cleanFile(h, admin.userId, 'financial', 'application/pdf'), occurred_at: o.disbursedAt, first_due_date: o.firstDueDate },
+          : { result: 'successful', transaction_reference: `DUMMY-UTR-${o.prefix}-${k}`, evidence_file_id: await cleanFile(h, admin.userId, 'financial', 'application/pdf'), occurred_at: o.disbursedAt, ...(o.firstDueDate ? { first_due_date: o.firstDueDate } : {}) },
       );
     expect(r.status, JSON.stringify(r.body)).toBeLessThan(300);
     if (!fail) expect(r.body.data?.loan_status, JSON.stringify(r.body)).toBe('active');
@@ -179,7 +179,7 @@ export async function approveAndDisburse(
 export async function activeIndividualLoan(
   h: Harness,
   s: { admin: Session; admin2: Session; agentA: Session },
-  o: { name: string; amount: string; weeks: number; firstDueDate: string; disbursedAt: string; prefix: string; customerId?: string },
+  o: { name: string; amount: string; weeks: number; firstDueDate?: string; disbursedAt: string; prefix: string; customerId?: string } & Pick<Variations, 'failTransfer'>,
 ): Promise<{ applicationId: string; customerId: string; loan: ActiveLoan; submit: Record<string, unknown> }> {
   const { admin, agentA } = s;
   let customerId = o.customerId;

@@ -128,6 +128,9 @@ async function generateAndSign(loanId: string, codes: string[]) {
   }
 }
 
+/** F-09: week n of a loan paid today is due 7 x n days later (IST). */
+const dueOn = (days: number) => new Date(Date.now() + 330 * 60_000 + days * 86_400_000).toISOString().slice(0, 10);
+
 beforeAll(async () => {
   pdf = await startPdfService();
   h = await startHarness('api_loans', { pdf: { url: pdf.url, timeoutMs: 30000 } } as Partial<AppConfig>);
@@ -278,12 +281,12 @@ describe('gate 3: disbursement needs evidence; a failed transfer is retried as a
       .post(`/api/v1/disbursements/${id}/result`)
       .set(csrf(admin))
       .set('Idempotency-Key', randomUUID())
-      .send({ result: 'successful', transaction_reference: 'DUMMY-UTR-6001', occurred_at: new Date().toISOString(), first_due_date: '2027-01-11' });
+      .send({ result: 'successful', transaction_reference: 'DUMMY-UTR-6001', occurred_at: new Date().toISOString() });
     console.log('[gate] success without evidence:', noEvidence.status, noEvidence.body.code, JSON.stringify(noEvidence.body.errors));
     expect([noEvidence.status, noEvidence.body.code]).toEqual([422, 'evidence_required']);
     // Decision 0020: with the setting on, saying "without proof" does not get round it.
     await ownerQuery(h, "UPDATE settings SET value = 'true'::jsonb WHERE key = 'disbursement_proof_required'");
-    const refused = await admin.agent.post(`/api/v1/disbursements/${id}/result`).set(csrf(admin)).set('Idempotency-Key', randomUUID()).send({ result: 'successful', without_proof: true, occurred_at: new Date().toISOString(), first_due_date: '2027-01-11' });
+    const refused = await admin.agent.post(`/api/v1/disbursements/${id}/result`).set(csrf(admin)).set('Idempotency-Key', randomUUID()).send({ result: 'successful', without_proof: true, occurred_at: new Date().toISOString() });
     await ownerQuery(h, "UPDATE settings SET value = 'false'::jsonb WHERE key = 'disbursement_proof_required'");
     expect([refused.status, refused.body.code]).toEqual([422, 'evidence_required']);
 
@@ -295,7 +298,7 @@ describe('gate 3: disbursement needs evidence; a failed transfer is retried as a
     expect((await admin2.agent.post(`/api/v1/disbursements/${id}/authorise`).set(csrf(admin2)).send({ confirm_amount: '10000.00' })).status).toBe(200);
 
     const key = randomUUID();
-    const body = { result: 'successful', transaction_reference: 'DUMMY-UTR-6001', evidence_file_id: await cleanFile(admin.userId, 'financial', 'application/pdf'), occurred_at: new Date().toISOString(), first_due_date: '2027-01-11' };
+    const body = { result: 'successful', transaction_reference: 'DUMMY-UTR-6001', evidence_file_id: await cleanFile(admin.userId, 'financial', 'application/pdf'), occurred_at: new Date().toISOString() };
     const ok = await admin.agent.post(`/api/v1/disbursements/${id}/result`).set(csrf(admin)).set('Idempotency-Key', key).send(body);
     expect(ok.body.data, JSON.stringify(ok.body)).toMatchObject({ status: 'successful', attempt_no: 2, loan_status: 'active', replayed: false });
     const again = await admin.agent.post(`/api/v1/disbursements/${id}/result`).set(csrf(admin)).set('Idempotency-Key', key).send(body);
@@ -315,11 +318,11 @@ describe('gate 3: disbursement needs evidence; a failed transfer is retried as a
     const sched = (await admin.agent.get(`/api/v1/loans/${loan.id}/schedule`)).body.data;
     const rows = sched.instalments.map((i: { instalment_no: number; due_date: string; principal_due: string; interest_due: string; total_due: string; principal_left: string }) => `${i.instalment_no} ${i.due_date} ${i.principal_due} ${i.interest_due} ${i.total_due} ${i.principal_left}`);
     console.log('[gate] schedule (§18.4 Example 1, total interest rounded down to a rupee, F-08):\n  ' + rows.join('\n  ') + `\n  interest_total ${sched.schedule.interest_total}`);
-    expect(rows[0]).toBe('1 2027-01-11 1000.00 23.00 1023.00 9000.00');
-    expect(rows[9]).toBe('10 2027-03-15 1000.00 23.00 1023.00 0.00');
+    expect(rows[0]).toBe(`1 ${dueOn(7)} 1000.00 23.00 1023.00 9000.00`);
+    expect(rows[9]).toBe(`10 ${dueOn(70)} 1000.00 23.00 1023.00 0.00`);
     expect(sched.schedule.interest_total).toBe('230.00');
     const l = (await admin.agent.get(`/api/v1/loans/${loan.id}`)).body.data;
-    expect(l).toMatchObject({ status: 'active', disbursed_amount: '10000.00', balances: { principal_outstanding: '10000.00' }, next_due: { instalment_no: 1, due_date: '2027-01-11', amount: '1023.00' } });
+    expect(l).toMatchObject({ status: 'active', disbursed_amount: '10000.00', balances: { principal_outstanding: '10000.00' }, next_due: { instalment_no: 1, due_date: dueOn(7), amount: '1023.00' } });
     const quote = await admin.agent.get(`/api/v1/loans/${loan.id}/closure-quote`);
     console.log('[gate] closure quote:', quote.status, quote.body.code, quote.body.detail);
     expect([quote.status, quote.body.code]).toEqual([409, 'policy_tbd']);
@@ -381,13 +384,13 @@ describe('gate 3: disbursement needs evidence; a failed transfer is retried as a
       .post(`/api/v1/disbursements/${id}/result`)
       .set(csrf(admin))
       .set('Idempotency-Key', randomUUID())
-      .send({ result: 'successful', transaction_reference: 'DUMMY-UTR-6001', evidence_file_id: await cleanFile(admin.userId, 'financial', 'application/pdf'), occurred_at: new Date().toISOString(), first_due_date: '2027-01-11' });
+      .send({ result: 'successful', transaction_reference: 'DUMMY-UTR-6001', evidence_file_id: await cleanFile(admin.userId, 'financial', 'application/pdf'), occurred_at: new Date().toISOString() });
     expect([dupRef.status, dupRef.body.code]).toEqual([409, 'reference_in_use']);
     const ok = await admin.agent
       .post(`/api/v1/disbursements/${id}/result`)
       .set(csrf(admin))
       .set('Idempotency-Key', randomUUID())
-      .send({ result: 'successful', without_proof: true, occurred_at: new Date().toISOString(), first_due_date: '2027-01-11' });
+      .send({ result: 'successful', without_proof: true, occurred_at: new Date().toISOString() });
     expect(ok.status, JSON.stringify(ok.body)).toBe(200);
     // Decision 0020: recorded without proof, under the payment's own number, and the record says so.
     const bare = await ownerQuery(h, 'SELECT t.transaction_reference = d.disbursement_no AS own_number, t.evidence_file_id, t.without_proof, l.status FROM disbursement_transactions t JOIN disbursements d ON d.id = t.disbursement_id JOIN loans l ON l.id = d.loan_id WHERE d.id = $1', [id]);

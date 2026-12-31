@@ -127,6 +127,32 @@ describe('F-08: every instalment of a new loan is a whole rupee; an old schedule
   });
 });
 
+describe('F-09: the first instalment is due 7 days after the money is given, then every 7 days', () => {
+  it('the CRM works out the dates; another first date is refused and nothing is saved', async () => {
+    const s = { admin, admin2: await adminSession(h, DEMO.admin2.phone), agentA: await agentSession(h, 'agentA') };
+    // Given at 01:30 IST on 15 Dec 2026, which is still 14 Dec in UTC. By hand: 22 Dec, 29 Dec, 5 Jan, ... 23 Feb.
+    const { loan } = await activeIndividualLoan(h, s, { name: 'DUMMY First Due', amount: '10000.00', weeks: 10, disbursedAt: '2026-12-15T01:30:00+05:30', prefix: 'F9' });
+    const sched = (await get(admin, `/loans/${loan.id}/schedule`)).body.data;
+    expect(sched.instalments.map((i: { due_date: string }) => i.due_date)).toEqual(['2026-12-22', '2026-12-29', '2027-01-05', '2027-01-12', '2027-01-19', '2027-01-26', '2027-02-02', '2027-02-09', '2027-02-16', '2027-02-23']);
+    const [n] = await ownerQuery(h, "SELECT narration FROM loan_ledger WHERE loan_id = $1 AND entry_type = 'disbursement'", [loan.id]);
+    expect(n!.narration).not.toContain('undefined');
+
+    const other = await activeIndividualLoan(h, s, { name: 'DUMMY Wrong Date', amount: '10000.00', weeks: 10, disbursedAt: '2026-12-15T10:00:00+05:30', prefix: 'F9X', failTransfer: [0] });
+    const [d] = await ownerQuery(h, "SELECT id FROM disbursements WHERE loan_id = $1", [other.loan.id]);
+    expect((await post(admin, `/disbursements/${d!.id}/retry`, { reason: 'DUMMY: again' })).status).toBeLessThan(300);
+    await reauth(s.admin2);
+    expect((await post(s.admin2, `/disbursements/${d!.id}/authorise`, { confirm_amount: '10000.00' })).status).toBe(200);
+    const send = (body: object) => admin.agent.post(`/api/v1/disbursements/${d!.id}/result`).set('X-CSRF-Token', admin.csrf).set('Idempotency-Key', randomUUID()).send({ result: 'successful', without_proof: true, occurred_at: '2026-12-15T10:00:00+05:30', ...body });
+    const wrong = await send({ first_due_date: '2026-12-15' });
+    expect([wrong.status, wrong.body.errors?.[0]?.message]).toEqual([422, 'The first instalment is due 7 days after the money is given: 22-12-2026']);
+    expect(await ownerQuery(h, 'SELECT id FROM repayment_instalments WHERE loan_id = $1', [other.loan.id])).toEqual([]);
+    // Paid with no bank reference: the ledger line names the payment's own number, not "undefined".
+    expect((await send({})).status).toBe(200);
+    const [own] = await ownerQuery(h, "SELECT g.narration = 'Disbursed ' || d.disbursement_no || ' (reference ' || d.disbursement_no || ')' AS ok FROM loan_ledger g JOIN disbursements d ON d.id = g.disbursement_id WHERE g.loan_id = $1", [other.loan.id]);
+    expect(own!.ok).toBe(true);
+  });
+});
+
 /** A paid-out loan exactly as the CRM saved it before 31 Dec 2026 (finance-engine 0.1.0): ₹230.77 interest, last week ₹1,023.77. */
 async function oldRuleLoan(h: Harness, preparer: string, authoriser: string): Promise<string> {
   const day = (n: number) => new Date(Date.now() + 330 * 60_000 + n * 86_400_000).toISOString().slice(0, 10);

@@ -6,6 +6,7 @@ import type { z } from 'zod';
 import type { Principal, RequestContext } from '../../common/access';
 import { AuditService } from '../../common/audit.service';
 import { todayIst } from '../../common/dates';
+import { firstDueOn } from '../loans/terms';
 import { AppError, conflict, notFound } from '../../common/errors';
 import { nextYearlyNumber } from '../../common/numbers';
 import { decodeOffsetCursor, pageResult } from '../../common/pagination';
@@ -350,7 +351,7 @@ export class ApprovalsService {
         await trx.insertInto('approval_history').values({ application_id: id, application_member_id: l.id, action: 'member_approved', reason: `Sanctioned ₹${amount}`, actor_id: principal.userId }).execute();
         // Terms are frozen now; the schedule itself is built when the money goes (§17.1), from the
         // first due date set then (Q-27). A week from today stands in for the effective rate only.
-        const t = build(policy, amount, b.tenure_weeks, addDays(today, 7), calendar);
+        const t = build(policy, amount, b.tenure_weeks, firstDueOn(today), calendar);
         const loanNo = await nextYearlyNumber(trx, 'loan', 'NWL');
         const loan = await trx
           .insertInto('loans')
@@ -451,10 +452,4 @@ export class ApprovalsService {
       return { saved: true };
     });
   }
-}
-
-function addDays(iso: string, days: number): string {
-  const d = new Date(`${iso}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0, 10);
 }

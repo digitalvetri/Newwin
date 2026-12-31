@@ -16,7 +16,7 @@ import { ScopeService } from '../../common/scope.service';
 import { DATABASE, type Database, type Executor } from '../../db/database';
 import { DocumentsService } from '../documents/documents.service';
 import { FilesService } from '../files/files.service';
-import { build, ENGINE_VERSION, feeAmount, loadPolicy, workingCalendar, termsMissing } from '../loans/terms';
+import { firstDueOn, build, ENGINE_VERSION, feeAmount, loadPolicy, workingCalendar, termsMissing } from '../loans/terms';
 import { SettingsService } from '../settings/settings.service';
 
 const money = (v: unknown) => new Decimal(String(v ?? 0)).toFixed(2);
@@ -325,7 +325,9 @@ export class DisbursementsService {
         }
 
         const disbursedOn = todayIst(at);
-        if (b.first_due_date <= disbursedOn) throw new AppError(422, 'validation_failed', { errors: [{ field: 'first_due_date', message: 'Must be after the disbursement date' }] });
+        // F-09: the CRM sets this date. A different one sent in is refused, never quietly replaced.
+        const firstDue = firstDueOn(disbursedOn);
+        if (b.first_due_date && b.first_due_date !== firstDue) throw new AppError(422, 'validation_failed', { errors: [{ field: 'first_due_date', message: `The first instalment is due 7 days after the money is given: ${firstDue.split('-').reverse().join('-')}` }] });
         // Without a bank reference the payment carries its own number.
         const reference = b.transaction_reference ?? d.disbursement_no;
         const withoutProof = !b.evidence_file_id;
@@ -340,7 +342,7 @@ export class DisbursementsService {
         // §24.4: principal debit for the sanctioned amount; a deducted fee is demanded and netted.
         const posting = randomUUID();
         const approved = money(d.approved_amount);
-        await trx.insertInto('loan_ledger').values({ loan_id: d.loan_id, posting_id: posting, entry_type: 'disbursement', component: 'principal', debit: approved, value_date: disbursedOn, disbursement_id: id, narration: `Disbursed ${d.disbursement_no} (UTR ${b.transaction_reference})`, posted_by: me }).execute();
+        await trx.insertInto('loan_ledger').values({ loan_id: d.loan_id, posting_id: posting, entry_type: 'disbursement', component: 'principal', debit: approved, value_date: disbursedOn, disbursement_id: id, narration: `Disbursed ${d.disbursement_no} (reference ${reference})`, posted_by: me }).execute();
         const fee = ((d.deductions as { type: string; amount: string }[]) ?? []).reduce((s, x) => s.plus(x.amount), new Decimal(0));
         if (fee.gt(0)) {
           await trx.insertInto('loan_ledger').values({ loan_id: d.loan_id, posting_id: posting, entry_type: 'fee_demand', component: 'fee', debit: fee.toFixed(2), value_date: disbursedOn, disbursement_id: id, narration: 'Processing fee', posted_by: me }).execute();
@@ -348,11 +350,11 @@ export class DisbursementsService {
         }
         await trx.updateTable('loans').set({ status: 'active', disbursed_amount: approved, activated_at: at, version: sql<number>`version + 1` }).where('id', '=', d.loan_id).where('status', '=', 'sanctioned').execute();
 
-        // §17.1: the schedule is built from the frozen terms and the first due date set now.
+        // §17.1: the schedule is built from the frozen terms and the first due date, 7 days after the money was given (F-09).
         const t = await trx.selectFrom('loan_terms').select(['interest_policy_id', 'tenure_weeks']).where('loan_id', '=', d.loan_id).executeTakeFirst();
         if (!t) throw termsMissing();
         const policy = (await loadPolicy(trx, t.interest_policy_id))!;
-        const built = build(policy, approved, t.tenure_weeks, b.first_due_date, await workingCalendar(trx, this.settings, d.branch_id, policy.holiday_rule));
+        const built = build(policy, approved, t.tenure_weeks, firstDue, await workingCalendar(trx, this.settings, d.branch_id, policy.holiday_rule));
         const s = await trx
           .insertInto('repayment_schedules')
           .values({ loan_id: d.loan_id, version_no: 1, principal_total: approved, interest_total: built.schedule.totalInterest, instalment_count: built.schedule.instalments.length, is_current: true, reason: 'disbursement', engine_version: ENGINE_VERSION, created_by: me })
@@ -364,7 +366,7 @@ export class DisbursementsService {
           .execute();
         await this.audit.write(
           ctx,
-          { action: 'disbursement.successful', entityType: 'disbursement', entityId: id, after: { attempt_no: attemptNo, reference, without_proof: withoutProof, loan: d.loan_no, principal: approved, fee: fee.toFixed(2), first_due_date: b.first_due_date, instalments: built.schedule.instalments.length } },
+          { action: 'disbursement.successful', entityType: 'disbursement', entityId: id, after: { attempt_no: attemptNo, reference, without_proof: withoutProof, loan: d.loan_no, principal: approved, fee: fee.toFixed(2), first_due_date: firstDue, instalments: built.schedule.instalments.length } },
           trx,
         );
         const ack = await this.documents.queue(trx, ctx, 'DISBURSEMENT_ACK', d.loan_id);
