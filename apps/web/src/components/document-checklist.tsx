@@ -85,7 +85,7 @@ export function DocumentChecklist({ p, onChanged }: { p: Profile; onChanged: () 
                       {d.scan_status === 'pending' ? <span className="text-muted">Checking…</span> : d.scan_status !== 'infected' && <Button variant="ghost" aria-label={`View ${w.label}`} busy={busy === d.file_id} onClick={() => view(w.label, d.file_id, d.mime_type === 'application/pdf')}>View</Button>}
                     </>
                   ) : <span className={w.optional ? 'text-muted' : 'text-danger'}>{w.optional ? '– Optional' : '✗ Missing'}</span>}
-                  {(!d || d.scan_status === 'infected') && can('document.upload') && (aadhaar ? (
+                  {(!d || d.scan_status === 'infected') && can('customer.write') && can('document.upload') && (aadhaar ? (
                     <Button aria-label={`Upload ${w.label}`} onClick={() => setMasking(masking === w.type ? null : w.type)}>Upload</Button>
                   ) : (
                     <label className={cx('inline-flex min-h-11 cursor-pointer items-center rounded-full border border-line px-5 font-semibold focus-within:ring-2 focus-within:ring-primary/40 hover:text-primary', busy === w.type && 'opacity-60')}>

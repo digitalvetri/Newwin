@@ -116,7 +116,7 @@ export class ApplicationsService {
       .selectFrom('loan_applications as a')
       .innerJoin('loan_products as p', 'p.id', 'a.product_id')
       .leftJoin('groups as g', 'g.id', 'a.group_id');
-    if (scope.kind === 'agent') base = base.where('a.id', 'in', sql<string>`(SELECT id FROM (${this.scope.applicationsOf(scope.agentId)}) s)`);
+    if (!scope.all) base = base.where('a.id', 'in', sql<string>`(SELECT id FROM (${this.scope.applicationsOf(scope)}) s)`);
     if (q.agent_id) base = base.where('a.agent_id', '=', q.agent_id);
     if (q.status) base = base.where('a.status', '=', q.status);
     if (q.loan_type) base = base.where('a.loan_type', '=', q.loan_type);
@@ -157,9 +157,10 @@ export class ApplicationsService {
       .innerJoin('branches as b', 'b.id', 'a.branch_id')
       .leftJoin('centers as ct', 'ct.id', 'a.center_id')
       .leftJoin('groups as g', 'g.id', 'a.group_id')
-      .innerJoin('users as u', 'u.id', 'a.agent_id')
+      .leftJoin('users as u', 'u.id', 'a.agent_id')
+      .leftJoin('users as cr', 'cr.id', 'a.created_by')
       .selectAll('a')
-      .select(['p.name as product_name', 'p.code as product_code', 'p.allocation_must_match_total', 'b.name as branch_name', 'ct.name as center_name', 'g.name as group_name', 'g.group_code', 'u.full_name as agent_name'])
+      .select(['p.name as product_name', 'p.code as product_code', 'p.allocation_must_match_total', 'b.name as branch_name', 'ct.name as center_name', 'g.name as group_name', 'g.group_code', 'u.full_name as agent_name', 'cr.full_name as created_by_name'])
       .where('a.id', '=', id)
       .executeTakeFirstOrThrow();
     const ev = await evaluate(this.db, id, { groupSizeLimits: await this.groupSizeLimits(), minimumAge: await minimumAge(this.settings) });
@@ -210,7 +211,7 @@ export class ApplicationsService {
     if (q.customer_id ? (await this.scope.customerAccess(principal, q.customer_id)) !== 'full' : !(await this.scope.groupVisible(principal, q.group_id!))) throw notFound();
     const scope = this.scope.of(principal);
     // An agent's own applications are always theirs, whoever else serves the borrower.
-    if (scope.kind === 'agent') {
+    if (scope.agentId) {
       const me = await this.db.selectFrom('users').select(['id', 'full_name']).where('id', '=', scope.agentId).executeTakeFirstOrThrow();
       return me;
     }
@@ -269,16 +270,14 @@ export class ApplicationsService {
         defaultAgent = (await this.scope.responsibleAgent({ customerId: c.id }, trx))?.id ?? null;
       }
       if (optionErrors.length) throw new AppError(422, 'option_not_allowed', { errors: optionErrors });
-      let agentId: string;
-      if (scope.kind === 'agent') {
-        if (b.agent_id && b.agent_id !== scope.agentId) throw invalid('agent_id', 'Only an admin can choose another agent');
+      // A field agent's application is theirs. From the office the agent is optional: a branch may have none.
+      let agentId: string | null;
+      if (scope.agentId) {
+        if (b.agent_id && b.agent_id !== scope.agentId) throw invalid('agent_id', 'Only the office can choose another agent');
         agentId = scope.agentId;
       } else {
-        const chosen = b.agent_id ?? defaultAgent;
-        if (!chosen) throw invalid('agent_id', 'Choose the field agent this application belongs to');
-        const ok = await trx.selectFrom('agent_profiles as ap').innerJoin('users as u', 'u.id', 'ap.user_id').select('ap.user_id').where('ap.user_id', '=', chosen).where('ap.deactivated_at', 'is', null).where('u.status', '=', 'active').executeTakeFirst();
-        if (!ok) throw invalid('agent_id', 'Choose an active field agent');
-        agentId = chosen;
+        agentId = b.agent_id ?? defaultAgent;
+        if (agentId) await this.scope.requireAgent(principal, agentId, branchId, trx);
       }
       const applicationNo = await this.nextApplicationNo(trx);
       const row = await trx
@@ -291,6 +290,7 @@ export class ApplicationsService {
           center_id: centerId,
           group_id: groupId,
           agent_id: agentId,
+          created_by: principal.userId,
           requested_total: b.requested_total,
           tenure_weeks: b.tenure_weeks,
           purpose: b.purpose,

@@ -399,6 +399,9 @@ export interface Disbursements {
   deductions: Generated<Json>;
   disbursed_on: string | null;
   disbursement_no: string;
+  /**
+   * prepared_by confirmed the required forms are signed on paper; no signed copy was uploaded (decision 0019).
+   */
   form_signed_on_paper: Generated<boolean>;
   id: Generated<string>;
   loan_id: string;
@@ -421,6 +424,9 @@ export interface DisbursementTransactions {
   recorded_by: string;
   result: string;
   transaction_reference: string | null;
+  /**
+   * recorded_by confirmed the money was given and attached no proof file (decision 0020).
+   */
   without_proof: Generated<boolean>;
 }
 
@@ -700,12 +706,16 @@ export interface InterestPolicies {
 }
 
 export interface LoanApplications {
-  agent_id: string;
+  agent_id: string | null;
   application_no: string;
   branch_id: string;
   business_id: string | null;
   center_id: string | null;
   created_at: Generated<Timestamp>;
+  /**
+   * NULL only when an application from before 0017 has no audit entry saying who created it.
+   */
+  created_by: string | null;
   decided_at: Timestamp | null;
   group_id: string | null;
   id: Generated<string>;
@@ -918,6 +928,10 @@ export interface Payments {
   payment_mode: string;
   payment_no: string;
   received_at: Generated<Timestamp>;
+  /**
+   * Base role of collected_by when the payment was recorded. NULL before 0017.
+   */
+  recorded_role: string | null;
   remarks: string | null;
   status: string;
   transaction_reference: string | null;
@@ -997,6 +1011,20 @@ export interface ReportExports {
   requested_by: string;
 }
 
+export interface RoleCovers {
+  branch_id: string | null;
+  ended_at: Timestamp | null;
+  ended_by: string | null;
+  from_date: string;
+  granted_at: Generated<Timestamp>;
+  granted_by: string;
+  id: Generated<string>;
+  reason: string;
+  role_id: string;
+  to_date: string;
+  user_id: string;
+}
+
 export interface RolePermissions {
   permission_code: string;
   role_id: string;
@@ -1040,6 +1068,10 @@ export interface UserRoles {
 }
 
 export interface Users {
+  /**
+   * Branch of a Branch Manager or Credit Manager, who see only that branch. NULL for every other role.
+   */
+  branch_id: string | null;
   created_at: Generated<Timestamp>;
   email: string | null;
   failed_login_count: Generated<number>;
@@ -1120,6 +1152,17 @@ export interface VOverdueLoans {
   unpaid_instalments: Int8 | null;
 }
 
+export interface VUserAccess {
+  base_role: string | null;
+  branch_id: string | null;
+  code: string | null;
+  cover_id: string | null;
+  cover_until: string | null;
+  name: string | null;
+  role_id: string | null;
+  user_id: string | null;
+}
+
 export interface WalkInDocuments {
   document_type: string;
   file_id: string;
@@ -1129,6 +1172,9 @@ export interface WalkInDocuments {
   photo_file_id: string | null;
   printed_last4: string | null;
   qr_found: Generated<boolean>;
+  /**
+   * Signed by a DUMMY test key, never by UIDAI. Cannot happen in production.
+   */
   qr_is_test: Generated<boolean>;
   qr_last4: string | null;
   qr_made_on: string | null;
@@ -1241,6 +1287,7 @@ export interface DB {
   repayment_schedules: RepaymentSchedules;
   report_export_results: ReportExportResults;
   report_exports: ReportExports;
+  role_covers: RoleCovers;
   role_permissions: RolePermissions;
   roles: Roles;
   settings: Settings;
@@ -1250,6 +1297,7 @@ export interface DB {
   users: Users;
   v_loan_balances: VLoanBalances;
   v_overdue_loans: VOverdueLoans;
+  v_user_access: VUserAccess;
   verification_attempts: VerificationAttempts;
   verifications: Verifications;
   walk_in_documents: WalkInDocuments;

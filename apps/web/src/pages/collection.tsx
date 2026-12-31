@@ -43,7 +43,7 @@ const isZero = (typed: string) => parseMoney(typed) === '0.00';
 export function CollectionPage() {
   const { session } = useSession();
   if (session?.base_role === 'FIELD_AGENT') return <AgentCollectionHome />;
-  return <AdminCollectionHome />;
+  return <OfficeCollectionHome />;
 }
 
 function AgentCollectionHome() {
@@ -135,7 +135,8 @@ function AgentCollectionHome() {
   );
 }
 
-function AdminCollectionHome() {
+function OfficeCollectionHome() {
+  const { can } = useSession();
   const [from, setFrom] = useState(istToday());
   const pending = useLoad(() => api<List<PaymentRow>>('GET', '/collections?limit=50&status=pending_confirmation'));
   const payments = useLoad(() => api<List<PaymentRow>>('GET', `/collections?limit=100&from=${from}`), [from]);
@@ -146,7 +147,7 @@ function AdminCollectionHome() {
   const nReversals = reversals.data?.data.length ?? 0;
   return (
     <>
-      <PageHeader title="Collection" crumbs={['Collection']} actions={<Link className="text-sm text-primary underline" to="/collection/today">Who is due</Link>}>
+      <PageHeader title="Collection" crumbs={['Collection']} actions={can('collection.record') ? <Link className="text-sm text-primary underline" to="/collection/today">Who is due</Link> : undefined}>
         Each payment is one member’s money. Cash posts at once; UPI and bank transfers post when you confirm them against the statement.
       </PageHeader>
       <Card className="mb-4">
@@ -172,7 +173,7 @@ function AdminCollectionHome() {
                 { key: 'amt', label: 'Amount', align: 'right', render: (r) => rupees(r.amount) },
                 { key: 'mode', label: 'Mode', render: (r) => <>{r.payment_mode.replace('_', ' ')}{r.transaction_reference && <span className="block font-mono text-xs text-muted">{r.transaction_reference}</span>}</> },
                 { key: 'by', label: 'Collected by', render: (r) => r.collected_by_name },
-                { key: 'go', label: '', render: (r) => <Link className="text-primary underline" to={`/collection/payments/${r.id}`}>Confirm</Link> },
+                { key: 'go', label: '', render: (r) => <Link className="text-primary underline" to={`/collection/payments/${r.id}`}>{can('collection.confirm') ? 'Confirm' : 'Open'}</Link> },
               ]}
             />
           </div>
@@ -527,7 +528,7 @@ export function CollectPage() {
       </Card>
       {done ? (
         <Card>
-          <h2 className="text-lg font-semibold" role="status">{done.status === 'posted' ? 'Payment posted' : 'Saved, waiting for an admin to confirm the transfer'}</h2>
+          <h2 className="text-lg font-semibold" role="status">{done.status === 'posted' ? 'Payment posted' : 'Saved, waiting for the transfer to be confirmed'}</h2>
           <p className="text-sm text-muted">{done.payment_no} · business date {done.value_date}{done.replayed ? ' · already saved earlier' : ''}</p>
           {done.receipt_no && <ReceiptButtons receiptNo={done.receipt_no} />}
           {done.allocations.length > 0 && (
@@ -548,7 +549,7 @@ export function CollectPage() {
               <Select value={form.mode} onChange={(e) => setForm({ ...form, mode: e.target.value })}>{MODES.map((o) => <option key={o.v} value={o.v}>{o.l}</option>)}</Select>
             </Field>
             {form.mode !== 'cash' && (
-              <Field label="UTR or reference" required error={errs.transaction_reference} hint="An admin posts it after seeing the money on the bank statement. A screenshot alone is not proof.">
+              <Field label="UTR or reference" required error={errs.transaction_reference} hint="It is posted after the money is seen on the bank statement. A screenshot alone is not proof.">
                 <Input value={form.reference} onChange={(e) => setForm({ ...form, reference: e.target.value })} />
               </Field>
             )}
@@ -612,7 +613,7 @@ export function PaymentsPage() {
   return (
     <>
       <PageHeader title="Payments" crumbs={['Collection']} actions={!isAgent && can('collection.record') ? <Link className="text-sm text-primary underline" to="/collection/today">Who is due</Link> : undefined}>
-        Each payment is one member’s money. Cash posts at once; UPI and bank transfers post when an admin confirms them against the statement.
+        Each payment is one member’s money. Cash posts at once; UPI and bank transfers post when they are confirmed against the statement.
       </PageHeader>
       <Tabs label="Payments" tabs={PAY_TABS} value={tab} onChange={(t) => setParams({ tab: t })} />
       {tab === 'reversals' ? <ReversalList /> : <PaymentList status={tab === 'pending' ? 'pending_confirmation' : undefined} />}
@@ -655,7 +656,7 @@ function ReversalList() {
     <DataTable
       rows={l.data?.data ?? []}
       rowKey={(r) => r.id}
-      empty={<EmptyState title="No reversal requests">A request to correct a payment appears here for another admin to decide.</EmptyState>}
+      empty={<EmptyState title="No reversal requests">A request to correct a payment appears here for the Admin to decide.</EmptyState>}
       columns={[
         { key: 'pay', label: 'Payment', render: (r) => <Link className="font-mono text-primary underline" to={`/collection/payments/${r.payment_id}`}>{r.payment_no}</Link> },
         { key: 'who', label: 'Borrower', render: (r) => <>{r.customer} <span className="block font-mono text-xs text-muted">{r.loan_no}</span></> },
@@ -728,7 +729,7 @@ export function PaymentDetailPage() {
                 <p><PayStatus status={r.status} /> {r.reason}</p>
                 <p className="text-muted">Asked by {r.requested_by}, {fmtDateTime(r.requested_at)}{r.decided_by && ` · decided by ${r.decided_by}`}{r.decision_remarks ? ` – ${r.decision_remarks}` : ''}</p>
                 {r.status === 'requested' && can('reversal.decide') && (
-                  mineOpen ? <p className="text-warning">You asked for this reversal. Another admin must decide it.</p> : (
+                  mineOpen ? <p className="text-warning">You asked for this reversal. Another person must decide it.</p> : (
                     <div className="mt-2 flex gap-2">
                       <Button variant="danger" busy={act.busy} onClick={() => act.run(async () => { await api('POST', `/reversal-requests/${r.id}/decide`, { decision: 'approved' }); await p.reload(); })}>Approve reversal</Button>
                       <Button busy={act.busy} onClick={() => act.run(async () => { await api('POST', `/reversal-requests/${r.id}/decide`, { decision: 'rejected' }); await p.reload(); })}>Reject</Button>

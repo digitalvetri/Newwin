@@ -45,13 +45,21 @@ export const userCreateRequest = z.strictObject({
   full_name: name,
   phone: phoneSchema,
   email: emailSchema.optional(),
-  role_ids: z.array(uuid).min(1, 'Choose at least one role').max(10),
+  role_ids: z.array(uuid).length(1, 'Choose one role'),
+  /** Needed for a Branch Manager or Credit Manager, and only for them. */
+  branch_id: uuid.nullable().optional(),
 });
 export const userPatchRequest = z.strictObject({
   full_name: name.optional(),
   email: emailSchema.nullable().optional(),
-  role_ids: z.array(uuid).min(1).max(10).optional(),
+  role_ids: z.array(uuid).length(1, 'Choose one role').optional(),
+  branch_id: uuid.nullable().optional(),
 });
+/** A temporary role while someone is on leave; both days are included. */
+export const roleCoverRequest = z
+  .strictObject({ role_id: uuid, branch_id: uuid.nullable().optional(), from_date: z.iso.date('Choose a date'), to_date: z.iso.date('Choose a date'), reason })
+  .refine((x) => x.to_date >= x.from_date, { path: ['to_date'], message: 'Must be on or after the first day' });
+export const roleCoverEndRequest = z.strictObject({ reason });
 export const deactivateRequest = z.strictObject({ reason });
 
 // ---------- Branches and centers (§27.6, §27.7) ----------

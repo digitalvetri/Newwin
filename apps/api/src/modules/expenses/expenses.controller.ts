@@ -18,13 +18,13 @@ export class ExpensesController {
   }
 
   @Post('expense-categories')
-  @RequirePermission('expense.write')
+  @RequirePermission('expense.correct')
   async addCategory(@Ctx() ctx: RequestContext, @Body(new ZodPipe(expenseCategoryCreateRequest)) b: z.infer<typeof expenseCategoryCreateRequest>) {
     return { data: await this.expenses.createCategory(ctx, b.name) };
   }
 
   @Patch('expense-categories/:id')
-  @RequirePermission('expense.write')
+  @RequirePermission('expense.correct')
   async patchCategory(@Ctx() ctx: RequestContext, @Param('id', UuidParam) id: string, @Body(new ZodPipe(expenseCategoryPatchRequest)) b: z.infer<typeof expenseCategoryPatchRequest>) {
     return { data: await this.expenses.setCategoryActive(ctx, id, b.is_active) };
   }
@@ -43,7 +43,7 @@ export class ExpensesController {
 
   @Post('expenses/:id/reverse')
   @HttpCode(201)
-  @RequirePermission('expense.write')
+  @RequirePermission('expense.correct')
   async reverse(@Ctx() ctx: RequestContext, @Param('id', UuidParam) id: string, @Body(new ZodPipe(expenseReverseRequest)) b: z.infer<typeof expenseReverseRequest>) {
     return { data: await this.expenses.reverse(ctx, id, b.reason) };
   }

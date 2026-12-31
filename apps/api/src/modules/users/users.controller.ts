@@ -1,5 +1,5 @@
 import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query } from '@nestjs/common';
-import { deactivateRequest, listQuery, userCreateRequest, userPatchRequest } from '@newwin/contracts';
+import { deactivateRequest, listQuery, roleCoverEndRequest, roleCoverRequest, userCreateRequest, userPatchRequest } from '@newwin/contracts';
 import { z } from 'zod';
 import { Ctx, RequirePermission, type RequestContext } from '../../common/access';
 import { UuidParam, ZodPipe } from '../../common/zod.pipe';
@@ -26,13 +26,26 @@ export class UsersController {
   @Post('users')
   @RequirePermission('user.manage')
   async create(@Ctx() ctx: RequestContext, @Body(new ZodPipe(userCreateRequest)) b: z.infer<typeof userCreateRequest>) {
-    return { data: await this.users.create(ctx, { fullName: b.full_name, phone: b.phone, email: b.email, roleIds: b.role_ids }) };
+    return { data: await this.users.create(ctx, { fullName: b.full_name, phone: b.phone, email: b.email, roleId: b.role_ids[0]!, branchId: b.branch_id }) };
   }
 
   @Patch('users/:id')
   @RequirePermission('user.manage')
   async patch(@Ctx() ctx: RequestContext, @Param('id', UuidParam) id: string, @Body(new ZodPipe(userPatchRequest)) b: z.infer<typeof userPatchRequest>) {
     return { data: await this.users.patch(ctx, id, b) };
+  }
+
+  @Post('users/:id/covers')
+  @RequirePermission('user.manage')
+  async startCover(@Ctx() ctx: RequestContext, @Param('id', UuidParam) id: string, @Body(new ZodPipe(roleCoverRequest)) b: z.infer<typeof roleCoverRequest>) {
+    return { data: await this.users.startCover(ctx, id, b) };
+  }
+
+  @Post('users/:id/covers/:coverId/end')
+  @RequirePermission('user.manage')
+  @HttpCode(200)
+  async endCover(@Ctx() ctx: RequestContext, @Param('id', UuidParam) id: string, @Param('coverId', UuidParam) coverId: string, @Body(new ZodPipe(roleCoverEndRequest)) b: z.infer<typeof roleCoverEndRequest>) {
+    return { data: await this.users.endCover(ctx, id, coverId, b.reason) };
   }
 
   @Post('users/:id/deactivate')

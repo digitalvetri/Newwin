@@ -75,7 +75,7 @@ export class VerificationsService implements OnModuleInit, OnModuleDestroy {
     const page = decodeOffsetCursor(q.cursor, q.limit);
     const scope = this.scope.of(principal);
     let base = this.db.selectFrom('verifications as v').innerJoin('customers as c', 'c.id', 'v.customer_id').where('v.customer_id', 'is not', null);
-    if (scope.kind === 'agent') base = base.where('v.customer_id', 'in', sql<string>`(SELECT id FROM (${this.scope.customersFull(scope.agentId)}) s)`);
+    if (!scope.all) base = base.where('v.customer_id', 'in', sql<string>`(SELECT id FROM (${this.scope.customersFull(scope)}) s)`);
     if (q.customer_id) base = base.where('v.customer_id', '=', q.customer_id);
     if (q.status) base = base.where('v.status', '=', q.status);
     if (q.type) base = base.where('v.verification_type', '=', q.type);
@@ -83,7 +83,7 @@ export class VerificationsService implements OnModuleInit, OnModuleDestroy {
     if (q.agent_id) base = base.where('v.customer_id', 'in', sql<string>`(SELECT id FROM (${this.scope.customersFull(q.agent_id)}) s)`);
     const total = Number((await base.select((eb) => eb.fn.countAll<number>().as('n')).executeTakeFirst())?.n ?? 0);
     const ordered = base.orderBy('v.created_at', 'desc').orderBy('v.id').limit(page.limit).offset(page.offset);
-    if (scope.kind === 'agent') {
+    if (scope.agentId) {
       // §8.8, §27.17: an agent sees the status of a check and nothing else.
       const rows = await ordered.select(['v.id', 'v.customer_id', 'v.verification_type', 'v.status']).execute();
       return pageResult(rows.map((r) => ({ id: r.id, customer_id: r.customer_id!, verification_type: r.verification_type, status: r.status })), page, total);
@@ -108,7 +108,7 @@ export class VerificationsService implements OnModuleInit, OnModuleDestroy {
 
   async get(principal: Principal, id: string) {
     const v = await this.visible(principal, id);
-    if (this.scope.of(principal).kind === 'agent') return { id: v.id, customer_id: v.customer_id, verification_type: v.verification_type, status: v.status };
+    if (this.scope.of(principal).agentId) return { id: v.id, customer_id: v.customer_id, verification_type: v.verification_type, status: v.status };
     const row = await this.db
       .selectFrom('verifications as v')
       .innerJoin('customers as c', 'c.id', 'v.customer_id')

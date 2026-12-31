@@ -16,6 +16,7 @@ import { sql } from 'kysely';
 import type { z } from 'zod';
 import { assertOldEnough } from '../../common/age';
 import type { Principal, RequestContext } from '../../common/access';
+import { notifyAdmins } from '../../common/admins';
 import { AuditService } from '../../common/audit.service';
 import { AppError, conflict, invalid, isUniqueViolation, notFound } from '../../common/errors';
 import { decodeOffsetCursor, likePattern, pageResult } from '../../common/pagination';
@@ -74,11 +75,11 @@ export class CustomersService {
     const page = decodeOffsetCursor(q.cursor, q.limit);
     const scope = this.scope.of(principal);
     let base = this.db.selectFrom('customers as c').leftJoin('centers as ct', 'ct.id', 'c.center_id');
-    if (scope.kind === 'agent') {
+    if (!scope.all) {
       base = base.where(
         'c.id',
         'in',
-        sql<string>`(SELECT id FROM (${this.scope.customersFull(scope.agentId)} UNION ${this.scope.customersViaCollection(scope.agentId)}) s)`,
+        sql<string>`(SELECT id FROM (${this.scope.customersFull(scope)} UNION ${this.scope.customersViaCollection(scope)}) s)`,
       );
     }
     if (q.agent_id) base = base.where('c.id', 'in', sql<string>`(SELECT id FROM (${this.scope.customersFull(q.agent_id)}) s)`);
@@ -111,18 +112,7 @@ export class CustomersService {
    */
   private async raiseReview(ctx: RequestContext, trx: Executor, customerId: string, signal: string, matchIds: string[]) {
     await this.audit.write(ctx, { action: 'customer.duplicate_review', entityType: 'customer', entityId: customerId, after: { signal, possible_match_ids: matchIds } }, trx);
-    const admins = await trx
-      .selectFrom('users as u')
-      .select('u.id')
-      .where('u.status', '=', 'active')
-      .where((eb) => eb.exists(eb.selectFrom('user_roles as ur').innerJoin('roles as r', 'r.id', 'ur.role_id').select('ur.user_id').whereRef('ur.user_id', '=', 'u.id').where('r.base_role', '=', 'ADMIN')))
-      .execute();
-    if (admins.length) {
-      await trx
-        .insertInto('notifications')
-        .values(admins.map((a) => ({ user_id: a.id, channel: 'in_app', template_code: 'duplicate_review', payload: JSON.stringify({ customer_id: customerId, signal, possible_match_ids: matchIds }) })))
-        .execute();
-    }
+    await notifyAdmins(trx, 'duplicate_review', { customer_id: customerId, signal, possible_match_ids: matchIds });
   }
 
   /** The existing ID goes back only when the caller may already see that customer (§9.4). */

@@ -5,6 +5,7 @@ import { sql } from 'kysely';
 import { randomUUID } from 'node:crypto';
 import type { z } from 'zod';
 import type { Principal, RequestContext } from '../../common/access';
+import { notifyAdmins } from '../../common/admins';
 import { AuditService } from '../../common/audit.service';
 import { todayIst } from '../../common/dates';
 import { AppError, invalid, isUniqueViolation, notFound } from '../../common/errors';
@@ -87,7 +88,7 @@ export class CollectionsService {
 
   private loanScope(principal: Principal, column = 'l.id') {
     const s = this.scope.of(principal);
-    return s.kind === 'agent' ? sql`AND ${sql.ref(column)} IN (SELECT id FROM (${this.scope.loansOf(s.agentId)}) sc)` : sql``;
+    return !s.all ? sql`AND ${sql.ref(column)} IN (SELECT id FROM (${this.scope.loansOf(s)}) sc)` : sql``;
   }
 
   // ---------- Who is due, group sheet ----------
@@ -277,6 +278,7 @@ export class CollectionsService {
         paid_by_name: b.paid_by_name ?? null,
         paid_through_leader: b.paid_through_leader ?? false,
         collected_by: me,
+        recorded_role: ctx.principal!.baseRole,
         collected_at: new Date(b.collected_at),
         status: cash ? 'posted' : 'pending_confirmation',
         remarks: b.remarks ?? null,
@@ -421,7 +423,7 @@ export class CollectionsService {
     if (cert.status === 'not_generated') {
       // Rule 8: the loan is closed; the missing certificate is said, recorded and alerted, not hidden.
       await this.audit.write(ctx, { action: 'document.not_generated', entityType: 'loan', entityId: loanId, after: { template: 'CLOSURE_CERTIFICATE', reason: cert.reason } }, trx);
-      await this.alertAdmins(trx, 'closure_certificate_not_generated', { loan_id: loanId, reason: cert.reason }, null);
+      await notifyAdmins(trx, 'closure_certificate_not_generated', { loan_id: loanId, reason: cert.reason }, null);
     }
     return cert;
   }
@@ -652,7 +654,7 @@ export class CollectionsService {
       return await this.db.transaction().execute(async (trx) => {
         const row = await trx.insertInto('payment_reversals').values({ payment_id: paymentId, reason: b.reason, evidence_file_id: b.evidence_file_id ?? null, requested_by: ctx.principal!.userId }).returning(['id', 'status']).executeTakeFirstOrThrow();
         await this.audit.write(ctx, { action: 'payment.reversal_request', entityType: 'payment', entityId: paymentId, reason: b.reason, after: { reversal_id: row.id } }, trx);
-        await this.alertAdmins(trx, 'reversal_requested', { reversal_id: row.id, payment_no: p.payment_no }, ctx.principal!.userId);
+        await notifyAdmins(trx, 'reversal_requested', { reversal_id: row.id, payment_no: p.payment_no }, ctx.principal!.userId);
         return row;
       });
     } catch (err) {
@@ -682,7 +684,7 @@ export class CollectionsService {
     const me = ctx.principal!.userId;
     const x0 = await this.db.selectFrom('payment_reversals as x').innerJoin('payments as p', 'p.id', 'x.payment_id').select(['x.id', 'x.requested_by', 'p.loan_id']).where('x.id', '=', reversalId).executeTakeFirst();
     if (!x0 || !(await this.scope.loanVisible(ctx.principal!, x0.loan_id))) throw notFound();
-    if (x0.requested_by === me) throw new AppError(403, 'same_person', { detail: 'Another admin must decide a reversal you asked for' });
+    if (x0.requested_by === me) throw new AppError(403, 'same_person', { detail: 'Another person must decide a reversal you asked for' });
     await requireRecentReauth(this.db, ctx.principal!);
     return this.db.transaction().execute(async (trx) => {
       await trx.selectFrom('loans').select('id').where('id', '=', x0.loan_id).forUpdate().executeTakeFirstOrThrow();
@@ -717,20 +719,6 @@ export class CollectionsService {
       await this.audit.write(ctx, { action: 'payment.reverse', entityType: 'payment', entityId: p.id, before: { status: 'posted', balances: before }, after: { status: 'reversed', reversal_id: reversalId, balances: after } }, trx);
       return { id: reversalId, status: 'approved', payment_status: 'reversed', principal_outstanding: after.principal, outstanding: after.owed, loan_reopened: reopened };
     });
-  }
-
-  private async alertAdmins(trx: Executor, template: string, payload: Record<string, unknown>, except: string | null) {
-    const admins = await trx
-      .selectFrom('users as u')
-      .innerJoin('user_roles as ur', 'ur.user_id', 'u.id')
-      .innerJoin('roles as r', 'r.id', 'ur.role_id')
-      .select('u.id')
-      .distinct()
-      .where('r.base_role', '=', 'ADMIN')
-      .where('u.status', '=', 'active')
-      .execute();
-    const to = admins.filter((a) => a.id !== except);
-    if (to.length) await trx.insertInto('notifications').values(to.map((a) => ({ user_id: a.id, channel: 'in_app', template_code: template, payload: JSON.stringify(payload) }))).execute();
   }
 
   // ---------- Receipts (§23.6, §27.23) ----------
@@ -867,8 +855,8 @@ export class CollectionsService {
         .returning('id')
         .executeTakeFirstOrThrow();
       await this.audit.write(ctx, { action: 'followup.record', entityType: 'loan', entityId: b.loan_id, after: { followup_id: row.id, channel: b.channel, outcome: b.outcome, outside_hours: outside, from_sheet: opts.fromSheet ?? false } }, trx);
-      if (outside) await this.alertAdmins(trx, 'contact_outside_hours', { followup_id: row.id, loan_id: b.loan_id, at: b.contacted_at, reason: b.outside_hours_reason }, null);
-      if (b.outcome === 'hardship') await this.alertAdmins(trx, 'borrower_hardship', { followup_id: row.id, loan_id: b.loan_id }, null);
+      if (outside) await notifyAdmins(trx, 'contact_outside_hours', { followup_id: row.id, loan_id: b.loan_id, at: b.contacted_at, reason: b.outside_hours_reason }, null);
+      if (b.outcome === 'hardship') await notifyAdmins(trx, 'borrower_hardship', { followup_id: row.id, loan_id: b.loan_id }, null);
       return { id: row.id, outside_hours: outside, warnings };
     });
   }

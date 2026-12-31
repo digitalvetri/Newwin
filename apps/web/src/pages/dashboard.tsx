@@ -43,6 +43,7 @@ interface Summary {
 export interface WeekDay { date: string; due: string; collected: string | null; future: boolean }
 type Row = Record<string, string | number | null>;
 interface Widgets {
+  waiting: { key: string; count: number }[];
   due_today: Row[];
   collected_today: Row[];
   overdue: Row[];
@@ -60,7 +61,7 @@ const words = (s: string | number | null | undefined) => String(s ?? '—').repl
 
 export function DashboardPage() {
   const { session } = useSession();
-  return session?.base_role === 'FIELD_AGENT' ? <AgentDashboard /> : <AdminDashboard />;
+  return session?.base_role === 'FIELD_AGENT' ? <AgentDashboard /> : <OfficeDashboard />;
 }
 
 export function useFilters() {
@@ -80,8 +81,9 @@ export function useFilters() {
   return { f, qs: new URLSearchParams(f).toString(), set, params, setParams };
 }
 
-/** The filter bar shared by the dashboard and the reports. Agents do not see branch, center or agent. */
+/** The filter bar shared by the dashboard and the reports. Agents do not see branch, center or agent; a branch role has only its own branch. */
 export function FilterBar({ f, set, extra, admin }: { f: Record<string, string>; set: (k: string, v: string) => void; extra?: ReactNode; admin: boolean }) {
+  const { session } = useSession();
   const branches = useLoad(() => (admin ? api<List<Named>>('GET', '/branches?limit=200').then((r) => r.data) : Promise.resolve([] as Named[])), [admin]);
   const centers = useLoad(() => (admin ? api<List<Named>>('GET', `/centers?limit=200${f.branch_id ? `&branch_id=${f.branch_id}` : ''}`).then((r) => r.data) : Promise.resolve([] as Named[])), [admin, f.branch_id]);
   const agents = useLoad(() => (admin ? api<List<{ id: string; full_name: string }>>('GET', '/agents?limit=200').then((r) => r.data) : Promise.resolve([])), [admin]);
@@ -91,12 +93,12 @@ export function FilterBar({ f, set, extra, admin }: { f: Record<string, string>;
       <Field label="To"><Input type="date" value={f.to ?? ''} min={f.from} onChange={(e) => set('to', e.target.value)} /></Field>
       {admin && (
         <>
-          <Field label="Branch">
+          {!session?.branch_id && <Field label="Branch">
             <Select value={f.branch_id ?? ''} onChange={(e) => set('branch_id', e.target.value)}>
               <option value="">All branches</option>
               {branches.data?.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </Select>
-          </Field>
+          </Field>}
           <Field label="Center">
             <Select value={f.center_id ?? ''} onChange={(e) => set('center_id', e.target.value)}>
               <option value="">All centers</option>
@@ -259,8 +261,47 @@ function Widget({ title, to, rows, columns, empty }: { title: string; to: string
   );
 }
 
-function AdminDashboard() {
-  const { session } = useSession();
+/** What each kind of waiting work is called and where it is done. The server decides which ones a role gets. */
+const WAITING: Record<string, { label: string; to: string }> = {
+  loans_to_approve: { label: 'Loans to approve', to: '/approval' },
+  aadhaar_to_check: { label: 'Aadhaar cards to look at', to: '/verification?status=in_review' },
+  checks_to_review: { label: 'Customer checks to review', to: '/verification/checks' },
+  payments_to_confirm: { label: 'UPI and bank payments to confirm', to: '/collection' },
+  reversals_to_decide: { label: 'Reversals to decide', to: '/collection' },
+  applications_returned: { label: 'Applications sent back to correct', to: '/sales?tab=returned' },
+  applications_to_submit: { label: 'Applications not submitted yet', to: '/sales?tab=draft' },
+  walk_ins_to_finish: { label: 'Walk-ins waiting for Aadhaar', to: '/verification' },
+  walk_ins_to_register: { label: 'Verified, ready to register', to: '/verification?status=verified' },
+  loans_to_pay: { label: 'Approved loans to pay', to: '/disbursement' },
+  loans_due_today: { label: 'Loans due today', to: '/collection/today' },
+  loans_overdue: { label: 'Overdue loans to follow up', to: '/overdue' },
+};
+
+/** A7 rule 6: the work waiting for this role comes first. */
+function WaitingWork({ items }: { items: Widgets['waiting'] }) {
+  return (
+    <section aria-label="Waiting for you" className="mb-4">
+      <h2 className="mb-2 text-base font-semibold">Waiting for you</h2>
+      <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {items.map((w) => {
+          const what = WAITING[w.key] ?? { label: words(w.key), to: '/' };
+          return (
+            <li key={w.key}>
+              <Link to={what.to} className={cx('flex h-full min-h-16 items-center justify-between gap-3 nw-card p-4 hover:border-primary/40', w.count > 0 && 'border-primary/40')}>
+                <span className={cx('text-sm', w.count > 0 ? 'font-semibold' : 'text-muted')}>{what.label}</span>
+                <span className={cx('text-2xl font-semibold tabular', w.count > 0 ? 'text-primary' : 'text-muted')}>{w.count}</span>
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+/** Admin, Branch Manager and Credit Manager: the same figures, each for their own scope. */
+function OfficeDashboard() {
+  const { session, can } = useSession();
   const { f, qs } = useFilters();
   const summary = useLoad(() => api<{ data: Summary }>('GET', `/dashboard/summary?${qs}`).then((r) => r.data), [qs]);
   const widgets = useLoad(() => api<{ data: Widgets }>('GET', `/dashboard/widgets?${qs}`).then((r) => r.data), [qs]);
@@ -277,6 +318,7 @@ function AdminDashboard() {
         <p className="text-xs font-medium uppercase tracking-wider text-muted">{greet.tag}</p>
         <h1 className="text-3xl font-bold tracking-tight">{greet.line}</h1>
       </div>
+      {widgets.data && <WaitingWork items={widgets.data.waiting} />}
       {summary.loading && !s ? <Skeleton rows={3} /> : summary.error ? <ErrorState error={summary.error} onRetry={summary.reload} /> : s && (
         <>
           {/* Top row: 4 hero KPIs */}
@@ -338,8 +380,8 @@ function AdminDashboard() {
             { key: 'd', label: 'Days', align: 'right', render: (r) => r.days },
             { key: 'a', label: 'Overdue', align: 'right', render: (r) => rupees(r.amount) },
           ]} />
-          <Widget title="Pending loan approvals" to="/approval" empty="No applications waiting for approval" rows={widgets.data.pending_approvals} columns={[
-            { key: 'n', label: 'Application', render: (r) => <Link className="text-primary underline" to={`/approval/${r.id}`}>{r.application_no}</Link> },
+          <Widget title="Pending loan approvals" to={can('approval.decide') ? '/approval' : '/sales'} empty="No applications waiting for approval" rows={widgets.data.pending_approvals} columns={[
+            { key: 'n', label: 'Application', render: (r) => <Link className="text-primary underline" to={can('approval.decide') ? `/approval/${r.id}` : `/sales/applications/${r.id}`}>{r.application_no}</Link> },
             { key: 't', label: 'Type', render: (r) => words(r.loan_type) },
             { key: 'a', label: 'Requested', align: 'right', render: (r) => rupees(r.amount) },
           ]} />

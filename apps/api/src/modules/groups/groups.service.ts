@@ -35,7 +35,7 @@ export class GroupsService {
     const page = decodeOffsetCursor(q.cursor, q.limit);
     const scope = this.scope.of(principal);
     let base = this.db.selectFrom('groups as g').innerJoin('centers as ct', 'ct.id', 'g.center_id');
-    if (scope.kind === 'agent') base = base.where('g.id', 'in', sql<string>`(SELECT id FROM (${this.scope.groupsOf(scope.agentId)}) s)`);
+    if (!scope.all) base = base.where('g.id', 'in', sql<string>`(SELECT id FROM (${this.scope.groupsOf(scope)}) s)`);
     if (q.agent_id) base = base.where('g.id', 'in', sql<string>`(SELECT id FROM (${this.scope.groupsOf(q.agent_id)}) s)`);
     if (q.branch_id) base = base.where('g.branch_id', '=', q.branch_id);
     if (q.center_id) base = base.where('g.center_id', '=', q.center_id);
@@ -69,18 +69,16 @@ export class GroupsService {
       if (!center || center.branch_id !== b.branch_id) throw invalid('center_id', 'Choose a center of this branch');
       if (center.status !== 'active') throw invalid('center_id', 'This center is closed');
       let agentId: string | null;
-      if (scope.kind === 'agent') {
-        if (b.agent_id && b.agent_id !== scope.agentId) throw invalid('agent_id', 'Only an admin can assign another agent');
+      if (scope.agentId) {
+        if (b.agent_id && b.agent_id !== scope.agentId) throw invalid('agent_id', 'Only the office can choose another agent');
         const centers = await this.scope.centerIds(principal, trx);
         const branches = await this.scope.branchIds(principal, trx);
         if (centers !== 'all' && !centers.includes(b.center_id) && branches !== 'all' && !branches.includes(b.branch_id)) throw notFound();
         agentId = scope.agentId;
       } else {
+        await this.scope.requireBranch(principal, b.branch_id, trx);
         agentId = b.agent_id ?? null;
-        if (agentId) {
-          const a = await trx.selectFrom('agent_profiles as ap').innerJoin('users as u', 'u.id', 'ap.user_id').select(['ap.branch_id', 'u.status']).where('ap.user_id', '=', agentId).executeTakeFirst();
-          if (!a || a.status !== 'active') throw invalid('agent_id', 'Choose an active field agent');
-        }
+        if (agentId) await this.scope.requireAgent(principal, agentId, b.branch_id, trx);
       }
       const clash = await trx.selectFrom('groups').select('id').where('center_id', '=', b.center_id).where(sql<boolean>`lower(name) = lower(${b.name})`).where('status', '!=', 'dissolved').executeTakeFirst();
       if (clash) throw conflict('name_in_use');

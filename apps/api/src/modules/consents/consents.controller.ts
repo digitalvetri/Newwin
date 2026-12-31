@@ -10,9 +10,9 @@ import { ConsentsService } from './consents.service';
 export class ConsentsController {
   constructor(private readonly consents: ConsentsService) {}
 
-  /** Not in §27.10's list: the screen needs the current version to show. Read-only, customer.write. */
+  /** Not in §27.10's list: the screen needs the current version to show. Read-only: whoever may see a customer. */
   @Get('notices')
-  @RequirePermission('customer.write')
+  @RequirePermission('customer.read')
   async notices() {
     return { data: await this.consents.notices() };
   }

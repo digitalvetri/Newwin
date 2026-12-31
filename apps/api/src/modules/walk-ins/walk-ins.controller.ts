@@ -47,7 +47,7 @@ export class WalkInsController {
    * password comes in the X-Document-Password header, never in the URL, and is never logged.
    */
   @Put(':id/aadhaar')
-  @RequirePermission('document.upload')
+  @RequirePermission('verification.initiate')
   async upload(@Ctx() ctx: RequestContext, @Param('id', UuidParam) id: string, @Query(new ZodPipe(aadhaarUploadQuery)) q: z.infer<typeof aadhaarUploadQuery>, @Req() req: AppRequest) {
     const raw = req.headers['x-document-password'];
     const password = typeof raw === 'string' && raw.length > 0 && raw.length <= 64 ? raw : undefined;

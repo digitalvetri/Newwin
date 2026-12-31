@@ -1,6 +1,6 @@
 /** The 31 December fix list on the screens: customers, applications and lists (F-07, F-10, F-12 to F-20). DUMMY data only. */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { adminSession, agentSession, DEMO, ownerQuery, startHarness, type Harness, type Session } from './harness';
+import { adminSession, agentSession, DEMO, officeSession, ownerQuery, startHarness, type Harness, type Session } from './harness';
 import { activeIndividualLoan, completeCustomer, type ActiveLoan } from './loan-fixtures';
 import { shot, shotBoth, startScreens, type Page, type Screens } from './screens';
 
@@ -11,14 +11,14 @@ const sizes = [['desktop', 1280], ['phone', 375]] as const;
 
 let h: Harness;
 let ui: Screens;
-let s: { admin: Session; admin2: Session; agentA: Session };
+let s: { admin: Session; manager: Session; credit: Session; agentA: Session };
 let loan: ActiveLoan;
 let customerId: string;
 let applicationId: string;
 
 beforeAll(async () => {
   h = await startHarness('api_screens_customers');
-  s = { admin: await adminSession(h), admin2: await adminSession(h, DEMO.admin2.phone), agentA: await agentSession(h, 'agentA') };
+  s = { admin: await adminSession(h), manager: await officeSession(h, 'manager'), credit: await officeSession(h, 'credit'), agentA: await agentSession(h, 'agentA') };
   const paid = addDays(istToday(), -8); // week 1 fell due yesterday, nothing is due today
   const made = await activeIndividualLoan(h, s, { name: 'DUMMY Lists Borrower', amount: '10000.00', weeks: 10, disbursedAt: `${paid}T10:00:00+05:30`, prefix: 'SC' });
   loan = made.loan;
@@ -106,7 +106,7 @@ describe('F-14 and F-15: the dashboard', () => {
     const p0 = await ui.open(DEMO.admin.phone, '/');
     await p0.getByText('Customers with a loan').waitFor();
     await p0.getByRole('table', { name: 'Due and collected each day this week' }).waitFor({ state: 'attached' });
-    const paid = await s.admin.agent.post('/api/v1/collections').set({ 'X-CSRF-Token': s.admin.csrf, 'Idempotency-Key': crypto.randomUUID() }).send({ client_uuid: crypto.randomUUID(), loan_id: loan.id, amount: '523.00', payment_mode: 'cash', collected_at: new Date().toISOString() });
+    const paid = await s.credit.agent.post('/api/v1/collections').set({ 'X-CSRF-Token': s.credit.csrf, 'Idempotency-Key': crypto.randomUUID() }).send({ client_uuid: crypto.randomUUID(), loan_id: loan.id, amount: '523.00', payment_mode: 'cash', collected_at: new Date().toISOString() });
     expect(paid.status, paid.text).toBe(201);
     for (const [name, width] of sizes) {
       const p = await ui.open(DEMO.admin.phone, '/', width);
@@ -136,21 +136,21 @@ describe('F-16: the overdue list', () => {
 
 describe('F-17: one and many', () => {
   it('the overdue list, the due list and the submission say "1 instalment", "1 loan", "1 problem"', async () => {
-    const read = async (path: string, wait: RegExp, name: string) => {
-      const p = await ui.open(DEMO.admin.phone, path);
+    const read = async (path: string, wait: RegExp, name: string, who: string = DEMO.admin.phone) => {
+      const p = await ui.open(who, path);
       await p.getByText(wait).first().waitFor();
       expect(await words(p)).not.toMatch(/\b1 (instalments|loans|members|days|weeks|payments|rows|problems|agents|fields|years)\b|\(s\)/);
       await shotBoth(p, `F-17-${name}`);
     };
     await read('/overdue', /1 instalment\b/, 'overdue');
-    await read('/collection/today', /1 loan\b/, 'due');
+    await read('/collection/today', /1 loan\b/, 'due', DEMO.credit.phone);
     await read('/reports/overdue', /1 row\b/, 'report');
   });
 });
 
 describe('F-18: tables at medium width', () => {
   it('the status stays in view without scrolling', async () => {
-    const paid = await s.admin.agent.post('/api/v1/collections').set({ 'X-CSRF-Token': s.admin.csrf, 'Idempotency-Key': crypto.randomUUID() }).send({ client_uuid: crypto.randomUUID(), loan_id: loan.id, amount: '100.00', payment_mode: 'cash', collected_at: new Date().toISOString() });
+    const paid = await s.credit.agent.post('/api/v1/collections').set({ 'X-CSRF-Token': s.credit.csrf, 'Idempotency-Key': crypto.randomUUID() }).send({ client_uuid: crypto.randomUUID(), loan_id: loan.id, amount: '100.00', payment_mode: 'cash', collected_at: new Date().toISOString() });
     expect(paid.status, paid.text).toBe(201);
     for (const path of ['/collection/payments', '/sales', '/customers', '/disbursement/loans']) {
       const p = await ui.open(DEMO.admin.phone, path, 820);
@@ -174,7 +174,7 @@ describe('F-20: deactivating a customer', () => {
       await shot(p, `F-20-list-${name}`);
     }
     const status = async () => (await ownerQuery(h, 'SELECT status FROM customers WHERE id = $1', [c.id]))[0]!.status;
-    const p = await ui.open(DEMO.admin.phone, `/customers/${c.id}`, 375);
+    const p = await ui.open(DEMO.manager.phone, `/customers/${c.id}`, 375);
     await p.getByRole('button', { name: 'Deactivate customer' }).click();
     await p.getByText(/No new loan can start/).waitFor();
     expect(await status()).toBe('active');
@@ -190,7 +190,7 @@ describe('F-20: deactivating a customer', () => {
   });
   it('the server refuses it while the customer has a loan', async () => {
     const v = (await s.admin.agent.get(`/api/v1/customers/${customerId}`)).body.data.version;
-    const r = await s.admin.agent.patch(`/api/v1/customers/${customerId}`).set('X-CSRF-Token', s.admin.csrf).send({ version: v, status: 'inactive' });
+    const r = await s.manager.agent.patch(`/api/v1/customers/${customerId}`).set('X-CSRF-Token', s.manager.csrf).send({ version: v, status: 'inactive' });
     expect(r.status, r.text).toBe(409);
     expect(r.body.code).toBe('customer_has_loan');
   });

@@ -70,9 +70,9 @@ export class ReportsService {
     private readonly settings: SettingsService,
   ) {}
 
-  /** Agents run their own reports only; Disbursement and Financial Summary are admin reports. */
+  /** Agents run their own reports only; Disbursement and Financial Summary are office reports. */
   assertAllowed(principal: Principal, code: ReportCode) {
-    if (this.scope.of(principal).kind === 'agent' && !AGENT_REPORTS.includes(code)) throw forbidden();
+    if (this.scope.of(principal).agentId && !AGENT_REPORTS.includes(code)) throw forbidden();
   }
 
   /** Totals always cover every row; `screen` keeps the first SCREEN_ROWS rows for the page. */
@@ -324,7 +324,7 @@ export class ReportsService {
              coalesce((SELECT sum(l.sanctioned_amount) FROM loans l WHERE l.application_id = a.id), 0)::text AS sanctioned, a.status,
              ${istDate(sql`a.submitted_at`)}::text AS submitted, ${istDate(sql`a.decided_at`)}::text AS decided,
              CASE WHEN a.decided_at IS NOT NULL AND a.submitted_at IS NOT NULL THEN (${istDate(sql`a.decided_at`)} - ${istDate(sql`a.submitted_at`)})::int END AS days_to_decision
-        FROM loan_applications a JOIN loan_products p ON p.id = a.product_id JOIN users u ON u.id = a.agent_id
+        FROM loan_applications a JOIN loan_products p ON p.id = a.product_id LEFT JOIN users u ON u.id = a.agent_id
        WHERE a.status <> 'draft' AND ${istDate(sql`a.created_at`)} BETWEEN ${r.from} AND ${r.to} ${applicationWhere(this.scope, principal, f)}
        ORDER BY a.application_no`.execute(this.db);
     const out = rows.rows.map((x) => ({ ...x, requested: m(x.requested), sanctioned: m(x.sanctioned) }));

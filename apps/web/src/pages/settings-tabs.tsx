@@ -60,7 +60,7 @@ export function UsersAgentsPage() {
     <TabbedSettings
       tabs={[
         { key: 'agents', label: 'Field agents', anyOf: ['agent.manage'], page: () => <AgentsPage /> },
-        { key: 'admins', label: 'Admin users', anyOf: ['user.manage'], page: () => <UsersPage /> },
+        { key: 'admins', label: 'Office users', anyOf: ['user.manage'], page: () => <UsersPage /> },
       ]}
     />
   );

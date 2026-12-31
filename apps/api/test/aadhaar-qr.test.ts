@@ -10,7 +10,7 @@ import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { loadUidaiCertificates, readAadhaarQr } from '../src/modules/walk-ins/aadhaar-qr';
 import { readRelative } from '../src/modules/walk-ins/aadhaar-qr-details';
-import { adminSession, agentSession, ownerQuery, startHarness, type Harness, type Session } from './harness';
+import { adminSession, agentSession, officeSession, ownerQuery, startHarness, type Harness, type Session } from './harness';
 import { loadConfig } from '../src/config/config';
 import { cardBack, dummySigner, eAadhaarPdf, OLD_XML_QR, secureQrText } from './secure-qr';
 
@@ -18,6 +18,7 @@ const signer = dummySigner();
 const stranger = dummySigner();
 let h: Harness;
 let admin: Session;
+let manager: Session;
 let agentA: Session;
 let bureau: Server;
 const asked: { auth: string | undefined; body: Record<string, unknown> }[] = [];
@@ -54,6 +55,7 @@ let genuine: Buffer;
 beforeAll(async () => {
   h = await startHarness('api_aadhaar_qr', { aadhaarQr: { testSignerPem: signer.publicPem } });
   admin = await adminSession(h);
+  manager = await officeSession(h, 'manager');
   agentA = await agentSession(h, 'agentA');
   genuine = await cardBack(await secureQrText(signer.privatePem));
   bureau = createServer((req, res) => {
@@ -245,7 +247,7 @@ describe('PAN and credit score before registration', () => {
 
   it('a refusal by the provider is shown, not hidden', async () => {
     bureauStatus = 402;
-    const res = await post(admin, `/walk-ins/${id}/credit-report/pull`);
+    const res = await post(manager, `/walk-ins/${id}/credit-report/pull`);
     bureauStatus = 200;
     expect(res.body.data).toMatchObject({ outcome: 'error', error_code: 'http_402', provider_message: 'DUMMY provider refused' });
   });
@@ -260,7 +262,7 @@ describe('PAN and credit score before registration', () => {
     expect((await admin.agent.get(`/api/v1/customers/${cid}/credit-report`)).body.data).toMatchObject({ consent: true, report: { score: 712 } });
     expect((await agentA.agent.get(`/api/v1/customers/${cid}/credit-report`)).body.data.report).toMatchObject({ restricted: true });
     // The stored PAN still opens after moving to the customer.
-    expect((await post(admin, `/customers/${cid}/credit-report/pull`)).body.data.outcome).toBe('verified');
+    expect((await post(manager, `/customers/${cid}/credit-report/pull`)).body.data.outcome).toBe('verified');
     expect(asked.at(-1)!.body).toEqual(expect.objectContaining({ pan: 'ABCDE1234F' }));
     // The same PAN cannot be used for another person.
     expect((await put(agentA, `/walk-ins/${await walkIn()}/pan`, { pan_number: 'ABCDE1234F' })).body.code).toBe('duplicate_strong');

@@ -135,10 +135,20 @@ export class FilesService {
       .where('id', '=', fileId)
       .executeTakeFirst();
     if (!file || file.deleted_at) return null;
-    if (this.scope.of(principal).kind === 'all' || file.uploaded_by === principal.userId) return file;
+    if (this.scope.of(principal).all || file.uploaded_by === principal.userId) return file;
     // §23.7: an agent opens receipts of the loans they collect, even without the customer's full profile.
     const receipt = await db.selectFrom('generated_documents').select('loan_id').where('file_id', '=', fileId).where('payment_id', 'is not', null).executeTakeFirst();
     if (receipt?.loan_id && (await this.scope.loanVisible(principal, receipt.loan_id, db))) return file;
+    // A branch's managers also open that branch's expense receipts, payout proofs and reversal evidence.
+    const own = this.scope.of(principal).branchId;
+    if (own) {
+      const office = await sql`
+        SELECT 1 FROM expenses WHERE receipt_file_id = ${fileId} AND branch_id = ${own}
+        UNION ALL SELECT 1 FROM disbursement_transactions x JOIN disbursements d ON d.id = x.disbursement_id JOIN loans l ON l.id = d.loan_id WHERE x.evidence_file_id = ${fileId} AND l.branch_id = ${own}
+        UNION ALL SELECT 1 FROM payment_reversals x JOIN payments p ON p.id = x.payment_id JOIN loans l ON l.id = p.loan_id WHERE x.evidence_file_id = ${fileId} AND l.branch_id = ${own}
+        LIMIT 1`.execute(db);
+      if (office.rows.length) return file;
+    }
     const owners = await sql<{ customer_id: string }>`
       SELECT customer_id FROM customer_documents WHERE file_id = ${fileId}
       UNION SELECT id FROM customers WHERE photo_file_id = ${fileId}

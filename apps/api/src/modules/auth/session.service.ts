@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { BaseRole } from '@newwin/contracts';
+import { isBaseRole, type BaseRole } from '@newwin/contracts';
 import { CONFIG, type AppConfig } from '../../config/config';
 import { DATABASE, type Database, type Executor } from '../../db/database';
 import type { Principal } from '../../common/access';
@@ -12,6 +12,8 @@ export interface UserAccess {
   baseRole: BaseRole;
   roles: string[];
   permissions: Set<string>;
+  branchId: string | null;
+  coverUntil: string | null;
 }
 
 /**
@@ -31,21 +33,21 @@ export class SessionService {
     return hmacBase64Url(this.config.keys.session, `csrf:${tokenHash}`);
   }
 
+  /** A temporary role that is running replaces the person's own role (A7 rule 5): see v_user_access. */
   async access(userId: string, db: Executor = this.db): Promise<UserAccess> {
     const rows = await db
-      .selectFrom('user_roles as ur')
-      .innerJoin('roles as r', 'r.id', 'ur.role_id')
-      .leftJoin('role_permissions as rp', 'rp.role_id', 'r.id')
-      .select(['r.code', 'r.base_role', 'rp.permission_code'])
-      .where('ur.user_id', '=', userId)
+      .selectFrom('v_user_access as a')
+      .leftJoin('role_permissions as rp', 'rp.role_id', 'a.role_id')
+      .select(['a.code', 'a.base_role', 'a.branch_id', 'a.cover_until', 'rp.permission_code'])
+      .where('a.user_id', '=', userId)
       .execute();
-    const roles = [...new Set(rows.map((r) => r.code))];
+    const roles = [...new Set(rows.map((r) => r.code!))];
     const permissions = new Set(rows.map((r) => r.permission_code).filter((x): x is string => !!x));
-    // Field-agent bundles may never be combined with admin bundles; ADMIN wins only if every role is ADMIN-based.
     const bases = new Set(rows.map((r) => r.base_role));
-    const baseRole: BaseRole = bases.size === 1 && bases.has('ADMIN') ? 'ADMIN' : 'FIELD_AGENT';
-    if (bases.size > 1) throw new Error(`User ${userId} mixes ADMIN and FIELD_AGENT roles`);
-    return { baseRole, roles, permissions };
+    if (bases.size > 1) throw new Error(`User ${userId} mixes ${[...bases].join(' and ')} roles`);
+    const [baseRole] = bases;
+    if (!isBaseRole(baseRole)) throw new Error(`User ${userId} has no known role`);
+    return { baseRole, roles, permissions, branchId: rows[0]!.branch_id, coverUntil: rows[0]!.cover_until };
   }
 
   /** Returns the raw token for the cookie. Call inside the transaction that authenticated the user. */
@@ -53,7 +55,7 @@ export class SessionService {
     db: Executor,
     input: { userId: string; baseRole: BaseRole; ip: string | null; deviceLabel: string | null },
   ): Promise<{ token: string; sessionId: string; expiresAt: Date; csrfToken: string }> {
-    const hours = await this.settings.get<number>(input.baseRole === 'ADMIN' ? 'session_admin_absolute_hours' : 'session_agent_absolute_hours');
+    const hours = await this.settings.get<number>(input.baseRole === 'FIELD_AGENT' ? 'session_agent_absolute_hours' : 'session_admin_absolute_hours');
     const token = randomToken(32);
     const tokenHash = sha256Hex(token);
     const expiresAt = new Date(Date.now() + hours * 3_600_000);
@@ -89,7 +91,7 @@ export class SessionService {
     if (!s || s.revoked_at || s.expires_at <= now || s.status !== 'active' || s.agent_deactivated_at) return null;
 
     const access = await this.access(s.user_id);
-    if (access.baseRole === 'ADMIN') {
+    if (access.baseRole !== 'FIELD_AGENT') {
       const idleMinutes = await this.settings.get<number>('session_admin_idle_minutes');
       if (now.getTime() - s.last_seen_at.getTime() > idleMinutes * 60_000) {
         await this.revoke(s.id);
@@ -107,6 +109,8 @@ export class SessionService {
       roles: access.roles,
       permissions: access.permissions,
       agentId: access.baseRole === 'FIELD_AGENT' ? s.agent_id : null,
+      branchId: access.branchId,
+      coverUntil: access.coverUntil,
       expiresAt: s.expires_at,
       csrfToken: this.csrfFor(tokenHash),
     };

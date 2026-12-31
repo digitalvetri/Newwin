@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { disbursementAuthoriseRequest, disbursementListQuery, disbursementPrepareRequest, disbursementResultRequest, disbursementRetryRequest, disbursementReverseRequest } from '@newwin/contracts';
+import type { disbursementListQuery, disbursementPrepareRequest, disbursementResultRequest, disbursementRetryRequest, disbursementReverseRequest } from '@newwin/contracts';
 import Decimal from 'decimal.js';
 import { sql } from 'kysely';
 import { randomUUID } from 'node:crypto';
@@ -17,15 +17,17 @@ import { DATABASE, type Database, type Executor } from '../../db/database';
 import { DocumentsService } from '../documents/documents.service';
 import { FilesService } from '../files/files.service';
 import { firstDueOn, build, ENGINE_VERSION, feeAmount, loadPolicy, workingCalendar, termsMissing } from '../loans/terms';
+import { loanPeople, whyNotPay } from '../loans/people';
 import { SettingsService } from '../settings/settings.service';
 
 const money = (v: unknown) => new Decimal(String(v ?? 0)).toFixed(2);
 
 /**
- * §17 disbursement: prepare → authorise (another person, fresh password) → record the
- * bank's answer. Only a recorded success with a reference and evidence moves money in the books:
+ * §17 disbursement, as changed by A7 of docs/NEW_WIN_FIX_ALL.md: the Admin's approval of the loan is
+ * the permission to pay. The Credit Manager starts the payment (fresh password) and records the
+ * answer. Only a recorded success with a reference and evidence moves money in the books:
  * principal posted, loan active, schedule built. A failure is retried on the same instruction as
- * the next attempt, after a fresh authorisation. A reversal is allowed only before any repayment.
+ * the next attempt, with the password again. A reversal is allowed only before any repayment.
  */
 @Injectable()
 export class DisbursementsService {
@@ -40,7 +42,7 @@ export class DisbursementsService {
   ) {}
 
   private isAgent(p: Principal) {
-    return this.scope.of(p).kind === 'agent';
+    return this.scope.of(p).agentId !== null;
   }
 
   // ---------- Reading ----------
@@ -49,7 +51,7 @@ export class DisbursementsService {
     const page = decodeOffsetCursor(q.cursor, q.limit);
     const scope = this.scope.of(principal);
     let base = this.db.selectFrom('disbursements as d').innerJoin('loans as l', 'l.id', 'd.loan_id').innerJoin('customers as c', 'c.id', 'l.customer_id').leftJoin('groups as g', 'g.id', 'l.group_id');
-    if (scope.kind === 'agent') base = base.where('l.id', 'in', sql<string>`(SELECT id FROM (${this.scope.loansOf(scope.agentId)}) s)`);
+    if (!scope.all) base = base.where('l.id', 'in', sql<string>`(SELECT id FROM (${this.scope.loansOf(scope)}) s)`);
     if (q.status) base = base.where('d.status', '=', q.status);
     if (q.branch_id) base = base.where('l.branch_id', '=', q.branch_id);
     if (q.group_id) base = base.where('l.group_id', '=', q.group_id);
@@ -135,26 +137,26 @@ export class DisbursementsService {
       .where('x.disbursement_id', '=', id)
       .orderBy('x.attempt_no')
       .execute();
-    const sanctioner = await this.db.selectFrom('approvals').select('decided_by').where('application_id', '=', d.application_id).executeTakeFirst();
-    const separate = await this.settings.get<boolean>('separate_approver_and_disburser');
-    const authorisers = d.status === 'pending' ? await this.authorisers(separate ? [d.prepared_by, sanctioner?.decided_by] : []) : [];
-    return { ...d, approved_amount: money(d.approved_amount), net_amount: money(d.net_amount), sanctioned_by: sanctioner?.decided_by ?? null, separate_people: separate, proof_required: await this.settings.get<boolean>('disbursement_proof_required'), authorisers, attempts: attempts.map((a) => ({ ...a, amount: money(a.amount) })) };
+    return { ...d, approved_amount: money(d.approved_amount), net_amount: money(d.net_amount), ...(await this.payer(this.db, principal, d.application_id)), proof_required: await this.settings.get<boolean>('disbursement_proof_required'), attempts: attempts.map((a) => ({ ...a, amount: money(a.amount) })) };
   }
 
-  /** Names of active users who may authorise, leaving out those the separation rule (Q-64) excludes. */
-  private async authorisers(excluded: (string | null | undefined)[]): Promise<string[]> {
-    const out = excluded.filter((x): x is string => !!x);
-    let q = this.db
-      .selectFrom('users as u')
-      .select('u.full_name')
-      .where('u.status', '=', 'active')
-      .where((eb) =>
-        eb.exists(
-          eb.selectFrom('user_roles as ur').innerJoin('role_permissions as rp', 'rp.role_id', 'ur.role_id').select('ur.user_id').whereRef('ur.user_id', '=', 'u.id').where('rp.permission_code', '=', 'disbursement.authorise'),
-        ),
-      );
-    if (out.length) q = q.where('u.id', 'not in', out);
-    return (await q.orderBy('u.full_name').execute()).map((r) => r.full_name);
+  /** Who approved the loan, and why this person may not pay it (null when they may). */
+  private async payer(db: Executor, principal: Principal, applicationId: string) {
+    const people = await loanPeople(db, applicationId);
+    return { approved_by: people.approver, pay_blocked: whyNotPay(people, principal.userId) };
+  }
+
+  /**
+   * A7 rules 2 and 3: the Admin's approval is the permission to pay, and the person who pays is
+   * someone else than whoever applied for or approved the loan. Checked at every step that touches
+   * the money, whatever role the person has that day.
+   */
+  private async mayPay(trx: Executor, ctx: RequestContext, applicationId: string): Promise<string> {
+    const people = await loanPeople(trx, applicationId);
+    if (!people.approver) throw new AppError(409, 'invalid_transition', { detail: 'This loan has no recorded approval, so it cannot be paid' });
+    const why = whyNotPay(people, ctx.principal!.userId);
+    if (why) throw new AppError(403, 'same_person', { detail: why });
+    return people.approver.id;
   }
 
   /** The fee the frozen policy deducts, and the net left to pay. Prepare checks against the same figures. */
@@ -169,15 +171,16 @@ export class DisbursementsService {
 
   /** Decision 0018: what the guided screen shows before and while a loan is paid. Reads only. */
   async readiness(principal: Principal, loanId: string) {
+    if (this.isAgent(principal)) throw new AppError(403, 'forbidden');
     if (!(await this.scope.loanVisible(principal, loanId))) throw notFound();
     const loan = await this.db.selectFrom('loans').select(['id', 'application_id', 'customer_id', 'sanctioned_amount']).where('id', '=', loanId).executeTakeFirstOrThrow();
-    const [required, separate] = await Promise.all([this.settings.get<string[]>('disbursement_required_signed_documents'), this.settings.get<boolean>('separate_approver_and_disburser')]);
+    const required = await this.settings.get<string[]>('disbursement_required_signed_documents');
     const { policy, approved, fee } = await this.split(this.db, loanId, loan.sanctioned_amount);
     const missing = await this.documents.unsigned(this.db, loanId, required);
     const templates = required.length
       ? await this.db.selectFrom('document_templates').select(['id', 'code', 'version', 'name', 'status']).where('code', 'in', required).where('status', 'in', ['draft', 'active']).orderBy('version', 'desc').execute()
       : [];
-    const sanction = await this.db.selectFrom('approvals as a').innerJoin('users as u', 'u.id', 'a.decided_by').select(['a.decided_by', 'u.full_name']).where('a.application_id', '=', loan.application_id).executeTakeFirst();
+    const borrower = await this.db.selectFrom('customers').select(['full_name', 'customer_code', 'photo_file_id']).where('id', '=', loan.customer_id).executeTakeFirstOrThrow();
     const banks = await this.db.selectFrom('customer_bank_accounts').select(['id', 'bank_name', 'account_last4', 'ifsc', 'is_primary']).where('customer_id', '=', loan.customer_id).where('retired_at', 'is', null).orderBy('is_primary', 'desc').execute();
     return {
       sanctioned_amount: money(approved),
@@ -190,11 +193,9 @@ export class DisbursementsService {
         return { code, signed: !missing.includes(code), template_active: !!active, draft: draft ? { id: draft.id, version: draft.version, name: draft.name } : null };
       }),
       paper_form_accepted: await this.settings.get<boolean>('disbursement_paper_signature_accepted'),
-      separate_people: separate,
-      sanctioned_by: sanction?.decided_by ?? null,
-      sanctioned_by_name: sanction?.full_name ?? null,
-      /** Who could authorise if the person asking prepares the instruction. */
-      authorisers: await this.authorisers(separate ? [principal.userId, sanction?.decided_by] : []),
+      // A7 rule 3: before paying, the borrower's photo, the approved amount and who approved it.
+      borrower,
+      ...(await this.payer(this.db, principal, loan.application_id)),
       bank_accounts: banks,
     };
   }
@@ -202,15 +203,18 @@ export class DisbursementsService {
   // ---------- Prepare ----------
 
   async prepare(ctx: RequestContext, b: z.infer<typeof disbursementPrepareRequest>) {
+    if (!(await this.scope.loanVisible(ctx.principal!, b.loan_id))) throw notFound();
+    await requireRecentReauth(this.db, ctx.principal!);
     const required = await this.settings.get<string[]>('disbursement_required_signed_documents');
     try {
       return await this.db.transaction().execute(async (trx) => {
-        const loan = await trx.selectFrom('loans').select(['id', 'loan_no', 'status', 'sanctioned_amount', 'customer_id']).where('id', '=', b.loan_id).forUpdate().executeTakeFirst();
+        const loan = await trx.selectFrom('loans').select(['id', 'loan_no', 'status', 'sanctioned_amount', 'customer_id', 'application_id']).where('id', '=', b.loan_id).forUpdate().executeTakeFirst();
         if (!loan) throw notFound();
+        const { policy, approved, fee } = await this.split(trx, b.loan_id, loan.sanctioned_amount);
+        const approver = await this.mayPay(trx, ctx, loan.application_id);
         if (loan.status !== 'sanctioned') throw new AppError(409, 'invalid_transition', { detail: `A ${loan.status} loan cannot be disbursed` });
         const live = await trx.selectFrom('disbursements').select(['disbursement_no', 'status']).where('loan_id', '=', b.loan_id).where('status', 'in', ['pending', 'processing', 'successful']).executeTakeFirst();
         if (live) throw new AppError(409, 'live_disbursement_exists', { detail: `${live.disbursement_no} is ${live.status}` });
-        const { policy, approved, fee } = await this.split(trx, b.loan_id, loan.sanctioned_amount);
         const missing = await this.documents.unsigned(trx, b.loan_id, required);
         const onPaper = missing.length > 0 && b.form_signed_on_paper === true && (await this.settings.get<boolean>('disbursement_paper_signature_accepted', trx));
         if (missing.length && !onPaper) throw new AppError(409, 'documents_unsigned', { detail: `Upload the signed ${missing.join(', ')} first`, errors: missing.map((m) => ({ field: 'documents', message: `${m} has no signed copy` })) });
@@ -239,7 +243,8 @@ export class DisbursementsService {
             payment_method: b.payment_method,
             beneficiary_name: b.beneficiary_name,
             bank_account_id: b.bank_account_id ?? null,
-            status: 'pending',
+            status: 'processing',
+            authorised_by: approver,
             form_signed_on_paper: onPaper,
             prepared_by: ctx.principal!.userId,
           })
@@ -254,7 +259,7 @@ export class DisbursementsService {
     }
   }
 
-  private async locked(trx: Executor, id: string) {
+  private async locked(trx: Executor, principal: Principal, id: string) {
     const d = await trx
       .selectFrom('disbursements as d')
       .innerJoin('loans as l', 'l.id', 'd.loan_id')
@@ -262,29 +267,8 @@ export class DisbursementsService {
       .where('d.id', '=', id)
       .forUpdate()
       .executeTakeFirst();
-    if (!d) throw notFound();
+    if (!d || !(await this.scope.loanVisible(principal, d.loan_id, trx))) throw notFound();
     return d;
-  }
-
-  // ---------- Authorise ----------
-
-  async authorise(ctx: RequestContext, id: string, b: z.infer<typeof disbursementAuthoriseRequest>) {
-    const me = ctx.principal!.userId;
-    await requireRecentReauth(this.db, ctx.principal!);
-    const separate = await this.settings.get<boolean>('separate_approver_and_disburser');
-    return this.db.transaction().execute(async (trx) => {
-      const d = await this.locked(trx, id);
-      if (d.status !== 'pending') throw new AppError(409, 'invalid_transition', { detail: `A ${d.status} disbursement cannot be authorised` });
-      if (separate) {
-        const sanction = await trx.selectFrom('approvals').select('decided_by').where('application_id', '=', d.application_id).executeTakeFirst();
-        if (d.prepared_by === me) throw new AppError(409, 'same_person', { detail: 'You prepared this instruction; another admin must authorise it (Q-64)' });
-        if (sanction?.decided_by === me) throw new AppError(409, 'same_person', { detail: 'You sanctioned this loan; another admin must authorise the payment (Q-64)' });
-      }
-      if (!new Decimal(b.confirm_amount).eq(d.net_amount)) throw new AppError(422, 'validation_failed', { errors: [{ field: 'confirm_amount', message: `Type the net amount ₹${money(d.net_amount)} to confirm` }] });
-      const row = await trx.updateTable('disbursements').set({ status: 'processing', authorised_by: me, updated_at: new Date() }).where('id', '=', id).returning(['id', 'status', 'authorised_by']).executeTakeFirstOrThrow();
-      await this.audit.write(ctx, { action: 'disbursement.authorise', entityType: 'disbursement', entityId: id, before: { status: d.status }, after: { status: 'processing', net_amount: money(d.net_amount) } }, trx);
-      return row;
-    });
   }
 
   // ---------- Result ----------
@@ -311,8 +295,11 @@ export class DisbursementsService {
     let result;
     try {
       result = await this.idempotency.run(ctx, `disbursement.result:${id}`, key, b, async (trx) => {
-        const d = await this.locked(trx, id);
-        if (d.status !== 'processing') throw new AppError(409, 'invalid_transition', { detail: `Record a result only for an authorised (processing) disbursement; this one is ${d.status}` });
+        const d = await this.locked(trx, ctx.principal!, id);
+        const approver = await this.mayPay(trx, ctx, d.application_id);
+        // `pending`: prepared before 31 Dec 2026, when a second admin still had to authorise it.
+        if (d.status !== 'processing' && d.status !== 'pending') throw new AppError(409, 'invalid_transition', { detail: `Record a result only for a payment in progress; this one is ${d.status}` });
+        if (d.status === 'pending') await trx.updateTable('disbursements').set({ status: 'processing', authorised_by: approver, updated_at: new Date() }).where('id', '=', id).execute();
         const last = await trx.selectFrom('disbursement_transactions').select(sql<number>`coalesce(max(attempt_no), 0)`.as('n')).where('disbursement_id', '=', id).executeTakeFirstOrThrow();
         const attemptNo = Number(last.n) + 1;
         const at = new Date(b.occurred_at);
@@ -383,14 +370,15 @@ export class DisbursementsService {
   // ---------- Retry ----------
 
   async retry(ctx: RequestContext, id: string, b: z.infer<typeof disbursementRetryRequest>) {
+    await requireRecentReauth(this.db, ctx.principal!);
     try {
       return await this.db.transaction().execute(async (trx) => {
-        const d = await this.locked(trx, id);
+        const d = await this.locked(trx, ctx.principal!, id);
         if (d.status !== 'failed') throw new AppError(409, 'invalid_transition', { detail: `Only a failed disbursement is retried; this one is ${d.status}` });
         if (d.loan_status !== 'sanctioned') throw new AppError(409, 'invalid_transition', { detail: `The loan is ${d.loan_status}` });
-        // Back to pending: the next attempt needs a fresh authorisation (approved decision 3).
-        const row = await trx.updateTable('disbursements').set({ status: 'pending', authorised_by: null, updated_at: new Date() }).where('id', '=', id).returning(['id', 'status']).executeTakeFirstOrThrow();
-        await this.audit.write(ctx, { action: 'disbursement.retry', entityType: 'disbursement', entityId: id, before: { status: 'failed', authorised_by: d.authorised_by }, after: { status: 'pending' }, reason: b.reason }, trx);
+        const approver = await this.mayPay(trx, ctx, d.application_id);
+        const row = await trx.updateTable('disbursements').set({ status: 'processing', authorised_by: approver, updated_at: new Date() }).where('id', '=', id).returning(['id', 'status']).executeTakeFirstOrThrow();
+        await this.audit.write(ctx, { action: 'disbursement.retry', entityType: 'disbursement', entityId: id, before: { status: 'failed' }, after: { status: 'processing' }, reason: b.reason }, trx);
         return row;
       });
     } catch (e) {
@@ -408,7 +396,7 @@ export class DisbursementsService {
     if (!f) throw new AppError(422, 'evidence_required', { errors: [{ field: 'evidence_file_id', message: 'Evidence file not found' }] });
     if (f.scan_status !== 'clean') throw new AppError(409, 'file_not_ready');
     return this.db.transaction().execute(async (trx) => {
-      const d = await this.locked(trx, id);
+      const d = await this.locked(trx, ctx.principal!, id);
       if (d.status !== 'successful') throw new AppError(409, 'invalid_transition', { detail: `Only a successful disbursement is reversed; this one is ${d.status}` });
       const paid = await trx.selectFrom('payments').select('id').where('loan_id', '=', d.loan_id).where('status', 'in', ['pending_confirmation', 'posted']).executeTakeFirst();
       if (paid) throw new AppError(409, 'repayments_exist', { detail: 'A repayment is recorded on this loan; reversal is no longer allowed' });

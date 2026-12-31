@@ -162,7 +162,7 @@ export class CreditBureauService {
       .orderBy('pulled_at', 'desc')
       .executeTakeFirst();
     if (!row) return null;
-    if (this.scope.of(principal).kind !== 'all') return { id: row.id, bureau: row.bureau, is_mock: row.is_mock, pulled_at: row.pulled_at, expires_at: row.expires_at, restricted: true as const };
+    if (!this.scope.of(principal).all) return { id: row.id, bureau: row.bureau, is_mock: row.is_mock, pulled_at: row.pulled_at, expires_at: row.expires_at, restricted: true as const };
     return { ...row, restricted: false as const };
   }
 

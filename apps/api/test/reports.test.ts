@@ -16,7 +16,7 @@ import { DATABASE, type Database } from '../src/db/database';
 import { DocumentsService } from '../src/modules/documents/documents.service';
 import { ExportsService, safeCell } from '../src/modules/reports/exports.service';
 import { PdfUnavailable } from '../src/modules/templates/pdf.client';
-import { adminSession, agentSession, DEMO, loadShippedTemplates, ownerQuery, startHarness, startPdfService, type Harness, type Session } from './harness';
+import { adminSession, agentSession, DEMO, loadShippedTemplates, officeSession, ownerQuery, startHarness, startPdfService, type Harness, type Session } from './harness';
 import { activeGroupLoans, reauth, type ActiveLoan } from './loan-fixtures';
 
 const csrf = (s: Session) => ({ 'X-CSRF-Token': s.csrf });
@@ -27,6 +27,7 @@ let h: Harness;
 let pdf: { url: string; close: () => Promise<void> };
 let admin: Session;
 let admin2: Session;
+let credit: Session;
 let agentA: Session;
 let agentB: Session;
 let loans: ActiveLoan[];
@@ -82,6 +83,7 @@ beforeAll(async () => {
   h = await startHarness('api_reports', { pdf: { url: pdf.url, timeoutMs: 30000 } } as Partial<AppConfig>);
   admin = await adminSession(h);
   admin2 = await adminSession(h, DEMO.admin2.phone);
+  credit = await officeSession(h, 'credit');
   agentA = await agentSession(h, 'agentA');
   agentB = await agentSession(h, 'agentB');
   await loadShippedTemplates(h);
@@ -95,18 +97,18 @@ beforeAll(async () => {
   from = addDays(first, -7);
   const f = await activeGroupLoans(
     h,
-    { admin, admin2, agentA },
+    { admin, agentA },
     { names: [1, 2, 3, 4, 5].map((n) => `DUMMY Gate8 Member 0${n}`), amount: '10000.00', weeks: 10, firstDueDate: first, disbursedAt: `${from}T10:00:00+05:30`, groupName: 'DUMMY Gate8 Group', prefix: 'T8' },
   );
   loans = f.loans;
   due = (await ownerQuery(h, 'SELECT due_date::text AS d FROM repayment_instalments WHERE loan_id = $1 ORDER BY instalment_no', [loans[0]!.id])).map((r) => r.d);
 
   // Collections over three weeks, two today, one reversed today: every report has something to add up.
-  for (const l of loans.slice(0, 4)) await pay(admin, l.id, '1023.00', `${due[0]}T11:00:00+05:30`);
-  for (const l of loans.slice(0, 2)) await pay(admin, l.id, '1023.00', `${due[1]}T11:00:00+05:30`);
+  for (const l of loans.slice(0, 4)) await pay(credit, l.id, '1023.00', `${due[0]}T11:00:00+05:30`);
+  for (const l of loans.slice(0, 2)) await pay(credit, l.id, '1023.00', `${due[1]}T11:00:00+05:30`);
   await pay(agentA, loans[0]!.id, '500.00', new Date().toISOString());
   const wrong = await pay(agentA, loans[1]!.id, '700.00', new Date().toISOString());
-  const req = await admin.agent.post(`/api/v1/collections/${wrong}/reversal-requests`).set(csrf(admin)).send({ reason: 'DUMMY: wrong loan' });
+  const req = await credit.agent.post(`/api/v1/collections/${wrong}/reversal-requests`).set(csrf(credit)).send({ reason: 'DUMMY: wrong loan' });
   expect(req.status, JSON.stringify(req.body)).toBe(201);
   await reauth(admin2);
   const ok = await admin2.agent.post(`/api/v1/reversal-requests/${req.body.data.id}/decide`).set(csrf(admin2)).send({ decision: 'approved' });

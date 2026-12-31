@@ -17,7 +17,7 @@ interface GroupDetail { id: string; group_code: string; name: string; status: st
 interface MemberState { application_member_id: string; customer_id: string; customer_code: string; full_name: string; requested_amount: string; member_application_no: string; cycle_type: string; missing: string[]; checks: { type: string; status: string }[] }
 interface AppDetail {
   id: string; application_no: string; loan_type: 'group' | 'individual'; product_id: string; status: string; version: number; requested_total: string; tenure_weeks: number; purpose: string | null;
-  product_name: string; group_id: string | null; group_name: string | null; agent_name: string; submitted_at: string | null; created_at: string;
+  product_name: string; group_id: string | null; group_name: string | null; agent_name: string | null; submitted_at: string | null; created_at: string;
   members: MemberState[]; allocated: string; difference: string; missing: (FieldError & { member_id?: string })[]; warnings: { code: string; message: string }[];
   correction: { reason: string | null; requested_at: string | null; items: { id: string; field: string; application_member_id: string | null; resolved_at: string | null }[] };
   editable: { all: boolean; application: string[]; members: Record<string, string[]> };
@@ -481,7 +481,7 @@ function LoanStep({ ctl, loanType, groupId, customerId, onCreated, onNext }: { c
   const product = products.data?.find((p) => p.loan_type === loanType && p.is_active);
   const opts = app?.options ?? { amounts: product?.options.crm_requested?.amount ?? [], tenure_weeks: product?.options.crm_requested?.tenure_weeks ?? [] };
   const [f, setF] = useState({ requested_total: app?.requested_total ?? '', tenure_weeks: app ? String(app.tenure_weeks) : '', purpose: app?.purpose ?? '' });
-  // Decision 0009: an admin says which field agent a new application belongs to, filled in when one answers for the borrower.
+  // Decision 0009 and A7: the Branch Manager may name the field agent who looks after the loan, filled in when one answers for the borrower. A borrower without an agent is served by the office.
   const { session } = useSession();
   const chooseAgent = session?.base_role !== 'FIELD_AGENT' && !app;
   const targetId = loanType === 'group' ? groupId : customerId;
@@ -537,15 +537,15 @@ function LoanStep({ ctl, loanType, groupId, customerId, onCreated, onNext }: { c
     <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (app) onNext(); else void create(); }}>
       <p className="text-sm text-muted">{app?.product_name ?? product?.name}</p>
       {chooseAgent && (
-        <Field label="Field agent" required error={fe.agent_id} hint={responsible.data ? `Filled in: ${responsible.data.full_name} serves this ${loanType === 'group' ? 'group' : 'borrower'}` : 'No agent serves this borrower yet. Choose who will look after this loan.'}>
+        <Field label="Field agent" error={fe.agent_id} hint={responsible.data ? `Filled in: ${responsible.data.full_name} serves this ${loanType === 'group' ? 'group' : 'borrower'}` : 'Optional. Leave it empty when the office looks after this loan.'}>
           <Select value={agentId} onChange={(e) => setAgentId(e.target.value)}>
-            <option value="">Choose…</option>
+            <option value="">No field agent</option>
             {(agents.data ?? []).map((a) => <option key={a.id} value={a.id}>{a.full_name} · {a.agent_code}</option>)}
           </Select>
         </Field>
       )}
       {app && session?.base_role !== 'FIELD_AGENT' && (
-        <p className="text-sm"><span className="text-muted">Field agent</span> <span className="font-medium">{app.agent_name}</span></p>
+        <p className="text-sm"><span className="text-muted">Field agent</span> <span className="font-medium">{app.agent_name ?? 'None, the office looks after it'}</span></p>
       )}
       <Locked app={app} field="requested_total">
         <Field label={loanType === 'group' ? 'Group total amount' : 'Loan amount'} required error={fe.requested_total}>
@@ -960,7 +960,7 @@ function ApplicationView({ app, onChanged }: { app: AppDetail; onChanged: () => 
             <dt className="text-muted">Amount</dt><dd className="tabular">{rupees(app.requested_total)}</dd>
             <dt className="text-muted">Duration</dt><dd>{counted(app.tenure_weeks, 'week')}</dd>
             <dt className="text-muted">Purpose</dt><dd>{app.purpose}</dd>
-            <dt className="text-muted">Agent</dt><dd>{app.agent_name}</dd>
+            <dt className="text-muted">Agent</dt><dd>{app.agent_name ?? 'None'}</dd>
             <dt className="text-muted">Submitted</dt><dd>{fmtDateTime(app.submitted_at)}</dd>
           </dl>
           <table className="mt-4 w-full text-left text-sm">
@@ -1090,7 +1090,7 @@ function ReviewActions({ app, onChanged }: { app: AppDetail; onChanged: () => Pr
       ))}
       <Field label="Reason the agent will see" required><Input value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
       <FormError error={error} />
-      <Button className="mt-3" variant="danger" busy={busy} onClick={() => void run(() => api('POST', `/applications/${app.id}/request-correction`, { reason, items, version: app.version }))}>Return to agent</Button>
+      <Button className="mt-3" variant="danger" busy={busy} onClick={() => void run(() => api('POST', `/applications/${app.id}/request-correction`, { reason, items, version: app.version }))}>Return for correction</Button>
     </Card>
   );
 }
@@ -1123,10 +1123,11 @@ export function GroupsPage() {
 }
 
 export function GroupPage() {
+  const { can } = useSession();
   const { id } = useParams();
   return (
     <>
-      <PageHeader title="Group" crumbs={['Sales', 'Groups']} actions={<Link to={`/sales/new/group?group=${id}&step=loan`}><Button variant="primary">New loan for this group</Button></Link>} />
+      <PageHeader title="Group" crumbs={['Sales', 'Groups']} actions={can('application.write') ? <Link to={`/sales/new/group?group=${id}&step=loan`}><Button variant="primary">New loan for this group</Button></Link> : undefined} />
       <Card><GroupPanel groupId={id!} /></Card>
     </>
   );

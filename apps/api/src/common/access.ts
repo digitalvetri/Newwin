@@ -27,6 +27,10 @@ export interface Principal {
   permissions: ReadonlySet<string>;
   /** Set when the user is a field agent: their agent_profiles.user_id (same as userId). */
   agentId: string | null;
+  /** Set for a Branch Manager and a Credit Manager: the one branch they work in. */
+  branchId: string | null;
+  /** The last day of a temporary role, when that is what `baseRole` comes from. */
+  coverUntil: string | null;
   expiresAt: Date;
   csrfToken: string;
 }

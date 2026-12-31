@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Headers, HttpCode, Param, Post, Query } from '@nestjs/common';
-import { disbursementAuthoriseRequest, disbursementListQuery, disbursementPrepareRequest, disbursementReadinessQuery, disbursementResultRequest, disbursementRetryRequest, disbursementReverseRequest } from '@newwin/contracts';
+import { disbursementListQuery, disbursementPrepareRequest, disbursementReadinessQuery, disbursementResultRequest, disbursementRetryRequest, disbursementReverseRequest } from '@newwin/contracts';
 import type { z } from 'zod';
 import { Ctx, RequirePermission, type RequestContext } from '../../common/access';
 import { IdempotencyService } from '../../common/idempotency.service';
@@ -17,9 +17,9 @@ export class DisbursementsController {
     return this.disbursements.list(ctx.principal!, q);
   }
 
-  /** Decision 0018: what is still needed before this loan can be paid. Declared before ':id'. */
+  /** Decision 0018: what is still needed before this loan can be paid. The Credit Manager and the Admin; an agent sees the status only. Declared before ':id'. */
   @Get('readiness')
-  @RequirePermission('disbursement.prepare')
+  @RequirePermission('disbursement.read')
   async readiness(@Ctx() ctx: RequestContext, @Query(new ZodPipe(disbursementReadinessQuery)) q: z.infer<typeof disbursementReadinessQuery>) {
     return { data: await this.disbursements.readiness(ctx.principal!, q.loan_id) };
   }
@@ -34,13 +34,6 @@ export class DisbursementsController {
   @RequirePermission('disbursement.prepare')
   async prepare(@Ctx() ctx: RequestContext, @Body(new ZodPipe(disbursementPrepareRequest)) b: z.infer<typeof disbursementPrepareRequest>) {
     return { data: await this.disbursements.prepare(ctx, b) };
-  }
-
-  @Post(':id/authorise')
-  @RequirePermission('disbursement.authorise')
-  @HttpCode(200)
-  async authorise(@Ctx() ctx: RequestContext, @Param('id', UuidParam) id: string, @Body(new ZodPipe(disbursementAuthoriseRequest)) b: z.infer<typeof disbursementAuthoriseRequest>) {
-    return { data: await this.disbursements.authorise(ctx, id, b) };
   }
 
   @Post(':id/result')

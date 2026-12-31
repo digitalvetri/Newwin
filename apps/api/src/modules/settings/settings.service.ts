@@ -60,7 +60,8 @@ export class SettingsService {
 
   async list() {
     const rows = await this.db.selectFrom('settings').selectAll().orderBy('key').execute();
-    return rows.map((r) => ({
+    // A setting that a later version dropped stays in the table and off the screen.
+    return rows.filter((r) => SETTINGS_BY_KEY.has(r.key)).map((r) => ({
       key: r.key,
       // A secret never goes back to a screen: only whether one is saved.
       value: SETTINGS_BY_KEY.get(r.key)?.secret ? null : r.value,

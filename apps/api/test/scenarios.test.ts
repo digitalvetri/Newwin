@@ -15,7 +15,7 @@ import { runReconciliation } from '../../worker/src/jobs/reconciliation';
 import { type AppConfig } from '../src/config/config';
 import { DocumentsService } from '../src/modules/documents/documents.service';
 import { VerificationsService } from '../src/modules/verifications/verifications.service';
-import { adminSession, agentSession, DEMO, DEMO_PASSWORD, login, loadShippedTemplates, ownerQuery, startHarness, startPdfService, type Harness, type Session } from './harness';
+import { adminSession, agentSession, DEMO, DEMO_PASSWORD, loadShippedTemplates, login, officeSession, ownerQuery, startHarness, startPdfService, type Harness, type Session } from './harness';
 import { activeGroupLoans, activeIndividualLoan, completeCustomer, reauth, type ActiveLoan } from './loan-fixtures';
 
 const csrf = (s: Session) => ({ 'X-CSRF-Token': s.csrf });
@@ -30,7 +30,7 @@ const weekdayOnOrBefore = (d: string) => {
 let h: Harness;
 let pdf: { url: string; close: () => Promise<void> };
 let admin: Session;
-let admin2: Session;
+let credit: Session;
 let agentA: Session;
 let agentB: Session;
 const drainDocs = () => h.built.app.get(DocumentsService).drain();
@@ -85,7 +85,7 @@ beforeAll(async () => {
   pdf = await startPdfService();
   h = await startHarness('api_scen', { pdf: { url: pdf.url, timeoutMs: 30000 } } as Partial<AppConfig>);
   admin = await adminSession(h);
-  admin2 = await adminSession(h, DEMO.admin2.phone);
+  credit = await officeSession(h, 'credit');
   agentA = await agentSession(h, 'agentA');
   agentB = await agentSession(h, 'agentB');
   await loadShippedTemplates(h);
@@ -105,7 +105,7 @@ let e2: { applicationId: string; customerId: string; loan: ActiveLoan };
 describe('E2: individual first-cycle loan to closure', () => {
   it('closes the loan when the last payment clears it; balance zero; no-dues certificate', async () => {
     const first = weekdayOnOrBefore(addDays(istToday(), -70));
-    const f = await activeIndividualLoan(h, { admin, admin2, agentA }, { name: 'DUMMY E2 Borrower', amount: '10000.00', weeks: 10, firstDueDate: first, disbursedAt: `${addDays(first, -7)}T10:00:00+05:30`, prefix: 'E2' });
+    const f = await activeIndividualLoan(h, { admin, agentA }, { name: 'DUMMY E2 Borrower', amount: '10000.00', weeks: 10, firstDueDate: first, disbursedAt: `${addDays(first, -7)}T10:00:00+05:30`, prefix: 'E2' });
     e2 = f;
     const [cyc] = await ownerQuery(h, 'SELECT cycle_no FROM loan_cycles WHERE loan_id = $1', [f.loan.id]);
     expect(cyc.cycle_no).toBe(1);
@@ -125,10 +125,10 @@ describe('E2: individual first-cycle loan to closure', () => {
 
     // Activate the template; a reversal reopens the loan, the next payment closes it again with a certificate.
     await activate('CLOSURE_CERTIFICATE');
-    const req = await admin.agent.post(`/api/v1/collections/${p.body.data.payment_id}/reversal-requests`).set(csrf(admin)).send({ reason: 'DUMMY: cash counted short at the office' });
+    const req = await credit.agent.post(`/api/v1/collections/${p.body.data.payment_id}/reversal-requests`).set(csrf(credit)).send({ reason: 'DUMMY: cash counted short at the office' });
     expect(req.status, JSON.stringify(req.body)).toBe(201);
-    await reauth(admin2);
-    const rev = await admin2.agent.post(`/api/v1/reversal-requests/${req.body.data.id}/decide`).set(csrf(admin2)).send({ decision: 'approved', remarks: 'DUMMY: checked' });
+    await reauth(admin);
+    const rev = await admin.agent.post(`/api/v1/reversal-requests/${req.body.data.id}/decide`).set(csrf(admin)).send({ decision: 'approved', remarks: 'DUMMY: checked' });
     console.log('[gate] E2 reversal after closure:', JSON.stringify(rev.body.data));
     expect(rev.body.data).toMatchObject({ status: 'approved', loan_reopened: true });
     loan = (await admin.agent.get(`/api/v1/loans/${f.loan.id}`)).body.data;
@@ -152,9 +152,9 @@ describe('E2: individual first-cycle loan to closure', () => {
 
   it('voids the certificate when a reversal reopens the loan, and keeps the voided row', async () => {
     const [p] = await ownerQuery(h, "SELECT id FROM payments WHERE loan_id = $1 AND status = 'posted'", [e2.loan.id]);
-    const req = await admin.agent.post(`/api/v1/collections/${p.id}/reversal-requests`).set(csrf(admin)).send({ reason: 'DUMMY: second test of reopening' });
-    await reauth(admin2);
-    expect((await admin2.agent.post(`/api/v1/reversal-requests/${req.body.data.id}/decide`).set(csrf(admin2)).send({ decision: 'approved' })).body.data.loan_reopened).toBe(true);
+    const req = await credit.agent.post(`/api/v1/collections/${p.id}/reversal-requests`).set(csrf(credit)).send({ reason: 'DUMMY: second test of reopening' });
+    await reauth(admin);
+    expect((await admin.agent.post(`/api/v1/reversal-requests/${req.body.data.id}/decide`).set(csrf(admin)).send({ decision: 'approved' })).body.data.loan_reopened).toBe(true);
     const certs = await ownerQuery(h, "SELECT g.document_no, g.status, g.voided_at IS NOT NULL AS void, g.void_reason FROM generated_documents g JOIN document_templates t ON t.id = g.template_id WHERE g.loan_id = $1 AND t.code = 'CLOSURE_CERTIFICATE'", [e2.loan.id]);
     console.log('[gate] E2 certificates after reopening:', JSON.stringify(certs));
     expect(certs).toHaveLength(1);
@@ -214,7 +214,7 @@ describe('E3: the same customer takes a repeat loan', () => {
     expect((await admin.agent.post(`/api/v1/applications/${appId}/start-review`).set(csrf(admin)).send({ version: app.version })).status).toBe(200);
     const { approveAndDisburse } = await import('./loan-fixtures');
     const first = addDays(istToday(), 7);
-    const [loan] = await approveAndDisburse(h, { admin, admin2 }, appId, { amount: '15000.00', weeks: 10, firstDueDate: first, disbursedAt: new Date().toISOString(), prefix: 'E3' });
+    const [loan] = await approveAndDisburse(h, { admin }, appId, { amount: '15000.00', weeks: 10, firstDueDate: first, disbursedAt: new Date().toISOString(), prefix: 'E3' });
     const cycles = await ownerQuery(h, 'SELECT c.cycle_no, l.loan_no, l.status, cu.customer_code FROM loan_cycles c JOIN loans l ON l.id = c.loan_id JOIN customers cu ON cu.id = c.customer_id WHERE c.customer_id = $1 ORDER BY c.cycle_no', [e2.customerId]);
     console.log('[gate] E3 cycles of', before.customer_code, JSON.stringify(cycles));
     expect(cycles.map((c) => [c.cycle_no, c.status, c.customer_code])).toEqual([
@@ -286,7 +286,7 @@ describe('E1: group of five', () => {
     const first = weekdayOnOrBefore(addDays(istToday(), -21));
     group = await activeGroupLoans(
       h,
-      { admin, admin2, agentA },
+      { admin, agentA },
       { names: [1, 2, 3, 4, 5].map((n) => `DUMMY E1 Member 0${n}`), amount: '10000.00', amounts: AMOUNTS, reject: [4], failTransfer: [3], weeks: 10, firstDueDate: first, disbursedAt: `${addDays(first, -7)}T10:00:00+05:30`, groupName: 'DUMMY E1 Group', prefix: 'E1' },
     );
     const members = await ownerQuery(

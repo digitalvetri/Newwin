@@ -1,6 +1,6 @@
 /** The 31 December fix list on the screens: money and loans (F-01 to F-06, F-11). DUMMY data only. */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { adminSession, agentSession, DEMO, ownerQuery, startHarness, type Harness, type Session } from './harness';
+import { adminSession, agentSession, DEMO, officeSession, ownerQuery, startHarness, type Harness, type Session } from './harness';
 import { activeIndividualLoan, type ActiveLoan } from './loan-fixtures';
 import { shot, startScreens, type Page, type Screens } from './screens';
 
@@ -12,13 +12,13 @@ const form = (p: Page) => p.locator('#section-household ~ div form');
 
 let h: Harness;
 let ui: Screens;
-let s: { admin: Session; admin2: Session; agentA: Session };
+let s: { admin: Session; manager: Session; credit: Session; agentA: Session };
 let loan: ActiveLoan;
 let customerId: string;
 
 beforeAll(async () => {
   h = await startHarness('api_screens_money');
-  s = { admin: await adminSession(h), admin2: await adminSession(h, DEMO.admin2.phone), agentA: await agentSession(h, 'agentA') };
+  s = { admin: await adminSession(h), manager: await officeSession(h, 'manager'), credit: await officeSession(h, 'credit'), agentA: await agentSession(h, 'agentA') };
   // Paid 8 days ago: week 1 fell due yesterday.
   const paid = addDays(istToday(), -8);
   const made = await activeIndividualLoan(h, s, { name: 'DUMMY Screens Borrower', amount: '10000.00', weeks: 10, firstDueDate: addDays(paid, 7), disbursedAt: `${paid}T10:00:00+05:30`, prefix: 'SM' });
@@ -42,7 +42,7 @@ describe('F-01: a loan with no approved terms', () => {
 
 describe('F-04 and F-03: after a payment', () => {
   it('the top card shows the new figures at once, and the balance says what it includes', async () => {
-    const p = await ui.open(DEMO.admin.phone, `/collection/loans/${loan.id}`);
+    const p = await ui.open(DEMO.credit.phone, `/collection/loans/${loan.id}`);
     await p.getByText('Arrears').waitFor();
     const card = p.locator('dl').first();
     await expect.poll(() => card.innerText()).toContain('₹1,023.00');
@@ -64,19 +64,19 @@ describe('F-04 and F-03: after a payment', () => {
 
 describe('F-05: every amount box reads 500, 1,023 and 9000.00', () => {
   it('the payment box takes a comma', async () => {
-    const p = await ui.open(DEMO.admin.phone, `/collection/loans/${loan.id}`);
+    const p = await ui.open(DEMO.credit.phone, `/collection/loans/${loan.id}`);
     await p.getByLabel(/Amount received/).fill('5,23');
     expect(await p.getByRole('button', { name: 'Save payment' }).isDisabled()).toBe(true);
     await p.getByLabel(/Amount received/).fill('0,523');
     await p.getByLabel('Mode').selectOption('upi');
     await p.getByLabel(/UTR or reference/).fill('DUMMY-F05');
     await p.getByRole('button', { name: 'Save payment' }).click();
-    await p.getByText('Saved, waiting for an admin').waitFor();
+    await p.getByText('Saved, waiting for the transfer to be confirmed').waitFor();
     expect(await p.locator('body').innerText()).toContain('₹523.00');
   });
 
   it('the income boxes take 9000 and 1,80,000 exactly as typed', async () => {
-    const p = await ui.open(DEMO.admin.phone, `/customers/${customerId}/complete`);
+    const p = await ui.open(DEMO.manager.phone, `/customers/${customerId}/complete`);
     await p.getByRole('button', { name: /Household and income/ }).click();
     await form(p).getByLabel(/Customer's monthly income/).fill('9000');
     await form(p).getByLabel(/Household annual income/).fill('1,80,000');
@@ -92,9 +92,9 @@ describe('F-05: every amount box reads 500, 1,023 and 9000.00', () => {
 describe('F-11: the income form starts from what is saved', () => {
   it('shows the saved amounts and loans, and never answers "No existing loans" by itself', async () => {
     const saved = { area_type: 'urban', family_size: 5, earning_members: 2, dependent_members: 3, customer_monthly_income: '9000.00', household_annual_income: '180000.00', existing_loans: [{ lender: 'DUMMY Bank', outstanding: '20000.00', instalment: '1500.00' }], no_existing_loans: false, existing_monthly_obligations: '1500.00' };
-    const add = (b: object) => s.admin.agent.post(`/api/v1/customers/${customerId}/income-assessments`).set('X-CSRF-Token', s.admin.csrf).send(b);
+    const add = (b: object) => s.manager.agent.post(`/api/v1/customers/${customerId}/income-assessments`).set('X-CSRF-Token', s.manager.csrf).send(b);
     expect((await add(saved)).status).toBe(201);
-    const p = await ui.open(DEMO.admin.phone, `/customers/${customerId}/complete`);
+    const p = await ui.open(DEMO.manager.phone, `/customers/${customerId}/complete`);
     const open = async () => p.getByRole('button', { name: /Household and income/ }).click();
     await open();
     expect(await form(p).getByLabel(/Customer's monthly income/).inputValue()).toBe('9000.00');

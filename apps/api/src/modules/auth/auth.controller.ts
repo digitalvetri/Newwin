@@ -63,6 +63,8 @@ export class AuthController {
         base_role: p.baseRole,
         permissions: [...p.permissions].sort(),
         agent_id: p.agentId,
+        branch_id: p.branchId,
+        cover_until: p.coverUntil,
         expires_at: p.expiresAt,
         csrf_token: p.csrfToken,
         environment: this.config.env,

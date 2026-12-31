@@ -22,6 +22,8 @@ const principal = (userId: string, baseRole: 'ADMIN' | 'FIELD_AGENT'): Principal
   baseRole,
   roles: [baseRole],
   permissions: new Set(),
+  branchId: null,
+  coverUntil: null,
   agentId: baseRole === 'FIELD_AGENT' ? userId : null,
   expiresAt: new Date(Date.now() + 60_000),
   csrfToken: 'x',

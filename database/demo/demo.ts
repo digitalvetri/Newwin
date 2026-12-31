@@ -22,6 +22,9 @@ export const DEMO = {
   admin: { phone: '9000000001', email: 'admin@dummy.test', name: 'DUMMY Admin' },
   /** A second admin, so "a different person authorises the disbursement" (Q-64) can be shown. */
   admin2: { phone: '9000000004', email: 'admin2@dummy.test', name: 'DUMMY Admin Two' },
+  /** The office of DUMMY Branch Coimbatore: one person in each role (A7). */
+  manager: { phone: '9000000005', email: 'manager@dummy.test', name: 'DUMMY Branch Manager' },
+  credit: { phone: '9000000006', email: 'credit@dummy.test', name: 'DUMMY Credit Manager' },
   agentA: { phone: '9000000002', code: 'AG-001', name: 'DUMMY Agent A' },
   agentB: { phone: '9000000003', code: 'AG-002', name: 'DUMMY Agent B' },
   branches: [
@@ -39,6 +42,8 @@ export interface DemoIds {
   center3: string;
   adminId: string;
   admin2Id: string;
+  managerId: string;
+  creditId: string;
   agentA: string;
   agentB: string;
   group1: string;
@@ -47,15 +52,36 @@ export interface DemoIds {
   loanViaCollection: string;
 }
 
+const hashOf = (password: string) => argon2.hash(password, { type: argon2.argon2id, memoryCost: 19456, timeCost: 2 });
+
+/** DUMMY Branch Manager and DUMMY Credit Manager of BR-01, for those not there yet. Returns how many were added. */
+async function loadOffice(client: pg.ClientBase, hash: string): Promise<number> {
+  let added = 0;
+  for (const [who, role] of [[DEMO.manager, 'BRANCH_MANAGER'], [DEMO.credit, 'CREDIT_MANAGER']] as const) {
+    const r = await client.query(
+      `WITH u AS (
+         INSERT INTO users (organization_id, full_name, phone, email, password_hash, status, branch_id)
+         SELECT b.organization_id, $1, $2, $3, $4, 'active', b.id FROM branches b WHERE b.code = 'BR-01'
+         ON CONFLICT DO NOTHING RETURNING id)
+       INSERT INTO user_roles (user_id, role_id) SELECT u.id, r.id FROM u, roles r WHERE r.code = $5`,
+      [who.name, who.phone, who.email, hash, role],
+    );
+    added += r.rowCount ?? 0;
+  }
+  return added;
+}
+
 export async function loadDemo(client: pg.ClientBase, env: string, log: (m: string) => void = console.log): Promise<DemoIds> {
   if (env === 'production') throw new Error('Demo data cannot be loaded in production');
   const existing = await client.query("SELECT 1 FROM branches WHERE code = 'BR-01'");
   if (existing.rowCount) {
-    log('demo data already loaded');
+    // Demo data from before the office roles gains the two DUMMY managers; nothing else changes.
+    const added = await loadOffice(client, await hashOf(demoPassword(env)));
+    log(added ? `demo data already loaded; added ${added} DUMMY office users` : 'demo data already loaded');
     return readDemoIds(client);
   }
   const password = demoPassword(env);
-  const hash = await argon2.hash(password, { type: argon2.argon2id, memoryCost: 19456, timeCost: 2 });
+  const hash = await hashOf(password);
 
   await client.query('BEGIN');
   try {
@@ -100,6 +126,7 @@ export async function loadDemo(client: pg.ClientBase, env: string, log: (m: stri
     };
     const adminId = await user(DEMO.admin.name, DEMO.admin.phone, DEMO.admin.email, adminRole);
     await user(DEMO.admin2.name, DEMO.admin2.phone, DEMO.admin2.email, adminRole);
+    await loadOffice(client, hash);
     const agentA = await user(DEMO.agentA.name, DEMO.agentA.phone, null, agentRole);
     const agentB = await user(DEMO.agentB.name, DEMO.agentB.phone, null, agentRole);
     // Agent A works in BR-01, Agent B in BR-02, so branch scope can be told apart.
@@ -158,8 +185,8 @@ export async function loadDemo(client: pg.ClientBase, env: string, log: (m: stri
       [org.id],
     )).id;
     const app = (await one<{ id: string }>(
-      `INSERT INTO loan_applications (application_no, product_id, loan_type, branch_id, center_id, agent_id, requested_total, tenure_weeks, purpose, status)
-       VALUES ('DUMMY-APP-0001',$1,'individual',$2,$3,$4,10000.00,10,'DUMMY purpose','approved') RETURNING id`,
+      `INSERT INTO loan_applications (application_no, product_id, loan_type, branch_id, center_id, agent_id, created_by, requested_total, tenure_weeks, purpose, status)
+       VALUES ('DUMMY-APP-0001',$1,'individual',$2,$3,$4,$4,10000.00,10,'DUMMY purpose','approved') RETURNING id`,
       [product, b[0], c1, agentB],
     )).id;
     const member = (await one<{ id: string }>(
@@ -248,6 +275,8 @@ export async function readDemoIds(client: pg.ClientBase): Promise<DemoIds> {
     center3: await id("SELECT id FROM centers WHERE code='C-03'"),
     adminId: await id('SELECT id FROM users WHERE phone=$1', [DEMO.admin.phone]),
     admin2Id: await id('SELECT id FROM users WHERE phone=$1', [DEMO.admin2.phone]),
+    managerId: await id('SELECT id FROM users WHERE phone=$1', [DEMO.manager.phone]),
+    creditId: await id('SELECT id FROM users WHERE phone=$1', [DEMO.credit.phone]),
     agentA: await id('SELECT id FROM users WHERE phone=$1', [DEMO.agentA.phone]),
     agentB: await id('SELECT id FROM users WHERE phone=$1', [DEMO.agentB.phone]),
     group1: await id("SELECT id FROM groups WHERE group_code='DUMMY-GR-0001'"),

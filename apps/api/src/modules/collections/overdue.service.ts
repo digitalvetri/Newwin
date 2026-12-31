@@ -61,7 +61,7 @@ export class OverdueService {
         ${q.center_id ? sql`AND ce.id = ${q.center_id}` : sql``}
         ${q.pin_code ? sql`AND ad.pin_code = ${q.pin_code}` : sql``}
         ${q.hardship === undefined ? sql`` : q.hardship ? sql`AND lf.outcome = 'hardship'` : sql`AND lf.outcome IS DISTINCT FROM 'hardship'`}
-        ${s.kind === 'agent' ? sql`AND l.id IN (SELECT id FROM (${this.scope.loansOf(s.agentId)}) sc)` : sql``}`;
+        ${!s.all ? sql`AND l.id IN (SELECT id FROM (${this.scope.loansOf(s)}) sc)` : sql``}`;
   }
 
   async list(principal: Principal, q: z.infer<typeof overdueQuery>) {

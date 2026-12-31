@@ -41,7 +41,7 @@ export const NAVIGATION: readonly NavItem[] = [
     label: 'Disbursement',
     agentLabel: 'Loans',
     path: '/disbursement',
-    anyOf: ['disbursement.prepare', 'disbursement.authorise', 'loan.read'],
+    anyOf: ['disbursement.read'],
     slice: 6,
     children: [
       { label: 'Loans', path: '/disbursement/loans', anyOf: ['loan.read'] },

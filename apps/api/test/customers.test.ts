@@ -10,13 +10,14 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { CONFIG, type AppConfig } from '../src/config/config';
 import { signLink } from '../src/modules/files/signed-link';
 import { countAadhaarLike } from '../src/modules/files/aadhaar-check';
-import { adminSession, agentSession, ownerQuery, startHarness, uploadFile, type Harness, type Session } from './harness';
+import { adminSession, agentSession, officeSession, ownerQuery, startHarness, type Harness, type Session, uploadFile } from './harness';
 
 const fixture = (name: string) => readFileSync(join(__dirname, 'fixtures', name));
 const csrf = (s: Session) => ({ 'X-CSRF-Token': s.csrf });
 
 let h: Harness;
 let admin: Session;
+let manager2: Session;
 let agentA: Session;
 let agentB: Session;
 
@@ -27,6 +28,7 @@ async function register(s: Session, body: Record<string, unknown>) {
 beforeAll(async () => {
   h = await startHarness('api_customers');
   admin = await adminSession(h);
+  manager2 = await officeSession(h, 'manager', 2);
   agentA = await agentSession(h, 'agentA');
   agentB = await agentSession(h, 'agentB');
 });
@@ -67,7 +69,7 @@ describe('registration (§9.3, §27.9)', () => {
 });
 
 describe('gate: duplicate PAN is refused and the agent’s message has no personal data', () => {
-  it('blocks the second record; the agent outside scope learns nothing, the admin gets the existing ID', async () => {
+  it('blocks the second record; the agent outside scope learns nothing, nor does the manager of another branch; the manager of the branch gets the existing ID', async () => {
     const first = await register(agentA, { full_name: 'DUMMY Kavitha Raman', date_of_birth: '1985-03-03', primary_mobile: '8200000001', branch_id: h.ids.branch1, center_id: h.ids.center1 });
     const firstId = first.body.data.id;
     const firstCode = first.body.data.customer_code;
@@ -87,9 +89,15 @@ describe('gate: duplicate PAN is refused and the agent’s message has no person
     expect(dup.body.existing_customer_id).toBeUndefined();
     console.log('[gate] duplicate PAN, agent outside scope sees:', text);
 
-    const asAdmin = await admin.agent.put(`/api/v1/customers/${second.body.data.id}/identifiers`).set(csrf(admin)).send({ id_type: 'pan', value: 'ABCDE1234F' });
-    expect(asAdmin.status).toBe(409);
-    expect(asAdmin.body.existing_customer_id).toBe(firstId);
+    // The manager of branch 2 cannot see a customer of branch 1, so the refusal says no more than the agent's.
+    const asManager2 = await manager2.agent.put(`/api/v1/customers/${second.body.data.id}/identifiers`).set(csrf(manager2)).send({ id_type: 'pan', value: 'ABCDE1234F' });
+    expect(asManager2.status).toBe(409);
+    expect(JSON.stringify(asManager2.body)).not.toContain(firstId);
+    const manager = await officeSession(h, 'manager');
+    const third = await register(manager, { full_name: 'DUMMY Third Person', date_of_birth: '1992-04-04', primary_mobile: '8200000022', branch_id: h.ids.branch1, center_id: h.ids.center1 });
+    expect(third.status, JSON.stringify(third.body)).toBe(201);
+    const asManager = await manager.agent.put(`/api/v1/customers/${third.body.data.id}/identifiers`).set(csrf(manager)).send({ id_type: 'pan', value: 'ABCDE1234F' });
+    expect([asManager.status, asManager.body.existing_customer_id]).toEqual([409, firstId]);
 
     const blocked = await ownerQuery(h, "SELECT count(*)::int AS n FROM audit_logs WHERE action = 'customer.duplicate_blocked' AND entity_id = $1", [second.body.data.id]);
     expect(blocked[0].n).toBe(2);

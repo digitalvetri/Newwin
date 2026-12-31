@@ -10,7 +10,8 @@ const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 /**
  * The single global guard (§29.2 "Authorization: guard on every endpoint").
- * Order: declared rule → session → CSRF → permission → per-user rate limit.
+ * Order: declared rule → session → CSRF → per-user rate limit → permission. A refusal is
+ * written to the audit log by ProblemFilter, so the limit comes first and bounds those rows.
  * Agent scope is applied in services through ScopeService, and returns 404 (§4.3).
  */
 @Injectable()
@@ -41,9 +42,9 @@ export class AccessGuard implements CanActivate {
       if (!sent || !safeEqual(sent, principal.csrfToken)) throw new AppError(403, 'csrf_failed');
     }
 
-    if (rule.kind === 'permission' && !principal.permissions.has(rule.permission)) throw new AppError(403, 'forbidden');
-
     this.limiter.hit(`user:${principal.userId}`, LIMITS.perUser.limit, LIMITS.perUser.windowMs);
+
+    if (rule.kind === 'permission' && !principal.permissions.has(rule.permission)) throw new AppError(403, 'forbidden');
     return true;
   }
 }

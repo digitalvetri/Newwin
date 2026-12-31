@@ -6,10 +6,11 @@ import type { z } from 'zod';
 import { CONFIG, type AppConfig } from '../../config/config';
 import { assertOldEnough } from '../../common/age';
 import type { Principal, RequestContext } from '../../common/access';
+import { notifyAdmins } from '../../common/admins';
 import { AuditService } from '../../common/audit.service';
 import { AppError, invalid, notFound } from '../../common/errors';
 import { log } from '../../common/logger';
-import { ScopeService } from '../../common/scope.service';
+import { ScopeService, type Limited } from '../../common/scope.service';
 import { DATABASE, type Database, type Executor } from '../../db/database';
 import { FieldCipher } from '../auth/crypto';
 import { CreditBureauService } from '../credit/credit-bureau.service';
@@ -151,7 +152,7 @@ export class WalkInsService {
       .innerJoin('centers as c', 'c.id', 'w.center_id')
       .innerJoin('users as u', 'u.id', 'w.created_by')
       .select(['w.id', 'w.walk_in_code', 'w.full_name', 'w.primary_mobile', 'w.status', 'w.aadhaar_last4', 'w.customer_id', 'w.created_at', 'c.name as center_name', 'u.full_name as created_by_name']);
-    if (scope.kind === 'agent') base = base.where('w.id', 'in', sql<string>`(SELECT id FROM (${this.scope.walkInsOf(scope.agentId)}) s)`);
+    if (!scope.all) base = base.where('w.id', 'in', sql<string>`(SELECT id FROM (${this.scope.walkInsOf(scope)}) s)`);
     if (q.status) base = base.where('w.status', '=', q.status);
     if (q.q) {
       const p = `%${q.q.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
@@ -161,7 +162,7 @@ export class WalkInsService {
     const counts = await this.db
       .selectFrom('walk_ins as w')
       .select(['w.status', (eb) => eb.fn.countAll<string>().as('n')])
-      .$if(scope.kind === 'agent', (qb) => qb.where('w.id', 'in', sql<string>`(SELECT id FROM (${this.scope.walkInsOf((scope as { agentId: string }).agentId)}) s)`))
+      .$if(!scope.all, (qb) => qb.where('w.id', 'in', sql<string>`(SELECT id FROM (${this.scope.walkInsOf(scope as Limited)}) s)`))
       .groupBy('w.status')
       .execute();
     return { data: rows.map((r) => ({ ...r, aadhaar_masked: r.aadhaar_last4 ? `XXXXXXXX${r.aadhaar_last4}` : null })), counts: Object.fromEntries(counts.map((c) => [c.status, Number(c.n)])) };
@@ -406,7 +407,7 @@ export class WalkInsService {
         .execute();
       const walkInStatus = status === 'verified' ? 'verified' : 'in_review';
       await trx.updateTable('walk_ins').set({ status: walkInStatus, updated_at: now, version: sql<number>`version + 1` }).where('id', '=', id).execute();
-      if (status === 'manual_review') await this.notifyAdmins(trx, id, v.id);
+      if (status === 'manual_review') await notifyAdmins(trx, 'aadhaar_review', { walk_in_id: id, verification_id: v.id });
       await this.audit.write(ctx, { action: 'walk_in.aadhaar_submit', entityType: 'walk_in', entityId: id, after: { verification_id: v.id, status, provider: result.provider, is_mock: result.isMock, reason: result.reason, mismatch: result.mismatch, photo_confirmed: photoMatches } }, trx);
       return { verification_id: v.id, status, walk_in_status: walkInStatus, reason: result.reason, is_mock: result.isMock };
     });
@@ -422,21 +423,6 @@ export class WalkInsService {
     const latest = new Map<string, CheckedSide & { document_type: string; file_id: string }>();
     for (const d of docs) if (!latest.has(d.document_type)) latest.set(d.document_type, d);
     return latest;
-  }
-
-  private async notifyAdmins(trx: Executor, walkInId: string, verificationId: string) {
-    const admins = await trx
-      .selectFrom('users as u')
-      .select('u.id')
-      .where('u.status', '=', 'active')
-      .where((eb) => eb.exists(eb.selectFrom('user_roles as ur').innerJoin('roles as r', 'r.id', 'ur.role_id').select('ur.user_id').whereRef('ur.user_id', '=', 'u.id').where('r.base_role', '=', 'ADMIN')))
-      .execute();
-    if (admins.length) {
-      await trx
-        .insertInto('notifications')
-        .values(admins.map((a) => ({ user_id: a.id, channel: 'in_app', template_code: 'aadhaar_review', payload: JSON.stringify({ walk_in_id: walkInId, verification_id: verificationId }) })))
-        .execute();
-    }
   }
 
   // ---------- Manual review (admin) ----------

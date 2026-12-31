@@ -37,7 +37,7 @@ export class LoansService {
       .innerJoin('customers as c', 'c.id', 'l.customer_id')
       .innerJoin('v_loan_balances as b', 'b.loan_id', 'l.id')
       .leftJoin('groups as g', 'g.id', 'l.group_id');
-    if (scope.kind === 'agent') base = base.where('l.id', 'in', sql<string>`(SELECT id FROM (${this.scope.loansOf(scope.agentId)}) s)`);
+    if (!scope.all) base = base.where('l.id', 'in', sql<string>`(SELECT id FROM (${this.scope.loansOf(scope)}) s)`);
     if (q.status) base = base.where('l.status', '=', q.status);
     if (q.loan_type) base = base.where('l.loan_type', '=', q.loan_type);
     if (q.group_id) base = base.where('l.group_id', '=', q.group_id);

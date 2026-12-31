@@ -1,9 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { DashboardFilters } from '@newwin/contracts';
+import type { BaseRole, DashboardFilters } from '@newwin/contracts';
 import Decimal from 'decimal.js';
 import { sql, type RawBuilder } from 'kysely';
 import type { Principal } from '../../common/access';
-import { ScopeService } from '../../common/scope.service';
+import { ScopeService, type Limited } from '../../common/scope.service';
 import { DATABASE, type Database } from '../../db/database';
 import { applicationWhere, customerWhere, istDate, loanWhere, rangeOf } from './filters';
 
@@ -78,7 +78,7 @@ export class DashboardService {
           ${f.branch_id ? sql`AND g.branch_id = ${f.branch_id}` : sql``}
           ${f.center_id ? sql`AND g.center_id = ${f.center_id}` : sql``}
           ${f.agent_id ? sql`AND g.id IN (SELECT id FROM (${this.scope.groupsOf(f.agent_id)}) x)` : sql``}
-          ${s.kind === 'agent' ? sql`AND g.id IN (SELECT id FROM (${this.scope.groupsOf(s.agentId)}) y)` : sql``}`),
+          ${!s.all ? sql`AND g.id IN (SELECT id FROM (${this.scope.groupsOf(s)}) y)` : sql``}`),
       total_active_loans: await n(sql`SELECT count(*)::int AS v FROM loans l WHERE l.status = 'active' ${lwAny}`),
       total_applications: await n(sql`SELECT count(*)::int AS v FROM loan_applications a WHERE a.status <> 'draft' AND ${istDate(sql`a.created_at`)} BETWEEN ${r.from} AND ${r.to} ${appScope}`),
       pending_verification: 0,
@@ -108,9 +108,48 @@ export class DashboardService {
         SELECT count(*)::int AS v FROM agent_profiles ap JOIN users u ON u.id = ap.user_id WHERE u.status = 'active'
           ${f.branch_id ? sql`AND ap.branch_id = ${f.branch_id}` : sql``}
           ${f.agent_id ? sql`AND ap.user_id = ${f.agent_id}` : sql``}
-          ${s.kind === 'agent' ? sql`AND ap.user_id = ${s.agentId}` : sql``}`),
+          ${this.scope.agentFilter(principal)}`),
       week: await this.week(r.today, lwAny),
     };
+  }
+
+  /**
+   * A7 rule 6: the work waiting for this role, shown first on its dashboard. Counted for the
+   * person's whole scope, not for the dates and filters of the page. A field agent has a page of their own.
+   */
+  private async waiting(principal: Principal): Promise<{ key: string; count: number }[]> {
+    const s = this.scope.of(principal);
+    if (principal.baseRole === 'FIELD_AGENT') return [];
+    const only = (column: RawBuilder<unknown>, ids: (who: Limited) => RawBuilder<{ id: string }>) => (s.all ? sql`` : sql`AND ${column} IN (SELECT id FROM (${ids(s)}) mine)`);
+    const loans = only(sql`l.id`, (w) => this.scope.loansOf(w));
+    const applications = only(sql`a.id`, (w) => this.scope.applicationsOf(w));
+    const walkIns = only(sql`w.id`, (w) => this.scope.walkInsOf(w));
+    const toConfirm = sql`SELECT count(*)::int AS v FROM payments p JOIN loans l ON l.id = p.loan_id WHERE p.status = 'pending_confirmation' ${loans}`;
+    const work: Record<Exclude<BaseRole, 'FIELD_AGENT'>, [string, RawBuilder<unknown>][]> = {
+      ADMIN: [
+        ['loans_to_approve', sql`SELECT count(*)::int AS v FROM loan_applications a WHERE a.status IN ('verification_completed','under_review') ${applications}`],
+        ['aadhaar_to_check', sql`SELECT count(*)::int AS v FROM walk_ins w WHERE w.status = 'in_review' ${walkIns}`],
+        ['checks_to_review', sql`SELECT count(*)::int AS v FROM verifications v WHERE v.status = 'manual_review' AND v.customer_id IS NOT NULL`],
+        ['payments_to_confirm', toConfirm],
+        ['reversals_to_decide', sql`SELECT count(*)::int AS v FROM payment_reversals x WHERE x.status = 'requested'`],
+      ],
+      BRANCH_MANAGER: [
+        ['applications_returned', sql`SELECT count(*)::int AS v FROM loan_applications a WHERE a.status = 'correction_required' ${applications}`],
+        ['applications_to_submit', sql`SELECT count(*)::int AS v FROM loan_applications a WHERE a.status = 'draft' ${applications}`],
+        ['walk_ins_to_finish', sql`SELECT count(*)::int AS v FROM walk_ins w WHERE w.status IN ('new','rejected') ${walkIns}`],
+        ['walk_ins_to_register', sql`SELECT count(*)::int AS v FROM walk_ins w WHERE w.status = 'verified' ${walkIns}`],
+      ],
+      CREDIT_MANAGER: [
+        ['loans_to_pay', sql`SELECT count(*)::int AS v FROM loans l WHERE l.status = 'sanctioned' ${loans}`],
+        ['payments_to_confirm', toConfirm],
+        ['loans_due_today', sql`SELECT count(DISTINCT l.id)::int AS v FROM loans l JOIN repayment_schedules sc ON sc.loan_id = l.id AND sc.is_current JOIN repayment_instalments i ON i.schedule_id = sc.id
+          WHERE l.status = 'active' AND i.due_date = ${rangeOf({}).today} AND i.total_due > i.principal_paid + i.interest_paid ${loans}`],
+        ['loans_overdue', sql`SELECT count(*)::int AS v FROM v_overdue_loans o JOIN loans l ON l.id = o.loan_id WHERE true ${loans}`],
+      ],
+    };
+    const out: { key: string; count: number }[] = [];
+    for (const [key, q] of work[principal.baseRole]) out.push({ key, count: Number(await this.value(q as RawBuilder<{ v: number }>)) });
+    return out;
   }
 
   /** §6.3 widgets: ten rows each, for the same filters. */
@@ -120,6 +159,7 @@ export class DashboardService {
     const lwAny = loanWhere(this.scope, principal, f, { status: false });
     const rows = async <T>(q: RawBuilder<T>) => (await q.execute(this.db)).rows;
     return {
+      waiting: await this.waiting(principal),
       due_today: await rows(sql`
         SELECT l.id AS loan_id, l.loan_no, c.full_name AS borrower, g.name AS "group", sum(i.total_due)::text AS due, sum(i.principal_paid + i.interest_paid)::text AS paid
           FROM repayment_instalments i JOIN repayment_schedules sc ON sc.id = i.schedule_id AND sc.is_current JOIN loans l ON l.id = i.loan_id
@@ -142,7 +182,7 @@ export class DashboardService {
          ORDER BY a.submitted_at NULLS LAST LIMIT ${WIDGET_ROWS}`),
       recent_applications: await rows(sql`
         SELECT a.id, a.application_no, a.loan_type, a.requested_total::text AS amount, a.status, a.created_at, u.full_name AS agent
-          FROM loan_applications a JOIN users u ON u.id = a.agent_id WHERE a.status <> 'draft' ${applicationWhere(this.scope, principal, f)}
+          FROM loan_applications a LEFT JOIN users u ON u.id = a.agent_id WHERE a.status <> 'draft' ${applicationWhere(this.scope, principal, f)}
          ORDER BY a.created_at DESC LIMIT ${WIDGET_ROWS}`),
       recent_disbursements: await rows(sql`
         SELECT d.id, d.disbursement_no, l.loan_no, c.full_name AS borrower, d.approved_amount::text AS amount, d.status, d.disbursed_on::text AS disbursed_on
@@ -176,7 +216,7 @@ export class DashboardService {
        WHERE u.status = 'active'
          ${f.branch_id ? sql`AND ap.branch_id = ${f.branch_id}` : sql``}
          ${f.agent_id ? sql`AND ap.user_id = ${f.agent_id}` : sql``}
-         ${s.kind === 'agent' ? sql`AND ap.user_id = ${s.agentId}` : sql``}`.execute(this.db);
+         ${this.scope.agentFilter(principal)}`.execute(this.db);
     return rows.rows
       .map((x) => {
         const due = new Decimal(x.due);

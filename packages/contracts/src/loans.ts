@@ -144,7 +144,6 @@ export const disbursementPrepareRequest = z.strictObject({
   form_signed_on_paper: z.boolean().optional(),
 });
 
-export const disbursementAuthoriseRequest = z.strictObject({ confirm_amount: moneyString });
 
 /** Idempotency-Key header required (§27.1 "Retry safety"). */
 export const disbursementResultRequest = z.discriminatedUnion('result', [

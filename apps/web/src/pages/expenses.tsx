@@ -31,10 +31,12 @@ interface Month {
 const fmtDate = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
 const monthLabel = (m: string) => new Date(`${m}-01T00:00:00`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
 
-/** Decision 0014: expenses and the monthly profit and loss. Admin only. */
+/** Decision 0014 and A7: expenses and the monthly profit and loss. The Credit Manager adds, the Admin corrects, the Branch Manager reads. */
 export function ExpensesPage() {
-  const { can } = useSession();
-  const write = can('expense.write');
+  const { can, session } = useSession();
+  const add = can('expense.write');
+  const correct = can('expense.correct');
+  const allBranches = !session?.branch_id;
   const [month, setMonth] = useState(istToday().slice(0, 7));
   const [branchId, setBranchId] = useState('');
   const [adding, setAdding] = useState(false);
@@ -49,10 +51,10 @@ export function ExpensesPage() {
       <PageHeader
         title="Expenses"
         actions={
-          write && !busy ? (
+          (add || correct) && !busy ? (
             <div className="flex gap-2">
-              <Button onClick={() => setManaging(true)}>Categories</Button>
-              <Button variant="primary" onClick={() => setAdding(true)}>Add expense</Button>
+              {correct && <Button onClick={() => setManaging(true)}>Categories</Button>}
+              {add && <Button variant="primary" onClick={() => setAdding(true)}>Add expense</Button>}
             </div>
           ) : undefined
         }
@@ -64,10 +66,10 @@ export function ExpensesPage() {
         <ExpenseForm
           branches={branches.data}
           categories={categories.data.filter((c) => c.is_active)}
-          onManage={() => {
+          onManage={correct ? () => {
             setAdding(false);
             setManaging(true);
-          }}
+          } : undefined}
           onDone={(saved) => {
             setAdding(false);
             if (saved) void data.reload();
@@ -86,14 +88,14 @@ export function ExpensesPage() {
         <Field label="Month">
           <Input type="month" value={month} max={istToday().slice(0, 7)} onChange={(e) => e.target.value && setMonth(e.target.value)} />
         </Field>
-        <Field label="Branch">
+        {allBranches && <Field label="Branch">
           <Select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
             <option value="">All branches</option>
             {(branches.data ?? []).map((b) => (
               <option key={b.id} value={b.id}>{b.name}</option>
             ))}
           </Select>
-        </Field>
+        </Field>}
       </div>
 
       {data.error ? (
@@ -101,13 +103,13 @@ export function ExpensesPage() {
       ) : !data.data ? (
         <Skeleton rows={4} />
       ) : (
-        <MonthView m={data.data} write={write} onChanged={() => void data.reload()} />
+        <MonthView m={data.data} correct={correct} onChanged={() => void data.reload()} />
       )}
     </div>
   );
 }
 
-function MonthView({ m, write, onChanged }: { m: Month; write: boolean; onChanged: () => void }) {
+function MonthView({ m, correct, onChanged }: { m: Month; correct: boolean; onChanged: () => void }) {
   const [reversing, setReversing] = useState<Entry | null>(null);
   const [openErr, setOpenErr] = useState<string | null>(null);
   const loss = m.profit.startsWith('-');
@@ -187,7 +189,7 @@ function MonthView({ m, write, onChanged }: { m: Month; write: boolean; onChange
             render: (r) => (
               <span className="flex gap-2">
                 {r.receipt_file_id && <Button variant="ghost" onClick={() => void view(r.receipt_file_id!)}>Receipt</Button>}
-                {write && !r.reverses_expense_id && !r.is_reversed && <Button variant="ghost" onClick={() => setReversing(r)}>Correct</Button>}
+                {correct && !r.reverses_expense_id && !r.is_reversed && <Button variant="ghost" onClick={() => setReversing(r)}>Correct</Button>}
               </span>
             ),
           },
@@ -197,7 +199,7 @@ function MonthView({ m, write, onChanged }: { m: Month; write: boolean; onChange
   );
 }
 
-function ExpenseForm({ branches, categories, onManage, onDone }: { branches: Branch[]; categories: Category[]; onManage: () => void; onDone: (saved: boolean) => void }) {
+function ExpenseForm({ branches, categories, onManage, onDone }: { branches: Branch[]; categories: Category[]; onManage?: () => void; onDone: (saved: boolean) => void }) {
   const [f, setF] = useState({ branch_id: branches.length === 1 ? branches[0]!.id : '', category_id: '', expense_date: istToday(), amount: '', note: '' });
   const [receipt, setReceipt] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
@@ -223,8 +225,8 @@ function ExpenseForm({ branches, categories, onManage, onDone }: { branches: Bra
   if (categories.length === 0) {
     return (
       <Card className="p-5">
-        <EmptyState title="Add a category first" action={<Button variant="primary" onClick={onManage}>Add categories</Button>}>
-          Expenses are grouped by category, for example Rent, Salary or Travel.
+        <EmptyState title="Add a category first" action={onManage && <Button variant="primary" onClick={onManage}>Add categories</Button>}>
+          Expenses are grouped by category, for example Rent, Salary or Travel.{!onManage && ' The Admin adds the categories.'}
         </EmptyState>
       </Card>
     );

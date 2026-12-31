@@ -44,7 +44,7 @@ export function loanWhere(scope: ScopeService, principal: Principal, f: Partial<
     ${f.loan_status && opts.status !== false ? sql`AND l.status = ${f.loan_status}` : sql``}
     ${f.group_id ? sql`AND l.group_id = ${f.group_id}` : sql``}
     ${f.pin_code ? sql`AND EXISTS (SELECT 1 FROM customer_addresses fp WHERE fp.customer_id = l.customer_id AND fp.is_current AND fp.pin_code = ${f.pin_code})` : sql``}
-    ${s.kind === 'agent' ? sql`AND l.id IN (SELECT id FROM (${scope.loansOf(s.agentId)}) fs)` : sql``}`;
+    ${!s.all ? sql`AND l.id IN (SELECT id FROM (${scope.loansOf(s)}) fs)` : sql``}`;
 }
 
 /** Conditions on an application row aliased `a`. */
@@ -56,7 +56,7 @@ export function applicationWhere(scope: ScopeService, principal: Principal, f: P
     ${f.agent_id ? sql`AND a.agent_id = ${f.agent_id}` : sql``}
     ${f.loan_type ? sql`AND a.loan_type = ${f.loan_type}` : sql``}
     ${f.group_id ? sql`AND a.group_id = ${f.group_id}` : sql``}
-    ${s.kind === 'agent' ? sql`AND a.id IN (SELECT id FROM (${scope.applicationsOf(s.agentId)}) fs)` : sql``}`;
+    ${!s.all ? sql`AND a.id IN (SELECT id FROM (${scope.applicationsOf(s)}) fs)` : sql``}`;
 }
 
 /** Conditions on a customer row aliased `c`. */
@@ -66,7 +66,7 @@ export function customerWhere(scope: ScopeService, principal: Principal, f: Part
     ${f.branch_id ? sql`AND c.branch_id = ${f.branch_id}` : sql``}
     ${f.center_id ? sql`AND c.center_id = ${f.center_id}` : sql``}
     ${f.agent_id ? sql`AND c.id IN (SELECT id FROM (${scope.customersFull(f.agent_id)}) fa)` : sql``}
-    ${s.kind === 'agent' ? sql`AND c.id IN (SELECT id FROM (${scope.customersFull(s.agentId)}) fs)` : sql``}`;
+    ${!s.all ? sql`AND c.id IN (SELECT id FROM (${scope.customersFull(s)}) fs)` : sql``}`;
 }
 
 /** The IST business date of a timestamp column. */

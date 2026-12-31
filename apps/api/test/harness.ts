@@ -94,6 +94,35 @@ export async function adminSession(h: Harness, phone: string = DEMO.admin.phone)
   return { agent: r.agent, csrf: r.body.data.csrf_token, userId: r.body.data.user.id };
 }
 
+const officeCache = new WeakMap<Harness, Map<string, Promise<Session>>>();
+
+/**
+ * Signs in a Branch Manager or Credit Manager: the demo's own for branch 1, and a DUMMY one made
+ * for this test in branch 2. The same session is given back each time.
+ */
+export function officeSession(h: Harness, who: 'manager' | 'credit', branch: 1 | 2 = 1): Promise<Session> {
+  const made = officeCache.get(h) ?? new Map<string, Promise<Session>>();
+  officeCache.set(h, made);
+  const key = `${who}${branch}`;
+  let s = made.get(key);
+  if (!s) {
+    s = (async () => {
+      if (branch === 1) return adminSession(h, DEMO[who].phone);
+      const phone = who === 'manager' ? '9000000015' : '9000000016';
+      await ownerQuery(
+        h,
+        `WITH u AS (INSERT INTO users (organization_id, full_name, phone, password_hash, status, branch_id)
+           SELECT organization_id, full_name || ' Tiruppur', $1, password_hash, 'active', $2 FROM users WHERE phone = $3 RETURNING id)
+         INSERT INTO user_roles (user_id, role_id) SELECT u.id, ur.role_id FROM u, user_roles ur JOIN users x ON x.id = ur.user_id WHERE x.phone = $3`,
+        [phone, h.ids.branch2, DEMO[who].phone],
+      );
+      return adminSession(h, phone);
+    })();
+    made.set(key, s);
+  }
+  return s;
+}
+
 export async function ownerQuery<T extends pg.QueryResultRow = any>(h: Harness, sql: string, params: unknown[] = []): Promise<T[]> {
   const c = new pg.Client({ connectionString: h.ownerUrl });
   await c.connect();

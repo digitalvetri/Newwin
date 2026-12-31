@@ -12,7 +12,7 @@ import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { runInterestDemand } from '../../worker/src/jobs/interest-demand';
-import { adminSession, agentSession, DEMO, ownerQuery, startHarness, type Harness, type Session } from './harness';
+import { adminSession, DEMO, officeSession, ownerQuery, startHarness, type Harness, type Session } from './harness';
 import { activeIndividualLoan, reauth, type ActiveLoan } from './loan-fixtures';
 import { shot, startScreens, type Screens } from './screens';
 
@@ -44,9 +44,9 @@ const post = (s: Session, path: string, body: object, key = randomUUID()) => s.a
 beforeAll(async () => {
   h = await startHarness('api_money_check');
   const admin = await adminSession(h);
-  const admin2 = await adminSession(h, DEMO.admin2.phone);
-  const agentA = await agentSession(h, 'agentA');
-  who = { submits: agentA, approves: admin, pays: admin, confirms: admin2, decides: admin2, paysPhone: DEMO.admin.phone, reads: admin };
+  const manager = await officeSession(h, 'manager');
+  const credit = await officeSession(h, 'credit');
+  who = { submits: manager, approves: admin, pays: credit, confirms: admin, decides: admin, paysPhone: DEMO.credit.phone, reads: admin };
   ui = await startScreens(h);
 }, 180_000);
 afterAll(async () => {
@@ -125,7 +125,7 @@ describe('A4: the money check', () => {
 
   it('1 and 2: submitted, approved, money given: 10 instalments of ₹1,023.00, ₹10,230.00, first due 7 days later', async () => {
     const given = addDays(istToday(), -8);
-    const made = await activeIndividualLoan(h, { admin: who.pays, admin2: who.confirms, agentA: who.submits }, { name: 'DUMMY Money Check', amount: '10000.00', weeks: 10, disbursedAt: `${given}T10:00:00+05:30`, prefix: 'MC' });
+    const made = await activeIndividualLoan(h, { admin: who.approves, agentA: who.submits }, { name: 'DUMMY Money Check', amount: '10000.00', weeks: 10, disbursedAt: `${given}T10:00:00+05:30`, prefix: 'MC' });
     loan = made.loan;
     const pool = new pg.Pool({ connectionString: h.ownerUrl });
     await runInterestDemand(pool, istToday()).finally(() => pool.end()); // the worker's nightly job

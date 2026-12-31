@@ -1,11 +1,16 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import type { BaseRole } from '@newwin/contracts';
 import { api, ApiError, setCsrf, setUnauthenticatedHandler } from './api';
 
 export interface SessionInfo {
   user_id: string;
   full_name: string;
   roles: string[];
-  base_role: 'ADMIN' | 'FIELD_AGENT';
+  base_role: BaseRole;
+  /** The one branch of a Branch Manager or Credit Manager. */
+  branch_id: string | null;
+  /** Last day of a temporary role, when the current role is one. */
+  cover_until: string | null;
   permissions: string[];
   agent_id: string | null;
   expires_at: string;

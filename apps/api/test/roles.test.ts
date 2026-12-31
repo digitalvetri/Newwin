@@ -1,0 +1,201 @@
+/**
+ * A7 rule 1 with real records: a Branch Manager and a Credit Manager of another branch get 404 for
+ * every record of this branch, see none of them in a list, a dashboard or a report, and change
+ * nothing. The two managers of the branch itself see the same records. DUMMY data only.
+ */
+import { randomUUID } from 'node:crypto';
+import { REPORT_CODES } from '@newwin/contracts';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { adminSession, agentSession, officeSession, ownerQuery, startHarness, type Harness, type Session } from './harness';
+import { activeGroupLoans, activeIndividualLoan, cleanFile, reauth } from './loan-fixtures';
+
+const today = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+
+let h: Harness;
+let s: Record<'admin' | 'agentA' | 'manager' | 'credit' | 'manager2' | 'credit2', Session>;
+/** One record of each kind, all in branch 1. */
+let r: Record<'customer' | 'group' | 'application' | 'draft' | 'loan' | 'groupLoan' | 'waiting' | 'disbursement' | 'cash' | 'upi' | 'walkIn' | 'verification' | 'receiptNo' | 'member' | 'photo' | 'product' | 'category', string>;
+
+const post = (who: Session, path: string, body: object = {}) => who.agent.post(`/api/v1${path}`).set({ 'X-CSRF-Token': who.csrf, 'Idempotency-Key': randomUUID() }).send(body);
+const get = (who: Session, path: string) => who.agent.get(`/api/v1${path}`);
+
+beforeAll(async () => {
+  h = await startHarness('api_roles');
+  s = {
+    admin: await adminSession(h), agentA: await agentSession(h, 'agentA'),
+    manager: await officeSession(h, 'manager'), credit: await officeSession(h, 'credit'),
+    manager2: await officeSession(h, 'manager', 2), credit2: await officeSession(h, 'credit', 2),
+  };
+  const paid = addDays(today, -8);
+  const at = `${paid}T10:00:00+05:30`;
+  const one = await activeIndividualLoan(h, s, { name: 'DUMMY Branch One Person', amount: '10000.00', weeks: 10, disbursedAt: at, prefix: 'RA' });
+  const waiting = await activeIndividualLoan(h, s, { name: 'DUMMY Waiting Person', amount: '20000.00', weeks: 10, disbursedAt: at, prefix: 'RB', payLater: true });
+  const g = await activeGroupLoans(h, s, { names: ['DUMMY G One', 'DUMMY G Two', 'DUMMY G Three', 'DUMMY G Four', 'DUMMY G Five'], amount: '10000.00', weeks: 10, disbursedAt: at, groupName: 'DUMMY Branch One Group', prefix: 'RG' });
+  const pay = (mode: string, amount: string, extra: object = {}) => post(s.credit, '/collections', { client_uuid: randomUUID(), loan_id: one.loan.id, amount, payment_mode: mode, collected_at: new Date().toISOString(), ...extra });
+  const cash = await pay('cash', '500.00');
+  expect(cash.status, cash.text).toBe(201);
+  const upi = await pay('upi', '100.00', { transaction_reference: 'DUMMY-ROLES-1' });
+  expect(upi.status, upi.text).toBe(201);
+  const w = await post(s.manager, '/walk-ins', { full_name: 'DUMMY Branch One Walk In', date_of_birth: '1990-01-01', primary_mobile: '9876500901', branch_id: h.ids.branch1, center_id: h.ids.center1, consent: { notice_version: 'DUMMY-v1', language: 'ta', method: 'in_app' } });
+  expect(w.status, w.text).toBe(201);
+  const category = (await post(s.admin, '/expense-categories', { name: 'DUMMY Rent' })).body.data.id;
+  expect((await post(s.credit, '/expenses', { branch_id: h.ids.branch1, category_id: category, expense_date: today, amount: '700.00' })).status).toBe(201);
+  const product = (await ownerQuery(h, "SELECT id FROM loan_products WHERE loan_type = 'individual' AND is_active"))[0]!.id;
+  const draft = await post(s.manager, '/applications', { product_id: product, customer_id: one.customerId, requested_total: '10000', tenure_weeks: 10, purpose: 'DUMMY repeat loan' });
+  expect(draft.status, draft.text).toBe(201);
+  const id = async (q: string, p: unknown[] = []) => (await ownerQuery<{ v: string }>(h, q, p))[0]!.v;
+  r = {
+    customer: one.customerId, group: g.groupId, application: one.applicationId, draft: draft.body.data.id, loan: one.loan.id, groupLoan: g.loans[0]!.id, waiting: waiting.loan.id,
+    disbursement: await id('SELECT id AS v FROM disbursements WHERE loan_id = $1', [one.loan.id]),
+    cash: cash.body.data.payment_id, upi: upi.body.data.payment_id, walkIn: w.body.data.id,
+    verification: await id('SELECT id AS v FROM verifications WHERE customer_id = $1 LIMIT 1', [one.customerId]),
+    receiptNo: await id('SELECT receipt_no AS v FROM collection_receipts WHERE payment_id = $1', [cash.body.data.payment_id]),
+    member: await id('SELECT id AS v FROM group_members WHERE group_id = $1 LIMIT 1', [g.groupId]),
+    photo: await id('SELECT photo_file_id AS v FROM customers WHERE id = $1', [one.customerId]),
+    product, category,
+  };
+}, 180_000);
+afterAll(async () => { await h?.close(); });
+
+/** Pages both branch roles open, and pages of one role. */
+const reads = () => [
+  `/customers/${r.customer}`, `/customers/${r.customer}/history`, `/customers/${r.customer}/documents`, `/customers/${r.customer}/credit-report`, `/customers/${r.customer}/documents/application-form.pdf`,
+  `/groups/${r.group}`, `/applications/${r.application}`, `/applications/${r.application}/history`, `/walk-ins/${r.walkIn}`, `/verifications/${r.verification}`,
+  `/loans/${r.loan}`, `/loans/${r.loan}/ledger`, `/loans/${r.loan}/schedule`, `/loans/${r.loan}/closure-quote`, `/loans/${r.loan}/followups`, `/loans/${r.loan}/documents/loan-card.pdf`,
+  `/collections/${r.cash}`, `/receipts/${r.receiptNo}`, `/branches/${h.ids.branch1}`, `/centers/${h.ids.center1}`, `/agents/${h.ids.agentA}`,
+];
+const readsOfCredit = () => [`/disbursements/${r.disbursement}`, `/disbursements/readiness?loan_id=${r.waiting}`];
+
+const counts = async () => (await ownerQuery(h, `SELECT ${['customers', 'groups', 'group_members', 'loan_applications', 'loans', 'disbursements', 'disbursement_transactions', 'payments', 'payment_reversals', 'followups', 'expenses', 'walk_ins', 'loan_ledger', 'consent_records', 'verifications', 'income_assessments', 'nominees', 'generated_documents'].map((t) => `(SELECT count(*)::int FROM ${t}) AS ${t}`).join(', ')}, (SELECT md5(string_agg(c::text, '' ORDER BY id)) FROM customers c) AS c, (SELECT md5(string_agg(a::text, '' ORDER BY id)) FROM loan_applications a) AS a, (SELECT md5(string_agg(p::text, '' ORDER BY id)) FROM payments p) AS p`))[0];
+
+describe('one record of another branch', () => {
+  it('opens for the branch’s own managers', async () => {
+    const wrong: string[] = [];
+    for (const [who, paths] of [['manager', reads()], ['credit', [...reads(), ...readsOfCredit()]]] as const) {
+      for (const p of paths) {
+        const x = await get(s[who], p);
+        // The printed forms need the PDF service, which this test does not start; anything but "not yours" is fine there.
+        if (p.endsWith('.pdf') ? [403, 404].includes(x.status) : x.status !== 200 && !(p.endsWith('closure-quote') && x.status === 409)) wrong.push(`${who} ${p} -> ${x.status} ${x.text.slice(0, 140)}`);
+      }
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it('is 404 for another branch’s managers, the same as a record that does not exist', async () => {
+    const wrong: string[] = [];
+    for (const [who, paths] of [['manager2', reads()], ['credit2', [...reads(), ...readsOfCredit()]]] as const) {
+      for (const p of paths) {
+        const x = await get(s[who], p);
+        if (x.status !== 404) wrong.push(`${who} ${p} -> ${x.status} ${x.text.slice(0, 140)}`);
+      }
+    }
+    for (const who of ['manager2', 'credit2'] as const) {
+      const f = await post(s[who], `/files/${r.photo}/view-link`, { purpose: 'DUMMY' });
+      if (f.status !== 404) wrong.push(`${who} photo -> ${f.status}`);
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it('cannot be changed by another branch’s managers', async () => {
+    // With a fresh password, so nothing but the branch stands in the way.
+    await reauth(s.credit2);
+    const before = await counts();
+    const person = { full_name: 'DUMMY Nobody', relationship: 'spouse', age: 40 };
+    const file2 = await cleanFile(h, s.credit2.userId, 'financial');
+    const version = (await ownerQuery(h, 'SELECT version FROM customers WHERE id = $1', [r.customer]))[0]!.version;
+    const draftVersion = (await ownerQuery(h, 'SELECT version FROM loan_applications WHERE id = $1', [r.draft]))[0]!.version;
+    const byManager: [string, string, object][] = [
+      ['patch', `/customers/${r.customer}`, { version, full_name: 'DUMMY Changed' }],
+      ['post', `/customers/${r.customer}/nominees`, person],
+      ['post', `/walk-ins/${r.walkIn}/aadhaar/submit`, { photo_matches: true }],
+      ['put', `/walk-ins/${r.walkIn}/pan`, { pan_number: 'ABCDE1234F' }],
+      ['post', `/groups/${r.group}/members/${r.member}/leave`, { left_on: today, reason: 'DUMMY' }],
+      ['put', `/groups/${r.group}/leader`, { group_member_id: r.member }],
+      ['patch', `/applications/${r.draft}`, { version: draftVersion, purpose: 'DUMMY changed' }],
+      ['post', `/applications/${r.draft}/submit`, { version: draftVersion }],
+      ['delete', `/applications/${r.draft}`, {}],
+      ['post', '/applications', { product_id: r.product, customer_id: r.customer, requested_total: '10000', tenure_weeks: 10, purpose: 'DUMMY' }],
+      ['post', '/documents/generate', { template_code: 'INCOME_GEN_APPLICATION', loan_id: r.loan }],
+    ];
+    const byCredit: [string, string, object][] = [
+      ['post', '/disbursements', { loan_id: r.waiting, net_amount: '20000.00', deductions: [], payment_method: 'cash', beneficiary_name: 'DUMMY' }],
+      ['post', `/disbursements/${r.disbursement}/retry`, { reason: 'DUMMY' }],
+      ['post', '/collections', { client_uuid: randomUUID(), loan_id: r.loan, amount: '100.00', payment_mode: 'cash', collected_at: new Date().toISOString() }],
+      ['post', `/collections/${r.upi}/confirm`, { decision: 'posted' }],
+      ['post', `/collections/${r.cash}/reversal-requests`, { reason: 'DUMMY', evidence_file_id: file2 }],
+      ['post', '/followups', { loan_id: r.loan, channel: 'phone', outcome: 'other', contacted_at: new Date().toISOString() }],
+      ['post', '/expenses', { branch_id: h.ids.branch1, category_id: r.category, expense_date: today, amount: '1.00' }],
+    ];
+    const wrong: string[] = [];
+    for (const [who, calls] of [['manager2', byManager], ['credit2', byCredit]] as const) {
+      for (const [method, path, body] of calls) {
+        const agent = s[who].agent as unknown as Record<string, (p: string) => ReturnType<Session['agent']['post']>>;
+        const x = await agent[method]!(`/api/v1${path}`).set({ 'X-CSRF-Token': s[who].csrf, 'Idempotency-Key': randomUUID() }).send(body);
+        // A record named inside the body may be refused as "not found" on that field (422).
+        if (x.status !== 404 && !(x.status === 422 && /branch|not found|customer/i.test(x.text))) wrong.push(`${who} ${method} ${path} -> ${x.status} ${x.text.slice(0, 160)}`);
+      }
+    }
+    expect(wrong).toEqual([]);
+    expect(await counts()).toEqual(before);
+  });
+});
+
+describe('lists, dashboard and reports', () => {
+  const lists = () => ['/customers', '/groups', '/applications', '/loans', '/walk-ins', '/verifications', '/collections', `/collections/due?date=${today}`, '/overdue', '/reversal-requests', '/agents', '/centers'];
+
+  it('hold nothing of another branch, and the branch’s own managers find it there', async () => {
+    const wrong: string[] = [];
+    const ours = new Set([r.customer, r.group, r.application, r.draft, r.loan, r.groupLoan, r.waiting, r.cash, r.upi, r.walkIn, r.verification, h.ids.agentA, h.ids.center1]);
+    const found = (rows: Record<string, unknown>[]) => rows.some((x) => Object.values(x).some((v) => typeof v === 'string' && ours.has(v)));
+    for (const path of lists()) {
+      for (const who of ['manager2', 'credit2', 'manager', 'credit'] as const) {
+        const x = await get(s[who], path);
+        const seen = x.status === 200 && found(x.body.data);
+        const should = !who.endsWith('2') && path !== '/reversal-requests';
+        if (x.status !== 200 || seen !== should) wrong.push(`${who} ${path} -> ${x.status}, rows of branch 1: ${seen}`);
+      }
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it('count only the person’s own branch', async () => {
+    const mine = (await get(s.credit, '/dashboard/summary')).body.data;
+    const all = (await get(s.admin, '/dashboard/summary')).body.data;
+    expect(mine.collected_today).toBe('500.00');
+    for (const k of ['principal_outstanding', 'total_overdue', 'collected_today', 'total_active_loans'] as const) expect(mine[k], k).toBe(all[k]);
+    for (const who of ['manager2', 'credit2'] as const) {
+      const d = (await get(s[who], `/dashboard/summary?from=${addDays(today, -30)}&to=${today}`)).body.data;
+      for (const k of ['total_active_loans', 'approved_loans', 'pending_approvals', 'total_active_groups']) expect(d[k], `${who} ${k}`).toBe(0);
+      for (const k of ['collected_today', 'collection_target_today', 'principal_outstanding', 'interest_outstanding', 'total_overdue', 'total_disbursed']) expect(d[k], `${who} ${k}`).toBe('0.00');
+      const w = (await get(s[who], '/dashboard/widgets')).body.data;
+      for (const [k, v] of Object.entries(w)) if (k !== 'waiting') expect(JSON.stringify(v), `${who} ${k}`).not.toMatch(/DUMMY (Branch One|G |Waiting|Agent A)/);
+      expect(w.waiting.map((x: { count: number }) => x.count), who).toEqual([0, 0, 0, 0]);
+      // Asking for the other branch by its ID changes nothing.
+      expect((await get(s[who], `/dashboard/summary?branch_id=${h.ids.branch1}`)).body.data?.principal_outstanding ?? '0.00').toBe('0.00');
+      const month = (await get(s[who], `/expenses?month=${today.slice(0, 7)}`)).body.data;
+      expect(month.expenses.total).toBe('0.00');
+      expect(month.income.total).toBe('0.00');
+    }
+    const waiting = Object.fromEntries((await get(s.credit, '/dashboard/widgets')).body.data.waiting.map((x: { key: string; count: number }) => [x.key, x.count]));
+    // One approved here and one the demo data brings.
+    expect(waiting).toEqual({ loans_to_pay: 2, payments_to_confirm: 1, loans_due_today: 0, loans_overdue: 6 });
+    expect((await get(s.manager, '/dashboard/widgets')).body.data.waiting).toEqual([{ key: 'applications_returned', count: 0 }, { key: 'applications_to_submit', count: 1 }, { key: 'walk_ins_to_finish', count: 1 }, { key: 'walk_ins_to_register', count: 0 }]);
+  });
+
+  it('every report runs for both roles, on the own branch only', async () => {
+    for (const code of REPORT_CODES) {
+      const range = `from=${addDays(today, -30)}&to=${today}`;
+      for (const who of ['manager', 'credit', 'manager2', 'credit2'] as const) {
+        const x = await get(s[who], `/reports/${code}?${range}`);
+        expect(x.status, `${who} ${code} ${x.text.slice(0, 200)}`).toBe(200);
+        const names = /DUMMY (Branch One|G |Waiting)|NWL/.test(JSON.stringify(x.body.data));
+        if (who.endsWith('2')) expect(names, `${who} ${code}`).toBe(false);
+      }
+      const own = (await get(s.manager, `/reports/${code}?${range}`)).body.data;
+      const whole = (await get(s.admin, `/reports/${code}?${range}`)).body.data;
+      expect(own.rows, code).toEqual(whole.rows);
+      expect(own.totals, code).toEqual(whole.totals);
+    }
+  });
+});

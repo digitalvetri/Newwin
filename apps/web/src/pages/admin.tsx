@@ -1,7 +1,8 @@
-import { SETTINGS } from '@newwin/contracts';
+import { BRANCH_ROLES, ROLE_NAMES, SETTINGS, type BaseRole } from '@newwin/contracts';
 import { useRef, useState } from 'react';
 import { api, ApiError, type List } from '../api';
 import { Button, Card, DataTable, EmptyState, ErrorState, Field, fieldErrors, fmtDateTime, FormError, Input, PageHeader, Select, Skeleton, StatusBadge, UnconfirmedBadge, useLoad } from '../components/ui';
+import { istToday } from '../components/loan-ui';
 import { useSession } from '../session';
 import { useSubmit } from './organization';
 
@@ -78,17 +79,28 @@ function SettingForm({ setting, onDone }: { setting: Setting; onDone: () => void
   );
 }
 
-interface UserRow { id: string; full_name: string; phone: string; email: string | null; status: string; last_login_at: string | null; roles: string[] }
+interface RoleRow { id: string; code: string; name: string; base_role: BaseRole }
+interface CoverRow { id: string; role: string; branch: string | null; from_date: string; to_date: string; reason: string }
+interface UserRow { id: string; full_name: string; phone: string; email: string | null; status: string; last_login_at: string | null; roles: string[]; role_names: string[]; branch_id: string | null; branch_name: string | null; covers: CoverRow[] }
+interface BranchRow { id: string; name: string }
+
+const day = (d: string) => d.split('-').reverse().join('-');
+const isBranchRole = (r?: RoleRow) => !!r && BRANCH_ROLES.includes(r.base_role);
 
 export function UsersPage() {
-  const list = useLoad(() => api<List<UserRow>>('GET', '/users?limit=200').then((r) => r.data));
-  const roles = useLoad(() => api<{ data: { id: string; code: string; name: string; base_role: string }[] }>('GET', '/roles').then((r) => r.data));
-  const [adding, setAdding] = useState(false);
-  const [editing, setEditing] = useState<UserRow | null>(null);
+  const list = useLoad(() => api<List<UserRow>>('GET', '/users?limit=200').then((r) => r.data.filter((u) => !u.roles.includes('FIELD_AGENT'))));
+  const roles = useLoad(() => api<{ data: RoleRow[] }>('GET', '/roles').then((r) => r.data.filter((x) => x.base_role !== 'FIELD_AGENT')));
+  const branches = useLoad(() => api<List<BranchRow>>('GET', '/branches?limit=200').then((r) => r.data));
+  const [open, setOpen] = useState<{ what: 'add' } | { what: 'edit' | 'cover'; user: UserRow } | null>(null);
   const [invite, setInvite] = useState<string | null>(null);
+  const failed = list.error ?? roles.error ?? branches.error;
+  const reload = async () => { await list.reload(); if (roles.error) await roles.reload(); if (branches.error) await branches.reload(); };
+  const close = () => { setOpen(null); void list.reload(); };
   return (
     <>
-      <PageHeader title="Admin users" crumbs={['Settings', 'Users & agents']} actions={!adding && !editing ? <Button variant="primary" onClick={() => setAdding(true)}>Invite admin user</Button> : undefined}>Field agents are added in the Field agents tab.</PageHeader>
+      <PageHeader title="Office users" crumbs={['Settings', 'Users & agents']} actions={!open ? <Button variant="primary" onClick={() => setOpen({ what: 'add' })}>Invite a user</Button> : undefined}>
+        Each person has one role. A {ROLE_NAMES.BRANCH_MANAGER} and a {ROLE_NAMES.CREDIT_MANAGER} see only their own branch. Field agents are added in the Field agents tab.
+      </PageHeader>
       {invite && (
         <Card className="mb-6 border-warning/40">
           <p className="font-medium">Give this one-time invite code to the person directly. It is shown once.</p>
@@ -96,32 +108,63 @@ export function UsersPage() {
           <Button className="mt-3" onClick={() => setInvite(null)}>I have handed it over</Button>
         </Card>
       )}
-      {adding && roles.data && <UserForm roles={roles.data.filter((r) => r.base_role === 'ADMIN')} onDone={(t) => { setAdding(false); if (t) setInvite(t); void list.reload(); }} />}
-      {editing && <UserEditForm user={editing} onDone={() => { setEditing(null); void list.reload(); }} />}
-      {list.loading ? <Skeleton /> : list.error ? <ErrorState error={list.error} onRetry={list.reload} /> : (
-        <DataTable
-          rows={list.data ?? []}
-          rowKey={(u) => u.id}
-          empty={<EmptyState title="No users">Create the first admin with the create-admin command.</EmptyState>}
-          columns={[
-            { key: 'name', label: 'Name', render: (u) => u.full_name },
-            { key: 'roles', label: 'Roles', render: (u) => u.roles.join(', ') },
-            { key: 'last', label: 'Last sign-in', render: (u) => fmtDateTime(u.last_login_at) },
-            { key: 'status', label: 'Status', render: (u) => <StatusBadge status={u.status} /> },
-            { key: 'edit', label: '', render: (u) => <Button variant="ghost" onClick={() => setEditing(u)}>Edit</Button> },
-          ]}
-        />
+      {failed ? <ErrorState error={failed} onRetry={() => void reload()} /> : !list.data || !roles.data || !branches.data ? <Skeleton /> : (
+        <>
+          {open?.what === 'add' && <UserForm roles={roles.data} branches={branches.data} onDone={(t) => { if (t) setInvite(t); close(); }} />}
+          {open?.what === 'edit' && <UserEditForm user={open.user} roles={roles.data} branches={branches.data} onDone={close} />}
+          {open?.what === 'cover' && <CoverForm user={open.user} roles={roles.data} branches={branches.data} onDone={close} />}
+          <DataTable
+            rows={list.data}
+            rowKey={(u) => u.id}
+            empty={<EmptyState title="No users">Create the first admin with the create-admin command.</EmptyState>}
+            columns={[
+              { key: 'name', label: 'Name', render: (u) => u.full_name },
+              { key: 'role', label: 'Role', render: (u) => (<>{u.role_names.join(', ')}{u.covers.map((c) => <span key={c.id} className="block text-xs text-warning">{c.role}{c.branch && `, ${c.branch}`}, {day(c.from_date)} to {day(c.to_date)}</span>)}</>) },
+              { key: 'branch', label: 'Branch', render: (u) => u.branch_name ?? 'All branches' },
+              { key: 'last', label: 'Last sign-in', render: (u) => fmtDateTime(u.last_login_at) },
+              { key: 'status', label: 'Status', render: (u) => <StatusBadge status={u.status} /> },
+              { key: 'edit', label: '', render: (u) => <span className="flex gap-2"><Button variant="ghost" onClick={() => setOpen({ what: 'edit', user: u })}>Edit</Button><Button variant="ghost" onClick={() => setOpen({ what: 'cover', user: u })}>Temporary role</Button></span> },
+            ]}
+          />
+        </>
       )}
     </>
   );
 }
 
-function UserEditForm({ user, onDone }: { user: UserRow; onDone: () => void }) {
-  const [f, setF] = useState({ full_name: user.full_name, email: user.email ?? '' });
+/** The role, and the one branch that a Branch Manager or Credit Manager belongs to. */
+function RoleFields({ roles, branches, role, branch, errors, set }: { roles: RoleRow[]; branches: BranchRow[]; role: string; branch: string; errors: Record<string, string>; set: (v: { role?: string; branch?: string }) => void }) {
+  return (
+    <>
+      <Field label="Role" required error={errors.role_ids ?? errors.role_id}>
+        <Select value={role} onChange={(e) => set({ role: e.target.value })}>
+          <option value="">Choose…</option>
+          {roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+        </Select>
+      </Field>
+      {isBranchRole(roles.find((r) => r.id === role)) && (
+        <Field label="Branch" required error={errors.branch_id}>
+          <Select value={branch} onChange={(e) => set({ branch: e.target.value })}>
+            <option value="">Choose…</option>
+            {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+          </Select>
+        </Field>
+      )}
+    </>
+  );
+}
+
+function UserEditForm({ user, roles, branches, onDone }: { user: UserRow; roles: RoleRow[]; branches: BranchRow[]; onDone: () => void }) {
+  const { session } = useSession();
+  const roleNow = roles.find((r) => user.roles.includes(r.code))?.id ?? '';
+  const [f, setF] = useState({ full_name: user.full_name, email: user.email ?? '', role: roleNow, branch: user.branch_id ?? '' });
+  const branchRole = isBranchRole(roles.find((r) => r.id === f.role));
   const s = useSubmit(
     () => api('PATCH', `/users/${user.id}`, {
       ...(f.full_name !== user.full_name ? { full_name: f.full_name } : {}),
       ...(f.email !== (user.email ?? '') ? { email: f.email === '' ? null : f.email } : {}),
+      ...(f.role !== roleNow ? { role_ids: [f.role] } : {}),
+      ...(branchRole && (f.role !== roleNow || f.branch !== (user.branch_id ?? '')) ? { branch_id: f.branch || null } : {}),
     }),
     onDone,
   );
@@ -132,6 +175,9 @@ function UserEditForm({ user, onDone }: { user: UserRow; onDone: () => void }) {
         <div className="md:col-span-2"><FormError error={s.error} /></div>
         <Field label="Full name" required error={fe.full_name}><Input value={f.full_name} onChange={(e) => setF({ ...f, full_name: e.target.value })} autoFocus /></Field>
         <Field label="Email" error={fe.email}><Input type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></Field>
+        {user.id === session?.user_id
+          ? <p className="text-sm text-muted md:col-span-2">You cannot change your own role. Another admin does that.</p>
+          : <RoleFields roles={roles} branches={branches} role={f.role} branch={f.branch} errors={fe} set={(v) => setF({ ...f, ...v })} />}
         <div className="flex gap-2 md:col-span-2">
           <Button variant="primary" type="submit" busy={s.busy}>Save</Button>
           <Button type="button" onClick={onDone}>Cancel</Button>
@@ -141,11 +187,12 @@ function UserEditForm({ user, onDone }: { user: UserRow; onDone: () => void }) {
   );
 }
 
-function UserForm({ roles, onDone }: { roles: { id: string; code: string; name: string }[]; onDone: (token?: string) => void }) {
-  const [f, setF] = useState({ full_name: '', phone: '', email: '', role: roles[0]?.id ?? '' });
+function UserForm({ roles, branches, onDone }: { roles: RoleRow[]; branches: BranchRow[]; onDone: (token?: string) => void }) {
+  const [f, setF] = useState({ full_name: '', phone: '', email: '', role: '', branch: '' });
+  const branchRole = isBranchRole(roles.find((r) => r.id === f.role));
   const token = useRef<string | undefined>(undefined);
   const s = useSubmit(async () => {
-    const r = await api<{ data: { invite: { token?: string } } }>('POST', '/users', { full_name: f.full_name, phone: f.phone, ...(f.email ? { email: f.email } : {}), role_ids: [f.role] });
+    const r = await api<{ data: { invite: { token?: string } } }>('POST', '/users', { full_name: f.full_name, phone: f.phone, ...(f.email ? { email: f.email } : {}), role_ids: f.role ? [f.role] : [], ...(branchRole ? { branch_id: f.branch || null } : {}) });
     token.current = r.data.invite.token;
   }, () => onDone(token.current));
   const fe = fieldErrors(s.error);
@@ -156,15 +203,59 @@ function UserForm({ roles, onDone }: { roles: { id: string; code: string; name: 
         <Field label="Full name" required error={fe.full_name}><Input value={f.full_name} onChange={(e) => setF({ ...f, full_name: e.target.value })} /></Field>
         <Field label="Mobile number" required error={fe.phone}><Input inputMode="numeric" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} /></Field>
         <Field label="Email" error={fe.email}><Input type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></Field>
-        <Field label="Role" required error={fe.role_ids}>
-          <Select value={f.role} onChange={(e) => setF({ ...f, role: e.target.value })}>{roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</Select>
-        </Field>
+        <RoleFields roles={roles} branches={branches} role={f.role} branch={f.branch} errors={fe} set={(v) => setF({ ...f, ...v })} />
         <div className="flex gap-2 md:col-span-2">
           <Button variant="primary" type="submit" busy={s.busy}>Invite user</Button>
           <Button type="button" onClick={() => onDone()}>Cancel</Button>
         </div>
       </form>
     </Card>
+  );
+}
+
+/** A7 rule 5: while someone is on leave, another person takes the role between two dates. */
+function CoverForm({ user, roles, branches, onDone }: { user: UserRow; roles: RoleRow[]; branches: BranchRow[]; onDone: () => void }) {
+  const [f, setF] = useState({ role: '', branch: '', from: istToday(), to: '', reason: '' });
+  const branchRole = isBranchRole(roles.find((r) => r.id === f.role));
+  const add = useSubmit(() => api('POST', `/users/${user.id}/covers`, { role_id: f.role, ...(branchRole ? { branch_id: f.branch || null } : {}), from_date: f.from, to_date: f.to, reason: f.reason }), onDone);
+  const fe = fieldErrors(add.error);
+  return (
+    <Card className="mb-6">
+      <h2 className="mb-1 text-lg font-semibold">Temporary role for {user.full_name}</h2>
+      <p className="mb-4 text-sm text-muted">Use this while someone is on leave. Between these dates {user.full_name} works in the temporary role instead of their own. They still cannot do two of the three steps on one loan: applying, approving and paying.</p>
+      {user.covers.map((c) => <CoverLine key={c.id} user={user} cover={c} onDone={onDone} />)}
+      <form onSubmit={add.submit} className="grid gap-4 md:grid-cols-2" noValidate>
+        <div className="md:col-span-2"><FormError error={add.error} /></div>
+        <RoleFields roles={roles} branches={branches} role={f.role} branch={f.branch} errors={fe} set={(v) => setF({ ...f, ...v })} />
+        <Field label="First day" required error={fe.from_date}><Input type="date" value={f.from} min={istToday()} onChange={(e) => setF({ ...f, from: e.target.value })} /></Field>
+        <Field label="Last day" required error={fe.to_date}><Input type="date" value={f.to} min={f.from} onChange={(e) => setF({ ...f, to: e.target.value })} /></Field>
+        <Field label="Reason" required error={fe.reason}><Input value={f.reason} placeholder="For example: covering leave" onChange={(e) => setF({ ...f, reason: e.target.value })} /></Field>
+        <div className="flex gap-2 md:col-span-2">
+          <Button variant="primary" type="submit" busy={add.busy}>Give this role</Button>
+          <Button type="button" onClick={onDone}>Cancel</Button>
+        </div>
+      </form>
+    </Card>
+  );
+}
+
+function CoverLine({ user, cover, onDone }: { user: UserRow; cover: CoverRow; onDone: () => void }) {
+  const [ending, setEnding] = useState(false);
+  const [reason, setReason] = useState('');
+  const s = useSubmit(() => api('POST', `/users/${user.id}/covers/${cover.id}/end`, { reason }), onDone);
+  return (
+    <div className="mb-4 rounded-card border border-line p-3 text-sm">
+      <p className="font-medium">{cover.role}{cover.branch && `, ${cover.branch}`}: {day(cover.from_date)} to {day(cover.to_date)}</p>
+      <p className="text-muted">{cover.reason}</p>
+      {ending ? (
+        <form onSubmit={s.submit} className="mt-2 flex flex-wrap items-end gap-2" noValidate>
+          <Field label="Why end it now?" required error={fieldErrors(s.error).reason}><Input value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
+          <Button variant="danger" type="submit" busy={s.busy}>End now</Button>
+          <Button type="button" onClick={() => setEnding(false)}>Keep it</Button>
+          <FormError error={s.error} />
+        </form>
+      ) : <Button className="mt-2" variant="ghost" onClick={() => setEnding(true)}>End this temporary role</Button>}
+    </div>
   );
 }
 
@@ -222,7 +313,7 @@ export function ProfilePage() {
   };
   return (
     <>
-      <PageHeader title="Profile">{session?.full_name} · {session?.roles.join(', ')}</PageHeader>
+      <PageHeader title="Profile">{session?.full_name} · {session && ROLE_NAMES[session.base_role]}{session?.cover_until && `, until ${day(session.cover_until)}`}</PageHeader>
       <Card className="mb-6">
         <h2 className="mb-4 text-base font-semibold">Change password</h2>
         <form onSubmit={pw.submit} className="grid gap-4 md:grid-cols-2" noValidate>

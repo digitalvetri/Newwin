@@ -87,14 +87,6 @@ export const SETTINGS = [
     max: 100000,
   },
   {
-    key: 'separate_approver_and_disburser',
-    type: 'boolean',
-    value: true,
-    questionRef: 'Q-64',
-    description: 'Whether sanction and release of money must be done by different people. DUMMY: on, as §16.4 recommends. When on, the admin who authorises a disbursement must be neither the one who prepared it nor the one who sanctioned the loan.',
-    requiredAtStartup: false,
-  },
-  {
     key: 'offline_collection_enabled',
     type: 'boolean',
     value: false,

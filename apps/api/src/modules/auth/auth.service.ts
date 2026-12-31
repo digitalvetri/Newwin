@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { DisabledMessaging, MessagingDisabledError, type MessagingProvider } from '@newwin/integrations';
 import { DATABASE, type Database } from '../../db/database';
 import type { Principal, RequestContext } from '../../common/access';
+import { notifyAdmins } from '../../common/admins';
 import { AuditService } from '../../common/audit.service';
 import { AppError } from '../../common/errors';
 import { log } from '../../common/logger';
@@ -88,20 +89,7 @@ export class AuthService {
       await this.db.transaction().execute(async (trx) => {
         await trx.updateTable('users').set({ failed_login_count: 0, locked_until: until }).where('id', '=', userId).execute();
         await this.audit.write(ctx, { action: 'auth.account_locked', entityType: 'user', entityId: userId, after: { locked_until: until } }, trx);
-        const admins = await trx
-          .selectFrom('users as u')
-          .innerJoin('user_roles as ur', 'ur.user_id', 'u.id')
-          .innerJoin('roles as r', 'r.id', 'ur.role_id')
-          .select('u.id')
-          .where('r.base_role', '=', 'ADMIN')
-          .where('u.status', '=', 'active')
-          .execute();
-        if (admins.length) {
-          await trx
-            .insertInto('notifications')
-            .values(admins.map((a) => ({ user_id: a.id, channel: 'in_app', template_code: 'account_locked', payload: JSON.stringify({ user_id: userId, locked_until: until }) })))
-            .execute();
-        }
+        await notifyAdmins(trx, 'account_locked', { user_id: userId, locked_until: until });
       });
       log.warn('account locked after failed sign-ins', { user_id: userId, request_id: ctx.requestId });
     } else {

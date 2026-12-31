@@ -5,11 +5,13 @@
 import { randomUUID } from 'node:crypto';
 import Decimal from 'decimal.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { adminSession, agentSession, DEMO, loadShippedTemplates, ownerQuery, startHarness, type Harness, type Session } from './harness';
+import { adminSession, agentSession, DEMO, loadShippedTemplates, officeSession, ownerQuery, startHarness, type Harness, type Session } from './harness';
 import { activeIndividualLoan, cleanFile, reauth } from './loan-fixtures';
 
 let h: Harness;
 let admin: Session;
+let manager: Session;
+let credit: Session;
 const get = (s: Session, path: string) => s.agent.get(`/api/v1${path}`);
 const post = (s: Session, path: string, body: object = {}) => s.agent.post(`/api/v1${path}`).set('X-CSRF-Token', s.csrf).send(body);
 
@@ -17,6 +19,8 @@ beforeAll(async () => {
   h = await startHarness('api_fix_money');
   await loadShippedTemplates(h);
   admin = await adminSession(h);
+  manager = await officeSession(h, 'manager');
+  credit = await officeSession(h, 'credit');
   await ownerQuery(h, "UPDATE document_templates SET status = 'active', approved_by = $1, approved_at = now() WHERE code = 'INCOME_GEN_APPLICATION'", [admin.userId]);
 }, 120_000);
 afterAll(async () => h?.close());
@@ -31,9 +35,10 @@ describe('F-01: a loan with no approved terms', () => {
 
   it('every step that needs the terms answers with that reason, never "Something went wrong"', async () => {
     const id = h.ids.loanViaCollection;
+    await reauth(credit);
     const answers = [
       await get(admin, `/disbursements/readiness?loan_id=${id}`),
-      await post(admin, '/disbursements', { loan_id: id, net_amount: '10000.00', deductions: [], payment_method: 'cash', beneficiary_name: 'DUMMY' }),
+      await post(credit, '/disbursements', { loan_id: id, net_amount: '10000.00', deductions: [], payment_method: 'cash', beneficiary_name: 'DUMMY' }),
       await get(admin, `/loans/${id}/closure-quote`),
       await post(admin, '/documents/generate', { template_code: 'INCOME_GEN_APPLICATION', loan_id: id }),
     ];
@@ -55,10 +60,10 @@ describe('F-03: the balance on a receipt says what it includes', () => {
   it('the parts add up to the stored total, and stay the same after a later payment', async () => {
     const paidOn = new Date(Date.now() + 330 * 60_000 - 15 * 86_400_000).toISOString().slice(0, 10);
     const first = new Date(Date.parse(`${paidOn}T00:00:00Z`) + 7 * 86_400_000).toISOString().slice(0, 10);
-    const s = { admin, admin2: await adminSession(h, DEMO.admin2.phone), agentA: await agentSession(h, 'agentA') };
+    const s = { admin, agentA: await agentSession(h, 'agentA') };
     const { loan } = await activeIndividualLoan(h, s, { name: 'DUMMY Receipt Borrower', amount: '10000.00', weeks: 10, firstDueDate: first, disbursedAt: `${paidOn}T10:00:00+05:30`, prefix: 'F3' });
     const pay = (amount: string) =>
-      admin.agent.post('/api/v1/collections').set('X-CSRF-Token', admin.csrf).set('Idempotency-Key', randomUUID()).send({ client_uuid: randomUUID(), loan_id: loan.id, amount, payment_mode: 'cash', collected_at: new Date().toISOString() });
+      credit.agent.post('/api/v1/collections').set('X-CSRF-Token', credit.csrf).set('Idempotency-Key', randomUUID()).send({ client_uuid: randomUUID(), loan_id: loan.id, amount, payment_mode: 'cash', collected_at: new Date().toISOString() });
     // Weeks 1 and 2 are due. Paying week 1 in full leaves week 2's interest unpaid, as in the fault report.
     const a = await pay('1023.00');
     expect(a.status, a.text).toBe(201);
@@ -83,7 +88,7 @@ describe('F-06: a product that is on has an approved interest policy', () => {
     const ind = products.find((p) => p.loan_type === 'individual' && p.is_active)!;
     const [kept] = await ownerQuery(h, 'SELECT default_interest_policy_id AS id FROM loan_products WHERE id = $1', [ind.id]);
     await ownerQuery(h, 'UPDATE loan_products SET default_interest_policy_id = NULL WHERE id = $1', [ind.id]);
-    const r = await post(admin, '/applications', { product_id: ind.id, customer_id: h.ids.customers.direct, agent_id: h.ids.agentA, requested_total: '10000', tenure_weeks: 10, purpose: 'DUMMY' });
+    const r = await post(manager, '/applications', { product_id: ind.id, customer_id: h.ids.customers.direct, agent_id: h.ids.agentA, requested_total: '10000', tenure_weeks: 10, purpose: 'DUMMY' });
     expect(r.status, r.text).toBe(422);
     expect(r.body).toMatchObject({ code: 'product_inactive', detail: expect.stringContaining('No approved interest rate') });
     await ownerQuery(h, 'UPDATE loan_products SET default_interest_policy_id = $2 WHERE id = $1', [ind.id, kept!.id]);
@@ -105,9 +110,9 @@ describe('F-08: every instalment of a new loan is a whole rupee; an old schedule
   // Figures worked out by hand, not by the engine.
   it('₹10,000 for 10 weeks at 12% flat is 10 x ₹1,023.00, ₹10,230.00 in all', async () => {
     const paidOn = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
-    const s = { admin, admin2: await adminSession(h, DEMO.admin2.phone), agentA: await agentSession(h, 'agentA') };
+    const s = { admin, agentA: await agentSession(h, 'agentA') };
     // An old loan: the schedule the CRM built before this rule, with ₹1,023.77 in the last week.
-    const old = await oldRuleLoan(h, admin.userId, s.admin2.userId);
+    const old = await oldRuleLoan(h, admin.userId, h.ids.admin2Id);
     const rowsOf = (loanId: string) => ownerQuery(h, 'SELECT i.id, i.schedule_id, i.instalment_no, i.due_date, i.principal_due, i.interest_due, i.total_due, s.version_no, s.engine_version, s.interest_total, s.principal_total, s.is_current FROM repayment_instalments i JOIN repayment_schedules s ON s.id = i.schedule_id WHERE i.loan_id = $1 ORDER BY i.instalment_no', [loanId]);
     const before = JSON.stringify(await rowsOf(old));
 
@@ -119,7 +124,7 @@ describe('F-08: every instalment of a new loan is a whole rupee; an old schedule
     // Use the old loan in every way that reads its schedule, then compare every scheduled figure of every week.
     const oldSched = (await get(admin, `/loans/${old}/schedule`)).body.data;
     expect(oldSched.instalments.at(-1)).toMatchObject({ principal_due: '1000.72', interest_due: '23.05', total_due: '1023.77' });
-    const pay = await admin.agent.post('/api/v1/collections').set('X-CSRF-Token', admin.csrf).set('Idempotency-Key', randomUUID()).send({ client_uuid: randomUUID(), loan_id: old, amount: '1023.00', payment_mode: 'cash', collected_at: new Date().toISOString() });
+    const pay = await credit.agent.post('/api/v1/collections').set('X-CSRF-Token', credit.csrf).set('Idempotency-Key', randomUUID()).send({ client_uuid: randomUUID(), loan_id: old, amount: '1023.00', payment_mode: 'cash', collected_at: new Date().toISOString() });
     expect(pay.status, pay.text).toBe(201);
     expect(pay.body.data.allocations).toEqual(expect.arrayContaining([expect.objectContaining({ component: 'interest', amount: '23.08' }), expect.objectContaining({ component: 'principal', amount: '999.92' })]));
     expect(JSON.stringify(await rowsOf(old))).toBe(before);
@@ -129,7 +134,7 @@ describe('F-08: every instalment of a new loan is a whole rupee; an old schedule
 
 describe('F-09: the first instalment is due 7 days after the money is given, then every 7 days', () => {
   it('the CRM works out the dates; another first date is refused and nothing is saved', async () => {
-    const s = { admin, admin2: await adminSession(h, DEMO.admin2.phone), agentA: await agentSession(h, 'agentA') };
+    const s = { admin, agentA: await agentSession(h, 'agentA') };
     // Given at 01:30 IST on 15 Dec 2026, which is still 14 Dec in UTC. By hand: 22 Dec, 29 Dec, 5 Jan, ... 23 Feb.
     const { loan } = await activeIndividualLoan(h, s, { name: 'DUMMY First Due', amount: '10000.00', weeks: 10, disbursedAt: '2026-12-15T01:30:00+05:30', prefix: 'F9' });
     const sched = (await get(admin, `/loans/${loan.id}/schedule`)).body.data;
@@ -139,10 +144,8 @@ describe('F-09: the first instalment is due 7 days after the money is given, the
 
     const other = await activeIndividualLoan(h, s, { name: 'DUMMY Wrong Date', amount: '10000.00', weeks: 10, disbursedAt: '2026-12-15T10:00:00+05:30', prefix: 'F9X', failTransfer: [0] });
     const [d] = await ownerQuery(h, "SELECT id FROM disbursements WHERE loan_id = $1", [other.loan.id]);
-    expect((await post(admin, `/disbursements/${d!.id}/retry`, { reason: 'DUMMY: again' })).status).toBeLessThan(300);
-    await reauth(s.admin2);
-    expect((await post(s.admin2, `/disbursements/${d!.id}/authorise`, { confirm_amount: '10000.00' })).status).toBe(200);
-    const send = (body: object) => admin.agent.post(`/api/v1/disbursements/${d!.id}/result`).set('X-CSRF-Token', admin.csrf).set('Idempotency-Key', randomUUID()).send({ result: 'successful', without_proof: true, occurred_at: '2026-12-15T10:00:00+05:30', ...body });
+    expect((await post(credit, `/disbursements/${d!.id}/retry`, { reason: 'DUMMY: again' })).status).toBeLessThan(300);
+    const send = (body: object) => credit.agent.post(`/api/v1/disbursements/${d!.id}/result`).set('X-CSRF-Token', credit.csrf).set('Idempotency-Key', randomUUID()).send({ result: 'successful', without_proof: true, occurred_at: '2026-12-15T10:00:00+05:30', ...body });
     const wrong = await send({ first_due_date: '2026-12-15' });
     expect([wrong.status, wrong.body.errors?.[0]?.message]).toEqual([422, 'The first instalment is due 7 days after the money is given: 22-12-2026']);
     expect(await ownerQuery(h, 'SELECT id FROM repayment_instalments WHERE loan_id = $1', [other.loan.id])).toEqual([]);

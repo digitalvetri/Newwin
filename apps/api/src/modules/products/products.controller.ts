@@ -24,7 +24,7 @@ export class ProductsController {
   @Get()
   @RequirePermission('product.read')
   async list(@Ctx() ctx: RequestContext) {
-    const agent = this.scope.of(ctx.principal!).kind === 'agent';
+    const agent = this.scope.of(ctx.principal!).all === false;
     let q = this.db.selectFrom('loan_products').select(['id', 'code', 'name', 'loan_type', 'is_active', 'guarantor_required', 'allocation_must_match_total', 'required_verifications', 'default_interest_policy_id']);
     if (agent) q = q.where('is_active', '=', true);
     const products = await q.orderBy('loan_type').orderBy('code').execute();

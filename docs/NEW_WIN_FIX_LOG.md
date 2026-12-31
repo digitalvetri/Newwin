@@ -64,6 +64,7 @@ Line numbers are those of the starting code, `e77707d`.
 | F-18 | In every table the Status column stays in view at the right edge while the other columns scroll | `845fedb` | `screens-customers.test.ts` at 820 px on payments, applications, customers and loans: failed before, passes after | fixed |
 | F-20 | The button is gone from the list. At the bottom of the customer page, "Deactivate customer" asks first and says what it means; "Activate again" undoes it. The old button never worked: the server did not know the field it sent. The server now accepts it, refuses it while the customer has a loan or one being decided, and writes it to the audit log | `ff4b09b` | `screens-customers.test.ts`: failed before, passes after; server refusal 409 `customer_has_loan`. customers 18 pass | fixed |
 | F-19 | One rule in `apps/api/src/common/age.ts`: at least 18 completed years on the day of the check, birthday today counts, no upper limit. The server checks it at the walk-in form, at registration, when a date of birth is changed, and at loan submission (which also stops a child registered earlier). The number is the setting `minimum_customer_age_years`; it can be raised but not set below 18 | `68709ea` | `minimum-age.test.ts` 6 pass: born 2020, one day short of 18, 18 today, 90, changed date, old record. walk-ins 26, customers 18, sales 14 pass | fixed |
+| A7-roles | The three roles, checked on the server for every route (table in `packages/contracts/src/permissions.ts`, migration `0017_branch_roles.sql`). A Branch Manager and a Credit Manager belong to one branch and see only that branch. The second-admin payout approval is gone: the Admin's approval is the permission to pay, and who applied or approved cannot pay. Before paying, the Credit Manager sees the photo, the approved amount and who approved. Temporary roles between two dates. Each dashboard starts with the work waiting for that role. Refused attempts and role changes are in the audit log. DUMMY Branch Manager and DUMMY Credit Manager are added | (this commit) | `endpoints.test.ts` 13 pass: every route for each role, from a hand-written copy of the A7 table. `roles.test.ts` 6 pass: another branch gets 404 on real records, lists, dashboard and reports. `screens-roles.test.ts` 6 pass. All tests, type check and web build pass | fixed |
 
 ## Gates
 
@@ -90,6 +91,13 @@ Line numbers are those of the starting code, `e77707d`.
 | F-14, F-15 | One commit for both, same page and same block. The invented chart curve was not on the list; it broke the rule that dummy figures are labelled, so it was replaced at the same time |
 | F-16 | The order of the rule is the one the app already used to choose the agent of a new application (decision 0009). If a center has two agents and nobody is assigned, the list still shows “—” |
 | F-19 | The setting starts at 18 and "unconfirmed", like every other setting. Production refuses walk-ins until the admin confirms it once in Settings |
+| A7 | The payer types their password again when giving or retrying money, as the second admin did before |
+| A7 | Temporary roles are for office users only: a field agent never gets one, because field agents never approve or pay. While it runs, it replaces the person's own role |
+| A7 | An application made in the office no longer needs a field agent. If one is chosen, it must be an agent of the same branch |
+| A7 | A record of another branch answers "not found" and is not written to the audit log as refused; only an action the role may not do is |
+| A7 | The setting `separate_approver_and_disburser` is no longer used: the rule is always on. Its saved row stays |
+| A7 | The Credit Manager may upload the signed form and the payment proof. The Admin may open the payout page, without buttons. Credit score details stay with the Admin |
+| A7 | Tests that did office work as the Admin now do it as the right role. No check was removed; the one-person cases use a temporary role |
 
 ## Needs a decision by Vetri or New Win
 

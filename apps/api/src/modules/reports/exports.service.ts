@@ -10,6 +10,7 @@ import { CONFIG, type AppConfig } from '../../config/config';
 import { DATABASE, type Database } from '../../db/database';
 import { FileStorage } from '../files/file-storage';
 import { FilesService } from '../files/files.service';
+import { SessionService } from '../auth/session.service';
 import { SettingsService } from '../settings/settings.service';
 import { PdfClient, PdfUnavailable } from '../templates/pdf.client';
 import { ReportsService, type ReportResult } from './reports.service';
@@ -54,6 +55,7 @@ export class ExportsService implements OnModuleInit, OnModuleDestroy {
     private readonly files: FilesService,
     private readonly storage: FileStorage,
     private readonly pdf: PdfClient,
+    private readonly sessions: SessionService,
   ) {}
 
   onModuleInit() {
@@ -120,8 +122,9 @@ export class ExportsService implements OnModuleInit, OnModuleDestroy {
     let started = 0;
     for (const x of rows) {
       if (this.inFlight.has(x.id)) continue;
-      // Scope needs only who asked: an agent profile makes it the agent's own data.
-      const principal = { userId: x.requested_by, fullName: x.full_name, baseRole: x.agent_id ? 'FIELD_AGENT' : 'ADMIN', agentId: x.agent_id } as unknown as Principal;
+      // The role the person has now decides what the file may hold.
+      const access = await this.sessions.access(x.requested_by);
+      const principal: Principal = { userId: x.requested_by, sessionId: '', fullName: x.full_name, ...access, agentId: access.baseRole === 'FIELD_AGENT' ? x.agent_id : null, expiresAt: new Date(0), csrfToken: '' };
       this.start(x.id, principal);
       started += 1;
     }

@@ -51,7 +51,7 @@ export class ApprovalsService {
       .selectFrom('loan_applications as a')
       .innerJoin('loan_products as p', 'p.id', 'a.product_id')
       .leftJoin('groups as g', 'g.id', 'a.group_id')
-      .innerJoin('users as u', 'u.id', 'a.agent_id')
+      .leftJoin('users as u', 'u.id', 'a.agent_id')
       .where('a.status', 'in', q.status ? [q.status] : [...REVIEWABLE]);
     if (q.branch_id) base = base.where('a.branch_id', '=', q.branch_id);
     if (q.loan_type) base = base.where('a.loan_type', '=', q.loan_type);
@@ -93,7 +93,7 @@ export class ApprovalsService {
     const a = await this.db
       .selectFrom('loan_applications as a')
       .innerJoin('loan_products as p', 'p.id', 'a.product_id')
-      .innerJoin('users as u', 'u.id', 'a.agent_id')
+      .leftJoin('users as u', 'u.id', 'a.agent_id')
       .innerJoin('branches as b', 'b.id', 'a.branch_id')
       .leftJoin('groups as g', 'g.id', 'a.group_id')
       .leftJoin('approvals as ap', 'ap.application_id', 'a.id')

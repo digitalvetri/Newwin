@@ -1,4 +1,4 @@
-import { AGENT_BOTTOM_BAR, NAVIGATION, type NavItem } from '@newwin/contracts';
+import { AGENT_BOTTOM_BAR, NAVIGATION, ROLE_NAMES, type NavItem } from '@newwin/contracts';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router';
 import { useSession } from '../session';
@@ -144,7 +144,7 @@ function UserMenu() {
         </span>
         <div className="hidden sm:block">
           <p className="text-sm font-semibold leading-tight">{session.full_name}</p>
-          <p className="text-xs text-muted">{session.base_role === 'ADMIN' ? 'Admin' : 'Field agent'}</p>
+          <p className="text-xs text-muted">{ROLE_NAMES[session.base_role]}{session.cover_until && `, until ${session.cover_until.split('-').reverse().join('-')}`}</p>
         </div>
       </div>
       <button

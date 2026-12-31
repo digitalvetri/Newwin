@@ -173,7 +173,7 @@ export function FollowupPage() {
     <>
       <PageHeader title={`Follow-up: ${l.full_name}`} crumbs={['Overdue', l.loan_no]}>
         <span className="font-mono">{l.loan_no}</span>{l.group_name ? ` · ${l.group_name}` : ''} · principal outstanding {rupees(l.balances.principal_outstanding)} ·{' '}
-        <Link className="text-primary underline" to={`/collection/loans/${l.id}`}>Collect a payment</Link>
+        {can('collection.record') && <Link className="text-primary underline" to={`/collection/loans/${l.id}`}>Collect a payment</Link>}
       </PageHeader>
       <div className="grid gap-4 md:grid-cols-2">
         {can('followup.write') && (

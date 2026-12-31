@@ -1,20 +1,23 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, openFile } from '../api';
 import { readyForm } from '../components/customer-forms';
+import { StoredPhoto } from '../components/aadhaar-card';
 import { rupees, useSensitive } from '../components/loan-ui';
-import { Button, Card, cx, ErrorState, Field, fieldErrors, FormError, Input, Select, Skeleton, StatusBadge, useLoad } from '../components/ui';
+import { Button, Card, cx, ErrorState, Field, fieldErrors, fmtDateTime, FormError, Input, Select, Skeleton, StatusBadge, useLoad } from '../components/ui';
 import { useSession } from '../session';
-import { Authorise, EvidenceLink, RecordResult, Retry, SignedCopy, WhoAuthorises, type DisbDetail, type GenDoc, type LoanDetail } from './disbursement';
+import { EvidenceLink, PayBlocked, RecordResult, Retry, SignedCopy, WaitingForCredit, type Approver, type DisbDetail, type GenDoc, type LoanDetail } from './disbursement';
 
 /**
- * Decisions 0018 to 0020: paying an approved loan in two steps, approve and record it. Only the
- * current step is open and it says what is missing. The server enforces every rule.
+ * Decisions 0018 to 0020 and A7: the Branch Credit Manager pays an approved loan in two steps,
+ * check it and record it. The Admin sees the same page without the buttons. Only the current step
+ * is open and it says what is missing. The server enforces every rule.
  */
 
 interface RequiredDoc { code: string; signed: boolean; template_active: boolean; draft: { id: string; version: number; name: string } | null }
 interface Readiness {
   sanctioned_amount: string; fee_deducted: string; net_amount: string; policy: string; documents: RequiredDoc[];
-  paper_form_accepted: boolean; separate_people: boolean; sanctioned_by: string | null; sanctioned_by_name: string | null; authorisers: string[];
+  paper_form_accepted: boolean; pay_blocked: string | null; approved_by: Approver | null;
+  borrower: { full_name: string; customer_code: string; photo_file_id: string | null };
   bank_accounts: { id: string; bank_name: string; account_last4: string; ifsc: string; is_primary: boolean }[];
 }
 
@@ -22,13 +25,13 @@ const DOC_NAME: Record<string, string> = { INCOME_GEN_APPLICATION: 'application 
 const docName = (code: string) => DOC_NAME[code] ?? code.replace(/_/g, ' ').toLowerCase();
 
 export function GuidedDisbursement({ loan, currentId, onChanged }: { loan: LoanDetail; currentId: string | null; onChanged: () => Promise<void> }) {
-  const { session } = useSession();
-  const me = session?.user_id;
+  const { can } = useSession();
+  const pays = can('disbursement.prepare');
   const r = useLoad(() => api<{ data: Readiness }>('GET', `/disbursements/readiness?loan_id=${loan.id}`).then((x) => x.data), [loan.id]);
   const d = useLoad(() => (currentId ? api<{ data: DisbDetail }>('GET', `/disbursements/${currentId}`).then((x) => x.data) : Promise.resolve(null)), [currentId]);
   const loaded = !!r.data && (!currentId || !!d.data);
   const pay = currentId ? d.data : null;
-  const now = !loaded ? null : pay?.status === 'processing' ? 2 : 1;
+  const now = !loaded ? null : pay && pay.status !== 'failed' ? 2 : 1;
   // Finishing a step brings the next one into view; opening the page does not move it.
   const seen = useRef<number | null>(null);
   useEffect(() => {
@@ -44,20 +47,39 @@ export function GuidedDisbursement({ loan, currentId, onChanged }: { loan: LoanD
   return (
     <>
       <h2 className="mb-3 text-lg font-semibold">Give {rupees(pay?.net_amount ?? x.net_amount)} to {loan.full_name}</h2>
+      <WhoIsPaid x={x} />
       <ol className="space-y-3">
-        <Step n={1} now={now} title="Approve the payment" done={pay && `${rupees(pay.net_amount)} by ${pay.payment_method?.replace('_', ' ')} · prepared by ${pay.prepared_by_name} · approved by ${pay.authorised_by_name}`}>
-          {!pay ? <PrepareStep loan={loan} x={x} me={me} onChanged={r.reload} onDone={onChanged} /> : pay.status === 'failed' ? (
+        <Step n={1} now={now} title="Check the borrower and the amount" done={pay && `${rupees(pay.net_amount)} by ${pay.payment_method?.replace('_', ' ')} · checked by ${pay.prepared_by_name}`}>
+          {x.pay_blocked && pays ? <PayBlocked why={x.pay_blocked} /> : !pays ? <WaitingForCredit /> : !pay ? <PrepareStep loan={loan} x={x} onChanged={r.reload} onDone={onChanged} /> : (
             <>
               <p className="mb-2 text-sm text-danger">The last payment failed: {pay.attempts.at(-1)?.failure_reason ?? 'no reason recorded'}</p>
               <Retry d={pay} onDone={refresh} bare />
             </>
-          ) : <Authorise d={pay} me={me} onDone={refresh} bare />}
+          )}
         </Step>
-        <Step n={2} now={now} title="Record it" later={x.separate_people ? 'Give the money, then press one button.' : 'Done together with step 1 when you press the button.'}>
-          {pay && <RecordResult d={pay} onDone={refresh} bare />}
+        <Step n={2} now={now} title="Record it" later="Give the money, then press one button.">
+          {pay && (pays ? <RecordResult d={pay} onDone={refresh} bare /> : <WaitingForCredit />)}
         </Step>
       </ol>
     </>
+  );
+}
+
+/** A7 rule 3: before paying, see the borrower's photo, the approved amount and who approved it. */
+function WhoIsPaid({ x }: { x: Readiness }) {
+  return (
+    <Card className="mb-3">
+      <div className="flex flex-wrap items-center gap-4">
+        {x.borrower.photo_file_id
+          ? <StoredPhoto fileId={x.borrower.photo_file_id} purpose="Check the borrower before giving the money" alt={`Photo of ${x.borrower.full_name}`} className="h-28 w-28 rounded-card object-cover" />
+          : <p className="flex h-28 w-28 items-center justify-center rounded-card border border-line p-2 text-center text-xs text-warning">No photo saved</p>}
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+          <dt className="text-muted">Borrower</dt><dd className="font-semibold">{x.borrower.full_name} <span className="font-mono text-xs text-muted">{x.borrower.customer_code}</span></dd>
+          <dt className="text-muted">Approved amount</dt><dd className="tabular font-semibold">{rupees(x.sanctioned_amount)}</dd>
+          <dt className="text-muted">Approved by</dt><dd>{x.approved_by ? <>{x.approved_by.full_name}{x.approved_by.at && <span className="text-muted">, {fmtDateTime(x.approved_by.at)}</span>}</> : '—'}</dd>
+        </dl>
+      </div>
+    </Card>
   );
 }
 
@@ -121,7 +143,7 @@ function FormStep({ doc, loan, onChanged }: { doc: RequiredDoc; loan: LoanDetail
           {status === 'failed' && <p className="mb-2 text-danger">The form could not be made: {form?.error_message ?? 'no reason recorded'}</p>}
           {can('generated_document.create') ? (
             <Button variant="primary" busy={act.busy} onClick={() => void act.run(async () => { await api('POST', '/documents/generate', { template_code: doc.code, loan_id: loan.id }); await docs.reload(); })}>{status === 'failed' ? 'Try again' : `Make the ${name}`}</Button>
-          ) : <p className="text-warning">You cannot make this form. Ask an admin.</p>}
+          ) : <p className="text-warning">You cannot make this form. Ask the Admin.</p>}
         </>
       )}
       <FormError error={act.error} />
@@ -183,7 +205,7 @@ function PrintForm({ doc, loan, onChanged }: { doc: RequiredDoc; loan: LoanDetai
 
 const METHODS = [['cash', 'Cash'], ['upi', 'UPI'], ['bank_transfer', 'Bank'], ['other', 'Other']] as const;
 
-function PrepareStep({ loan, x, me, onChanged, onDone }: { loan: LoanDetail; x: Readiness; me?: string; onChanged: () => Promise<void>; onDone: () => Promise<void> }) {
+function PrepareStep({ loan, x, onChanged, onDone }: { loan: LoanDetail; x: Readiness; onChanged: () => Promise<void>; onDone: () => Promise<void> }) {
   const [ticked, setTicked] = useState(false);
   const [method, setMethod] = useState<(typeof METHODS)[number][0]>('cash');
   const [beneficiary, setBeneficiary] = useState(loan.full_name);
@@ -193,7 +215,6 @@ function PrepareStep({ loan, x, me, onChanged, onDone }: { loan: LoanDetail; x: 
   const fe = fieldErrors(act.error);
   const transfer = method === 'bank_transfer';
   const unsigned = x.documents.filter((doc) => !doc.signed);
-  const nobody = x.separate_people && x.authorisers.length === 0;
   // With paper not accepted (setting), the signed copy is uploaded first, as before.
   if (unsigned.length && !x.paper_form_accepted) return <>{unsigned.map((doc) => <FormStep key={doc.code} doc={doc} loan={loan} onChanged={onChanged} />)}</>;
   return (
@@ -226,9 +247,6 @@ function PrepareStep({ loan, x, me, onChanged, onDone }: { loan: LoanDetail; x: 
       ) : (
         <p className="text-sm">Pay <strong>{rupees(x.net_amount)}</strong> to {beneficiary}{Number(x.fee_deducted) > 0 && <> ({rupees(x.sanctioned_amount)} less {rupees(x.fee_deducted)} fee from rate {x.policy})</>} · <button type="button" className="min-h-11 text-primary underline" onClick={() => setChange(true)}>Change</button></p>
       )}
-      {nobody && me !== x.sanctioned_by && x.sanctioned_by_name ? (
-        <p className="text-sm text-warning">If you send this, nobody is left to approve it. Ask {x.sanctioned_by_name} to send it, then you approve.</p>
-      ) : nobody && <WhoAuthorises names={[]} />}
       <FormError error={act.error} />
       {act.prompt}
       <Button
@@ -243,7 +261,7 @@ function PrepareStep({ loan, x, me, onChanged, onDone }: { loan: LoanDetail; x: 
           })
         }
       >
-        {x.separate_people ? 'Send to the other admin' : 'Continue'}
+        Continue
       </Button>
     </div>
   );

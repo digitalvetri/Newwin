@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { sql } from 'kysely';
 import { DATABASE, type Database, type Tx } from '../../db/database';
 import type { Principal, RequestContext } from '../../common/access';
+import { notifyAdmins } from '../../common/admins';
 import { AuditService } from '../../common/audit.service';
 import { AppError, conflict, isUniqueViolation, notFound } from '../../common/errors';
 import { decodeOffsetCursor, pageResult } from '../../common/pagination';
@@ -61,9 +62,9 @@ export class AgentsService {
 
   async list(p: Principal, q: { limit: number; cursor?: string; branch_id?: string; status?: string }) {
     const page = decodeOffsetCursor(q.cursor, q.limit);
-    const ids = this.scope.agentIds(p);
+    const ids = await this.scope.agentIds(p);
     let base = this.agentQuery();
-    if (ids !== 'all') base = base.where('ap.user_id', 'in', ids);
+    if (ids !== 'all') base = base.where('ap.user_id', 'in', ids.length ? ids : ['00000000-0000-0000-0000-000000000000']);
     if (q.branch_id) base = base.where('ap.branch_id', '=', q.branch_id);
     if (q.status === 'deactivated') base = base.where('ap.deactivated_at', 'is not', null);
     else if (q.status) base = base.where('u.status', '=', q.status).where('ap.deactivated_at', 'is', null);
@@ -73,7 +74,7 @@ export class AgentsService {
   }
 
   async get(p: Principal, id: string) {
-    ScopeService.require(this.scope.agentIds(p), id);
+    ScopeService.require(await this.scope.agentIds(p), id);
     const row = await this.agentQuery().where('ap.user_id', '=', id).executeTakeFirst();
     if (!row) throw notFound();
     return this.shape(row);
@@ -84,7 +85,7 @@ export class AgentsService {
     if (!branch || branch.status !== 'active') throw new AppError(422, 'validation_failed', { errors: [{ field: 'branch_id', message: 'Choose an active branch' }] });
     const role = await this.db.selectFrom('roles').select('id').where('code', '=', 'FIELD_AGENT').executeTakeFirstOrThrow();
     const { userId, inviteToken } = await this.db.transaction().execute(async (trx) => {
-      const r = await this.users.createLogin(ctx, trx, { fullName: input.full_name, phone: input.phone, email: input.email, roleIds: [role.id] }, 'FIELD_AGENT');
+      const r = await this.users.createLogin(ctx, trx, { fullName: input.full_name, phone: input.phone, email: input.email, roleId: role.id }, 'agent');
       try {
         await trx.insertInto('agent_profiles').values({ user_id: r.userId, agent_code: input.agent_code, branch_id: input.branch_id, joined_on: input.joined_on ?? null }).execute();
       } catch (err) {
@@ -156,22 +157,7 @@ export class AgentsService {
       await trx.updateTable('users').set({ status: 'deactivated', updated_at: now }).where('id', '=', id).execute();
       const revoked = await this.sessions.revokeAll(id, trx);
       await this.audit.write(ctx, { action: forceBlock ? 'agent.emergency_block' : 'agent.deactivate', entityType: 'agent', entityId: id, after: { checklist: items, sessions_revoked: revoked }, reason }, trx);
-      if (forceBlock) {
-        const admins = await trx
-          .selectFrom('users as u')
-          .innerJoin('user_roles as ur', 'ur.user_id', 'u.id')
-          .innerJoin('roles as r', 'r.id', 'ur.role_id')
-          .select('u.id')
-          .where('r.base_role', '=', 'ADMIN')
-          .where('u.status', '=', 'active')
-          .execute();
-        if (admins.length) {
-          await trx
-            .insertInto('notifications')
-            .values(admins.map((a) => ({ user_id: a.id, channel: 'in_app', template_code: 'agent_emergency_block', payload: JSON.stringify({ agent_id: id, open_items: failing.map((f) => f.item) }) })))
-            .execute();
-        }
-      }
+      if (forceBlock) await notifyAdmins(trx, 'agent_emergency_block', { agent_id: id, open_items: failing.map((f) => f.item) });
       return { id, status: 'deactivated' };
     });
   }

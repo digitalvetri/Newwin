@@ -10,7 +10,7 @@ import { useSession } from '../session';
 
 interface QueueRow {
   application_id: string; application_no: string; loan_type: string; status: string; requested_total: string; tenure_weeks: number; submitted_at: string;
-  product_name: string; group_name: string | null; agent_name: string; waiting_days: number; members: number; first_borrower: string | null; warnings: string[];
+  product_name: string; group_name: string | null; agent_name: string | null; waiting_days: number; members: number; first_borrower: string | null; warnings: string[];
 }
 
 export function ApprovalQueuePage() {
@@ -29,7 +29,7 @@ export function ApprovalQueuePage() {
             { key: 'product', label: 'Product', render: (r) => r.product_name },
             { key: 'amount', label: 'Requested', align: 'right', render: (r) => rupees(r.requested_total) },
             { key: 'weeks', label: 'Weeks', align: 'right', render: (r) => r.tenure_weeks },
-            { key: 'agent', label: 'Agent', render: (r) => r.agent_name },
+            { key: 'agent', label: 'Agent', render: (r) => r.agent_name ?? 'None' },
             { key: 'waiting', label: 'Waiting', align: 'right', render: (r) => `${r.waiting_days} d` },
             { key: 'status', label: 'Status', render: (r) => <StatusBadge status={r.status} tone={r.status === 'under_review' ? 'blue' : 'grey'} /> },
             { key: 'warn', label: 'Warnings', render: (r) => (r.warnings.length ? <span className="text-warning">{r.warnings.map((w) => w.replace(/_/g, ' ')).join(', ')}</span> : '—') },
@@ -51,7 +51,7 @@ interface Member {
 interface Policy { id: string; code: string; version: number; method: string; annual_rate_pct: string; periods_per_year: number; usable: boolean; is_dummy: boolean }
 interface Workspace {
   id: string; application_no: string; loan_type: string; status: string; requested_total: string; tenure_weeks: number; purpose: string; version: number; waiting_days: number;
-  product_name: string; agent_name: string; branch_name: string; group_name: string | null; group_code: string | null; decision: string | null; sanctioned_total: string | null; remarks: string | null; decided_by_name: string | null;
+  product_name: string; agent_name: string | null; branch_name: string; group_name: string | null; group_code: string | null; decision: string | null; sanctioned_total: string | null; remarks: string | null; decided_by_name: string | null;
   members: Member[]; history: { action: string; from_status: string | null; to_status: string | null; reason: string | null; acted_at: string; actor: string }[];
   warnings: { code: string; message: string }[]; approved_policies: Policy[]; tenure_options: number[]; obligation_ratio_limit_pct: number | null;
 }
@@ -106,7 +106,7 @@ export function ApprovalWorkspacePage() {
   return (
     <>
       <PageHeader title={`Application ${w.application_no}`} crumbs={['Loan Approval', w.application_no]}>
-        <StatusBadge status={w.status} tone={w.status === 'approved' ? 'green' : w.status === 'rejected' ? 'red' : 'blue'} /> · {w.product_name} · {w.group_name ? `${w.group_name} (${w.group_code})` : 'Individual'} · {w.branch_name} · agent {w.agent_name} · waiting {counted(w.waiting_days, 'day')}
+        <StatusBadge status={w.status} tone={w.status === 'approved' ? 'green' : w.status === 'rejected' ? 'red' : 'blue'} /> · {w.product_name} · {w.group_name ? `${w.group_name} (${w.group_code})` : 'Individual'} · {w.branch_name} · agent {w.agent_name ?? 'none'} · waiting {counted(w.waiting_days, 'day')}
       </PageHeader>
       {w.warnings.length > 0 && (
         <div role="status" className="mb-4 rounded-card border border-warning/40 bg-warning/5 p-3 text-sm">
