@@ -1,4 +1,4 @@
-import { counted } from '@newwin/contracts';
+import { addMoney, counted, isMoneyAboveZero } from '@newwin/contracts';
 import { useSearchParams } from 'react-router';
 import { Link } from 'react-router';
 import type { ReactNode } from 'react';
@@ -164,7 +164,7 @@ const DAY = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
  */
 export function WeekChart({ week, today, caption }: { week: WeekDay[]; today: string; caption: string }) {
   const max = Math.max(1, ...week.flatMap((d) => [Number(d.due), Number(d.collected ?? 0)]));
-  const total = (k: 'due' | 'collected') => week.reduce((a, d) => a + Number(d[k] ?? 0), 0);
+  const total = (k: 'due' | 'collected') => addMoney(week.map((d) => d[k] ?? '0'));
   return (
     <figure className="relative">
       <div className="flex h-48 items-end justify-between gap-2 sm:gap-3" aria-hidden>
@@ -419,13 +419,13 @@ function AgentDashboard() {
   if (d.error) return <ErrorState error={d.error} onRetry={d.reload} />;
   const a = d.data!;
   const pct = Number(a.collection_target_today) > 0 ? Math.min(100, (Number(a.collected_today) / Number(a.collection_target_today)) * 100) : 0;
-  const groups = new Map<string, { id: string | null; name: string; n: number; amount: number; arrears: number; loanId: string }>();
+  const groups = new Map<string, { id: string | null; name: string; n: number; amount: string; arrears: string; loanId: string }>();
   for (const r of due.data ?? []) {
     const k = r.group_id ?? r.loan_id;
-    const g = groups.get(k) ?? { id: r.group_id, name: r.group ?? r.customer, n: 0, amount: 0, arrears: 0, loanId: r.loan_id };
+    const g = groups.get(k) ?? { id: r.group_id, name: r.group ?? r.customer, n: 0, amount: '0.00', arrears: '0.00', loanId: r.loan_id };
     g.n += 1;
-    g.amount += Number(r.due_today);
-    g.arrears += Number(r.arrears);
+    g.amount = addMoney([g.amount, r.due_today]);
+    g.arrears = addMoney([g.arrears, r.arrears]);
     groups.set(k, g);
   }
   return (
@@ -467,7 +467,7 @@ function AgentDashboard() {
             {[...groups.values()].map((g) => (
               <li key={g.id ?? g.loanId}>
                 <Link className="flex min-h-11 items-center justify-between py-2" to={g.id ? `/collection/groups/${g.id}` : `/collection/loans/${g.loanId}`}>
-                  <span>{g.name}<span className="block text-xs text-muted">{g.id ? counted(g.n, 'member') : 'Individual'}{g.arrears > 0 && ` · arrears ${rupees(g.arrears)}`}</span></span>
+                  <span>{g.name}<span className="block text-xs text-muted">{g.id ? counted(g.n, 'member') : 'Individual'}{isMoneyAboveZero(g.arrears) && ` · arrears ${rupees(g.arrears)}`}</span></span>
                   <span className="tabular">{rupees(g.amount)} ›</span>
                 </Link>
               </li>

@@ -58,8 +58,8 @@ function AgentCollectionHome() {
     groups.set(r.group_id!, g);
   }
   const singles = rows.filter((x) => !x.group_id);
-  const expected = rows.reduce((t, r) => t + Number(r.total_due), 0);
-  const collected = (mine.data?.data ?? []).filter((p) => p.status === 'posted').reduce((t, p) => t + Number(p.amount), 0);
+  const expected = addMoney(rows.map((r) => r.total_due));
+  const collected = addMoney((mine.data?.data ?? []).filter((p) => p.status === 'posted').map((p) => p.amount));
   return (
     <>
       <PageHeader title="Collection" crumbs={['Collection']} />
@@ -82,7 +82,7 @@ function AgentCollectionHome() {
       ) : (
         <div className="mb-6 space-y-2">
           {[...groups.values()].map((g) => {
-            const gdue = g.rows.reduce((t, r) => t + Number(r.total_due), 0);
+            const gdue = addMoney(g.rows.map((r) => r.total_due));
             return (
               <Card key={g.id} className="py-3">
                 <div className="flex items-center justify-between gap-2">
@@ -142,7 +142,7 @@ function OfficeCollectionHome() {
   const payments = useLoad(() => api<List<PaymentRow>>('GET', `/collections?limit=100&from=${from}`), [from]);
   const reversals = useLoad(() => api<List<ReversalRow>>('GET', '/reversal-requests?limit=50&status=requested'));
   const posted = (payments.data?.data ?? []).filter((p) => p.status === 'posted');
-  const collectedToday = posted.filter((p) => p.value_date === istToday()).reduce((t, p) => t + Number(p.amount), 0);
+  const collectedToday = addMoney(posted.filter((p) => p.value_date === istToday()).map((p) => p.amount));
   const nPending = pending.data?.data.length ?? 0;
   const nReversals = reversals.data?.data.length ?? 0;
   return (
@@ -152,7 +152,7 @@ function OfficeCollectionHome() {
       </PageHeader>
       <Card className="mb-4">
         <div className="grid grid-cols-2 gap-4 text-sm md:grid-cols-4">
-          <div><p className="text-muted">Collected today</p><p className="text-xl font-semibold tabular text-success">{rupees(collectedToday.toFixed(2))}</p></div>
+          <div><p className="text-muted">Collected today</p><p className="text-xl font-semibold tabular text-success">{rupees(collectedToday)}</p></div>
           <div><p className="text-muted">Payments today</p><p className="text-xl font-semibold tabular">{posted.filter((p) => p.value_date === istToday()).length}</p></div>
           <div><p className="text-muted">Needs confirmation</p><p className={cx('text-xl font-semibold tabular', nPending > 0 && 'text-warning')}>{nPending}</p></div>
           <div><p className="text-muted">Reversal requests</p><p className={cx('text-xl font-semibold tabular', nReversals > 0 && 'text-warning')}>{nReversals}</p></div>
@@ -237,7 +237,7 @@ export function TodayPage() {
     groups.set(r.group_id!, g);
   }
   const singles = rows.filter((x) => !x.group_id);
-  const total = rows.reduce((t, r) => t + Number(r.total_due), 0);
+  const total = addMoney(rows.map((r) => r.total_due));
   return (
     <>
       <PageHeader title="Today’s collection" crumbs={['Collection']}>
@@ -256,7 +256,7 @@ export function TodayPage() {
       ) : (
         <div className="space-y-3">
           {[...groups.values()].map((g) => {
-            const due = g.rows.reduce((t, r) => t + Number(r.total_due), 0);
+            const due = addMoney(g.rows.map((r) => r.total_due));
             return (
               <Card key={g.id}>
                 <div className="flex items-center justify-between gap-2">
