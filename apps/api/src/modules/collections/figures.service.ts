@@ -63,6 +63,30 @@ export class FiguresService {
     return { from, to, days, total: figures(days) };
   }
 
+  /** The same five figures, for each Field Executive or center instead of each day (C-30). They add up to `days`. */
+  async by(principal: Principal, f: Partial<ReportFilters>, from: string, to: string, by: 'agent' | 'center'): Promise<({ id: string | null; name: string | null } & Figures)[]> {
+    const due = loanWhere(this.scope, principal, f, { status: false });
+    const at = (table: string) => loanWhere(this.scope, principal, f, { status: false, at: sql.ref(`${table}.posted_at`) });
+    const who = by === 'agent' ? ScopeService.agentOfLoan() : sql`(SELECT coalesce(g.center_id, c.center_id) FROM customers c LEFT JOIN groups g ON g.id = l.group_id WHERE c.id = l.customer_id)`;
+    const name = by === 'agent' ? sql`(SELECT full_name FROM users WHERE id = x.who)` : sql`(SELECT name FROM centers WHERE id = x.who)`;
+    const rows = await sql<{ id: string | null; name: string | null; collection: string; collected: string; savings_collection: string; savings_collected: string }>`
+      WITH parts AS (
+        SELECT i.loan_id, i.total_due AS collection, 0::numeric AS collected, l.usual_savings AS savings_collection, 0::numeric AS savings_collected
+          FROM repayment_instalments i JOIN repayment_schedules sc ON sc.id = i.schedule_id AND sc.is_current JOIN loans l ON l.id = i.loan_id
+         WHERE i.due_date BETWEEN ${from} AND ${to} AND l.status IN ('active','closed') ${due}
+        UNION ALL
+        SELECT g.loan_id, 0, g.credit - g.debit, 0, 0 FROM loan_ledger g JOIN loans l ON l.id = g.loan_id
+         WHERE g.entry_type IN ('payment','payment_reversal') AND g.value_date BETWEEN ${from} AND ${to} ${at('g')}
+        UNION ALL
+        SELECT v.loan_id, 0, 0, 0, v.credit - v.debit FROM savings_ledger v JOIN loans l ON l.id = v.loan_id
+         WHERE v.entry_type IN ('collected','collected_reversal') AND v.value_date BETWEEN ${from} AND ${to} ${at('v')}),
+      loan AS (SELECT loan_id, sum(collection) AS collection, sum(collected) AS collected, sum(savings_collection) AS savings_collection, sum(savings_collected) AS savings_collected FROM parts GROUP BY loan_id),
+      x AS (SELECT ${who} AS who, loan.* FROM loan JOIN loans l ON l.id = loan.loan_id)
+      SELECT x.who AS id, ${name} AS name, sum(x.collection)::text AS collection, sum(x.collected)::text AS collected, sum(x.savings_collection)::text AS savings_collection, sum(x.savings_collected)::text AS savings_collected
+        FROM x GROUP BY x.who ORDER BY 2 NULLS LAST, 1`.execute(this.db);
+    return rows.rows.map((r) => ({ id: r.id, name: r.name, ...figures([r]) }));
+  }
+
   /** Row 3: what is left. An unpaid instalment is in "not collected" on its day and in "overdue" from the next, never in both. */
   async left(principal: Principal, f: Partial<ReportFilters>, date: string) {
     const w = loanWhere(this.scope, principal, f, { status: false });
@@ -81,7 +105,7 @@ export class FiguresService {
   }
 }
 
-function figures(rows: { collection: string; collected: string; savings_collection: string; savings_collected: string }[]): Figures {
+export function figures(rows: { collection: string; collected: string; savings_collection: string; savings_collected: string }[]): Figures {
   const sum = (k: 'collection' | 'collected' | 'savings_collection' | 'savings_collected') => rows.reduce((t, r) => t.plus(r[k]), new Decimal(0));
   const collected = sum('collected');
   const saved = sum('savings_collected');

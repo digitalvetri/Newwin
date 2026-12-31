@@ -473,7 +473,11 @@ async function oneForm(p: Page, kind: 'individual' | 'business', l: Loan, produc
   await item(p, l.who.name).waitFor();
   const fe = p.getByRole('combobox', { name: /^Field Executive/ });
   if (await fe.count()) await fe.selectOption({ label: STAFF.field.name });
-  if (kind === 'business') await p.getByRole('textbox', { name: /^Business name/ }).fill('DUMMY Stores');
+  if (kind === 'business') {
+    await p.getByRole('textbox', { name: /^Business name/ }).fill('DUMMY Stores');
+    await p.getByRole('combobox', { name: /^Kind of business/ }).selectOption({ index: 1 });
+    await p.getByRole('textbox', { name: /^Business address/ }).fill('DUMMY 4 Market Road');
+  }
   await p.getByRole('combobox', { name: /^Product/ }).selectOption({ label: await p.getByRole('combobox', { name: /^Product/ }).locator('option', { hasText: product }).innerText() });
   const m = p.getByTestId('member-1');
   await m.getByRole('combobox', { name: /^Loan amount/ }).fill(String(l.amount));

@@ -1,187 +1,258 @@
-import { counted, REPORT_NEEDS, REPORT_CODES, REPORT_TITLES, RECONCILED_REPORTS, type ReportCode } from '@newwin/contracts';
-import { useState } from 'react';
-import { Link, useParams } from 'react-router';
+import { counted, DAILY_EMAIL_REPORTS, RECONCILED_REPORTS, REPORT_CODES, REPORT_GROUPS, REPORTS, reportAllowed, rupees, type ReportCode, type ReportResult, type ReportRow } from '@newwin/contracts';
+import { useEffect, useRef, useState } from 'react';
+import { Link, useParams, useSearchParams } from 'react-router';
 import { api, ApiError, openDownload } from '../api';
-import { rupees, toApiError } from '../components/loan-ui';
-import { fmtDate, Button, Card, DataTable, EmptyState, ErrorState, Field, FormError, Input, PageHeader, Select, Skeleton, useLoad } from '../components/ui';
+import { toApiError } from '../components/loan-ui';
+import { ReportChart } from '../components/report-chart';
+import { periodDates, ReportFilters } from '../components/report-filters';
+import { ReportTable, type Sort } from '../components/report-table';
+import { Button, Card, cx, EmptyState, ErrorState, Field, fmtDate, FormError, Input, PageHeader, Skeleton, useLoad } from '../components/ui';
 import { useSession } from '../session';
-import { FilterBar, useFilters } from './dashboard';
 
-interface Column { key: string; label: string; type: 'text' | 'money' | 'date' | 'int' | 'datetime' }
-interface Reconciliation {
-  opening_principal: string;
-  disbursed: string;
-  disbursement_reversals: string;
-  principal_collected: string;
-  principal_reversed: string;
-  waived: string;
-  written_off: string;
-  closing_principal: string;
-  ledger_closing_principal: string;
-  difference: string;
-  matches: boolean;
-}
-interface Report {
-  code: ReportCode;
-  title: string;
-  as_of: string;
-  range: { from: string; to: string };
-  columns: Column[];
-  rows: Record<string, string | number | null>[];
-  row_count: number;
-  totals: Record<string, string | number>;
-  total_labels: Record<string, string>;
-  reconciliation: Reconciliation | null;
-  notes: string[];
-}
 interface Job { id: string; status: 'queued' | 'ready' | 'failed'; download_url?: string; error?: string; final: boolean }
-
-const DESCRIPTIONS: Record<ReportCode, string> = {
-  daily_collection: 'Every payment and reversal in the range, with the dues of the end date.',
-  active_loan: 'Each loan with what was paid and what is outstanding at the end date.',
-  disbursement: 'Disbursements and their reversals in the range.',
-  overdue: 'Loans with an instalment unpaid after its due date, as of today, by ageing band.',
-  sales: 'Applications created in the range and what became of them.',
-  financial_summary: 'Opening, additions, reductions and closing per component, from the ledger.',
-  expenses: 'Money spent, by date, branch, category, person and mode. Opens the Expenses page, which has its own filters and export.',
-};
 
 export function ReportsPage() {
   const { code } = useParams();
-  return code ? <ReportPage code={code} /> : <ReportList />;
+  const { can, session } = useSession();
+  if (!code) return <ReportList />;
+  if (!Object.hasOwn(REPORTS, code)) return <EmptyState title="There is no such report" action={<Link className="text-primary underline" to="/reports">All reports</Link>} />;
+  const c = code as ReportCode;
+  if (!reportAllowed(c, { has: can, seesAll: session?.sees_all !== false })) return <EmptyState title="You do not have access to this report" action={<Link className="text-primary underline" to="/reports">All reports</Link>} />;
+  return <ReportPage key={c} code={c} />;
 }
 
-/** The reports of the pages a person may open; the money of the whole company needs all customers. */
-const allowed = (can: (...p: string[]) => boolean, seesAll: boolean) => REPORT_CODES.filter((c) => can(REPORT_NEEDS[c]) && (seesAll || c !== 'financial_summary'));
+/** What a person used last and which columns they hid, on this device only. A browser that refuses to keep it just forgets. */
+interface Kept { last: ReportCode[]; hidden: Partial<Record<ReportCode, string[]>> }
+const keptKey = (user: string | undefined) => `newwin.reports.${user ?? ''}`;
+function readKept(user: string | undefined): Kept {
+  try {
+    const k = JSON.parse(localStorage.getItem(keptKey(user)) ?? '{}') as Partial<Kept>;
+    return { last: (Array.isArray(k.last) ? k.last : []).filter((c) => Object.hasOwn(REPORTS, c)), hidden: k.hidden && typeof k.hidden === 'object' ? k.hidden : {} };
+  } catch {
+    return { last: [], hidden: {} };
+  }
+}
+function keep(user: string | undefined, change: (k: Kept) => Kept) {
+  try {
+    localStorage.setItem(keptKey(user), JSON.stringify(change(readKept(user))));
+  } catch {
+    // Not kept: the page works the same without it.
+  }
+}
 
 function ReportList() {
   const { can, session } = useSession();
-  const ownOnly = session?.sees_all === false;
-  return (
-    <>
-      <PageHeader title="Reports" crumbs={['Reports']}>Run a report on screen, then export it as PDF or Excel. Reports marked &ldquo;checked&rdquo; rebuild principal and compare it with the ledger.</PageHeader>
-      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-        {allowed(can, !ownOnly).map((c) => (
-          <Link key={c} to={c === 'expenses' ? '/expenses' : `/reports/${c}`} className="block rounded-card border border-line bg-surface shadow-card p-3 hover:border-primary">
-            <span className="block font-semibold">{REPORT_TITLES[c]}</span>
-            <span className="block text-sm text-muted">{DESCRIPTIONS[c]}</span>
-            {RECONCILED_REPORTS.includes(c) && <span className="mt-1 inline-block rounded bg-primary/10 px-2 text-xs text-primary">checked against the ledger</span>}
-          </Link>
+  const [q, setQ] = useState('');
+  const mine = REPORT_CODES.filter((c) => reportAllowed(c, { has: can, seesAll: session?.sees_all !== false }));
+  const words = q.trim().toLowerCase().split(/\s+/);
+  const found = mine.filter((c) => words.every((w) => `${REPORTS[c].title} ${REPORTS[c].about} ${REPORTS[c].group}`.toLowerCase().includes(w)));
+  const last = readKept(session?.user_id).last.filter((c) => mine.includes(c)).slice(0, 3);
+  const cards = (title: string, codes: readonly ReportCode[]) => codes.length > 0 && (
+    <section key={title} aria-label={title} className="mb-6">
+      <h2 className="mb-2 text-base font-semibold">{title}</h2>
+      <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        {codes.map((c) => (
+          <li key={c}>
+            <Link to={c === 'expenses' ? '/expenses' : `/reports/${c}`} className="block h-full rounded-card border border-line bg-surface p-4 shadow-card transition-colors hover:border-primary">
+              <span className="block font-semibold text-primary">{REPORTS[c].title}</span>
+              <span className="mt-1 block text-sm text-muted">{REPORTS[c].about}</span>
+            </Link>
+          </li>
         ))}
-      </div>
+      </ul>
+    </section>
+  );
+  return (
+    <>
+      <PageHeader title="Reports">Choose a report. Each one can be downloaded as PDF or Excel.</PageHeader>
+      <div className="mb-6 max-w-md"><Field label="Search a report"><Input type="search" value={q} placeholder="Such as savings or late" onChange={(e) => setQ(e.target.value)} /></Field></div>
+      {!q.trim() && cards('Used last', last)}
+      {found.length === 0 ? <EmptyState title="No report found">Try another word.</EmptyState> : REPORT_GROUPS.map((g) => cards(g, found.filter((c) => REPORTS[c].group === g)))}
     </>
   );
 }
 
-const cell = (c: Column, v: string | number | null | undefined) => {
-  if (v === null || v === undefined || v === '') return '—';
-  if (c.type === 'money') return <span className="tabular" title={`₹${v}`}>{rupees(v)}</span>;
-  if (c.type === 'int') return <span className="tabular">{v}</span>;
-  return String(v).replace(/_/g, ' ');
-};
+const PART = 100;
+/** Filters that only a link from another page sets. */
+const FROM_LINK = ['loan_status', 'payment_status', 'pin_code'];
 
-function ReportPage({ code }: { code: string }) {
+function ReportPage({ code }: { code: ReportCode }) {
   const { session } = useSession();
-  const ownOnly = session?.sees_all === false;
-  const { f, qs, set, params } = useFilters();
-  const extra: Record<string, string> = {};
-  for (const k of ['group_id', 'payment_mode', 'payment_status', 'pin_code']) {
+  const user = session?.user_id;
+  const info = REPORTS[code];
+  const [params, setParams] = useSearchParams();
+  // A link with only one date means that one day.
+  const day = params.get('from') ?? params.get('to');
+  const f: Record<string, string> = info.period ? (day ? { from: day, to: day } : periodDates(info.period)) : {};
+  for (const k of [...(info.period ? ['from', 'to'] : []), ...info.filters, ...FROM_LINK]) {
     const v = params.get(k);
-    if (v) extra[k] = v;
+    if (v) f[k] = v;
   }
-  const all = new URLSearchParams({ ...f, ...extra }).toString();
-  const r = useLoad(() => api<{ data: Report }>('GET', `/reports/${code}?${all}`).then((x) => x.data), [code, all]);
-  const title = REPORT_TITLES[code as ReportCode] ?? 'Report';
-  return (
-    <>
-      <PageHeader title={title} crumbs={['Reports', title]} actions={<Link className="text-sm text-primary underline" to="/reports">All reports</Link>}>
-        {DESCRIPTIONS[code as ReportCode]}
-      </PageHeader>
-      <FilterBar
-        f={f}
-        set={set}
-        admin={!ownOnly}
-        extra={
-          <>
-            {code === 'daily_collection' && (
-              <>
-                <Field label="Mode">
-                  <Select value={extra.payment_mode ?? ''} onChange={(e) => set('payment_mode', e.target.value)}>
-                    <option value="">All modes</option>
-                    {['cash', 'upi', 'bank_transfer', 'other'].map((m) => <option key={m} value={m}>{m.replace('_', ' ')}</option>)}
-                  </Select>
-                </Field>
-                <Field label="Payment status">
-                  <Select value={extra.payment_status ?? ''} onChange={(e) => set('payment_status', e.target.value)}>
-                    <option value="">All</option>
-                    {['posted', 'pending_confirmation', 'reversed'].map((m) => <option key={m} value={m}>{m.replace('_', ' ')}</option>)}
-                  </Select>
-                </Field>
-              </>
-            )}
-            <Field label="PIN code"><Input inputMode="numeric" maxLength={6} value={extra.pin_code ?? ''} onChange={(e) => { const v = e.target.value.replace(/\D/g, ''); if (v.length === 0 || v.length === 6) set('pin_code', v); }} /></Field>
-          </>
-        }
-      />
-      {r.loading && !r.data ? <Skeleton /> : r.error ? <ErrorState error={r.error} onRetry={r.reload} /> : r.data && <ReportBody report={r.data} filters={{ ...f, ...extra }} />}
-    </>
-  );
-}
+  const set = (change: Record<string, string>) => {
+    const next = new URLSearchParams(info.period ? { from: f.from!, to: f.to! } : {});
+    for (const [k, v] of [...params, ...Object.entries(change)]) { if (v) next.set(k, v); else next.delete(k); }
+    setParams(next, { replace: true });
+  };
+  const chosen = Object.keys(f).filter((k) => k !== 'from' && k !== 'to').length;
 
-function ReportBody({ report, filters }: { report: Report; filters: Record<string, string> }) {
-  const rc = report.reconciliation;
+  const [sort, setSort] = useState<Sort | null>(null);
+  const qs = new URLSearchParams({ ...f, ...(sort ? { sort: sort.key, dir: sort.dir } : {}), limit: String(PART) }).toString();
+  const r = useLoad(() => api<{ data: ReportResult }>('GET', `/reports/${code}?${qs}`).then((x) => ({ qs, report: x.data })), [code, qs]);
+  // The rows after the first part. They belong to one question; another filter or order starts again.
+  const [next, setNext] = useState<{ qs: string; rows: ReportRow[]; busy: boolean; error: ApiError | null }>({ qs: '', rows: [], busy: false, error: null });
+  const now = useRef(qs);
+  useEffect(() => { now.current = qs; }, [qs]);
+  const added = r.data && next.qs === r.data.qs ? next : { qs, rows: [], busy: false, error: null };
+  const rows = r.data ? [...r.data.report.rows, ...added.rows] : [];
+  const more = async () => {
+    setNext({ ...added, qs, busy: true, error: null });
+    try {
+      const x = await api<{ data: ReportResult }>('GET', `/reports/${code}?${qs}&offset=${rows.length}`);
+      if (now.current === qs) setNext({ qs, rows: [...added.rows, ...x.data.rows], busy: false, error: null });
+    } catch (e) {
+      if (now.current === qs) setNext({ ...added, qs, busy: false, error: toApiError(e) });
+    }
+  };
+
+  const [hidden, setHidden] = useState<string[]>(() => readKept(user).hidden[code] ?? []);
+  const hide = (keys: string[]) => { setHidden(keys); keep(user, (k) => ({ ...k, hidden: { ...k.hidden, [code]: keys } })); };
+  useEffect(() => keep(user, (k) => ({ ...k, last: [code, ...k.last.filter((c) => c !== code)].slice(0, 6) })), [user, code]);
+
+  const report = r.data?.report;
+  const shown = report?.columns.filter((c) => !hidden.includes(c.key)) ?? [];
   return (
     <>
-      {rc && !rc.matches && (
-        <div role="alert" className="mb-3 rounded-card border-2 border-danger bg-danger/10 p-3 text-danger">
-          <b>Does not reconcile.</b> The principal rebuilt from disbursements and payments differs from the ledger by <b className="tabular">₹{rc.difference}</b>. A final export is refused until the records are corrected; a draft export is marked DRAFT.
-        </div>
-      )}
-      <p className="mb-2 text-sm text-muted">{fmtDate(report.range.from)} to {fmtDate(report.range.to)} · {counted(report.row_count, 'row')}{report.rows.length < report.row_count ? `, the first ${report.rows.length} shown; exports hold every row` : ''}</p>
-      <div className="mb-3 grid gap-3 lg:grid-cols-[1fr_20rem]">
-        <Card className="p-3">
-          <h2 className="mb-2 font-semibold">Totals</h2>
-          <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-sm">
-            {Object.entries(report.total_labels).map(([k, label]) => (
-              <div key={k} className="contents">
-                <dt>{label}</dt>
-                <dd className="text-right font-semibold tabular" title={typeof report.totals[k] === 'string' ? `₹${report.totals[k]}` : undefined}>{typeof report.totals[k] === 'number' ? report.totals[k] : rupees(report.totals[k])}</dd>
-              </div>
+      <PageHeader title={info.title} crumbs={['Reports', info.group]} actions={<Link className="inline-flex min-h-11 items-center text-sm text-primary underline" to="/reports">All reports</Link>}>{info.about}</PageHeader>
+      <ReportFilters code={code} f={f} set={set} />
+      {r.error ? <ErrorState error={r.error} onRetry={() => void r.reload()} /> : !report ? <Skeleton rows={8} /> : (
+        <>
+          <Broken report={report} />
+          <p className="mb-3 text-sm text-muted">
+            {info.period ? (report.range.from === report.range.to ? fmtDate(report.range.from) : `${fmtDate(report.range.from)} to ${fmtDate(report.range.to)}`) : `As of today, ${fmtDate(report.as_of)}`} · {counted(report.row_count, 'row')}
+            {FROM_LINK.some((k) => f[k]) && <> · {report.filter_words.filter(([k]) => ['Loan status', 'Payment status', 'PIN code'].includes(k)).map(([k, v]) => `${k}: ${v}`).join(', ')}</>}
+            {chosen > 0 && <button type="button" className="ml-2 min-h-11 text-primary underline" onClick={() => setParams(new URLSearchParams(info.period ? { from: f.from!, to: f.to! } : {}), { replace: true })}>Clear the filters</button>}
+          </p>
+          <ul aria-label="Main figures" className={cx('mb-4 grid grid-cols-2 gap-2 lg:gap-3', { 1: 'lg:grid-cols-1', 2: 'lg:grid-cols-2', 3: 'lg:grid-cols-3', 5: 'lg:grid-cols-5' }[report.figures.length] ?? 'lg:grid-cols-4')}>
+            {report.figures.map((x, i) => (
+              <li key={x.label} className={cx('rounded-card border border-line bg-surface p-3 shadow-card md:p-4', i === report.figures.length - 1 && i % 2 === 0 && 'col-span-2 lg:col-span-1')}>
+                <span className="block text-sm text-muted">{x.label}</span>
+                <span className="tabular mt-1 block text-xl font-semibold xl:text-2xl">{x.type === 'money' ? rupees(x.value) : x.value}</span>
+              </li>
             ))}
-          </dl>
-        </Card>
-        <Exports report={report} filters={filters} />
-      </div>
-      {rc && (
-        <Card className={`mb-3 p-3 ${rc.matches ? '' : 'border-2 border-danger'}`}>
-          <h2 className="mb-2 font-semibold">Principal check</h2>
-          <dl className="grid max-w-lg grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-sm tabular">
-            <dt>Opening principal</dt><dd className="text-right">{rupees(rc.opening_principal)}</dd>
-            <dt>+ Disbursed</dt><dd className="text-right">{rupees(rc.disbursed)}</dd>
-            <dt>− Disbursement reversals</dt><dd className="text-right">{rupees(rc.disbursement_reversals)}</dd>
-            <dt>− Principal collected</dt><dd className="text-right">{rupees(rc.principal_collected)}</dd>
-            <dt>+ Principal reversed</dt><dd className="text-right">{rupees(rc.principal_reversed)}</dd>
-            <dt>− Waived · − Written off</dt><dd className="text-right">{rupees(rc.waived)} · {rupees(rc.written_off)}</dd>
-            <dt className="font-semibold">= Closing principal</dt><dd className="text-right font-semibold">{rupees(rc.closing_principal)}</dd>
-            <dt>Ledger balance at {fmtDate(report.range.to)}</dt><dd className="text-right">{rupees(rc.ledger_closing_principal)}</dd>
-            <dt className="font-semibold">Difference</dt>
-            <dd className={`text-right font-semibold ${rc.matches ? 'text-success' : 'text-danger'}`}>₹{rc.difference} {rc.matches ? 'reconciles' : 'does not reconcile'}</dd>
-          </dl>
-        </Card>
+          </ul>
+          {report.chart && report.row_count > 0 && <ReportChart chart={report.chart} />}
+          {report.row_count > 0 && <div className="mb-3"><Exports report={report} filters={f} /></div>}
+          {report.row_count === 0 ? (
+            <EmptyState title="Nothing to show">{info.period ? 'Choose other dates' : 'There is nothing in this report today'}{chosen > 0 ? ', or clear a filter.' : '.'}</EmptyState>
+          ) : (
+            <>
+              <ColumnPicker report={report} hidden={hidden} onChange={hide} />
+              <ReportTable
+                report={report}
+                columns={shown}
+                rows={rows}
+                sort={sort}
+                onSort={setSort}
+                busy={r.loading}
+                more={rows.length < report.row_count && (
+                  <div className="mt-3 flex flex-wrap items-center gap-3 text-sm text-muted">
+                    <Button busy={added.busy} disabled={r.loading} onClick={() => void more()}>Show more</Button>
+                    <span>{rows.length} of {report.row_count} shown. The total is of all {report.row_count}.</span>
+                    <FormError error={added.error} />
+                  </div>
+                )}
+              />
+            </>
+          )}
+          {report.notes.map((n) => <p key={n} className="mt-3 text-sm text-muted">{n}</p>)}
+          <div className="mt-6 grid items-start gap-4 lg:grid-cols-2">
+            {DAILY_EMAIL_REPORTS.includes(code) && session?.base_role === 'ADMIN' && <DailyEmail />}
+            {Object.keys(report.total_labels).length > 0 && <Totals report={report} />}
+            {RECONCILED_REPORTS.includes(code) && <PrincipalCheck report={report} />}
+          </div>
+        </>
       )}
-      <DataTable
-        rows={report.rows}
-        rowKey={(x) => report.columns.map((c) => x[c.key]).join('|')}
-        empty={<EmptyState title="Nothing in this range">Widen the dates or clear a filter.</EmptyState>}
-        columns={report.columns.map((c) => ({ key: c.key, label: c.label, align: c.type === 'money' || c.type === 'int' ? ('right' as const) : undefined, render: (x: Report['rows'][number]) => cell(c, x[c.key]) }))}
-      />
-      {report.notes.map((n) => <p key={n} className="mt-2 text-xs text-muted">{n}</p>)}
     </>
   );
 }
 
-/** §22.4: exports are built after the request; the page asks for the result until it is ready. */
-export function Exports({ report, filters }: { report: Pick<Report, 'code' | 'range' | 'reconciliation'>; filters: Record<string, string> }) {
+function ColumnPicker({ report, hidden, onChange }: { report: ReportResult; hidden: string[]; onChange: (keys: string[]) => void }) {
+  const left = report.columns.filter((c) => !hidden.includes(c.key)).length;
+  return (
+    <details className="mb-3 rounded-card border border-line bg-surface shadow-card">
+      <summary className="flex min-h-11 cursor-pointer items-center px-4 text-sm font-semibold">Columns{left < report.columns.length && <span className="ml-1 font-normal text-muted">({report.columns.length - left} hidden)</span>}</summary>
+      <div className="flex flex-wrap gap-x-5 border-t border-line px-4 py-2">
+        {report.columns.map((c) => {
+          const on = !hidden.includes(c.key);
+          return (
+            <label key={c.key} className="flex min-h-11 items-center gap-2 text-sm">
+              <input type="checkbox" className="size-5 accent-[var(--color-primary)]" checked={on} disabled={on && left === 1} onChange={() => onChange(on ? [...hidden, c.key] : hidden.filter((k) => k !== c.key))} />
+              {c.label}
+            </label>
+          );
+        })}
+        {left < report.columns.length && <Button variant="ghost" onClick={() => onChange([])}>Show all</Button>}
+      </div>
+    </details>
+  );
+}
+
+/** C-30: "Send every day" stays off until email sending is set up. Nothing is sent from here. */
+function DailyEmail() {
+  return (
+    <Card>
+      <div className="flex items-center justify-between gap-4">
+        <h2 id="daily-email" className="text-base font-semibold">Send every day</h2>
+        <button type="button" role="switch" aria-checked={false} aria-labelledby="daily-email" aria-describedby="daily-email-why" disabled className="flex h-11 w-16 cursor-not-allowed items-center rounded-full border border-line bg-line/60 px-1"><span className="size-8 rounded-full bg-surface shadow-card" /></button>
+      </div>
+      <p id="daily-email-why" className="mt-2 text-sm text-muted">This will send the report to the Admin&rsquo;s email each day. It is off and cannot be switched on yet, because email sending is not set up.</p>
+    </Card>
+  );
+}
+
+function Totals({ report }: { report: ReportResult }) {
+  return (
+    <Card>
+      <h2 className="mb-3 text-base font-semibold">Totals</h2>
+      <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-sm">
+        {Object.entries(report.total_labels).map(([k, label]) => (
+          <div key={k} className="contents"><dt>{label}</dt><dd className="tabular text-right font-semibold">{typeof report.totals[k] === 'number' ? report.totals[k] : rupees(report.totals[k])}</dd></div>
+        ))}
+      </dl>
+    </Card>
+  );
+}
+
+function Broken({ report: { reconciliation: rc } }: { report: ReportResult }) {
+  if (!rc || rc.matches) return null;
+  return (
+    <div role="alert" className="mb-4 rounded-card border-2 border-danger bg-danger/10 p-4 text-danger">
+      <b>The principal does not match.</b> The principal worked out from payouts and payments differs from the loan accounts by <b className="tabular">{rupees(rc.difference)}</b>. Until the records are corrected only a draft can be downloaded.
+    </div>
+  );
+}
+
+function PrincipalCheck({ report: { reconciliation: rc, range } }: { report: ReportResult }) {
+  if (!rc) return null;
+  const lines: [string, string][] = [
+    ['Principal at the start', rc.opening_principal], ['Loans given (added)', rc.disbursed], ['Loans taken back (less)', rc.disbursement_reversals], ['Principal collected (less)', rc.principal_collected],
+    ['Principal of wrong entries (added)', rc.principal_reversed], ['Principal waived (less)', rc.waived], ['Principal written off (less)', rc.written_off], ['Principal at the end', rc.closing_principal], [`Principal in the loan accounts on ${fmtDate(range.to)}`, rc.ledger_closing_principal],
+  ];
+  return (
+    <Card className={rc.matches ? '' : 'border-2 border-danger'}>
+      <h2 className="mb-3 text-base font-semibold">Principal check</h2>
+      <dl className="tabular grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-sm">
+        {lines.map(([k, v]) => <div key={k} className="contents"><dt>{k}</dt><dd className="text-right">{rupees(v)}</dd></div>)}
+        <dt className="font-semibold">Difference</dt>
+        <dd className={cx('text-right font-semibold', rc.matches ? 'text-success' : 'text-danger')}>{rupees(rc.difference)}, {rc.matches ? 'it matches' : 'it does not match'}</dd>
+      </dl>
+    </Card>
+  );
+}
+
+/** §22.4: files are made after the request; the page asks for the result until it is ready. */
+export function Exports({ report, filters }: { report: Pick<ReportResult, 'code' | 'range' | 'reconciliation'>; filters: Record<string, string> }) {
+  const { can } = useSession();
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const [status, setStatus] = useState<string | null>(null);
@@ -197,11 +268,11 @@ export function Exports({ report, filters }: { report: Pick<Report, 'code' | 'ra
       for (let i = 0; ; i++) {
         job = (await api<{ data: Job }>('GET', `/jobs/${q.data.job_id}`)).data;
         if (job.status !== 'queued') break;
-        if (i === 20) setStatus('The PDF service is slow or down; the file will be made when it is back. You can leave this page and check later.');
-        if (i > 200) throw new ApiError({ code: 'export_pending', title: 'The export is still waiting. Try again later.', status: 0 });
+        if (i === 20) setStatus('This takes longer than usual. The file is made as soon as possible.');
+        if (i > 200) throw new ApiError({ code: 'export_pending', title: 'The file is not ready yet. Try again later.', status: 0 });
         await new Promise((ok) => setTimeout(ok, 1500));
       }
-      if (job.status === 'failed') throw new ApiError({ code: 'export_failed', title: `The export failed: ${job.error}`, status: 0 });
+      if (job.status === 'failed') throw new ApiError({ code: 'export_failed', title: `The file could not be made: ${job.error}`, status: 0 });
       const url = await openDownload(job.download_url!);
       const a = document.createElement('a');
       a.href = url;
@@ -216,10 +287,11 @@ export function Exports({ report, filters }: { report: Pick<Report, 'code' | 'ra
       setBusy(null);
     }
   };
+  if (!can('report.export')) return null;
   return (
-    <Card className="p-3">
-      <h2 className="mb-2 font-semibold">Export</h2>
-      <div className="flex flex-wrap gap-2">
+    <Card>
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 className="mr-2 text-base font-semibold">Download</h2>
         <Button variant="primary" busy={busy === 'pdf-true'} disabled={!!busy || !!broken} onClick={() => run('pdf', true)}>PDF</Button>
         <Button busy={busy === 'xlsx-true'} disabled={!!busy || !!broken} onClick={() => run('xlsx', true)}>Excel</Button>
       </div>
@@ -229,7 +301,7 @@ export function Exports({ report, filters }: { report: Pick<Report, 'code' | 'ra
           <Button variant="ghost" busy={busy === 'xlsx-false'} disabled={!!busy} onClick={() => run('xlsx', false)}>Draft Excel</Button>
         </div>
       )}
-      <p className="mt-2 text-xs text-muted">{broken ? 'Final exports are blocked while the report does not reconcile.' : report.code === 'expenses' && !filters.expense_status ? 'Only counted entries are exported. Choose a status to export others.' : 'Every row is exported, with the filters and who made it.'}</p>
+      <p className="mt-2 text-xs text-muted">{broken ? 'Only a draft can be downloaded until the records are corrected.' : report.code === 'expenses' && !filters.expense_status ? 'Only counted entries are in the file. Choose a status to get the others.' : 'Every row is in the file, with the filters and who made it.'}</p>
       {status && <p className="mt-1 text-sm" role="status">{status}</p>}
       <FormError error={error} />
     </Card>

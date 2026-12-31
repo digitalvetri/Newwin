@@ -1,5 +1,5 @@
 import { Body, Controller, Get, HttpCode, Param, Post, Query } from '@nestjs/common';
-import { dashboardQuery, dashboardWorkQuery, reportExportRequest, reportQuery } from '@newwin/contracts';
+import { dashboardQuery, dashboardWorkQuery, reportExportRequest, reportPageQuery } from '@newwin/contracts';
 import type { z } from 'zod';
 import { Ctx, RequirePermission, SignedIn, type RequestContext } from '../../common/access';
 import { notFound } from '../../common/errors';
@@ -36,13 +36,14 @@ export class ReportsController {
 
   @Get(':code')
   @RequirePermission('report.run')
-  async run(@Ctx() ctx: RequestContext, @Param('code') code: string, @Query(new ZodPipe(reportQuery)) q: z.infer<typeof reportQuery>) {
-    return { data: await this.reports.run(ctx.principal!, code, q, { screen: true }) };
+  async run(@Ctx() ctx: RequestContext, @Param('code') code: string, @Query(new ZodPipe(reportPageQuery)) q: z.infer<typeof reportPageQuery>) {
+    const { sort, dir, limit, offset, ...filters } = q;
+    return { data: await this.reports.run(ctx.principal!, code, filters, { sort, dir, limit, offset }) };
   }
 
   @Post(':code/export')
   @HttpCode(202)
-  @RequirePermission('report.run')
+  @RequirePermission('report.export')
   async export(@Ctx() ctx: RequestContext, @Param('code') code: string, @Body(new ZodPipe(reportExportRequest)) b: z.infer<typeof reportExportRequest>) {
     return { data: await this.exports.request(ctx, code, b) };
   }
