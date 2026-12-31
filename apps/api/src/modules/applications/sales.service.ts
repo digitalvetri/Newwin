@@ -61,6 +61,9 @@ const purposeOf = (m: Member) => (m.purpose === 'Other' ? m.purpose_other.trim()
  * in sales_drafts; "Submit application" makes the group, its members and leaders, and the applications from
  * it in one transaction. Nothing about a person is asked again. A form belongs to who started it.
  */
+/** Member `gm` of the group at stage `s` whose own loan the approver refused: free for another group, though this one goes on. */
+const refusedIn = sql<boolean>`EXISTS (SELECT 1 FROM application_members am WHERE am.application_id = s.application_id AND am.customer_id = gm.customer_id AND am.member_status = 'rejected')`;
+
 @Injectable()
 export class SalesService {
   constructor(
@@ -164,8 +167,8 @@ export class SalesService {
       WHEN c.branch_id <> ${branchId}::uuid THEN 'Belongs to the branch ' || (SELECT b.name FROM branches b WHERE b.id = c.branch_id)
       WHEN EXISTS (SELECT 1 FROM sales_drafts x WHERE x.status = 'open' AND x.kind = 'group' AND x.id <> ${d.id} AND x.data -> 'members' @> jsonb_build_array(jsonb_build_object('customer_id', c.id))) THEN
         'Already in the unfinished group ' || (SELECT x.group_code FROM sales_drafts x WHERE x.status = 'open' AND x.kind = 'group' AND x.id <> ${d.id} AND x.data -> 'members' @> jsonb_build_array(jsonb_build_object('customer_id', c.id)) LIMIT 1)
-      WHEN EXISTS (SELECT 1 FROM group_members gm JOIN v_group_stage s ON s.group_id = gm.group_id WHERE gm.customer_id = c.id AND gm.left_on IS NULL AND gm.group_id IS DISTINCT FROM ${d.group_id}::uuid AND s.stage NOT IN ('unfinished','rejected','closed')) THEN
-        'Already in the group ' || (SELECT g.name FROM group_members gm JOIN v_group_stage s ON s.group_id = gm.group_id JOIN groups g ON g.id = gm.group_id WHERE gm.customer_id = c.id AND gm.left_on IS NULL AND gm.group_id IS DISTINCT FROM ${d.group_id}::uuid AND s.stage NOT IN ('unfinished','rejected','closed') LIMIT 1)
+      WHEN EXISTS (SELECT 1 FROM group_members gm JOIN v_group_stage s ON s.group_id = gm.group_id WHERE gm.customer_id = c.id AND gm.left_on IS NULL AND gm.group_id IS DISTINCT FROM ${d.group_id}::uuid AND s.stage NOT IN ('unfinished','rejected','closed') AND NOT ${refusedIn}) THEN
+        'Already in the group ' || (SELECT g.name FROM group_members gm JOIN v_group_stage s ON s.group_id = gm.group_id JOIN groups g ON g.id = gm.group_id WHERE gm.customer_id = c.id AND gm.left_on IS NULL AND gm.group_id IS DISTINCT FROM ${d.group_id}::uuid AND s.stage NOT IN ('unfinished','rejected','closed') AND NOT ${refusedIn} LIMIT 1)
       WHEN EXISTS (SELECT 1 FROM loans l WHERE l.customer_id = c.id AND l.status IN ('sanctioned','active')) THEN 'Has a running loan'
     END`;
   }
@@ -528,9 +531,9 @@ export class SalesService {
     }
     const fresh = ids.filter((x) => !had.some((m) => m.customer_id === x));
     if (fresh.length) {
-      // An old group that is over no longer holds its members.
+      // An old group that is over, or that refused them a loan, no longer holds its members.
       await sql`UPDATE group_members gm SET left_on = greatest(gm.joined_on, ${today}::date), leave_reason = 'Joined another group' FROM v_group_stage s
-                 WHERE s.group_id = gm.group_id AND gm.left_on IS NULL AND gm.group_id <> ${id} AND gm.customer_id = ANY(${fresh}::uuid[]) AND s.stage IN ('unfinished','rejected','closed')`.execute(trx);
+                 WHERE s.group_id = gm.group_id AND gm.left_on IS NULL AND gm.group_id <> ${id} AND gm.customer_id = ANY(${fresh}::uuid[]) AND (s.stage IN ('unfinished','rejected','closed') OR ${refusedIn})`.execute(trx);
       await trx.insertInto('group_members').values(fresh.map((customer_id) => ({ group_id: id!, customer_id, joined_on: again ? today : data.created_on }))).execute();
       await trx.updateTable('customers').set({ center_id: data.center_id }).where('id', 'in', fresh).where('center_id', 'is', null).execute();
       // Someone new after the GRT has not been at it: it is held again for them.

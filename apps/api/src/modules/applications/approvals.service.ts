@@ -285,9 +285,11 @@ export class ApprovalsService {
         });
       }
     }
+    const { stage } = await this.db.selectFrom('v_application_stage').select('stage').where('application_id', '=', id).executeTakeFirstOrThrow();
+    const early = stage === 'cgt_planned' ? 'The CGT and then the GRT of this group come first' : stage === 'grt' ? 'The GRT of this group comes first' : null;
     return {
       ...a,
-      stage: (await this.db.selectFrom('v_application_stage').select('stage').where('application_id', '=', id).executeTakeFirstOrThrow()).stage,
+      stage,
       group: a.group_id ? await this.groupOf(a.group_id) : null,
       members: members.map(({ repayment_check: _saved, ...m }) => ({
         ...m,
@@ -304,7 +306,7 @@ export class ApprovalsService {
       loans,
       tenure_options: tenures.map((t) => Number(t.value)).sort((x, y) => x - y),
       obligation_ratio_limit_pct: ratioLimit,
-      cannot_decide: (REVIEWABLE as readonly string[]).includes(a.status) ? whyNotDecide(await loanPeople(this.db, id), principal.userId) : null,
+      cannot_decide: (REVIEWABLE as readonly string[]).includes(a.status) ? early ?? whyNotDecide(await loanPeople(this.db, id), principal.userId) : null,
     };
   }
 

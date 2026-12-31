@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import pg from 'pg';
 import sharp from 'sharp';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { runInterestDemand } from '../../worker/src/jobs/interest-demand';
 import { createAdmin } from '../../../database/src/create-admin';
 import { setAppRolePassword } from '../../../database/src/migrate';
 import { loadTemplates } from '../../../database/src/templates';
@@ -154,7 +155,7 @@ describe('1 and 2: the office is set up', () => {
 
     await p.goto('/settings/branches');
     for (const [name, code] of [['Gandhipuram', 'GNP'], ['Saravanampatti', 'SVP'], ['Goundampalayam', 'GDP'], ['Avinashi', 'AVN']] as const) {
-      await p.getByRole('button', { name: '+ New branch' }).click();
+      await p.getByRole('button', { name: '+ New branch' }).first().click();
       await p.getByLabel(/^Branch name/).fill(name);
       await p.getByLabel(/^Short code/).fill(code);
       await p.getByRole('button', { name: 'Add branch' }).click();
@@ -388,12 +389,13 @@ describe('3 and 4: sixteen people come in', () => {
 
 /** One loan as this test expects it. Worked out by hand rules: flat interest rounded down to the rupee,
  *  the instalment rounded down, the last one takes the rest; due dates counted from the payout; a
- *  holiday moves its date one day earlier. Whole rupees, so plain integers are exact. */
+ *  holiday moves its date one day earlier. Counted in paise, so plain integers are exact: every
+ *  instalment is a whole rupee, the interest inside it is shared out in paise, rounded down. */
 interface Loan { who: Person; way: 'week' | 'fortnight' | 'month'; amount: number; times: number; how: 'cash' | 'bank_transfer' | 'upi'; id: string; no: string; rows: { due: string; principal: number; interest: number; paid: number }[]; savings: number; returned: number }
 const PER_YEAR = { week: 52, fortnight: 26, month: 12 };
 const plan = (n: number, way: Loan['way'], amount: number, times: number, how: Loan['how'] = 'cash'): Loan => {
-  const interest = Math.floor((amount * 12 * times) / (100 * PER_YEAR[way]));
-  const each = Math.floor((amount + interest) / times);
+  const interest = Math.floor((amount * 12 * times) / (100 * PER_YEAR[way])) * 100;
+  const each = Math.floor((amount * 100 + interest) / times / 100) * 100;
   const each_interest = Math.floor(interest / times);
   const rows = Array.from({ length: times }, (_x, i) => {
     const [y, m, d] = START.split('-').map(Number) as [number, number, number];
@@ -401,7 +403,7 @@ const plan = (n: number, way: Loan['way'], amount: number, times: number, how: L
     if (due === HOLIDAY) due = addDays(due, -1);
     const last = i === times - 1;
     const int = last ? interest - each_interest * (times - 1) : each_interest;
-    return { due, interest: int, principal: last ? amount - (each - each_interest) * (times - 1) : each - each_interest, paid: 0 };
+    return { due, interest: int, principal: last ? amount * 100 - (each - each_interest) * (times - 1) : each - each_interest, paid: 0 };
   });
   return { who: people[n]!, way, amount, times, how, id: '', no: '', rows, savings: 0, returned: 0 };
 };
@@ -411,7 +413,8 @@ const refused = plan(10, 'week', 10000, 10);
 const single = plan(11, 'fortnight', 12000, 6);
 const shop = plan(12, 'month', 12000, 3);
 const loans = [...A, ...B, single, shop];
-const inr = (n: number) => `₹${n.toLocaleString('en-IN')}`;
+/** Paise as the screens write them: ₹1,027 or ₹999.34. */
+const inr = (n: number) => `₹${Math.trunc(n / 100).toLocaleString('en-IN')}${n % 100 ? `.${String(n % 100).padStart(2, '0')}` : ''}`;
 const item = (p: Page, name: string) => p.getByRole('listitem', { name, exact: true });
 const saved = async (p: Page) => { await p.waitForTimeout(700); await p.getByText(/^Saved /).waitFor(); };
 
@@ -509,6 +512,7 @@ describe('5 to 8: the loans', () => {
     for (const g of groups) {
       const app = (await ownerQuery(h, 'SELECT id FROM loan_applications WHERE group_id = $1', [g.id]))[0].id;
       const q = await as('admin', `/approval/${app}`);
+      await seen(q, 'The CGT and then the GRT of this group come first.');
       expect(await q.getByRole('button', { name: 'Start review' }).count()).toBe(0);
       const p = await as('manager', `/sales/groups/${g.id}`);
       await p.getByRole('button', { name: 'CGT done' }).click();
@@ -566,7 +570,6 @@ describe('5 to 8: the loans', () => {
     await a.getByRole('button', { name: 'Send back' }).waitFor({ state: 'detached' });
     const p = await as('manager', '/sales?stage=sent_back');
     await p.getByRole('link', { name: /DUMMY Latha|NWA|APP|Open/ }).locator('visible=true').first().click();
-    await p.getByRole('button', { name: 'Correct it' }).click();
     await p.getByTestId('member-1').getByRole('combobox', { name: /^Purpose/ }).selectOption('Animals');
     await saved(p);
     await p.getByRole('button', { name: /^(Submit|Send)/ }).last().click();
@@ -614,7 +617,7 @@ describe('5 to 8: the loans', () => {
         } else if (l.how !== 'cash') await g.getByRole('textbox', { name: /^Reference number/ }).fill(`DUMMY-OUT-${l.who.code}`);
         if (l === shop) await g.getByRole('combobox', { name: /charges received by/ }).selectOption('cash');
         const text = (await g.innerText()).replace(/\s+/g, ' ');
-        expect(text, l.who.name).toContain(inr(l.amount));
+        expect(text, l.who.name).toContain(inr(l.amount * 100));
         expect(text, l.who.name).toContain(inr(l.rows[0]!.principal + l.rows[0]!.interest));
         await g.getByRole('button', { name: end }).dblclick();
         await g.waitFor({ state: 'detached' });
@@ -622,12 +625,238 @@ describe('5 to 8: the loans', () => {
       if (l.how === 'upi') { await give('Save: did not go through'); await m.getByText('DUMMY: the bank returned it').waitFor(); }
       await give();
       await m.getByText(/^Paid /).first().waitFor();
-      const rows = await ownerQuery(h, 'SELECT i.due_date::text AS due, i.principal_due::numeric::int AS principal, i.interest_due::numeric::int AS interest FROM repayment_instalments i JOIN repayment_schedules s ON s.id = i.schedule_id WHERE s.loan_id = $1 ORDER BY i.instalment_no', [l.id]);
+      const rows = await ownerQuery(h, 'SELECT i.due_date::text AS due, (i.principal_due * 100)::int AS principal, (i.interest_due * 100)::int AS interest FROM repayment_instalments i JOIN repayment_schedules s ON s.id = i.schedule_id WHERE s.loan_id = $1 ORDER BY i.instalment_no', [l.id]);
       expect(rows, `${l.who.name}: the dates and amounts`).toEqual(l.rows.map(({ due, principal, interest }) => ({ due, principal, interest })));
     }
     // 6: a member with a running loan is refused another one.
-    const p = await as('manager', `/sales/new/individual?customer=${A[0]!.who.id}`);
-    await seen(p, /running loan|loan is still running|already has a loan/i);
+    const p = await as('manager', '/sales/new/group');
+    await p.getByRole('combobox', { name: /^Branch/ }).selectOption({ label: 'Gandhipuram' });
+    await p.getByRole('button', { name: '+ Add member' }).click();
+    const d = p.getByRole('dialog', { name: 'Add members' });
+    await d.getByText('Has a running loan').first().waitFor();
+    for (const l of [single, A[0]!]) {
+      await d.getByText(l.who.name).waitFor();
+      expect(await d.getByRole('checkbox', { name: new RegExp(l.who.name) }).count(), l.who.name).toBe(0);
+    }
+    // The member whose loan was refused can be in another group.
+    await d.getByRole('checkbox', { name: new RegExp(refused.who.name) }).waitFor();
     await shot(p, 'A5-06-running-loan');
+  }, W);
+});
+
+// ---------- Collection, until every loan is closed ----------
+
+const total = (r: Loan['rows'][number]) => r.principal + r.interest;
+const left = (l: Loan) => l.rows.reduce((t, r) => t + total(r) - r.paid, 0);
+/** Inside an instalment the interest is paid first. */
+const principalLeft = (l: Loan) => l.rows.reduce((t, r) => t + r.principal - Math.max(0, r.paid - r.interest), 0);
+const dueBy = (l: Loan, day: string) => l.rows.filter((r) => r.due <= day).reduce((t, r) => t + total(r) - r.paid, 0);
+const lateBy = (l: Loan, day: string) => l.rows.filter((r) => r.due < day).reduce((t, r) => t + total(r) - r.paid, 0);
+const paise = (v: unknown) => Math.round(Number(v ?? 0) * 100);
+const book = { day: '', loan: 0, savings: 0 };
+const interestTaken = () => loans.reduce((t, l) => t + l.rows.reduce((x, r) => x + Math.min(r.paid, r.interest), 0), 0);
+let payments = 0;
+let compared = 0;
+/** Every difference of the whole run, so that one run shows them all. It must end empty. */
+const differences: string[] = [];
+
+/** Read as the Admin's own browser reads it. */
+async function read(p: Page, path: string) {
+  const r = await p.evaluate(async (u) => { const x = await fetch(`/api/v1${u}`); return { status: x.status, body: await x.json() }; }, path);
+  expect(r.status, `${path} ${JSON.stringify(r.body).slice(0, 200)}`).toBe(200);
+  return r.body.data;
+}
+/** 10: every place that shows this money, against the hand calculation. */
+async function sameEverywhere(l: Loan, step: string, receipt?: string) {
+  const day = today();
+  const a = await as('admin', `/customers/${l.who.id}`);
+  const all = { principal: loans.reduce((t, x) => t + principalLeft(x), 0), late: loans.reduce((t, x) => t + lateBy(x, day), 0), savings: loans.reduce((t, x) => t + x.savings - x.returned, 0) };
+  const due = loans.reduce((t, x) => t + x.rows.filter((r) => r.due === day).reduce((y, r) => y + total(r), 0), 0);
+  const q = `?from=${day}&to=${day}`;
+  const [loan, card, saved, summary, desk, daily, active, group, savings, overdue, center, money] = await Promise.all([
+    read(a, `/loans/${l.id}`), read(a, `/loans/${l.id}/card`), read(a, `/savings/customers/${l.who.id}`), read(a, '/dashboard/summary'), read(a, '/collections/desk'),
+    read(a, `/reports/daily_collection${q}`), read(a, `/reports/active_loan${q}`), read(a, '/reports/group_report'), read(a, `/reports/savings${q}`), read(a, '/reports/overdue'), read(a, `/reports/collection_by_center${q}`), read(a, `/reports/financial_summary${q}`),
+  ]);
+  const [ledger] = await ownerQuery(h, `SELECT (SELECT principal_outstanding::text FROM v_loan_balances WHERE loan_id = $1) AS principal, (SELECT coalesce(sum(credit - debit), 0)::text FROM savings_ledger WHERE loan_id = $1) AS savings`, [l.id]);
+  const list = A.includes(l) ? A : B.includes(l) ? B : null;
+  const mine = active.rows.find((r: { loan_no: string }) => r.loan_no === l.no);
+  const kept = savings.rows.find((r: { loan_no: string }) => r.loan_no === l.no);
+  const places: Record<string, [unknown, number]> = {
+    'loan page: principal': [loan.balances.principal_outstanding, principalLeft(l)],
+    'loan card: paid so far': [card.paid_so_far, l.rows.reduce((t, r) => t + r.paid, 0)],
+    'loan card: still to pay': [card.still_to_pay, left(l)],
+    'customer page: savings': [saved.balance, l.savings - l.returned],
+    'ledger: principal': [ledger.principal, principalLeft(l)],
+    'ledger: savings': [ledger.savings, l.savings - l.returned],
+    'dashboard: to collect today': [summary.day.collection, due],
+    'dashboard: collected today': [summary.day.collected, book.loan],
+    'dashboard: savings today': [summary.day.savings_collected, book.savings],
+    'dashboard: overall today': [summary.day.overall, book.loan + book.savings],
+    'dashboard: principal': [summary.left.principal_outstanding, all.principal],
+    'dashboard: overdue': [summary.left.overdue.amount, all.late],
+    'Collection: collected': [desk.boxes.collected, book.loan],
+    'Collection: savings': [desk.boxes.savings_collected, book.savings],
+    'report Daily Collection: loans': [daily.totals.net_collected, book.loan],
+    'report Daily Collection: savings': [daily.totals.savings_collected, book.savings],
+    'report by Center: loans': [center.totals.collected, book.loan],
+    'report Active Loan: this loan': [mine?.principal_outstanding, principalLeft(l)],
+    'report Active Loan: all': [active.totals.principal_outstanding, all.principal],
+    'report Savings: this loan': [kept?.closing, l.savings - l.returned],
+    'report Savings: all': [savings.totals.closing, all.savings],
+    'report Overdue: all': [overdue.totals.overdue_amount, all.late],
+    'report Financial Summary: principal': [money.totals.principal_closing, all.principal],
+    'principal check: difference': [money.reconciliation.difference, 0],
+  };
+  if (list) {
+    const g = group.rows.find((r: { group: string }) => r.group === (list === A ? 'DUMMY Malligai' : 'DUMMY Thamarai'));
+    places['report Group: principal'] = [g?.principal_outstanding ?? g?.principal, list.reduce((t, x) => t + principalLeft(x), 0)];
+  }
+  if (receipt) {
+    const r = await read(a, `/receipts/${receipt}`);
+    places['receipt: principal'] = [r.balance_after.principal, principalLeft(l)];
+    places['receipt: savings total'] = [r.split.savings_total, l.savings];
+  }
+  const wrong = Object.entries(places).filter(([, [got, want]]) => paise(got) !== want).map(([k, [got, want]]) => `${k}: app ${String(got)}, by hand ${want / 100}`);
+  compared += Object.keys(places).length;
+  differences.push(...wrong.map((w) => `${day} ${l.who.name}, ${step}: ${w}`));
+  // The loan card, row by row, and the page itself.
+  const rows = card.rows.map((r: { status: string; paid?: string }) => r.status);
+  const say = l.rows.map((r) => (r.paid === total(r) ? 'paid' : r.paid ? 'part' : r.due < day ? 'overdue' : 'open'));
+  const shown = rows.map((x: string) => (x === 'paid' ? 'paid' : x.startsWith('part') ? 'part' : x === 'overdue' ? 'overdue' : 'open'));
+  if (shown.join() !== say.join()) differences.push(`${day} ${l.who.name}, ${step}: loan card shows ${rows.join()}, by hand ${say.join()}`);
+  const text = (await a.locator('main').innerText()).replace(/\s+/g, ' ');
+  expect(text).not.toMatch(/undefined|\bnull\b|NaN/);
+  if (l.savings) await seen(a, inr(l.savings - l.returned));
+}
+
+const person = (p: Page, l: Loan) => p.getByRole('listitem', { name: new RegExp(`^${l.who.name}`) });
+interface How { amount?: number; ahead?: number; by?: string; tab?: string; confirm?: boolean }
+async function collect(l: Loan, o: How = {}): Promise<{ receipt: string; id: string }> {
+  await minutes(h.ownerUrl, 2);
+  const day = today();
+  if (book.day !== day) Object.assign(book, { day, loan: 0, savings: 0 });
+  const p = await as('credit', `/collection${o.tab ? `?tab=${o.tab}` : ''}`);
+  const row = person(p, l).first();
+  await row.getByRole('button', { name: 'Collect' }).click();
+  const d = p.getByRole('dialog', { name: `Collect from ${l.who.name}` });
+  const box = d.getByRole('textbox', { name: /^Amount/ });
+  await box.waitFor();
+  let loanPart = dueBy(l, day);
+  if (o.ahead) { await d.getByRole('checkbox', { name: /^Next (week|payment) too/ }).check(); loanPart += l.rows.filter((r) => r.due > day).slice(0, o.ahead).reduce((t, r) => t + total(r) - r.paid, 0); }
+  const amount = o.amount ?? loanPart;
+  if (o.amount === undefined) await expect.poll(async () => paise((await box.inputValue()).replace(/,/g, ''))).toBe(amount);
+  else await box.fill(String(amount / 100));
+  if (l.how !== 'cash') {
+    await d.getByRole('radio', { name: l.how === 'upi' ? 'UPI' : 'Bank' }).click();
+    await d.getByRole('textbox', { name: /^Reference number/ }).fill(`DUMMY-IN-${++payments}`);
+  } else payments += 1;
+  if (o.by) { await d.getByRole('button', { name: /^Paid by another person/ }).click(); await d.getByRole('textbox', { name: /^Paid by/ }).fill(o.by); }
+  const toLoan = Math.min(amount, loanPart);
+  await expect.poll(async () => (await d.locator('dl').innerText()).replace(/\s+/g, ' ')).toContain(inr(toLoan));
+  await d.getByRole('button', { name: `Save ${inr(amount)}` }).dblclick();
+  await seen(p, `${l.who.name} paid ${inr(amount)}`);
+  if (l.how !== 'cash') {
+    const a = await as('admin', '/collection?tab=collected');
+    await person(a, l).getByRole('button', { name: 'Money received' }).click();
+    await person(a, l).getByRole('button', { name: 'Money received' }).waitFor({ state: 'detached' });
+  }
+  let rest = toLoan;
+  for (const r of l.rows) { const x = Math.min(rest, total(r) - r.paid); r.paid += x; rest -= x; }
+  l.savings += amount - toLoan;
+  book.loan += toLoan;
+  book.savings += amount - toLoan;
+  const [saved] = await ownerQuery(h, "SELECT p.id, r.receipt_no, count(*) OVER () ::int AS n FROM payments p LEFT JOIN collection_receipts r ON r.payment_id = p.id WHERE p.loan_id = $1 ORDER BY p.payment_no DESC LIMIT 1", [l.id]);
+  await sameEverywhere(l, `paid ${inr(amount)}`, saved.receipt_no);
+  return { receipt: saved.receipt_no, id: saved.id };
+}
+async function didNotPay(l: Loan, promise?: string) {
+  const p = await as('credit', '/collection');
+  await person(p, l).getByRole('button', { name: 'Did not pay' }).click();
+  const d = p.getByRole('dialog', { name: `${l.who.name} did not pay` });
+  await d.getByRole('combobox', { name: /^Why/ }).selectOption(promise ? 'promise_to_pay' : 'not_available');
+  if (promise) { await d.getByLabel(/^Promised date/).fill(promise); await d.getByRole('textbox', { name: /^Promised amount/ }).fill(String(dueBy(l, today()) / 100)); }
+  await d.getByRole('button', { name: 'Save' }).click();
+  await person(p, l).waitFor({ state: 'detached' });
+}
+async function night(day: string) {
+  await goTo(h.ownerUrl, `${day}T00:20:00+05:30`);
+  const pool = new pg.Pool({ connectionString: h.ownerUrl });
+  await runInterestDemand(pool, day).finally(() => pool.end());
+  await goTo(h.ownerUrl, `${day}T10:15:00+05:30`);
+}
+
+describe('9 to 11: collection until every loan is closed', () => {
+  it('each week full, part, promised, missed, ahead, savings, a wrong entry and one member for another; ₹0.00 difference after every payment', async () => {
+    const promised: { l: Loan; on: string; kept: boolean }[] = [];
+    const days = new Set(loans.flatMap((l) => l.rows.map((r) => r.due)));
+    const p2 = addDays(START, 16);
+    days.add(p2);
+    for (const day of [...days].sort()) {
+      await night(day);
+      for (const x of promised.filter((y) => y.kept && y.on === day)) await collect(x.l, { tab: 'promises' });
+      for (const l of loans) {
+        const n = l.rows.findIndex((r) => r.due === day) + 1;
+        if (!n || !dueBy(l, day)) continue;
+        if (l === A[2] && n === 2) await collect(l, { amount: 50000 });
+        else if (l === A[3] && n === 2) { await didNotPay(l, addDays(day, 2)); promised.push({ l, on: addDays(day, 2), kept: true }); }
+        else if (l === A[4] && n === 3) { await didNotPay(l, addDays(day, 2)); promised.push({ l, on: addDays(day, 2), kept: false }); }
+        else if (l === B[0] && n >= 5 && n <= 7) await didNotPay(l);
+        else if (l === B[1] && n === 2) await collect(l, { ahead: 1 });
+        else if (l === B[2]) await collect(l, { amount: dueBy(l, day) + 10000 });
+        else if (l === B[3] && n === 3) {
+          const was = l.rows.map((r) => r.paid);
+          const got = dueBy(l, day);
+          await collect(l);
+          const p = await as('credit', '/collection?tab=collected');
+          await person(p, l).getByRole('button', { name: 'Wrong entry' }).click();
+          const d = p.getByRole('dialog', { name: /^Wrong entry/ });
+          await d.getByRole('textbox', { name: /^What is wrong/ }).fill('DUMMY: typed for the wrong person');
+          await d.getByRole('button', { name: 'Send to the Admin' }).click();
+          await d.waitFor({ state: 'detached' });
+          const a = await as('admin', '/collection?tab=collected');
+          await person(a, l).getByRole('button', { name: 'Cancel this payment' }).click();
+          await person(a, l).locator('s').first().waitFor();
+          l.rows.forEach((r, i) => { r.paid = was[i]!; });
+          book.loan -= got;
+          await sameEverywhere(l, 'the wrong entry is cancelled');
+          await shot(a, 'A5-09-cancelled');
+          await collect(l);
+        } else if (l === B[4] && n === 4) await collect(l, { by: A[0]!.who.name });
+        else await collect(l);
+      }
+      if (day === B[0]!.rows[6]!.due) {
+        const p = await as('credit', '/collection?tab=overdue');
+        await seen(p, B[0]!.who.name);
+        await shot(p, 'A5-09-overdue');
+      }
+      // Once each collection day the five boxes are looked at on the screen too.
+      const p = await as('manager', '/');
+      await expect.poll(async () => (await p.locator('main').innerText()).replace(/\s+/g, ' '), { message: day }).toContain(inr(book.loan));
+    }
+    expect(differences.slice(0, 40)).toEqual([]);
+    for (const l of loans) expect([l.who.name, left(l), principalLeft(l)]).toEqual([l.who.name, 0, 0]);
+    expect((await ownerQuery(h, "SELECT DISTINCT status FROM loans"))).toEqual([{ status: 'closed' }]);
+    console.log(`[working month] ${payments} payments, ${compared} figures compared, difference ₹0.00`);
+  }, 1_800_000);
+
+  it('savings are asked for, approved and given back; everything ends at exactly 0', async () => {
+    for (const l of loans.filter((x) => x.savings)) {
+      const c = await as('credit', '/collection');
+      await item(c, l.who.name).getByRole('button', { name: 'Ask to give back' }).click();
+      const a = await as('admin', '/collection');
+      await item(a, l.who.name).getByRole('button', { name: 'Approve' }).click();
+      await item(a, l.who.name).getByText('Approved, to give back').waitFor();
+      await c.reload();
+      await item(c, l.who.name).getByRole('button', { name: 'Give back' }).click();
+      await c.getByRole('dialog').getByRole('button', { name: 'Money given back' }).dblclick();
+      await c.getByRole('dialog').waitFor({ state: 'detached' });
+      l.returned = l.savings;
+      const [t] = await ownerQuery(h, 'SELECT sum(credit - debit)::text AS left_over FROM savings_ledger');
+      expect(paise(t.left_over)).toBe(0);
+    }
+    const [z] = await ownerQuery(h, 'SELECT sum(principal_outstanding)::text AS principal, sum(interest_due)::text AS interest FROM v_loan_balances');
+    expect([paise(z.principal), paise(z.interest)]).toEqual([0, 0]);
+    const p = await as('admin', '/');
+    await shot(p, 'A5-11-all-closed');
   }, W);
 });

@@ -226,7 +226,7 @@ function Visit({ g, names }: { g: GroupVisit; names: Record<string, string> }) {
         <div className="space-y-4">
           <Facts rows={[
             ['CGT', g.before_grt ? 'Before GRT started' : g.cgt_done_at ? `${fmtDate(g.cgt_on)}, ${g.cgt_name}` : 'Not done'], ['GRT', g.before_grt ? 'Before GRT started' : g.grt_done_at ? `${fmtDate(g.grt_on)}, ${g.grt_by}` : 'Not done'],
-            ['Group created date', fmtDate(g.formed_on)], ['Group leader', g.leader ?? 'Not chosen'], ['Center leader', g.center_leader ?? 'Not chosen'], ['Meeting place', g.meeting.latitude ? <>{g.meeting.place} <Directions lat={g.meeting.latitude} lng={g.meeting.longitude!} /></> : g.meeting.place ? `${g.meeting.place}, not pinned: ${g.meeting.no_pin_reason ?? ''}` : '—'],
+            ['Group created date', fmtDate(g.formed_on)], ['Group leader', g.leader ?? 'Not chosen'], ['Center leader', g.center_leader ?? 'Not chosen'], ['Meeting place', g.meeting.latitude ? <>{g.meeting.place} <Directions lat={g.meeting.latitude} lng={g.meeting.longitude!} /></> : g.meeting.place ? `${g.meeting.place}, not pinned${g.meeting.no_pin_reason ? `: ${g.meeting.no_pin_reason}` : ''}` : '—'],
             g.grt_notes && ['Notes', g.grt_notes],
           ]} />
           {without.length > 0 && <div role="status" className="text-sm"><p className="font-medium text-warning">House not pinned</p><ul className="list-disc pl-5">{without.map((x) => <li key={x.customer_id}>{names[x.customer_id]}: {x.no_pin_reason}</li>)}</ul></div>}
