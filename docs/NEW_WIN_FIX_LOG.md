@@ -71,7 +71,7 @@ Line numbers are those of the starting code, `e77707d`.
 | R-01 | Only the Admin can accept an Aadhaar whose QR was not read, and must type the last four digits if none were read. Every screen then says "Checked by hand". The Branch Manager still finishes alone when the QR is read. One place for the wording: `apps/api/src/modules/verifications/shown.ts` | `b952f50` | `aadhaar-first.test.ts` 4 pass; `screens-lending.test.ts` 2 pass at desktop and 375 px; walk-ins 26, aadhaar-qr 25, sales 14, endpoints 13 pass | fixed |
 | Aadhaar first | A loan cannot be submitted until the borrower's Aadhaar was read from its QR, or the Admin accepted the card and the last four digits are saved. Pictures alone are refused, for one borrower and for every group member. The date of birth signed in the QR replaces the typed one and is used for the age. If the card's picture, the digits or the date of birth change later, the check starts again. One place: `apps/api/src/modules/verifications/aadhaar-rule.ts` | `fd40447` | `aadhaar-first.test.ts` 11 pass; `screens-lending.test.ts` 3 pass; every test in the project run, 3 failed because they listed the checks exactly, now list the Aadhaar check too: sales 14, scenarios 9 pass | fixed |
 | R-04 | A result from a MOCK, or from a card signed with the DUMMY test key, says "Not checked" on the walk-in, customer, application, approval and check pages, and on a MOCK credit score. Production does not count one that is already stored: it does not complete an application, register a walk-in or allow an approval. One place: `apps/api/src/modules/verifications/shown.ts` | `a170047` | `aadhaar-first.test.ts` 14 pass, 3 of them for R-04, 2 with the app switched to production; scenarios 9, sales 14, loans 6, aadhaar-qr 25, screens-lending 3 pass | fixed |
-| A7 | Found by the gate test: any role that may read collections could also print a receipt. The table gives printing to the Credit Manager and viewing to the others, so the server now asks for the right to record collections (field agents keep theirs), and the buttons are hidden for the others. `apps/api/src/modules/collections/collections.controller.ts`, `apps/web/src/pages/collection.tsx` | (this commit) | `a7-table.test.ts` 15 pass, `endpoints.test.ts` 13, `collections.test.ts` 14, `screens-roles.test.ts` 7 pass | fixed |
+| A7 | Found by the gate test: any role that may read collections could also print a receipt. The table gives printing to the Credit Manager and viewing to the others, so the server now asks for the right to record collections (field agents keep theirs), and the buttons are hidden for the others. `apps/api/src/modules/collections/collections.controller.ts`, `apps/web/src/pages/collection.tsx` | `ce17ba1` | `a7-table.test.ts` 15 pass, `endpoints.test.ts` 13, `collections.test.ts` 14, `screens-roles.test.ts` 7 pass | fixed |
 
 ## Gates
 
@@ -119,10 +119,47 @@ Line numbers are those of the starting code, `e77707d`.
 
 ## R-05: settings New Win still has to confirm
 
-All 0 are "Unconfirmed". None was confirmed in this run. The value shown is what a new database starts with. `minimum_customer_age_years` is new (F-19, 18 as decided in A6). An Admin confirms each one under Settings, after New Win answers.
+All 37 are "Unconfirmed". None was confirmed in this run. The value shown is what a new database starts with. `minimum_customer_age_years` is new (F-19, 18 as decided in A6). An Admin confirms each one under Settings, after New Win answers.
 
 | Setting | Question in the main document | Value now |
 |---|---|---|
+| `session_admin_idle_minutes` | §4.4 [R] | `30` |
+| `session_admin_absolute_hours` | §4.4 [R] | `8` |
+| `session_agent_absolute_hours` | §4.4 [R] | `12` |
+| `hierarchy_model` | Q-06, Q-07 | `"organization > branch > center > group"` |
+| `expected_branch_count` | Q-66 | `null` |
+| `expected_agent_count` | Q-67 | `null` |
+| `offline_collection_enabled` | Q-44 | `false` |
+| `agent_cash_limit` | Q-46 | `null` |
+| `notification_channels` | Q-70 | `null` |
+| `retention_policy` | Q-63 | `null` |
+| `consent_notice_versions` | Q-53 | `{"loan_processing":"DUMMY-v1","aadhaar_verification":"DUMMY-v1","pan_v` |
+| `duplicate_name_similarity` | §9.4 [proposed] | `60` |
+| `lender_legal_name` | Q-12 | `null` |
+| `lender_registration_no` | Q-12 | `null` |
+| `grievance_contact` | §30 | `null` |
+| `group_size_limits` | Q-33 | `null` |
+| `aadhaar_ovse_registration` | Q-19 | `"DUMMY-NOT-REGISTERED"` |
+| `verification_consent_purposes` | §8.2 (new question, docs/later.md) | `{"aadhaar":"aadhaar_verification","pan":"pan_verification","credit_bur` |
+| `verification_validity_days` | Q-54, §9 | `{}` |
+| `disbursement_required_signed_documents` | Q-60, §17.5 rule 6 | `["INCOME_GEN_APPLICATION"]` |
+| `minimum_customer_age_years` | §9.3, fix list 31 Dec 2026 F-19 | `18` |
+| `disbursement_paper_signature_accepted` | Q-60, §17.5 rule 6 | `true` |
+| `disbursement_proof_required` | Q-65, §17.5 rules 1 and 7 | `false` |
+| `approval_amount_limit` | Q-64, §16.4 | `null` |
+| `obligation_ratio_limit_pct` | Q-28, §16.3 | `null` |
+| `partial_payment_allowed` | Q-39 | `true` |
+| `paid_through_leader_allowed` | Q-38 | `false` |
+| `contact_hours` | §20.4 [R] | `{"from":"09:00","to":"18:00"}` |
+| `contacts_per_week_limit` | Q-41, §20.4 | `null` |
+| `overdue_ageing_bands` | §20.2 [T] | `[[1,7],[8,14],[15,30],[31,60],[61,90],[91,null]]` |
+| `weekly_off_days` | Q-27 | `null` |
+| `legacy_income_bands` | §13 H, Q-56 | `{"rural":[{"label":"Up to ₹30,000","max":"30000.00"},{"label":"₹30,001` |
+| `integration_credit_bureau_provider` | §8.7 | `"none"` |
+| `integration_credit_bureau_base_url` | §8.7 | `"https://kyc-api.surepass.io"` |
+| `integration_credit_bureau_api_key` | §8.7 | `null` |
+| `integration_credit_bureau_enabled` | §8.7 | `false` |
+| `integration_aadhaar_qr_enabled` | Q-19 | `true` |
 
 ## Needs a decision by Vetri or New Win
 
