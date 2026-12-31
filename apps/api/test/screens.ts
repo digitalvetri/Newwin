@@ -12,6 +12,11 @@ import type { Browser, Page } from '../../pdf/node_modules/playwright-core';
 import { DEMO_PASSWORD, type Harness } from './harness';
 
 export type { Page };
+/** The two Vite calls used here; Vite itself belongs to the web package. */
+interface Vite {
+  build: (o: object) => Promise<unknown>;
+  preview: (o: object) => Promise<{ httpServer: { address: () => unknown }; close: () => Promise<void> }>;
+}
 const WEB = join(__dirname, '..', '..', 'web');
 
 export interface Screens {
@@ -24,7 +29,7 @@ export async function startScreens(h: Harness): Promise<Screens> {
   await h.built.app.listen(0, '127.0.0.1');
   const api = `http://127.0.0.1:${(h.built.app.getHttpServer().address() as AddressInfo).port}`;
   const need = createRequire(join(WEB, 'package.json'));
-  const vite = (await import(pathToFileURL(need.resolve('vite')).href)) as typeof import('../../web/node_modules/vite');
+  const vite = (await import(pathToFileURL(need.resolve('vite')).href)) as Vite;
   const outDir = mkdtempSync(join(tmpdir(), 'newwin-web-'));
   const server = { proxy: { '/api': api } };
   await vite.build({ root: WEB, logLevel: 'error', build: { outDir, emptyOutDir: true, minify: false } });

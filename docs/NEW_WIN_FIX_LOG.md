@@ -46,7 +46,8 @@ Line numbers are those of the starting code, `e77707d`.
 | ID | Fix | Commit | Test and result | Status |
 |---|---|---|---|---|
 | F-01 | The loan opens and says "This loan has no approved terms". Payment page, payment, closure quote and documents answer with the same reason (code `terms_missing`) instead of a server error. No terms are invented | `87791e4` | `fix-list-money.test.ts`: 3 failed before, 3 pass after. loans 6, collections 13, templates 14 pass | fixed |
-| F-04 | The card on the payment page asks the server again after every payment. It reads its own loan only, not the first 100 loans due, and says so if it cannot refresh | (this commit) | `screens-money.test.ts` (real browser): failed before, card still showed ₹1,023.00; passes after, card shows ₹523.00 | fixed |
+| F-04 | The card on the payment page asks the server again after every payment. It reads its own loan only, not the first 100 loans due, and says so if it cannot refresh | `0c41c5c` | `screens-money.test.ts` (real browser): failed before, card still showed ₹1,023.00; passes after, card shows ₹523.00 | fixed |
+| F-03 | A payment, a receipt and the payment record now show the same three lines: "Principal outstanding", "Interest due, unpaid", "Total balance after this payment", and say that interest of later weeks is not in the total. The parts come from the ledger as it stood after that payment. The column "Outstanding" on the overdue list and group sheet, which is a third number, is now "Left to pay, all weeks". The archived receipt print templates carry the same words | (this commit) | `screens-money.test.ts` failed before (words missing), passes after; `fix-list-money.test.ts` parts add up to the stored total and do not change after a later payment; collections 13 pass; documents 31 pass | fixed |
 
 ## Decisions I took (small choices)
 

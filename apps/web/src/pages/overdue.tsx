@@ -86,7 +86,7 @@ export function OverduePage() {
                   { key: 'name', label: label(GROUP_BY, groupBy), render: (g) => g.name },
                   ...summary.data!.data.map((b, i) => ({ key: b.band, label: b.band, align: 'right' as const, render: (g: Summary['groups'][number]) => (g.bands[i]!.loans ? `${g.bands[i]!.loans} · ${rupees(g.bands[i]!.amount)}` : '—') })),
                   { key: 'amt', label: 'Overdue', align: 'right', render: (g) => rupees(g.amount) },
-                  { key: 'out', label: 'Outstanding', align: 'right', render: (g) => rupees(g.outstanding) },
+                  { key: 'out', label: 'Left to pay, all weeks', align: 'right', render: (g) => rupees(g.outstanding) },
                 ]}
               />
             </div>
@@ -108,7 +108,7 @@ export function OverduePage() {
             { key: 'where', label: 'Group / place', render: (r) => <>{r.group ?? '—'}<span className="block text-xs text-muted">{[r.place, r.pin_code].filter(Boolean).join(' ')}</span></> },
             { key: 'days', label: 'Days', align: 'right', render: (r) => <><span className="tabular font-semibold">{r.days_overdue}</span><span className="block text-xs text-muted">since {r.due_date}</span></> },
             { key: 'amt', label: 'Overdue', align: 'right', render: (r) => <><span className="tabular">{rupees(r.overdue_amount)}</span><span className="block text-xs text-muted">{r.unpaid_instalments} instalments</span></> },
-            { key: 'out', label: 'Outstanding', align: 'right', render: (r) => rupees(r.outstanding) },
+            { key: 'out', label: 'Left to pay, all weeks', align: 'right', render: (r) => rupees(r.outstanding) },
             ...(isAgent ? [] : [{ key: 'agent', label: 'Agent', render: (r: OverdueRow) => r.agent ?? '—' }]),
             { key: 'last', label: 'Last follow-up', render: (r) => (r.last_outcome ? <>{label(OUTCOMES, r.last_outcome)}{r.promised_date && ` (${r.promised_date})`}<span className="block text-xs text-muted">{fmtDateTime(r.last_contacted_at)}</span></> : <span className="text-muted">None</span>) },
             { key: 'band', label: 'Band', render: (r) => <StatusBadge status={r.band} tone={r.hardship ? 'red' : 'amber'} /> },

@@ -362,7 +362,7 @@ export function GroupSheetPage() {
           <dt className="text-muted">Principal · interest</dt><dd className="tabular">{rupees(x.principal_due)} · {rupees(x.interest_due)}</dd>
           <dt className="text-muted">Collected</dt><dd className="tabular">{rupees(x.collected)}</dd>
           <dt className="text-muted">Short</dt><dd className={cx('tabular', Number(x.short) > 0 && 'text-danger')}>{rupees(x.short)}</dd>
-          <dt className="text-muted">Outstanding</dt><dd className="tabular">{rupees(x.outstanding)}</dd>
+          <dt className="text-muted">Left to pay, all weeks</dt><dd className="tabular">{rupees(x.outstanding)}</dd>
         </dl>
       </Card>
       {result && (
@@ -451,8 +451,24 @@ export function GroupSheetPage() {
 
 // ---------- Single payment (§19.4) ----------
 
+/** The loan's balance right after a payment, in the same words on every screen (F-03). */
+interface BalanceAfter { principal: string; interest_due: string; fees_and_penalties: string; total: string }
+function BalanceLines({ b }: { b: BalanceAfter }) {
+  return (
+    <section className="mt-3 border-t border-line pt-2 text-sm">
+      <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1">
+        <dt className="text-muted">Principal outstanding</dt><dd className="text-right tabular">{rupees(b.principal)}</dd>
+        <dt className="text-muted">Interest due, unpaid</dt><dd className="text-right tabular">{rupees(b.interest_due)}</dd>
+        {Number(b.fees_and_penalties) !== 0 && (<><dt className="text-muted">Fees and penalties, unpaid</dt><dd className="text-right tabular">{rupees(b.fees_and_penalties)}</dd></>)}
+        <dt className="font-semibold">Total balance after this payment</dt><dd className="text-right font-semibold tabular">{rupees(b.total)}</dd>
+      </dl>
+      <p className="mt-1 text-xs text-muted">Interest of weeks that are not due yet is not in this total.</p>
+    </section>
+  );
+}
+
 interface LoanInfo { id: string; loan_no: string; loan_type: string; full_name: string; customer_code: string; group_name: string | null; status: string; balances: { principal_outstanding: string; interest_due_unpaid: string }; next_due: { instalment_no: number; due_date: string; amount: string } | null }
-interface PaymentResult { payment_id: string; payment_no: string; status: string; value_date: string; receipt_no: string | null; allocations: { instalment_no: number | null; component: string; amount: string }[]; principal_outstanding: string; outstanding_after: string | null; replayed: boolean }
+interface PaymentResult { payment_id: string; payment_no: string; status: string; value_date: string; receipt_no: string | null; allocations: { instalment_no: number | null; component: string; amount: string }[]; principal_outstanding: string; balance_after: BalanceAfter | null; replayed: boolean }
 
 export function CollectPage() {
   const { id } = useParams();
@@ -515,7 +531,7 @@ export function CollectPage() {
               {done.allocations.map((a, i) => <li key={i}>Instalment {a.instalment_no} {a.component}: <span className="tabular">{rupees(a.amount)}</span></li>)}
             </ul>
           )}
-          <p className="mt-2 text-sm">Principal outstanding now <span className="tabular font-semibold">{rupees(done.principal_outstanding)}</span></p>
+          {done.balance_after ? <BalanceLines b={done.balance_after} /> : <p className="mt-2 text-sm text-muted">The balance changes only when the transfer is confirmed.</p>}
           <Link className="mt-3 inline-block text-primary underline" to="/collection">Back to today’s list</Link>
         </Card>
       ) : (
@@ -651,7 +667,7 @@ function ReversalList() {
 interface PaymentDetail extends PaymentRow {
   allocations: { instalment_no: number | null; component: string; amount: string }[];
   principal_outstanding: string;
-  outstanding_after: string | null;
+  balance_after: BalanceAfter | null;
   reversals: { id: string; status: string; reason: string; requested_at: string; requested_by: string; decided_at: string | null; decided_by: string | null; decision_remarks: string | null }[];
   confirmation: { decision: string; remarks: string | null; decided_at: string; decided_by: string } | null;
 }
@@ -681,7 +697,7 @@ export function PaymentDetailPage() {
             {x.same_reference && x.same_reference.count > 1 && (<><dt className="text-muted">Same reference</dt><dd className="text-warning">{x.same_reference.count} payments share it, total {rupees(x.same_reference.total)}. Check the statement shows that total.</dd></>)}
             <dt className="text-muted">Collected</dt><dd>{fmtDateTime(x.collected_at)} by {x.collected_by_name}</dd>
             <dt className="text-muted">Business date</dt><dd>{x.value_date}</dd>
-            <dt className="text-muted">Principal outstanding</dt><dd className="tabular">{rupees(x.principal_outstanding)}</dd>
+            <dt className="text-muted">Principal outstanding now</dt><dd className="tabular">{rupees(x.principal_outstanding)}</dd>
             {x.confirmation && (<><dt className="text-muted">{x.confirmation.decision === 'posted' ? 'Confirmed' : 'Rejected'}</dt><dd>{x.confirmation.decided_by}, {fmtDateTime(x.confirmation.decided_at)}{x.confirmation.remarks ? ` – ${x.confirmation.remarks}` : ''}</dd></>)}
           </dl>
           {x.allocations.length > 0 && (
@@ -734,7 +750,7 @@ export function PaymentDetailPage() {
 
 // ---------- Receipt (§23.6) ----------
 
-interface ReceiptDetail { receipt_no: string; issued_at: string; amount: string; outstanding_after: string; voided_at: string | null; void_reason: string | null; payment_id: string; payment_no: string; payment_mode: string; transaction_reference: string | null; payment_status: string; loan_no: string; customer: string; customer_code: string; group: string | null; collected_by: string; value_date: string; document_status: string | null; allocations: { instalment_no: number | null; component: string; amount: string }[] }
+interface ReceiptDetail { receipt_no: string; issued_at: string; amount: string; balance_after: BalanceAfter; voided_at: string | null; void_reason: string | null; payment_id: string; payment_no: string; payment_mode: string; transaction_reference: string | null; payment_status: string; loan_no: string; customer: string; customer_code: string; group: string | null; collected_by: string; value_date: string; document_status: string | null; allocations: { instalment_no: number | null; component: string; amount: string }[] }
 
 export function ReceiptPage() {
   const { no } = useParams();
@@ -754,11 +770,11 @@ export function ReceiptPage() {
           <dt className="text-muted">Amount</dt><dd className="tabular font-semibold">{rupees(x.amount)}</dd>
           <dt className="text-muted">Mode</dt><dd>{x.payment_mode.replace('_', ' ')}{x.transaction_reference ? ` · ${x.transaction_reference}` : ''}</dd>
           <dt className="text-muted">Business date</dt><dd>{x.value_date}</dd>
-          <dt className="text-muted">Balance after</dt><dd className="tabular">{rupees(x.outstanding_after)}</dd>
           <dt className="text-muted">Collected by</dt><dd>{x.collected_by}</dd>
           <dt className="text-muted">PDF</dt><dd>{x.document_status ?? 'not generated'}</dd>
         </dl>
         <ul className="mt-2 text-sm">{x.allocations.map((a, i) => <li key={i}>Instalment {a.instalment_no} {a.component}: <span className="tabular">{rupees(a.amount)}</span></li>)}</ul>
+        <BalanceLines b={x.balance_after} />
         <ReceiptButtons receiptNo={x.receipt_no} voided={!!x.voided_at} />
         <Link className="mt-3 inline-block text-sm text-primary underline" to={`/collection/payments/${x.payment_id}`}>Payment {x.payment_no}</Link>
       </Card>

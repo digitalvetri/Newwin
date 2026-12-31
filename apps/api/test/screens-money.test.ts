@@ -37,8 +37,8 @@ describe('F-01: a loan with no approved terms', () => {
   });
 });
 
-describe('F-04: after a payment', () => {
-  it('the top card shows the new figures at once', async () => {
+describe('F-04 and F-03: after a payment', () => {
+  it('the top card shows the new figures at once, and the balance says what it includes', async () => {
     const p = await ui.open(DEMO.admin.phone, `/collection/loans/${loan.id}`);
     await p.getByText('Arrears').waitFor();
     const card = p.locator('dl').first();
@@ -48,6 +48,13 @@ describe('F-04: after a payment', () => {
     await p.getByText('Payment posted').waitFor();
     await expect.poll(() => card.innerText()).toContain('₹523.00');
     await expect.poll(() => card.innerText()).not.toContain('₹1,023.00');
+    const words = ['Principal outstanding', 'Interest due, unpaid', 'Total balance after this payment'];
+    for (const w of words) await p.getByText(w, { exact: true }).last().waitFor();
     await shot(p, 'F-04-after-payment');
+    await p.locator('a[href^="/collection/receipts/"]').first().click();
+    await p.getByRole('heading', { name: /^Receipt / }).waitFor();
+    for (const w of words) await p.getByText(w, { exact: true }).waitFor();
+    expect(await p.locator('body').innerText()).not.toContain('Balance after\n');
+    await shot(p, 'F-03-receipt');
   });
 });

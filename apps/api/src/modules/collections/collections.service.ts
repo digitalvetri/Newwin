@@ -34,6 +34,8 @@ export interface PaymentResult {
   allocations: { instalment_no: number | null; component: string; amount: string }[];
   principal_outstanding: string;
   outstanding_after: string | null;
+  /** What outstanding_after is made of, right after this payment. Interest of weeks not yet due is not in it. */
+  balance_after: { principal: string; interest_due: string; fees_and_penalties: string; total: string } | null;
   receipt_document: { id: string | null; status: string; reason?: string } | null;
   /** §18.7: 'closed' when this payment cleared everything; then the no-dues certificate. */
   loan_status: string;
@@ -459,6 +461,21 @@ export class CollectionsService {
     return { principal: money(b.principal_outstanding), interest: money(b.interest_due_unpaid), owed: owed.toFixed(2) };
   }
 
+  /**
+   * The loan's balance right after one payment, from the append-only ledger, so a receipt opened
+   * months later still explains its own total. Entries are numbered in the order they were posted.
+   */
+  private async balanceAfter(db: Executor, loanId: string, paymentId: string) {
+    const r = await sql<{ principal: string; interest_due: string; fees_and_penalties: string; total: string }>`
+      SELECT coalesce(sum(debit - credit) FILTER (WHERE component = 'principal'), 0)::numeric(14,2)::text AS principal,
+             coalesce(sum(debit - credit) FILTER (WHERE component = 'interest'), 0)::numeric(14,2)::text AS interest_due,
+             coalesce(sum(debit - credit) FILTER (WHERE component IN ('fee', 'penalty')), 0)::numeric(14,2)::text AS fees_and_penalties,
+             coalesce(sum(debit - credit) FILTER (WHERE component <> 'advance'), 0)::numeric(14,2)::text AS total
+        FROM loan_ledger
+       WHERE loan_id = ${loanId} AND id <= (SELECT max(id) FROM loan_ledger WHERE payment_id = ${paymentId} AND entry_type = 'payment')`.execute(db);
+    return r.rows[0]!;
+  }
+
   private async result(db: Executor, paymentId: string): Promise<PaymentResult> {
     const p = await db
       .selectFrom('payments as p')
@@ -498,6 +515,7 @@ export class CollectionsService {
       allocations: alloc.map((a) => ({ instalment_no: a.instalment_no, component: a.component, amount: money(a.amount) })),
       principal_outstanding: (await this.balances(db, p.loan_id)).principal,
       outstanding_after: p.outstanding_after === null ? null : money(p.outstanding_after),
+      balance_after: p.outstanding_after === null ? null : await this.balanceAfter(db, p.loan_id, paymentId),
       receipt_document: doc ? { id: doc.id, status: doc.status } : null,
       loan_status: loan.status,
       closure_document: cert ? { id: cert.id, status: cert.status } : null,
@@ -761,7 +779,7 @@ export class CollectionsService {
     const r = await this.receiptRow(principal, receiptNo);
     const res = await this.result(this.db, r.payment_id);
     const { file_id: _f, generated_document_id: _g, ...rest } = r;
-    return { ...rest, amount: money(r.amount), outstanding_after: money(r.outstanding_after), allocations: res.allocations, value_date: res.value_date };
+    return { ...rest, amount: money(r.amount), outstanding_after: money(r.outstanding_after), balance_after: res.balance_after, allocations: res.allocations, value_date: res.value_date };
   }
 
   /**

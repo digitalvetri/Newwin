@@ -11,7 +11,7 @@
 <tr><th>Amount</th><td><b>{{inr receipt.amount}}</b> ({{inr_words receipt.amount}})</td></tr>
 <tr><th>Principal / Interest</th><td>{{inr receipt.principal}} / {{inr receipt.interest}}</td></tr>
 <tr><th>Mode and reference</th><td>{{receipt.mode}} {{receipt.reference}}</td></tr>
-<tr><th>Balance after this payment</th><td>{{inr receipt.balance}}</td></tr>
+<tr><th>Total balance after this payment (principal and interest due)</th><td>{{inr receipt.balance}}</td></tr>
 <tr><th>Received by</th><td>{{agent.name}} ({{agent.code}})</td></tr>
 </table>
 <div>{{signature "agent"}}</div>
