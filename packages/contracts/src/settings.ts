@@ -225,6 +225,15 @@ export const SETTINGS = [
     requiredAtStartup: false,
   },
   {
+    key: 'minimum_customer_age_years',
+    type: 'integer',
+    value: 18,
+    questionRef: 'Fix list 31 Dec 2026, F-19',
+    description: 'Youngest age, in completed years, for a walk-in, a customer and a loan. Someone whose birthday is today counts. There is no upper limit.',
+    requiredAtStartup: false,
+    min: 18,
+  },
+  {
     key: 'disbursement_paper_signature_accepted',
     type: 'boolean',
     value: true,

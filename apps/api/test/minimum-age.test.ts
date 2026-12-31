@@ -1,0 +1,81 @@
+/** F-19: nobody under 18 at the walk-in, at registration, on a changed date of birth, or at loan submission. DUMMY data only. */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { completedYears } from '../src/common/age';
+import { adminSession, agentSession, ownerQuery, startHarness, type Harness, type Session } from './harness';
+import { completeCustomer } from './loan-fixtures';
+
+const today = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+/** The date `years` years before today, moved by `days`. */
+const born = (years: number, days = 0) => {
+  const d = new Date(`${today()}T00:00:00Z`);
+  d.setUTCFullYear(d.getUTCFullYear() - years);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+};
+const TOO_YOUNG = /must be at least 18 years old/;
+
+let h: Harness;
+let admin: Session;
+let agentA: Session;
+let mobile = 8_700_000_000;
+const send = (s: Session, m: 'post' | 'patch' | 'put', path: string, body: object) => s.agent[m](`/api/v1${path}`).set('X-CSRF-Token', s.csrf).send(body);
+const walkIn = (dob: string) => ({
+  full_name: 'DUMMY Age Check', date_of_birth: dob, primary_mobile: String(++mobile), branch_id: h.ids.branch1, center_id: h.ids.center1,
+  consent: { notice_version: 'DUMMY-v1', language: 'en', method: 'in_app' },
+});
+const customer = (dob: string) => ({ full_name: 'DUMMY Age Check', date_of_birth: dob, primary_mobile: String(++mobile), branch_id: h.ids.branch1, center_id: h.ids.center1 });
+
+beforeAll(async () => {
+  h = await startHarness('api_min_age');
+  admin = await adminSession(h);
+  agentA = await agentSession(h, 'agentA');
+}, 120_000);
+afterAll(async () => h?.close());
+
+describe('completed years', () => {
+  it('counts a birthday from the day itself', () => {
+    expect(completedYears('2008-12-31', '2026-12-31')).toBe(18);
+    expect(completedYears('2009-01-01', '2026-12-31')).toBe(17);
+    expect(completedYears('2008-02-29', '2026-02-28')).toBe(17);
+    expect(completedYears('2008-02-29', '2026-03-01')).toBe(18);
+    expect(completedYears('1930-06-15', '2026-12-31')).toBe(96);
+  });
+});
+
+describe('F-19: the server refuses a child', () => {
+  for (const [name, path, body] of [['the walk-in form', '/walk-ins', walkIn], ['registration', '/customers', customer]] as const) {
+    it(`at ${name}: 6 years and one day short of 18 refused, 18 today and 90 allowed`, async () => {
+      for (const dob of ['2020-01-01', born(18, 1)]) {
+        const r = await send(agentA, 'post', path, body(dob));
+        expect(r.status, r.text).toBe(422);
+        expect(r.body.errors).toEqual([{ field: 'date_of_birth', message: expect.stringMatching(TOO_YOUNG) }]);
+      }
+      for (const dob of [born(18), born(90)]) expect((await send(agentA, 'post', path, body(dob))).status).toBe(201);
+    });
+  }
+  it('when the date of birth is changed later', async () => {
+    const c = await completeCustomer(h, 'DUMMY Changed Age', 'MA');
+    const r = await send(agentA, 'patch', `/customers/${c.id}`, { version: 1, date_of_birth: born(17) });
+    expect(r.status, r.text).toBe(422);
+    expect(r.text).toMatch(TOO_YOUNG);
+  });
+  it('at loan submission, for a child registered before this rule', async () => {
+    const c = await completeCustomer(h, 'DUMMY Old Record', 'MA');
+    await ownerQuery(h, 'UPDATE customers SET date_of_birth = $2 WHERE id = $1', [c.id, born(18, 1)]);
+    const product = (await ownerQuery(h, "SELECT id FROM loan_products WHERE code = 'DUMMY-IND'"))[0]!.id;
+    const made = await send(agentA, 'post', '/applications', { product_id: product, customer_id: c.id, requested_total: '10000', tenure_weeks: 10, purpose: 'DUMMY age' });
+    expect(made.status, made.text).toBe(201);
+    const submit = () => send(agentA, 'post', `/applications/${made.body.data.id}/submit`, { version: 1 });
+    const no = await submit();
+    expect(no.status, no.text).toBe(422);
+    expect(no.body.errors).toContainEqual(expect.objectContaining({ field: 'date_of_birth', message: expect.stringMatching(TOO_YOUNG) }));
+    await ownerQuery(h, 'UPDATE customers SET date_of_birth = $2 WHERE id = $1', [c.id, born(18)]);
+    expect((await submit()).text).not.toMatch(TOO_YOUNG);
+  });
+  it('the number is a setting', async () => {
+    const [row] = await ownerQuery(h, "SELECT value, is_confirmed FROM settings WHERE key = 'minimum_customer_age_years'");
+    expect(row).toEqual({ value: 18, is_confirmed: false });
+    const put = await send(admin, 'put', '/settings/minimum_customer_age_years', { value: 17, is_confirmed: false, reason: 'DUMMY test' });
+    expect(put.status).toBe(422); // the setting can go up, never below 18
+  });
+});

@@ -14,6 +14,7 @@ import type {
 } from '@newwin/contracts';
 import { sql } from 'kysely';
 import type { z } from 'zod';
+import { assertOldEnough } from '../../common/age';
 import type { Principal, RequestContext } from '../../common/access';
 import { AuditService } from '../../common/audit.service';
 import { AppError, conflict, invalid, isUniqueViolation, notFound } from '../../common/errors';
@@ -143,6 +144,7 @@ export class CustomersService {
   /** The create steps inside a caller's transaction (walk-in conversion uses this, decision 0011). */
   async createIn(trx: Executor, ctx: RequestContext, b: z.infer<typeof customerCreateRequest>) {
     const principal = ctx.principal!;
+    await assertOldEnough(this.settings, b.date_of_birth, trx);
     {
       const center = await trx.selectFrom('centers').select(['id', 'branch_id']).where('id', '=', b.center_id).executeTakeFirst();
       if (!center || center.branch_id !== b.branch_id) throw invalid('center_id', 'Choose a center in this branch');
@@ -272,6 +274,7 @@ export class CustomersService {
       const mobile = changes.primary_mobile ?? before.primary_mobile;
       const alt = changes.alternate_mobile === undefined ? before.alternate_mobile : changes.alternate_mobile;
       if (alt && alt === mobile) throw invalid('alternate_mobile', 'Use a number different from the primary mobile');
+      if (changes.date_of_birth) await assertOldEnough(this.settings, changes.date_of_birth, trx);
       if (changes.photo_file_id) {
         const f = await this.files.visible(ctx.principal!, changes.photo_file_id, trx);
         if (!f || f.classification !== 'photo') throw invalid('photo_file_id', 'Upload the photograph first');

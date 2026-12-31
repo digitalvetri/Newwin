@@ -1,5 +1,6 @@
 import { VERIFICATION_TYPES, counted, type CorrectionField, type FieldError, type VerificationType } from '@newwin/contracts';
 import Decimal from 'decimal.js';
+import { tooYoung } from '../../common/age';
 import type { Executor } from '../../db/database';
 
 /** Documents each check needs on file before submission (§15.3 check 4). */
@@ -55,7 +56,7 @@ const rupees = (d: Decimal) => `₹${d.abs().toFixed(2)}`;
 export async function evaluate(
   db: Executor,
   appId: string,
-  opts: { groupSizeLimits: { min: number; max: number } | null },
+  opts: { groupSizeLimits: { min: number; max: number } | null; minimumAge: number | null },
 ): Promise<Evaluation> {
   const app = await db
     .selectFrom('loan_applications as a')
@@ -89,7 +90,7 @@ export async function evaluate(
   const rows = await db
     .selectFrom('application_members as m')
     .innerJoin('customers as c', 'c.id', 'm.customer_id')
-    .select(['m.id', 'm.customer_id', 'm.requested_amount', 'm.member_status', 'm.cycle_type', 'm.member_application_no', 'm.nominee_id', 'm.guarantor_id', 'c.customer_code', 'c.full_name', 'c.photo_file_id', 'c.gender', 'c.marital_status', 'c.occupation', 'c.status'])
+    .select(['m.id', 'm.customer_id', 'm.requested_amount', 'm.member_status', 'm.cycle_type', 'm.member_application_no', 'm.nominee_id', 'm.guarantor_id', 'c.customer_code', 'c.full_name', 'c.photo_file_id', 'c.gender', 'c.marital_status', 'c.occupation', 'c.status', 'c.date_of_birth'])
     .where('m.application_id', '=', appId)
     .where('m.member_status', '!=', 'removed')
     .orderBy('m.member_application_no')
@@ -141,6 +142,8 @@ export async function evaluate(
       miss('requested_amount', amounts.size ? `${name}: ${rupees(new Decimal(r.requested_amount))} is not one of this product's amounts` : `${name}: no amount options are confirmed for this product (Q-22)`);
     }
     if (r.status !== 'active') miss('personal', `${name}: the customer record is not active`);
+    const age = opts.minimumAge === null ? null : tooYoung(String(r.date_of_birth), opts.minimumAge);
+    if (age) miss('date_of_birth', `${name}: ${age}`);
     // 2. Required customer fields (the registration wizard's own completeness rules, Slice 3).
     if (!r.gender || !r.marital_status || !r.occupation) miss('personal', `${name}: gender, marital status and occupation are needed`);
     if (!r.photo_file_id) miss('photo', `${name}: photograph missing`);

@@ -4,6 +4,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { sql } from 'kysely';
 import type { z } from 'zod';
 import { CONFIG, type AppConfig } from '../../config/config';
+import { assertOldEnough } from '../../common/age';
 import type { Principal, RequestContext } from '../../common/access';
 import { AuditService } from '../../common/audit.service';
 import { AppError, invalid, notFound } from '../../common/errors';
@@ -61,6 +62,7 @@ export class WalkInsService {
 
   async create(ctx: RequestContext, b: z.infer<typeof walkInCreateRequest>) {
     const principal = ctx.principal!;
+    await assertOldEnough(this.settings, b.date_of_birth);
     const versions = await this.settings.get<Record<ConsentPurpose, string>>('consent_notice_versions');
     if (versions.aadhaar_verification !== b.consent.notice_version) {
       throw new AppError(422, 'notice_outdated', { errors: [{ field: 'consent.notice_version', message: `The current notice is ${versions.aadhaar_verification ?? 'not set'}` }] });
