@@ -80,7 +80,7 @@ export function SalesPage() {
       {can('application.write') && (
         <div className="mb-6 grid gap-3 md:grid-cols-3">
           <StartCard to="/sales/new/group" title="Group loan" text="5 steps: group, loan, members, checks, submit" />
-          <StartCard to="/sales/new/individual" title="Individual loan" text="6 steps: borrower, profile, loan, nominee, checks, submit" />
+          <StartCard to="/sales/new/individual" title="Individual loan" text="3 steps: borrower, loan, check and submit" />
           <div className="rounded-card border border-dashed border-line bg-surface p-4 text-muted" aria-disabled="true">
             <p className="font-semibold">Business loan</p>
             <p className="text-sm">Coming later</p>
