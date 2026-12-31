@@ -12,6 +12,8 @@ const OPENS = {
   group: { id: 'group_id', needs: 'group.read', to: '/sales/groups/' },
   application: { id: 'application_id', needs: 'application.read', to: '/sales/applications/' },
 } as const;
+/** The status stays in view while a wide table moves under it (F-18). */
+const pinned = (c: ReportColumn) => c.label === 'Status' && 'sticky right-0 border-l border-line';
 const isNumber = (c: ReportColumn) => c.type === 'money' || c.type === 'int';
 
 function Value({ c, row }: { c: ReportColumn; row: ReportRow }) {
@@ -42,7 +44,7 @@ export function ReportTable({ report, columns, rows, sort, onSort, busy, more }:
             <thead>
               <tr>
                 {columns.map((c) => (
-                  <th key={c.key} scope="col" aria-sort={sort?.key === c.key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'} className={cx('sticky top-0 z-10 border-b border-line bg-surface p-0 align-bottom', isNumber(c) && 'text-right')}>
+                  <th key={c.key} scope="col" aria-sort={sort?.key === c.key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'} className={cx('sticky top-0 border-b border-line bg-surface p-0 align-bottom', pinned(c), pinned(c) ? 'z-20' : 'z-10', isNumber(c) && 'text-right')}>
                     <button type="button" onClick={() => press(c)} className={cx('min-h-11 w-full whitespace-nowrap px-3 text-xs font-semibold text-muted hover:text-primary', isNumber(c) ? 'text-right' : 'text-left', sort?.key === c.key && 'text-primary')}>
                       {!isNumber(c) && c.label}<span aria-hidden className={cx('inline-block w-3', isNumber(c) ? 'mr-1' : 'ml-1')}>{sort?.key === c.key ? (sort.dir === 'asc' ? '↑' : '↓') : ''}</span>{isNumber(c) && c.label}
                     </button>
@@ -53,14 +55,14 @@ export function ReportTable({ report, columns, rows, sort, onSort, busy, more }:
             <tbody>
               {rows.map((row, i) => (
                 <tr key={i} className="hover:bg-primary-soft/40">
-                  {columns.map((c) => <td key={c.key} className={cx('border-b border-line px-3 py-2.5', isNumber(c) ? 'tabular whitespace-nowrap text-right' : c.type !== 'text' || String(row[c.key] ?? '').length <= 28 ? 'whitespace-nowrap' : 'min-w-48')}><Value c={c} row={row} /></td>)}
+                  {columns.map((c) => <td key={c.key} className={cx('border-b border-line px-3 py-2.5', pinned(c), pinned(c) && 'bg-surface', isNumber(c) ? 'tabular whitespace-nowrap text-right' : c.type !== 'text' || String(row[c.key] ?? '').length <= 28 ? 'whitespace-nowrap' : 'min-w-48')}><Value c={c} row={row} /></td>)}
                 </tr>
               ))}
             </tbody>
             {summed.length > 0 && (
               <tfoot>
                 <tr>
-                  {columns.map((c, i) => <td key={c.key} className={cx('sticky bottom-0 border-t-2 border-primary bg-primary-soft px-3 py-2.5 font-semibold', isNumber(c) && 'tabular whitespace-nowrap text-right')}>{c.sum ? total(c, report) : i === 0 ? 'Total' : ''}</td>)}
+                  {columns.map((c, i) => <td key={c.key} className={cx('sticky bottom-0 border-t-2 border-t-primary bg-primary-soft px-3 py-2.5 font-semibold', pinned(c), pinned(c) ? 'z-20' : 'z-10', isNumber(c) && 'tabular whitespace-nowrap text-right')}>{c.sum ? total(c, report) : i === 0 ? 'Total' : ''}</td>)}
                 </tr>
               </tfoot>
             )}

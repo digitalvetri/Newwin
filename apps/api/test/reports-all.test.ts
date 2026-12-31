@@ -3,6 +3,7 @@
  * added up here and with a query written here. Daily Collection equals the boxes of the dashboard. DUMMY data only.
  */
 import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -189,6 +190,31 @@ describe('Daily Collection is the dashboard', () => {
     const of = async (branch_id: string) => (await report(admin!, 'daily_collection', { from: addDays(today, -1), to: today, branch_id })).rows.filter((x) => x.loan_id === data.alone.id).map((x) => x.amount);
     expect(await of(h.ids.branch1)).toEqual(['1023.00']);
     expect(await of(h.ids.branch2)).toEqual(['200.00']);
+  });
+
+  it('the chart, the boxes and the rows agree when only one way of paying is chosen', async () => {
+    const r = await report(admin!, 'daily_collection', { payment_mode: 'upi' });
+    expect(r.totals.net_collected).toBe('500.25');
+    expect(text(r.chart!.points.reduce((t, p) => t + paise(p.values[1]), 0n))).toBe(r.totals.net_collected);
+    expect(r.totals.due_on_date).toBe((await report(admin!, 'daily_collection')).totals.due_on_date);
+    expect(r.notes.join(' ')).toContain('What was to be collected is for all payments');
+  });
+
+  it('UPI taken yesterday and checked today is on the same day here and on the dashboard', async () => {
+    const yesterday = addDays(today, -1);
+    const body = { client_uuid: randomUUID(), loan_id: data.loans[0]!.id, amount: '75.50', payment_mode: 'upi', transaction_reference: 'DUMMY-RP-LATE', collected_at: `${yesterday}T07:00:00Z` };
+    const p = await agentA!.agent.post('/api/v1/collections').set(csrf(agentA!)).set('Idempotency-Key', randomUUID()).send(body);
+    expect(p.status, p.text).toBe(201);
+    const ok = await credit!.agent.post(`/api/v1/collections/${p.body.data.payment_id}/confirm`).set(csrf(credit!)).send({ decision: 'posted' });
+    expect(ok.status, ok.text).toBe(200);
+    const [saved] = await ownerQuery(h, 'SELECT count(*)::int AS n FROM savings_ledger WHERE payment_id = $1', [p.body.data.payment_id]);
+    expect(saved.n, 'this payment has savings in it').toBe(1);
+    for (const day of [yesterday, today]) {
+      const [d] = await h.built.app.get(FiguresService).days(everyone(), {}, day, day);
+      const r = await report(admin!, 'daily_collection', { from: day, to: day });
+      expect(FIVE.map(([, t]) => r.totals[t]), day).toEqual(FIVE.map(([k]) => d![k]));
+      expect(addUp(r.rows, 'amount'), day).toBe(d!.overall);
+    }
   });
 
   it('the week report is the week of the dashboard, Sunday to Saturday', async () => {

@@ -5,7 +5,7 @@ import ExcelJS from 'exceljs';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { AppConfig } from '../src/config/config';
 import { adminSession, agentSession, DEMO, officeSession, ownerQuery, startHarness, startPdfService, type Harness } from './harness';
-import { istToday, reportData, type ReportData } from './report-fixtures';
+import { addDays, istToday, reportData, type ReportData } from './report-fixtures';
 import { shot, shotBoth, startScreens, type Page, type Screens } from './screens';
 
 let h: Harness;
@@ -15,6 +15,7 @@ let data: ReportData;
 let last: Page | undefined;
 const faults: string[] = [];
 const today = istToday();
+const givenOn = addDays(today, -14);
 const open = async (who: string, path = '/reports', width = 1280) => {
   const p = await ui.open(who, path, width);
   last = p;
@@ -151,6 +152,19 @@ describe('Daily Collection and Overdue at work', () => {
     const [b, head, foot] = await Promise.all([box.boundingBox(), p.locator('thead th').first().boundingBox(), p.locator('tfoot td').first().boundingBox()]);
     expect(Math.abs(head!.y - b!.y)).toBeLessThan(2);
     expect(Math.abs(foot!.y + foot!.height - (b!.y + b!.height))).toBeLessThan(18);
+  });
+
+  it('keeps the status in view on a wide table, and reads a link with one date as that day', async () => {
+    const p = await open(DEMO.admin.phone, `/reports/disbursement?to=${givenOn}`);
+    await ready(p);
+    expect(await p.getByLabel('From', { exact: true }).inputValue()).toBe(givenOn);
+    await p.goto('/reports/daily_collection');
+    await ready(p);
+    const box = (await p.getByRole('region', { name: 'Daily Collection, table' }).boundingBox())!;
+    for (const x of ['thead th', 'tbody tr:first-child td', 'tfoot td']) {
+      const cell = (await p.locator(x).last().boundingBox())!;
+      expect(cell.x + cell.width, x).toBeLessThanOrEqual(box.x + box.width + 1);
+    }
   });
 
   it('gives the PDF and the Excel file', async () => {

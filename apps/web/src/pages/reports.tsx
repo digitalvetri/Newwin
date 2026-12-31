@@ -81,7 +81,9 @@ function ReportPage({ code }: { code: ReportCode }) {
   const user = session?.user_id;
   const info = REPORTS[code];
   const [params, setParams] = useSearchParams();
-  const f: Record<string, string> = info.period ? { ...periodDates(info.period), ...(params.get('from') && !params.get('to') ? { to: params.get('from')! } : {}) } : {};
+  // A link with only one date means that one day.
+  const day = params.get('from') ?? params.get('to');
+  const f: Record<string, string> = info.period ? (day ? { from: day, to: day } : periodDates(info.period)) : {};
   for (const k of [...(info.period ? ['from', 'to'] : []), ...info.filters, ...FROM_LINK]) {
     const v = params.get(k);
     if (v) f[k] = v;

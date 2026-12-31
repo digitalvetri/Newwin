@@ -193,7 +193,7 @@ export class ReportsService {
       columns: [col('date', 'Date', 'date'), col('receipt_no', 'Receipt'), CUSTOMER, LOAN, col('group', 'Group', 'text', { link: 'group' }), add('principal', 'Principal'), add('interest', 'Interest'), add('loan_part', 'To the loan'), add('savings', 'Savings'), add('amount', 'Amount'), add('to_check', 'To be checked'), col('mode', 'Paid by', 'text', { code: true }), col('reference', 'Reference'), col('agent', 'Taken by'), col('status', 'Status', 'text', { code: true })],
       rows,
       figures: [money('Collection', totals.due_on_date), money('Collected', totals.net_collected), money('Savings collection', totals.savings_due), money('Savings collected', totals.savings_collected), money('Overall collected', totals.overall_collected)],
-      chart: barsInTime('Each day', ['To collect', 'Collected'], days.map((d) => ({ date: d.date, values: [d.collection, d.collected] }))) ?? barsBy('How it was paid', rows, 'mode', 'amount'),
+      chart: barsInTime('Each day', ['To collect', 'Collected'], days.map((d) => ({ date: d.date, values: [d.collection, sum(rows.filter((x) => x.date === d.date), 'loan_part')] }))) ?? barsBy('How it was paid', rows, 'mode', 'amount'),
       totals,
       total_labels: {
         due_on_date: `To be collected ${on}`,
@@ -207,7 +207,7 @@ export class ReportsService {
         interest: 'Interest',
         pending_confirmation: 'Still to be checked, not counted',
       },
-      notes: ['UPI and bank money is counted after it is checked. A wrong entry is taken off on the day it was cancelled.'],
+      notes: ['UPI and bank money is counted after it is checked. A wrong entry is taken off on the day it was cancelled.', ...(f.payment_mode || f.payment_status ? ['What was to be collected is for all payments: nobody knows before how a person will pay.'] : [])],
     };
   }
 
