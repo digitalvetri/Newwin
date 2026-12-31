@@ -74,6 +74,9 @@ afterAll(async () => {
   await h?.close();
 });
 
+/** The reply as text, without its random IDs: those can hold any three digits, so a search for a score hit one by chance. */
+const withoutIds = (body: unknown) => JSON.stringify(body).replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/g, '');
+
 describe('the QR reader (unit)', () => {
   it('ships UIDAI’s certificates and trusts nobody else', async () => {
     const uidai = loadUidaiCertificates();
@@ -237,10 +240,12 @@ describe('PAN and credit score before registration', () => {
     expect(asked).toHaveLength(1);
     expect(asked[0]!.auth).toBe(`Bearer ${KEY}`);
     expect(res.body.data).toMatchObject({ outcome: 'verified', report: { bureau: 'cibil', restricted: true } });
-    expect(JSON.stringify(res.body)).not.toContain('712');
+    expect(res.body.data.report).not.toHaveProperty('score');
+    expect(withoutIds(res.body)).not.toContain('712');
     const forAgent = await agentA.agent.get(`/api/v1/walk-ins/${id}`);
     expect(forAgent.body.data.credit).toMatchObject({ available: true, consent: true, report: { restricted: true } });
-    expect(JSON.stringify(forAgent.body)).not.toContain('712');
+    expect(forAgent.body.data.credit.report).not.toHaveProperty('score');
+    expect(withoutIds(forAgent.body)).not.toContain('712');
     expect((await admin.agent.get(`/api/v1/walk-ins/${id}`)).body.data.credit.report).toMatchObject({ score: 712, active_loan_count: 2, restricted: false });
     expect((await ownerQuery(h, "SELECT provider, outcome FROM integration_logs WHERE operation='credit_report_cibil'"))).toHaveLength(1);
   });

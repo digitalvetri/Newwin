@@ -70,6 +70,18 @@ describe('the borrower’s record changes while the Admin is reviewing', () => {
     const r = await approve();
     expect([r.status, r.body.code, r.body.errors?.[0]?.field], r.text).toEqual([422, 'submission_incomplete', 'aadhaar']);
     expect(await ownerQuery(h, 'SELECT count(*)::int AS n FROM loans WHERE application_id = $1', [app])).toEqual([{ n: 0 }]);
+    // The way back, with the application still under review: the manager starts the check, the Admin looks at the card.
+    const consent = await post(manager, `/customers/${customerId}/consents`, { purpose: 'aadhaar_verification', version: 'DUMMY-v1', language: 'en', method: 'paper' });
+    const [saved] = await ownerQuery(h, "SELECT id FROM consent_records WHERE customer_id = $1 AND purpose = 'aadhaar_verification' AND withdrawn_at IS NULL LIMIT 1", [customerId]);
+    expect(saved, consent.text).toBeTruthy();
+    const check = await post(manager, '/verifications', { customer_id: customerId, verification_type: 'aadhaar', consent_id: saved!.id });
+    expect([check.status, check.body.data?.status], check.text).toEqual([202, 'manual_review']);
+    expect((await approve()).status).toBe(422);
+    const looked = await post(admin, `/verifications/${check.body.data.id}/review`, { decision: 'verified', remarks: 'DUMMY card seen', aadhaar_last4: '8642' });
+    expect(looked.status, looked.text).toBe(200);
+    expect(await codes(app)).not.toContain('check_reopened');
+    const done = await approve();
+    expect(done.status, done.text).toBe(200);
   });
 
   it('a borrower who is too young by the corrected birth date is not approved', async () => {
@@ -96,6 +108,17 @@ it('the first Aadhaar picture put on file after the check opens the check again'
 
 describe('files after a temporary role ends', () => {
   const link = (file: string) => post(manager, `/files/${file}/view-link`, { purpose: 'DUMMY look' });
+
+  it('a group photo opens for the managers of that branch only, whoever uploaded it', async () => {
+    const credit = await officeSession(h, 'credit');
+    const photo = await cleanFile(h, admin.userId, 'photo');
+    const [g] = await ownerQuery(h, 'SELECT id, branch_id FROM groups LIMIT 1');
+    await ownerQuery(h, 'UPDATE groups SET photo_file_id = $2, branch_id = $3 WHERE id = $1', [g!.id, photo, h.ids.branch1]);
+    expect([(await link(photo)).status, (await post(credit, `/files/${photo}/view-link`, { purpose: 'DUMMY look' })).status]).toEqual([200, 200]);
+    await ownerQuery(h, 'UPDATE groups SET branch_id = $2 WHERE id = $1', [g!.id, h.ids.branch2]);
+    expect((await link(photo)).status).toBe(404);
+    await ownerQuery(h, 'UPDATE groups SET branch_id = $2 WHERE id = $1', [g!.id, g!.branch_id]);
+  });
 
   it('a file on another branch’s customer closes with the role; own branch and unattached files stay open', async () => {
     const own = await completeCustomer(h, 'DUMMY Own Branch', 'RVE');

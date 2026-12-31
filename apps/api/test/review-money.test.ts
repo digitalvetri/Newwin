@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { adminSession, agentSession, officeSession, ownerQuery, startHarness, type Harness, type Session } from './harness';
-import { activeGroupLoans, activeIndividualLoan, csrf, reauth } from './loan-fixtures';
+import { activeGroupLoans, activeIndividualLoan, cleanFile, csrf, reauth } from './loan-fixtures';
 
 let h: Harness;
 let admin: Session;
@@ -64,4 +64,19 @@ it('the dashboard lists payouts for the Admin and the Credit Manager, not for th
   const manager = await officeSession(h, 'manager');
   const seen = async (s: Session) => (await get(s, '/dashboard/widgets')).recent_disbursements.length > 0;
   expect([await seen(admin), await seen(credit), await seen(manager)]).toEqual([true, true, false]);
+});
+
+it('a signed form opens for the managers of the loan’s branch, whoever uploaded it, and closes with the branch', async () => {
+  const manager = await officeSession(h, 'manager');
+  const [m] = await ownerQuery(h, 'SELECT id, application_id, customer_id FROM application_members LIMIT 1');
+  const [t] = await ownerQuery(h, "INSERT INTO document_templates (code, version, name, language, html_body, field_schema, page_setup, created_by) VALUES ('DUMMY_FORM', 1, 'DUMMY form', 'en', '<p>DUMMY</p>', '{}', '{}', $1) RETURNING id", [h.ids.adminId]);
+  const [g] = await ownerQuery(h, "INSERT INTO generated_documents (document_no, template_id, application_id, application_member_id, data_snapshot, generated_by) VALUES ('DUMMY-DOC-1', $1, $2, $3, '{}', $4) RETURNING id", [t!.id, m!.application_id, m!.id, h.ids.adminId]);
+  const d = { file_id: await cleanFile(h, h.ids.adminId, 'signed_document'), customer_id: m!.customer_id };
+  await ownerQuery(h, "INSERT INTO signed_documents (generated_document_id, signer_role, signer_name, signature_method, file_id, signed_on, uploaded_by) VALUES ($1, 'borrower', 'DUMMY Signer', 'ink', $2, $3, $4)", [g!.id, d.file_id, day(0), h.ids.adminId]);
+  const open = async (s: Session) => (await s.agent.post(`/api/v1/files/${d.file_id}/view-link`).set(csrf(s)).send({ purpose: 'DUMMY look' })).status;
+  expect([await open(manager), await open(credit)]).toEqual([200, 200]);
+  const [c] = await ownerQuery(h, 'SELECT branch_id FROM customers WHERE id = $1', [d.customer_id]);
+  await ownerQuery(h, 'UPDATE customers SET branch_id = $2 WHERE id = $1', [d.customer_id, h.ids.branch2]);
+  expect([await open(manager), await open(credit)]).toEqual([404, 404]);
+  await ownerQuery(h, 'UPDATE customers SET branch_id = $2 WHERE id = $1', [d.customer_id, c!.branch_id]);
 });

@@ -9,7 +9,8 @@ Branch `fix/new-win-dec31`, 31 December 2026. Nothing was deployed or pushed, an
 - Seven questions need an answer from Vetri or New Win. They are below.
 - Production will refuse walk-ins until an Admin confirms the minimum age (18) once in Settings.
 - One Admin alone can no longer take a loan from start to end. Each site needs at least one Admin, one Branch Manager and one Credit Manager, as three people.
-- Two small fixes from the last review have no test of their own: counts per agent on the dashboard, and the audit entry when a draft is deleted.
+- Three small fixes from the last review have no test of their own: counts per agent on the dashboard, the audit entry when a draft is deleted, and the note on Collection pages that only the first rows are added up.
+- After the update, the test site's sample products have no usable interest policy, so no new loan can start until the Admin does step 6 of section 5.
 
 ## 1. Every item
 
@@ -122,5 +123,8 @@ Not done. The steps:
 3. Set the branch to `fix/new-win-dec31` and the commit to the newest one of that branch. The site is fixed to `f3f5ef4` now, so Deploy alone changes nothing.
 4. Press Deploy on New Win only, at a quiet time, because other live apps share the server. Migration 0017 runs by itself.
 5. The update adds two sample logins, DUMMY Branch Manager and DUMMY Credit Manager, with the password in the site's `SERVICE_PASSWORD_LOGIN`. Sign in as each once. People who already have a login keep their role; the Admin changes it under Users.
-6. Take one DUMMY loan from walk-in to first payment with the three logins.
-7. Look at the other apps on the server once.
+6. As Admin, open Interest policies and approve DUMMY-FLAT, if it is not approved yet. Then open Settings, Loan products and choose it for each sample product that says "On, but not ready".
+7. Take one DUMMY loan from walk-in to first payment with the three logins.
+8. Look at the other apps on the server once.
+
+The update was rehearsed on a local PostgreSQL 16 database: the old version first, then this one. It ran without errors and changed no schedule. That is also where step 6 comes from. [Output](evidence/fix-dec31/phase-4-update-rehearsal.txt).
