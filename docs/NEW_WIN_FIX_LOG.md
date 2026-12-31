@@ -1,0 +1,57 @@
+# New Win CRM: fix log for the 31 December list
+
+Work list: [NEW_WIN_FIX_ALL.md](NEW_WIN_FIX_ALL.md). Branch: `fix/new-win-dec31`. Local and test databases only; nothing was deployed or pushed.
+
+If a session ends early: read the tables below, take the first row that is not finished, carry on.
+
+## Phase 0: starting point
+
+| What | Result |
+|---|---|
+| Starting code | commit `e77707d` (same code as `f3f5ef4`, which runs on the test site) |
+| Tests | 362 passed, 0 failed: API 183, contracts 6, database 62, documents 31, finance engine 58, integrations 7, PDF 4, worker 11 |
+| Type check, build | both exit 0 |
+| Backup | test database dumped with `pg_dump -Fc`, restored with `pg_restore` into an empty database, exit 0. Row counts of every table are the same in both |
+| Server log for F-01 | The two request IDs are in the log of the live test site, which this run may not touch. The fault was traced in the code and repeated locally with the same seeded loan instead |
+
+## Causes (every ID from F-01 to F-20)
+
+Line numbers are those of the starting code, `e77707d`.
+
+| ID | Cause | File and line |
+|---|---|---|
+| F-01 | The seeded loan DUMMY-LN-0001 has no `loan_terms` row and no approval. The loan page and the payment page both read the terms with "must exist" and fail with a server error | `apps/api/src/modules/loans/loans.service.ts:90-91,137`; `apps/api/src/modules/disbursements/disbursements.service.ts:162`; the loan is made in `database/demo/demo.ts` |
+| F-02 | Every "Fix" link for a borrower goes to the same "complete" page. For a repeat borrower the income part is already done there, so nothing opens; the rule that income must be newer than the application is only known to the submission check | `apps/web/src/pages/sales.tsx:685,790`; rule in `apps/api/src/modules/applications/checks.ts` (check 6) |
+| F-03 | The receipt keeps `owed` (principal + interest, fees and penalties due so far). The payment screen shows the principal alone. Neither says what is in the number | `apps/api/src/modules/collections/collections.service.ts:394,457-458,498`; `apps/web/src/pages/collection.tsx:751` |
+| F-04 | After saving, the page shows the result but does not load the loan and the dues again | `apps/web/src/pages/collection.tsx:481` |
+| F-05 | The server accepts only `9000.00`. Three screens each have their own helper that adds `.00`; the household part has none | `packages/contracts/src/customers.ts:17`; `apps/web/src/pages/customers.tsx:679` |
+| F-06 | The seeded product DUMMY-IND is "On" with no interest policy, and nothing checks for one. The screen can only show the weekly amount from the product's policy | `apps/web/src/pages/sales.tsx:906`; `apps/api/src/modules/products/products.service.ts`; `database/demo/demo.ts` |
+| F-07 | Two texts were written for different versions of the app: one says no form is made at submission, the other says one is, and it names a "Templates" menu that is not in the menu | `apps/web/src/pages/sales.tsx:780,1029` |
+| F-08 | Total interest is rounded to a paisa, not to a rupee, so the last instalment takes the paise | `apps/api/src/modules/loans/terms.ts:42`; `packages/finance-engine/src/schedule.ts:80` |
+| F-09 | The first due date is typed on the payment screen. The server only checks that it is after the payment date | `apps/api/src/modules/disbursements/disbursements.service.ts:327` |
+| F-10 | "Continue" saves only the typed Aadhaar and PAN digits. A photo that was chosen but not uploaded is ignored without a message | `apps/web/src/pages/customers.tsx:604`; `apps/web/src/components/DocumentUploader.tsx` |
+| F-11 | The income form starts from fixed values, not from the saved ones, and starts with "No existing loans" ticked | `apps/web/src/pages/customers.tsx:664` |
+| F-12 | Text left over from the earlier 6-step version | `apps/web/src/pages/sales.tsx:88` |
+| F-13 | An admin's list opens on "Manual review" whether or not anyone is in it | `apps/web/src/pages/walk-ins.tsx:75` |
+| F-14 | The gauge always writes "x% , collected of target" | `apps/web/src/pages/dashboard.tsx:264` |
+| F-15 | The number counts customers with an active loan; the label says "Active customers" | `apps/web/src/pages/dashboard.tsx:357`; `apps/api/src/modules/reports/dashboard.service.ts` |
+| F-16 | The list looks only at the collection assignment of the loan. An agent who serves the customer, group or center is not looked up | `apps/api/src/modules/collections/overdue.service.ts:54` |
+| F-17 | Counts are followed by a fixed plural word | `apps/web/src/pages/collection.tsx`, `sales.tsx`, `dashboard.tsx`, `overdue.tsx` and others |
+| F-18 | The table scrolls inside its box between 768 and about 1200 px, and the status column is one of the last | `apps/web/src/components/ui.tsx:190` |
+| F-19 | The date of birth is only checked to be in the past | `packages/contracts/src/walk-ins.ts:12,51`; `packages/contracts/src/customers.ts:38,51` |
+| F-20 | A "Deactivate" button is drawn in every row of the list | `apps/web/src/pages/customers.tsx:84-90` |
+
+## Fixes
+
+| ID | Fix | Commit | Test and result | Status |
+|---|---|---|---|---|
+
+## Decisions I took (small choices)
+
+| Where | Choice |
+|---|---|
+
+## Needs a decision by Vetri or New Win
+
+| Topic | Question |
+|---|---|
