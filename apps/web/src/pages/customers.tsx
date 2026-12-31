@@ -1,3 +1,4 @@
+import { typedMoney } from '@newwin/contracts';
 import { CHECK_NAME, neededConsents, requiredChecks } from './loan-checks';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
@@ -676,7 +677,7 @@ function HouseholdStep({ p, onSaved }: { p: Profile; onSaved: () => Promise<void
       });
       await api('POST', `/customers/${p.id}/income-assessments`, {
         area_type: inc.area_type, family_size: size, earning_members: earning, dependent_members: size - earning,
-        customer_monthly_income: inc.customer_monthly_income, household_annual_income: inc.household_annual_income,
+        customer_monthly_income: typedMoney(inc.customer_monthly_income), household_annual_income: typedMoney(inc.household_annual_income),
         existing_monthly_obligations: inc.existing_monthly_obligations, existing_loans: [], no_existing_loans: inc.no_existing_loans,
         ...(inc.other_income_sources ? { other_income_sources: inc.other_income_sources } : {}),
       });
@@ -714,8 +715,8 @@ function HouseholdStep({ p, onSaved }: { p: Profile; onSaved: () => Promise<void
       <h2 className="mt-4 text-base font-semibold">Income</h2>
       <div className="mt-2 grid gap-4 md:grid-cols-2">
         <Field label="Area" required><Select value={inc.area_type} onChange={(e) => setInc({ ...inc, area_type: e.target.value })}><option value="rural">Rural</option><option value="urban">Urban</option></Select></Field>
-        <Field label="Customer's monthly income (₹)" required error={s.fe.customer_monthly_income} hint="For example 9000.00"><Input inputMode="decimal" value={inc.customer_monthly_income} onChange={(e) => setInc({ ...inc, customer_monthly_income: e.target.value })} /></Field>
-        <Field label="Household annual income (₹)" required error={s.fe.household_annual_income} hint="For example 180000.00"><Input inputMode="decimal" value={inc.household_annual_income} onChange={(e) => setInc({ ...inc, household_annual_income: e.target.value })} /></Field>
+        <Field label="Customer's monthly income (₹)" required error={s.fe.customer_monthly_income}><Input inputMode="decimal" value={inc.customer_monthly_income} onChange={(e) => setInc({ ...inc, customer_monthly_income: e.target.value })} /></Field>
+        <Field label="Household annual income (₹)" required error={s.fe.household_annual_income}><Input inputMode="decimal" value={inc.household_annual_income} onChange={(e) => setInc({ ...inc, household_annual_income: e.target.value })} /></Field>
         <Field label="Other income sources"><Input value={inc.other_income_sources} onChange={(e) => setInc({ ...inc, other_income_sources: e.target.value })} /></Field>
         <label className="flex min-h-11 items-center gap-3 rounded-card border border-line px-3 text-sm md:col-span-2"><input type="checkbox" className="size-5" checked={inc.no_existing_loans} onChange={(e) => setInc({ ...inc, no_existing_loans: e.target.checked })} />No existing loans (choose this only if the customer says so)</label>
       </div>

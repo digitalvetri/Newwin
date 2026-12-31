@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { isoDate, moneyString } from './customers.js';
+import { isoDate } from './customers.js';
+import { isMoneyAboveZero, moneyString } from './money.js';
 
 /**
  * Slice 6 request schemas: interest policies (§18.2, §27.15), approval (§16, §27.18), loans and
@@ -46,7 +47,7 @@ export const policyCreateRequest = z
     processing_fee_value: z.string().regex(/^(0|[1-9]\d{0,7})(\.\d{1,4})?$/).nullable(),
     processing_fee_collection: z.enum(FEE_COLLECTION_MODES).nullable(),
     allocation_order: z.array(z.enum(ALLOCATION_COMPONENTS)).length(4).refine((a) => new Set(a).size === 4, 'List each component once'),
-    rounding_unit: moneyString.refine((v) => Number(v) > 0, 'Must be above zero'),
+    rounding_unit: moneyString.refine(isMoneyAboveZero, 'Must be above zero'),
     rounding_mode: z.enum(POLICY_ROUNDING_MODES),
     holiday_rule: z.enum(POLICY_HOLIDAY_RULES),
   })

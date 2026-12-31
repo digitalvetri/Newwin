@@ -1,3 +1,4 @@
+import { typedMoney } from '@newwin/contracts';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { afterScan, api, type List } from '../api';
@@ -86,7 +87,7 @@ export function ApprovalWorkspacePage() {
     act.run(async () => {
       const first = w.members.find((m) => dec(m).approve);
       if (!policyId || !first) return;
-      const r = await api<{ data: Preview }>('POST', '/policies/preview', { policy_id: policyId, principal: Number(dec(first).amount).toFixed(2), tenure_weeks: tenure, first_due_date: addDays(istToday(), 7) });
+      const r = await api<{ data: Preview }>('POST', '/policies/preview', { policy_id: policyId, principal: typedMoney(dec(first).amount), tenure_weeks: tenure, first_due_date: addDays(istToday(), 7) });
       setPreview(r.data);
     });
   const approve = () =>
@@ -94,7 +95,7 @@ export function ApprovalWorkspacePage() {
       const r = await api<{ data: { loans: { id: string; loan_no: string; sanctioned_amount: string }[] } }>('POST', `/applications/${id}/approve`, {
         interest_policy_id: policyId,
         tenure_weeks: tenure,
-        members: w.members.map((m) => (dec(m).approve ? { application_member_id: m.application_member_id, decision: 'approved', sanctioned_amount: Number(dec(m).amount).toFixed(2) } : { application_member_id: m.application_member_id, decision: 'rejected', reason: dec(m).reason })),
+        members: w.members.map((m) => (dec(m).approve ? { application_member_id: m.application_member_id, decision: 'approved', sanctioned_amount: typedMoney(dec(m).amount) } : { application_member_id: m.application_member_id, decision: 'rejected', reason: dec(m).reason })),
         remarks: remarks || null,
         version: w.version,
       });
@@ -299,7 +300,7 @@ export function PoliciesPage() {
                 processing_fee_value: form.processing_fee_type === 'none' ? null : form.processing_fee_value,
                 processing_fee_collection: form.processing_fee_type === 'none' ? null : form.processing_fee_collection,
                 allocation_order: form.allocation_order.split(',').map((s) => s.trim()),
-                rounding_unit: form.rounding_unit,
+                rounding_unit: typedMoney(form.rounding_unit),
                 rounding_mode: form.rounding_mode,
                 holiday_rule: form.holiday_rule,
               });

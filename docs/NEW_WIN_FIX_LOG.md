@@ -47,7 +47,8 @@ Line numbers are those of the starting code, `e77707d`.
 |---|---|---|---|---|
 | F-01 | The loan opens and says "This loan has no approved terms". Payment page, payment, closure quote and documents answer with the same reason (code `terms_missing`) instead of a server error. No terms are invented | `87791e4` | `fix-list-money.test.ts`: 3 failed before, 3 pass after. loans 6, collections 13, templates 14 pass | fixed |
 | F-04 | The card on the payment page asks the server again after every payment. It reads its own loan only, not the first 100 loans due, and says so if it cannot refresh | `0c41c5c` | `screens-money.test.ts` (real browser): failed before, card still showed ₹1,023.00; passes after, card shows ₹523.00 | fixed |
-| F-03 | A payment, a receipt and the payment record now show the same three lines: "Principal outstanding", "Interest due, unpaid", "Total balance after this payment", and say that interest of later weeks is not in the total. The parts come from the ledger as it stood after that payment. The column "Outstanding" on the overdue list and group sheet, which is a third number, is now "Left to pay, all weeks". The archived receipt print templates carry the same words | (this commit) | `screens-money.test.ts` failed before (words missing), passes after; `fix-list-money.test.ts` parts add up to the stored total and do not change after a later payment; collections 13 pass; documents 31 pass | fixed |
+| F-03 | A payment, a receipt and the payment record now show the same three lines: "Principal outstanding", "Interest due, unpaid", "Total balance after this payment", and say that interest of later weeks is not in the total. The parts come from the ledger as it stood after that payment. The column "Outstanding" on the overdue list and group sheet, which is a third number, is now "Left to pay, all weeks". The archived receipt print templates carry the same words | `54f8477` | `screens-money.test.ts` failed before (words missing), passes after; `fix-list-money.test.ts` parts add up to the stored total and do not change after a later payment; collections 13 pass; documents 31 pass | fixed |
+| F-05 | One reader for typed amounts, used by the server and by every amount box: `9000`, `9,000`, `1,00,000` and `9000.00` are the same amount. Text that could mean two things (`9,00`) is refused with a message, never guessed. The screens no longer pass amounts through floating point on the way to the server | (this commit) | `packages/contracts/test/money.test.ts` 28 pass (none could pass before: only `9000.00` was accepted by the server field); `screens-money.test.ts` types `0,523`, `9000` and `1,80,000` in a real browser; products 11, collections 13, customers 18 pass | fixed |
 
 ## Decisions I took (small choices)
 
@@ -55,6 +56,7 @@ Line numbers are those of the starting code, `e77707d`.
 |---|---|
 | F-01 | The loan without terms stays unpaid. The message tells the user to have a new application approved, because terms can only come from an approval |
 | F-04 | Screen faults are tested in a real browser with the real web app, using the Vite and Playwright packages the project already has. No new package was added |
+| F-05 | The product option lists keep refusing a comma on the server, because an existing test asks for that; the box on the screen removes the comma before sending |
 
 ## Needs a decision by Vetri or New Win
 

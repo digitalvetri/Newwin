@@ -1,3 +1,4 @@
+import { typedMoney } from '@newwin/contracts';
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { api, ApiError, type List } from '../api';
@@ -232,7 +233,7 @@ function OptionsEditor({ product, list, initial, onClose, onSaved }: { product: 
     setBusy(true);
     setError(null);
     try {
-      await api('PUT', `/products/${product.id}/options`, { option_set: list.set, option_type: list.type, values: values.map((v) => v.trim()).filter(Boolean) });
+      await api('PUT', `/products/${product.id}/options`, { option_set: list.set, option_type: list.type, values: values.map((v) => (list.type === 'amount' ? typedMoney(v).replace(/\.00$/, '') : v.trim())).filter(Boolean) });
       onSaved();
     } catch (err) {
       setError(err as ApiError);

@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { isoDate, moneyString } from './customers.js';
+import { isoDate } from './customers.js';
+import { moneyString } from './money.js';
 
 /**
  * Slice 7 request schemas: collection (§19, §27.22), receipts (§23.6, §27.23), overdue and

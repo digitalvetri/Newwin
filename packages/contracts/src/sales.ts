@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { isoDate, moneyString } from './customers.js';
+import { isoDate } from './customers.js';
+import { moneyString } from './money.js';
 
 /**
  * Slice 5 request schemas: groups (§10, §27.12, §27.13), applications (§15, §27.16), verification

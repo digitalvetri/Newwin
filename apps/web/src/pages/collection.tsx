@@ -1,3 +1,4 @@
+import { addMoney, isMoneyAboveZero, parseMoney, typedMoney } from '@newwin/contracts';
 import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { api, ApiError, openReceipt, type List } from '../api';
@@ -33,7 +34,9 @@ const UNPAID = [
 /** Now as a local datetime-local value in IST. */
 const nowIstLocal = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 16);
 const istToIso = (local: string) => `${local}:00+05:30`;
-const money = (s: string) => (/^\d+(\.\d{1,2})?$/.test(s.trim()) ? Number(s) : NaN);
+
+/** Typed as nothing owed ("0", "0.00"), as opposed to something that cannot be read, which must not be dropped. */
+const isZero = (typed: string) => parseMoney(typed) === '0.00';
 
 // ---------- Collection home: one page, role-aware (§15.2) ----------
 
@@ -317,24 +320,24 @@ export function GroupSheetPage() {
   const open = x.members.filter((m) => Number(m.remaining) > 0 && m.status !== 'paid');
   const line = (m: SheetMember): Line => lines[m.loan_id] ?? { amount: '', mode: 'cash', reference: '', reason: 'not_available', promised: '', leader: false };
   const set = (m: SheetMember, patch: Partial<Line>) => setLines((p) => ({ ...p, [m.loan_id]: { ...line(m), ...patch } }));
-  const entered = open.reduce((t, m) => t + (Number(line(m).amount) || 0), 0);
+  const entered = addMoney(open.map((m) => line(m).amount));
   const markAll = () => setLines(Object.fromEntries(open.map((m) => [m.loan_id, { ...line(m), amount: m.remaining }])));
   const save = async () => {
     setError(null);
     setBusy(true);
     try {
-      const paying = open.filter((m) => Number(line(m).amount) > 0);
+      const paying = open.filter((m) => line(m).amount.trim() && !isZero(line(m).amount));
       const body = {
         batch_id: batch,
         group_id: x.group_id,
         collected_at: new Date().toISOString(),
-        confirmed_total: (Number(counted) || 0).toFixed(2),
+        confirmed_total: typedMoney(counted),
         lines: paying.map((m) => {
           const l = line(m);
           clientIds[m.loan_id] ??= uuid();
-          return { client_uuid: clientIds[m.loan_id], loan_id: m.loan_id, amount: Number(l.amount).toFixed(2), payment_mode: l.mode, ...(l.mode !== 'cash' ? { transaction_reference: l.reference } : {}), paid_through_leader: l.leader };
+          return { client_uuid: clientIds[m.loan_id], loan_id: m.loan_id, amount: typedMoney(l.amount), payment_mode: l.mode, ...(l.mode !== 'cash' ? { transaction_reference: l.reference } : {}), paid_through_leader: l.leader };
         }),
-        unpaid: open.filter((m) => !(Number(line(m).amount) > 0)).map((m) => ({ loan_id: m.loan_id, reason: line(m).reason, ...(line(m).reason === 'promise_to_pay' ? { promised_date: line(m).promised } : {}) })),
+        unpaid: open.filter((m) => !line(m).amount.trim() || isZero(line(m).amount)).map((m) => ({ loan_id: m.loan_id, reason: line(m).reason, ...(line(m).reason === 'promise_to_pay' ? { promised_date: line(m).promised } : {}) })),
       };
       const r = await api<{ data: GroupResult }>('POST', '/collections/group', body);
       setResult(r.data);
@@ -408,12 +411,13 @@ export function GroupSheetPage() {
                       {MODES.map((o) => <option key={o.v} value={o.v}>{o.l}</option>)}
                     </Select>
                   </Field>
-                  {l.mode !== 'cash' && Number(l.amount) > 0 && (
+                  {l.mode !== 'cash' && isMoneyAboveZero(l.amount) && (
                     <div className="col-span-2">
                       <Field label="UTR or reference" required><Input value={l.reference} onChange={(e) => set(m, { reference: e.target.value })} /></Field>
                     </div>
                   )}
-                  {!(Number(l.amount) > 0) && (
+                  {l.amount.trim() && !parseMoney(l.amount) && <p role="alert" className="col-span-2 text-sm text-danger">Enter an amount such as 1500 or 1,500.00</p>}
+                  {(!l.amount.trim() || isZero(l.amount)) && (
                     <div className="col-span-2">
                       <Field label="Why no payment?">
                         <Select value={l.reason} onChange={(e) => set(m, { reason: e.target.value })} aria-label={`Reason ${m.name}`}>
@@ -423,7 +427,7 @@ export function GroupSheetPage() {
                       {l.reason === 'promise_to_pay' && <Field label="Promised date" required><Input type="date" value={l.promised} onChange={(e) => set(m, { promised: e.target.value })} /></Field>}
                     </div>
                   )}
-                  {x.paid_through_leader_allowed && Number(l.amount) > 0 && (
+                  {x.paid_through_leader_allowed && isMoneyAboveZero(l.amount) && (
                     <label className="col-span-2 flex items-center gap-2 text-sm"><input type="checkbox" checked={l.leader} onChange={(e) => set(m, { leader: e.target.checked })} /> Brought by the group leader</label>
                   )}
                 </div>
@@ -442,7 +446,7 @@ export function GroupSheetPage() {
             <Input inputMode="decimal" value={counted} onChange={(e) => setCounted(e.target.value)} aria-label="Counted total" />
           </Field>
           <FormError error={error} />
-          <Button variant="primary" className="w-full" busy={busy} disabled={!counted || Number.isNaN(money(counted))} onClick={save}>Save sheet</Button>
+          <Button variant="primary" className="w-full" busy={busy} disabled={!parseMoney(counted)} onClick={save}>Save sheet</Button>
         </Card>
       )}
     </>
@@ -494,7 +498,7 @@ export function CollectPage() {
       const r = await api<{ data: PaymentResult }>(
         'POST',
         '/collections',
-        { client_uuid: client, loan_id: l.id, amount: Number(form.amount).toFixed(2), payment_mode: form.mode, collected_at: istToIso(form.at), ...(form.mode !== 'cash' ? { transaction_reference: form.reference } : {}), ...(form.paid_by ? { paid_by_name: form.paid_by } : {}), ...(form.remarks ? { remarks: form.remarks } : {}) },
+        { client_uuid: client, loan_id: l.id, amount: typedMoney(form.amount), payment_mode: form.mode, collected_at: istToIso(form.at), ...(form.mode !== 'cash' ? { transaction_reference: form.reference } : {}), ...(form.paid_by ? { paid_by_name: form.paid_by } : {}), ...(form.remarks ? { remarks: form.remarks } : {}) },
         { 'Idempotency-Key': key },
       );
       setDone(r.data);
@@ -554,7 +558,7 @@ export function CollectPage() {
             <Field label="Paid by (if not the borrower)"><Input value={form.paid_by} onChange={(e) => setForm({ ...form, paid_by: e.target.value })} /></Field>
             <Field label="Remarks"><Input value={form.remarks} onChange={(e) => setForm({ ...form, remarks: e.target.value })} /></Field>
             <FormError error={error} />
-            <Button variant="primary" busy={busy} disabled={Number.isNaN(money(form.amount)) || !(Number(form.amount) > 0)} onClick={submit}>Save payment</Button>
+            <Button variant="primary" busy={busy} disabled={!isMoneyAboveZero(form.amount)} onClick={submit}>Save payment</Button>
           </div>
         </Card>
       )}

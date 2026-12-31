@@ -1,3 +1,4 @@
+import { typedMoney } from '@newwin/contracts';
 import { useState, type FormEvent } from 'react';
 import { api, ApiError, openFile, uploadFile } from '../api';
 import { istToday, rupees } from '../components/loan-ui';
@@ -210,7 +211,7 @@ function ExpenseForm({ branches, categories, onManage, onDone }: { branches: Bra
     setError(null);
     try {
       const receipt_file_id = receipt ? await uploadFile(receipt, receipt.name, 'financial') : undefined;
-      await api('POST', '/expenses', { ...f, amount: f.amount.trim(), note: f.note.trim() || undefined, receipt_file_id });
+      await api('POST', '/expenses', { ...f, amount: typedMoney(f.amount), note: f.note.trim() || undefined, receipt_file_id });
       onDone(true);
     } catch (err) {
       setError(err instanceof ApiError ? err : new ApiError({ code: 'client', title: (err as Error).message, status: 0 }));
@@ -236,7 +237,7 @@ function ExpenseForm({ branches, categories, onManage, onDone }: { branches: Bra
           <Input type="date" required max={istToday()} value={f.expense_date} onChange={set('expense_date')} />
         </Field>
         <Field label="Amount (₹)" required error={errs.amount}>
-          <Input inputMode="decimal" required pattern="\d{1,12}(\.\d{1,2})?" title="An amount like 1500 or 1500.50" value={f.amount} onChange={set('amount')} />
+          <Input inputMode="decimal" required value={f.amount} onChange={set('amount')} />
         </Field>
         <Field label="Branch" required error={errs.branch_id}>
           <Select required value={f.branch_id} onChange={set('branch_id')}>

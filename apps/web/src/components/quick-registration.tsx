@@ -1,11 +1,10 @@
+import { typedMoney } from '@newwin/contracts';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { api, ApiError } from '../api';
 import type { Profile, Step } from '../pages/customers';
 import { Button, Card, ErrorState, Field, fieldErrors, FormError, Input, Select, useLoad } from './ui';
 
 const HOUSE: [string, string][] = [['pucca_with_slab', 'Pucca with slab'], ['pucca_tile_flooring', 'Pucca, tile flooring'], ['pucca_cement_flooring', 'Pucca, cement flooring'], ['patra_roof_wall', 'Patra roof or wall']];
-/** "9000" and "9,000" are sent as "9000.00". Anything else goes to the server as typed, which refuses it. */
-const money = (v: string) => { const x = v.replace(/[,\s]/g, ''); return /^\d+$/.test(x) ? `${x}.00` : x; };
 const digits = (v: string) => v.replace(/\D/g, '');
 
 /**
@@ -63,9 +62,9 @@ export function QuickRegistration({ p, missing, consents, onSaved }: { p: Profil
       const has = f.loans === 'yes';
       await api('POST', `/customers/${p.id}/income-assessments`, {
         area_type: f.area_type, family_size: Number(f.family_size), earning_members: Number(f.earning_members), dependent_members: Number(f.family_size) - Number(f.earning_members),
-        customer_monthly_income: money(f.customer_monthly_income), household_annual_income: money(f.household_annual_income),
-        existing_loans: has ? [{ lender: f.lender, outstanding: money(f.outstanding), instalment: money(f.instalment) }] : [],
-        no_existing_loans: !has, existing_monthly_obligations: has ? money(f.instalment) : '0.00',
+        customer_monthly_income: typedMoney(f.customer_monthly_income), household_annual_income: typedMoney(f.household_annual_income),
+        existing_loans: has ? [{ lender: f.lender, outstanding: typedMoney(f.outstanding), instalment: typedMoney(f.instalment) }] : [],
+        no_existing_loans: !has, existing_monthly_obligations: has ? typedMoney(f.instalment) : '0.00',
       });
     }
     // Before the nominee: once the last part is saved this form closes, and an error would be lost.

@@ -1,3 +1,4 @@
+import { addMoney, typedMoney } from '@newwin/contracts';
 import { CHECK_NAME, CONSENT_FOR, neededConsents, requiredChecks } from './loan-checks';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
@@ -28,12 +29,6 @@ const rupees = (v: string | number) => `₹${Number(v).toLocaleString('en-IN', {
 const loadApp = (id: string) => api<{ data: AppDetail }>('GET', `/applications/${id}`).then((r) => r.data);
 const loadProducts = () => api<List<Product>>('GET', '/products').then((r) => r.data);
 /** "100000" or "100000.5" → "100000.00" / "100000.50", as text (no floating point, rule 2). */
-const money = (v: string) => {
-  const t = v.trim().replace(/,/g, '');
-  if (/^\d+$/.test(t)) return `${t}.00`;
-  if (/^\d+\.\d$/.test(t)) return `${t}0`;
-  return t;
-};
 const today = () => new Date().toISOString().slice(0, 10);
 
 const STATUS_TONE: Record<string, 'grey' | 'blue' | 'green' | 'amber' | 'red'> = {
@@ -509,8 +504,8 @@ function LoanStep({ ctl, loanType, groupId, customerId, onCreated, onNext }: { c
   const autosave = (field: 'requested_total' | 'tenure_weeks' | 'purpose', value: string) => {
     if (!app || !ctl || !value) return;
     const current = field === 'tenure_weeks' ? String(app.tenure_weeks) : (app[field] ?? '');
-    if (current === (field === 'requested_total' ? money(value) : value)) return;
-    void ctl.save((version) => api('PATCH', `/applications/${app.id}`, { version, [field]: field === 'tenure_weeks' ? Number(value) : field === 'requested_total' ? money(value) : value }));
+    if (current === (field === 'requested_total' ? typedMoney(value) : value)) return;
+    void ctl.save((version) => api('PATCH', `/applications/${app.id}`, { version, [field]: field === 'tenure_weeks' ? Number(value) : field === 'requested_total' ? typedMoney(value) : value }));
   };
   const create = async () => {
     if (!product) return;
@@ -520,7 +515,7 @@ function LoanStep({ ctl, loanType, groupId, customerId, onCreated, onNext }: { c
       const r = await api<{ data: { id: string } }>('POST', '/applications', {
         product_id: product.id,
         ...(loanType === 'group' ? { group_id: groupId } : { customer_id: customerId }),
-        requested_total: money(f.requested_total),
+        requested_total: typedMoney(f.requested_total),
         tenure_weeks: Number(f.tenure_weeks),
         purpose: f.purpose,
         ...(chooseAgent && agentId ? { agent_id: agentId } : {}),
@@ -611,8 +606,8 @@ function MembersStep({ ctl, onNext }: { ctl: Ctl; onNext: () => void }) {
   if (group.loading && !group.data) return <Skeleton />;
   if (group.error) return <ErrorState error={group.error} onRetry={group.reload} />;
   const active = group.data!.members.filter((m) => m.active);
-  const allocated = [...included].reduce((s, c) => s + Number(amounts[c] ?? 0), 0);
-  const diff = Number(app.requested_total) - allocated;
+  const allocated = addMoney([...included].map((c) => amounts[c] ?? '0'));
+  const diff = Number(app.requested_total) - Number(allocated);
   const membership = canEdit(app, 'members');
   return (
     <div className="space-y-3">
@@ -900,7 +895,7 @@ function WeeklyEstimate({ policyId, amount, weeks }: { policyId: string | null; 
   const firstDue = new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10);
   const ready = Boolean(policyId && amount && weeks);
   const est = useLoad(
-    () => (ready ? api<{ data: Preview }>('POST', '/policies/preview', { policy_id: policyId, principal: money(amount), tenure_weeks: Number(weeks), first_due_date: firstDue }).then((r) => r.data) : Promise.resolve(null)),
+    () => (ready ? api<{ data: Preview }>('POST', '/policies/preview', { policy_id: policyId, principal: typedMoney(amount), tenure_weeks: Number(weeks), first_due_date: firstDue }).then((r) => r.data) : Promise.resolve(null)),
     [policyId, amount, weeks],
   );
   if (!policyId) return <p className="rounded-card bg-warning/10 p-2 text-sm text-warning">No approved interest rate is set for this product, so the weekly amount cannot be shown.</p>;

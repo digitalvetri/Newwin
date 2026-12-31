@@ -1,7 +1,7 @@
 import { z } from 'zod';
+import { isMoneyAboveZero, moneyString } from './money.js';
 
 /** Decision 0014: expenses and the monthly profit and loss. Money is a string with 2 decimals. */
-const money = z.string().regex(/^\d{1,12}(\.\d{1,2})?$/, 'Enter an amount like 1500 or 1500.50');
 
 export const expenseCategoryCreateRequest = z.strictObject({
   name: z.string().trim().min(2).max(60),
@@ -15,7 +15,7 @@ export const expenseCreateRequest = z.strictObject({
   branch_id: z.uuid(),
   category_id: z.uuid(),
   expense_date: z.iso.date(),
-  amount: money.refine((v) => Number(v) > 0, 'The amount must be more than zero'),
+  amount: moneyString.refine(isMoneyAboveZero, 'The amount must be more than zero'),
   note: z.string().trim().max(500).optional(),
   receipt_file_id: z.uuid().optional(),
 });

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { moneyString } from './money.js';
 import { phoneSchema, emailSchema } from './schemas.js';
 
 /**
@@ -13,8 +14,6 @@ const optionalText = (max: number) => z.string().trim().max(max, `At most ${max}
 const nullableText = (max: number) => z.string().trim().max(max, `At most ${max} characters`).nullable().optional();
 export const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD').refine((v) => !Number.isNaN(Date.parse(`${v}T00:00:00Z`)) && new Date(`${v}T00:00:00Z`).toISOString().startsWith(v), 'Enter a real date');
 const pastDate = isoDate.refine((v) => v < new Date().toISOString().slice(0, 10), 'Must be in the past');
-/** Rupees with two decimals, as a string (CLAUDE.md rule 2). */
-export const moneyString = z.string().regex(/^(0|[1-9]\d{0,11})\.\d{2}$/, 'Enter an amount such as 1500.00');
 
 export const GENDERS = ['female', 'male', 'other', 'undisclosed'] as const;
 export const MARITAL_STATUSES = ['married', 'divorced', 'widow', 'single'] as const;

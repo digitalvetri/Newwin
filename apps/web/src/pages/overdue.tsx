@@ -1,3 +1,4 @@
+import { typedMoney } from '@newwin/contracts';
 import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { api, ApiError, type List } from '../api';
@@ -150,7 +151,7 @@ export function FollowupPage() {
         channel: f.channel,
         contacted_at: `${f.at}:00+05:30`,
         outcome: f.outcome,
-        ...(f.promised_amount ? { promised_amount: Number(f.promised_amount).toFixed(2) } : {}),
+        ...(f.promised_amount ? { promised_amount: typedMoney(f.promised_amount) } : {}),
         ...(f.promised_date ? { promised_date: f.promised_date } : {}),
         ...(f.next ? { next_followup_at: `${f.next}:00+05:30` } : {}),
         ...(f.notes ? { notes: f.notes } : {}),
