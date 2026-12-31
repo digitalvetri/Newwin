@@ -1,5 +1,6 @@
 import { counted, typedMoney } from '@newwin/contracts';
 import { useState } from 'react';
+import { CheckStatus } from '../components/check-status';
 import { Link, useParams } from 'react-router';
 import { afterScan, api, type List } from '../api';
 import { addDays, DummyLabel, FilePick, istToday, rupees, useSensitive } from '../components/loan-ui';
@@ -42,7 +43,7 @@ export function ApprovalQueuePage() {
 
 // ---------- Workspace (§16.1 to §16.3) ----------
 
-interface Check { id: string; verification_type: string; status: string; method: string | null; is_mock: boolean; valid_until: string | null }
+interface Check { id: string; verification_type: string; status: string; shown: string; method: string | null; is_mock: boolean; valid_until: string | null }
 interface Member {
   application_member_id: string; member_application_no: string; requested_amount: string; sanctioned_amount: string | null; member_status: string; cycle_type: string;
   customer_id: string; customer_code: string; full_name: string; date_of_birth: string; monthly_household_income: string | null; existing_monthly_obligations: string | null; crm_monthly_obligations: string; total_monthly_obligations: string;
@@ -58,7 +59,6 @@ interface Workspace {
 interface Preview { regular_instalment: string; interest_total: string; total_payable: string; processing_fee: string; amount_received: string; effective_annual_rate_pct: string; effective_rate_method_confirmed: boolean }
 type Decision = { approve: boolean; amount: string; reason: string };
 
-const CHECK_TONE: Record<string, 'green' | 'amber' | 'red' | 'blue' | 'grey'> = { verified: 'green', manual_review: 'amber', failed: 'red', rejected: 'red', processing: 'blue', pending: 'blue', expired: 'grey' };
 
 export function ApprovalWorkspacePage() {
   const { id } = useParams();
@@ -135,7 +135,7 @@ export function ApprovalWorkspacePage() {
               <p className="mt-1 flex flex-wrap gap-1 text-sm">
                 {m.checks.length === 0 ? <span className="text-muted">No checks</span> : m.checks.map((c) => (
                   <span key={c.id} className="inline-flex items-center gap-1">
-                    <span className="uppercase">{c.verification_type.replace(/_/g, ' ')}</span> <StatusBadge status={c.status} tone={CHECK_TONE[c.status]} />
+                    <span className="uppercase">{c.verification_type.replace(/_/g, ' ')}</span> <CheckStatus shown={c.shown} />
                     {c.is_mock && <span className="rounded bg-danger px-1 text-xs font-bold text-white">MOCK</span>}
                   </span>
                 ))}

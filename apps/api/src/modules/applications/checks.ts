@@ -2,6 +2,7 @@ import { VERIFICATION_TYPES, counted, type CorrectionField, type FieldError, typ
 import Decimal from 'decimal.js';
 import { tooYoung } from '../../common/age';
 import type { Executor } from '../../db/database';
+import { shownAs } from '../verifications/shown';
 
 /** Documents each check needs on file before submission (§15.3 check 4). */
 export const DOCUMENTS_FOR_CHECK: Record<VerificationType, string[]> = {
@@ -34,7 +35,8 @@ export interface MemberState {
   cycle_type: string;
   member_application_no: string;
   missing: string[];
-  checks: { type: string; status: string }[];
+  /** `shown` is the status in the words people see (R-01). */
+  checks: { type: string; status: string; shown: string }[];
 }
 
 export interface Evaluation {
@@ -120,7 +122,7 @@ export async function evaluate(
   const verifications = required.length
     ? await db
         .selectFrom('verifications')
-        .select(['customer_id', 'verification_type', 'status'])
+        .select(['customer_id', 'verification_type', 'status', 'reviewed_by'])
         .where('customer_id', 'in', q)
         .where('verification_type', 'in', required)
         .orderBy('created_at', 'desc')
@@ -167,7 +169,10 @@ export async function evaluate(
     // 7. Guarantor when the product needs one. Unset (Q-30) is reported, not enforced.
     if (app.guarantor_required === true && !guarantors.some((g) => g.customer_id === r.customer_id)) miss('guarantor', `${name}: guarantor missing`);
 
-    const checks = required.map((t) => ({ type: t as string, status: verifications.find((v) => v.customer_id === r.customer_id && v.verification_type === t)?.status ?? 'not_submitted' }));
+    const checks = required.map((t) => {
+      const v = verifications.find((x) => x.customer_id === r.customer_id && x.verification_type === t) ?? { status: 'not_submitted', reviewed_by: null };
+      return { type: t as string, status: v.status as string, shown: shownAs(v) };
+    });
     if (checks.some((c) => !(FINAL_STATUSES as readonly string[]).includes(c.status))) verificationsDone = false;
     members.push({
       application_member_id: r.id,

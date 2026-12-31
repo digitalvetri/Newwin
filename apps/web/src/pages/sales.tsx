@@ -5,6 +5,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { api, ApiError, uploadFile, type FieldError, type List } from '../api';
 import { Button, Card, cx, DataTable, EmptyState, ErrorState, Field, fieldErrors, fmtDateTime, FormError, Input, PageHeader, Select, Skeleton, StatusBadge, useLoad } from '../components/ui';
 import { useSession } from '../session';
+import { CheckStatus } from '../components/check-status';
 import { CustomerForms } from '../components/customer-forms';
 import { EvidenceLink } from './disbursement';
 import type { Center } from './organization';
@@ -14,7 +15,7 @@ interface Product { id: string; code: string; name: string; loan_type: 'group' |
 interface GroupRow { id: string; group_code: string; name: string; status: string; members: number; center_name?: string; photo_file_id: string | null }
 interface GroupMember { id: string; customer_id: string; customer_code: string; full_name: string; is_leader: boolean; active: boolean; joined_on: string }
 interface GroupDetail { id: string; group_code: string; name: string; status: string; version: number; center_name: string; branch_name: string; main_location: string; photo_file_id: string | null; members: GroupMember[]; leader: { group_member_id: string } | null; applications: { id: string; application_no: string; status: string }[] }
-interface MemberState { application_member_id: string; customer_id: string; customer_code: string; full_name: string; requested_amount: string; member_application_no: string; cycle_type: string; missing: string[]; checks: { type: string; status: string }[] }
+interface MemberState { application_member_id: string; customer_id: string; customer_code: string; full_name: string; requested_amount: string; member_application_no: string; cycle_type: string; missing: string[]; checks: { type: string; status: string; shown: string }[] }
 interface AppDetail {
   id: string; application_no: string; loan_type: 'group' | 'individual'; product_id: string; status: string; version: number; requested_total: string; tenure_weeks: number; purpose: string | null;
   product_name: string; group_id: string | null; group_name: string | null; agent_name: string | null; submitted_at: string | null; created_at: string;
@@ -720,7 +721,7 @@ function CheckStep({ ctl, onGo, onNext, steps }: { ctl: Ctl; onGo: (s: string) =
             <li key={`${m.customer_id}-${c.type}`} className="flex items-center justify-between gap-2 text-sm">
               <span>{m.full_name} · <span className="uppercase">{c.type.replace('_', ' ')}</span></span>
               <span className="flex items-center gap-2">
-                <StatusBadge status={c.status} tone={c.status === 'verified' ? 'green' : c.status === 'failed' || c.status === 'rejected' ? 'red' : 'blue'} />
+                <CheckStatus shown={c.shown} />
                 {['not_submitted', 'pending', 'failed', 'expired'].includes(c.status) && <Button variant="ghost" busy={busy === `${m.customer_id}:${c.type}`} onClick={() => void startCheck(m, c.type)}>Start check</Button>}
               </span>
             </li>
@@ -970,7 +971,7 @@ function ApplicationView({ app, onChanged }: { app: AppDetail; onChanged: () => 
                   <td className="py-2 font-mono text-xs">{m.member_application_no}</td>
                   <td>{m.full_name}</td>
                   <td className="text-right tabular">{rupees(m.requested_amount)}</td>
-                  <td className="pl-2">{m.checks.map((c) => <StatusBadge key={c.type} status={`${c.type} ${c.status}`} tone={c.status === 'verified' ? 'green' : 'blue'} />)}</td>
+                  <td className="pl-2">{m.checks.map((c) => <CheckStatus key={c.type} name={c.type === 'pan' ? 'PAN' : c.type.replace(/_/g, ' ')} shown={c.shown} />)}</td>
                 </tr>
               ))}
             </tbody>

@@ -14,10 +14,10 @@ import { loadBranches, type Center } from './organization';
  * once; anything else goes to an admin.
  */
 
-interface Row { id: string; walk_in_code: string; full_name: string; primary_mobile: string; status: string; aadhaar_masked: string | null; customer_id: string | null; created_at: string; center_name: string; created_by_name: string }
+interface Row { id: string; walk_in_code: string; full_name: string; primary_mobile: string; status: string; shown: string; aadhaar_masked: string | null; customer_id: string | null; created_at: string; center_name: string; created_by_name: string }
 interface Doc { id: string; document_type: string; file_id: string; qr_found: boolean; qr_status: string | null; qr_is_test: boolean; qr_made_on: string | null; photo_file_id: string | null; uploaded_at: string; scan_status: string }
 interface Detail {
-  id: string; walk_in_code: string; full_name: string; date_of_birth: string; gender: string | null; primary_mobile: string; status: string;
+  id: string; walk_in_code: string; full_name: string; date_of_birth: string; gender: string | null; primary_mobile: string; status: string; shown: string;
   aadhaar_masked: string | null; branch_name: string; center_name: string; created_by_name: string; created_at: string;
   customer_id: string | null; customer_code: string | null; ready_to_submit: boolean; documents: Doc[];
   address: Partial<Record<string, string>> | null; father_name: string | null; spouse_name: string | null;
@@ -26,15 +26,16 @@ interface Detail {
   attempts: { attempt_no: number; provider: string; is_mock: boolean; outcome: string; result_summary: Record<string, unknown>; completed_at: string }[];
 }
 
-const TONE: Record<string, 'grey' | 'blue' | 'green' | 'amber' | 'red'> = { new: 'blue', in_review: 'amber', verified: 'green', rejected: 'red', converted: 'grey' };
-const LABEL: Record<string, string> = { new: 'Waiting', in_review: 'Manual review', verified: 'Verified', rejected: 'Failed', converted: 'Customer' };
-const WalkInStatus = ({ status }: { status: string }) => <StatusBadge status={LABEL[status] ?? status} tone={TONE[status]} />;
+const TONE: Record<string, 'grey' | 'blue' | 'green' | 'amber' | 'red'> = { new: 'blue', in_review: 'amber', verified: 'green', checked_by_hand: 'blue', rejected: 'red', converted: 'grey' };
+const LABEL: Record<string, string> = { new: 'Waiting', in_review: 'Manual review', verified: 'Aadhaar verified', checked_by_hand: 'Checked by hand', rejected: 'Failed', converted: 'Customer' };
+/** `shown` comes from the server: "Checked by hand" when the admin looked at the card, never "verified" (R-01). */
+const WalkInStatus = ({ shown }: { shown: string }) => <StatusBadge status={LABEL[shown] ?? shown} tone={TONE[shown]} />;
 const DummyLabel = () => <span className="rounded bg-danger px-2 py-0.5 text-xs font-bold text-white">DUMMY – NOT A UIDAI CHECK</span>;
 const TABS: { key: string; label: string }[] = [
   { key: 'all', label: 'All' },
   { key: 'new', label: 'Waiting' },
   { key: 'in_review', label: 'Manual review' },
-  { key: 'verified', label: 'Verified' },
+  { key: 'verified', label: 'Ready to register' },
   { key: 'rejected', label: 'Failed' },
   { key: 'converted', label: 'Customers' },
 ];
@@ -86,7 +87,7 @@ export function WalkInsPage() {
         crumbs={['Verification']}
         actions={can('verification.initiate') ? <Link to="/verification/new"><Button variant="primary">+ New walk-in</Button></Link> : undefined}
       >
-        A person is verified here first. Only a verified walk-in can be registered as a customer.
+        A person’s Aadhaar is checked here first. Only then can they be registered as a customer.
       </PageHeader>
       <div role="tablist" aria-label="Walk-in status" className="mb-3 flex gap-1 overflow-x-auto">
         {TABS.map((t) => (
@@ -107,7 +108,7 @@ export function WalkInsPage() {
             { key: 'name', label: 'Name', render: (r) => <Link className="text-primary underline" to={`/verification/${r.id}`}>{r.full_name} <span className="font-mono text-xs">{r.walk_in_code}</span></Link> },
             { key: 'mobile', label: 'Mobile', render: (r) => r.primary_mobile },
             { key: 'aadhaar', label: 'Aadhaar', render: (r) => <span className="font-mono">{r.aadhaar_masked ?? '—'}</span> },
-            { key: 'status', label: 'Status', render: (r) => <WalkInStatus status={r.status} /> },
+            { key: 'status', label: 'Status', render: (r) => <WalkInStatus shown={r.shown} /> },
             { key: 'center', label: 'Center', render: (r) => r.center_name },
             ...(isAgent ? [] : [{ key: 'by', label: 'Recorded by', render: (r: Row) => r.created_by_name }]),
             { key: 'created', label: 'Recorded', render: (r) => fmtDateTime(r.created_at) },
@@ -543,6 +544,7 @@ export function WalkInDetailPage() {
   const navigate = useNavigate();
   const d = useLoad(() => api<{ data: Detail }>('GET', `/walk-ins/${id}`).then((r) => r.data), [id]);
   const [remarks, setRemarks] = useState('');
+  const [last4, setLast4] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
   const [dupWarning, setDupWarning] = useState(false);
@@ -587,13 +589,15 @@ export function WalkInDetailPage() {
   return (
     <>
       <PageHeader title={w.full_name} crumbs={['Verification', w.walk_in_code]}>
-        <WalkInStatus status={w.status} /> {mock && <DummyLabel />}
+        <WalkInStatus shown={w.shown} /> {mock && <DummyLabel />}
       </PageHeader>
       <FlowSteps at={step} />
       {uploadError && <p role="alert" className="mb-3 rounded-card border border-danger/40 bg-danger/10 p-3 text-sm">The walk-in was saved, but the Aadhaar upload failed ({uploadError}). Upload it again below.</p>}
       {checkError && <p role="alert" className="mb-3 rounded-card border border-danger/40 bg-danger/10 p-3 text-sm">The Aadhaar was uploaded but could not be sent for checking: {checkError}. Press “Verify Aadhaar” below.</p>}
       {w.status === 'verified' && (
-        <p role="status" className="mb-3 rounded-card border border-success/40 bg-success/10 p-3 text-sm font-medium text-success">✓ Aadhaar verified</p>
+        w.shown === 'checked_by_hand'
+          ? <p role="status" className="mb-3 rounded-card border border-primary/40 bg-primary-soft p-3 text-sm font-medium">Checked by hand. {w.verification?.reviewed_by_name ?? 'The Admin'} looked at the card and accepted it.</p>
+          : <p role="status" className="mb-3 rounded-card border border-success/40 bg-success/10 p-3 text-sm font-medium text-success">✓ Aadhaar verified</p>
       )}
       <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
         <Card>
@@ -643,21 +647,26 @@ export function WalkInDetailPage() {
 
       {w.status === 'in_review' && can('verification.review') && (
         <Card className="mt-4">
-          <h2 className="mb-2 font-semibold">Manual review</h2>
+          <h2 className="mb-2 font-semibold">Check the card by hand</h2>
           <p className="mb-3 text-sm">Compare the name, date of birth and photo on the masked card with the details above.</p>
           <form onSubmit={(e) => e.preventDefault()} className="space-y-3">
+            {!genuine && (
+              <Field label="Last four digits on the card" required={!w.aadhaar_masked} error={fe.aadhaar_last4} hint={w.aadhaar_masked ? `The reader found ${w.aadhaar_masked}. Type them only if that is wrong.` : 'The reader could not find them. Never type the full number.'}>
+                <Input inputMode="numeric" maxLength={4} autoComplete="off" value={last4} onChange={(e) => setLast4(e.target.value.replace(/\D/g, ''))} />
+              </Field>
+            )}
             <Field label="Remarks" required error={fe.remarks} hint="Never type a full Aadhaar number.">
               <Input value={remarks} onChange={(e) => setRemarks(e.target.value)} />
             </Field>
             <FormError error={error} />
             <div className="flex flex-col gap-2 md:flex-row">
-              <Button variant="primary" busy={busy} onClick={() => void run(() => api('POST', `/walk-ins/${w.id}/aadhaar/review`, { decision: 'accept', remarks }))}>Accept</Button>
+              <Button variant="primary" busy={busy} onClick={() => void run(() => api('POST', `/walk-ins/${w.id}/aadhaar/review`, { decision: 'accept', remarks, ...(last4 ? { aadhaar_last4: last4 } : {}) }))}>Accept</Button>
               <Button variant="danger" busy={busy} onClick={() => void run(() => api('POST', `/walk-ins/${w.id}/aadhaar/review`, { decision: 'reject', remarks }))}>Reject</Button>
             </div>
           </form>
         </Card>
       )}
-      {w.status === 'in_review' && !can('verification.review') && <p className="mt-4 text-sm text-muted">Waiting for an admin to review the Aadhaar.</p>}
+      {w.status === 'in_review' && !can('verification.review') && <p className="mt-4 text-sm text-muted">Waiting for the Admin to look at the card and accept it.</p>}
 
       {w.status === 'verified' && can('customer.write') && (
         <Card className="mt-4">

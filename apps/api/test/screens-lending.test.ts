@@ -1,4 +1,5 @@
 /** The lending controls on the screens (31 December fix list, R-01 to R-04 and Aadhaar first). DUMMY data only. */
+import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { adminSession, agentSession, DEMO, officeSession, ownerQuery, startHarness, type Harness, type Session } from './harness';
 import { activeIndividualLoan, confirmIncome, csrf } from './loan-fixtures';
@@ -6,12 +7,11 @@ import { shotBoth, startScreens, type Screens } from './screens';
 
 let h: Harness;
 let ui: Screens;
-let s: { admin: Session; agentA: Session };
+let s: { admin: Session; agentA: Session; manager: Session };
 
 beforeAll(async () => {
   h = await startHarness('api_screens_lending');
-  s = { admin: await adminSession(h), agentA: await agentSession(h, 'agentA') };
-  await officeSession(h, 'manager');
+  s = { admin: await adminSession(h), agentA: await agentSession(h, 'agentA'), manager: await officeSession(h, 'manager') };
   ui = await startScreens(h);
 }, 180_000);
 afterAll(async () => {
@@ -32,5 +32,33 @@ describe('R-03: the approval screen', () => {
     await p.getByText(`DUMMY Late Payer is 11 days late on loan ${first.loan.loan_no}: ₹2046.00 unpaid`).waitFor();
     await p.getByText(/₹4,433\.00 for loans in this CRM/).waitFor();
     await shotBoth(p, 'R03-approval');
+  });
+});
+
+describe('R-01: an Aadhaar whose QR was not read', () => {
+  it('asks the Admin for the last four digits, then says "Checked by hand"', async () => {
+    const blank = await sharp({ create: { width: 800, height: 500, channels: 3, background: '#ffffff' } }).png().toBuffer();
+    const made = await s.manager.agent.post('/api/v1/walk-ins').set(csrf(s.manager)).send({ full_name: 'DUMMY Hand Checked', date_of_birth: '1989-06-15', gender: 'female', primary_mobile: '9840000001', branch_id: h.ids.branch1, center_id: h.ids.center1, consent: { notice_version: 'DUMMY-v1', language: 'ta', method: 'in_app' } });
+    const id = made.body.data.id as string;
+    for (const part of ['front', 'back']) expect((await s.manager.agent.put(`/api/v1/walk-ins/${id}/aadhaar?part=${part}`).set(csrf(s.manager)).set('Content-Type', 'application/octet-stream').send(blank)).status).toBe(200);
+    expect((await s.manager.agent.post(`/api/v1/walk-ins/${id}/aadhaar/submit`).set(csrf(s.manager)).send({ photo_matches: true })).status).toBe(202);
+
+    const bm = await ui.open(DEMO.manager.phone, `/verification/${id}`);
+    await bm.getByText('Waiting for the Admin to look at the card and accept it.').waitFor();
+    expect(await bm.getByRole('button', { name: 'Accept' }).count()).toBe(0);
+
+    const p = await ui.open(DEMO.admin.phone, `/verification/${id}`);
+    await p.getByLabel(/Remarks/).fill('DUMMY: card compared');
+    await p.getByRole('button', { name: 'Accept' }).click();
+    await p.getByText('Type the last four digits you see on the card').first().waitFor();
+    await shotBoth(p, 'R01-by-hand-asks');
+    await p.getByLabel(/Last four digits on the card/).fill('8642');
+    await p.getByRole('button', { name: 'Accept' }).click();
+    await p.getByText(/Checked by hand\. .* looked at the card and accepted it\./).waitFor();
+    expect(await p.getByText('Aadhaar verified').count()).toBe(0);
+    await shotBoth(p, 'R01-by-hand-done');
+    await bm.goto(bm.url().replace(/\/verification\/.*/, '/verification?status=verified'));
+    await bm.getByText('Checked by hand').locator('visible=true').first().waitFor();
+    await shotBoth(bm, 'R01-list');
   });
 });

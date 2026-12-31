@@ -13,6 +13,7 @@ import { ScopeService } from '../../common/scope.service';
 import { CONFIG, type AppConfig } from '../../config/config';
 import { DATABASE, type Database, type Executor } from '../../db/database';
 import { ApplicationsService } from '../applications/applications.service';
+import { maskedLast4, savedAadhaar, shownAs } from './shown';
 import { countAadhaarLike } from '../files/aadhaar-check';
 import { SettingsService } from '../settings/settings.service';
 
@@ -90,6 +91,7 @@ export class VerificationsService implements OnModuleInit, OnModuleDestroy {
     }
     const rows = await ordered
       .select([
+        'v.reviewed_by',
         'v.id',
         'v.customer_id',
         'v.verification_type',
@@ -103,7 +105,7 @@ export class VerificationsService implements OnModuleInit, OnModuleDestroy {
         sql<boolean>`EXISTS (SELECT 1 FROM verification_attempts a WHERE a.verification_id = v.id AND a.is_mock)`.as('is_mock'),
       ])
       .execute();
-    return pageResult(rows, page, total);
+    return pageResult(rows.map(({ reviewed_by, ...r }) => ({ ...r, shown: shownAs({ status: r.status, reviewed_by }) })), page, total);
   }
 
   async get(principal: Principal, id: string) {
@@ -125,6 +127,7 @@ export class VerificationsService implements OnModuleInit, OnModuleDestroy {
         'v.review_remarks',
         'v.reviewed_at',
         'r.full_name as reviewed_by',
+        savedAadhaar.as('aadhaar_masked'),
         'v.created_at',
         'v.updated_at',
         'c.customer_code',
@@ -149,6 +152,8 @@ export class VerificationsService implements OnModuleInit, OnModuleDestroy {
       customer_id: row.customer_id,
       verification_type: row.verification_type,
       status: row.status,
+      shown: shownAs(v),
+      aadhaar_masked: row.aadhaar_masked,
       method: row.method,
       valid_until: row.valid_until,
       review_remarks: row.review_remarks,
@@ -266,6 +271,7 @@ export class VerificationsService implements OnModuleInit, OnModuleDestroy {
     return this.db.transaction().execute(async (trx) => {
       const locked = await trx.selectFrom('verifications').select(['status', 'customer_id']).where('id', '=', id).forUpdate().executeTakeFirstOrThrow();
       if (locked.status !== 'manual_review') throw conflict('not_in_review');
+      if (v.verification_type === 'aadhaar' && b.decision === 'verified') await this.saveLast4(trx, locked.customer_id!, b.aadhaar_last4);
       const now = new Date();
       await trx
         .updateTable('verifications')
@@ -287,7 +293,7 @@ export class VerificationsService implements OnModuleInit, OnModuleDestroy {
           completed_at: now,
         })
         .execute();
-      await this.audit.write(ctx, { action: 'verification.review', entityType: 'verification', entityId: id, before: { status: locked.status }, after: { status: b.decision, valid_until: validUntil }, reason: b.remarks }, trx);
+      await this.audit.write(ctx, { action: 'verification.review', entityType: 'verification', entityId: id, before: { status: locked.status }, after: { status: b.decision, valid_until: validUntil, last4_typed: Boolean(b.aadhaar_last4) }, reason: b.remarks }, trx);
       await this.applications.refreshVerificationState(trx, [locked.customer_id!]);
       return { id, status: b.decision };
     });
@@ -406,11 +412,20 @@ export class VerificationsService implements OnModuleInit, OnModuleDestroy {
 
   // ---------- Helpers ----------
 
+  /** A card is accepted by hand only with its last four digits saved (A6 "Aadhaar first"). */
+  private async saveLast4(trx: Executor, customerId: string, last4: string | undefined) {
+    const saved = await trx.selectFrom('customer_identifiers').select(['id', 'masked_value']).where('customer_id', '=', customerId).where('id_type', '=', 'aadhaar').where('superseded_at', 'is', null).executeTakeFirst();
+    if (!last4 && !saved) throw invalid('aadhaar_last4', 'Type the last four digits you see on the card');
+    if (!last4 || saved?.masked_value === maskedLast4(last4)) return;
+    if (saved) await trx.updateTable('customer_identifiers').set({ superseded_at: new Date() }).where('id', '=', saved.id).execute();
+    await trx.insertInto('customer_identifiers').values({ customer_id: customerId, id_type: 'aadhaar', masked_value: maskedLast4(last4) }).execute();
+  }
+
   /** The check, if this person may see it; walk-in rows and anything outside scope are 404. */
   private async visible(principal: Principal, id: string) {
     const v = await this.db
       .selectFrom('verifications')
-      .select(['id', 'customer_id', 'verification_type', 'status', 'consent_id'])
+      .select(['id', 'customer_id', 'verification_type', 'status', 'consent_id', 'reviewed_by'])
       .where('id', '=', id)
       .where('customer_id', 'is not', null)
       .executeTakeFirst();

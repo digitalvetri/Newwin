@@ -88,6 +88,8 @@ export const aadhaarUploadQuery = z.strictObject({
 export const walkInReviewRequest = z.strictObject({
   decision: z.enum(['accept', 'reject']),
   remarks: z.string().trim().min(5, 'Write at least 5 characters').max(500, 'At most 500 characters'),
+  /** Typed by the admin from the card when the reader could not read them. Never the full number. */
+  aadhaar_last4: z.string().regex(/^\d{4}$/, 'The last four digits only').optional(),
 });
 
 export const walkInConvertRequest = z.strictObject({

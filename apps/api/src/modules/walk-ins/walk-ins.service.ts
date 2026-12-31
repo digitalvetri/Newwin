@@ -21,6 +21,7 @@ import { FilesService } from '../files/files.service';
 import { sniffType } from '../files/file-type';
 import { normalizeIdentifier } from '../customers/identifiers';
 import { SettingsService } from '../settings/settings.service';
+import { maskedLast4, shownAs } from '../verifications/shown';
 import { mergeDetails, parseAadhaarText, type AadhaarDetails } from './aadhaar-details';
 import { AadhaarImageProcessor } from './aadhaar-image';
 import { detailsFromQr, qrMismatch } from './aadhaar-qr-details';
@@ -151,7 +152,11 @@ export class WalkInsService {
       .selectFrom('walk_ins as w')
       .innerJoin('centers as c', 'c.id', 'w.center_id')
       .innerJoin('users as u', 'u.id', 'w.created_by')
-      .select(['w.id', 'w.walk_in_code', 'w.full_name', 'w.primary_mobile', 'w.status', 'w.aadhaar_last4', 'w.customer_id', 'w.created_at', 'c.name as center_name', 'u.full_name as created_by_name']);
+      .select([
+        'w.id', 'w.walk_in_code', 'w.full_name', 'w.primary_mobile', 'w.status', 'w.aadhaar_last4', 'w.customer_id', 'w.created_at', 'c.name as center_name', 'u.full_name as created_by_name',
+        // Who settled the newest Aadhaar check, if a person did (R-01).
+        sql<string | null>`(SELECT v.reviewed_by FROM verifications v WHERE v.walk_in_id = w.id AND v.verification_type = 'aadhaar' ORDER BY v.created_at DESC LIMIT 1)`.as('reviewed_by'),
+      ]);
     if (!scope.all) base = base.where('w.id', 'in', sql<string>`(SELECT id FROM (${this.scope.walkInsOf(scope)}) s)`);
     if (q.status) base = base.where('w.status', '=', q.status);
     if (q.q) {
@@ -165,7 +170,7 @@ export class WalkInsService {
       .$if(!scope.all, (qb) => qb.where('w.id', 'in', sql<string>`(SELECT id FROM (${this.scope.walkInsOf(scope as Limited)}) s)`))
       .groupBy('w.status')
       .execute();
-    return { data: rows.map((r) => ({ ...r, aadhaar_masked: r.aadhaar_last4 ? `XXXXXXXX${r.aadhaar_last4}` : null })), counts: Object.fromEntries(counts.map((c) => [c.status, Number(c.n)])) };
+    return { data: rows.map(({ reviewed_by, ...r }) => ({ ...r, shown: shownAs({ status: r.status, reviewed_by }), aadhaar_masked: r.aadhaar_last4 ? maskedLast4(r.aadhaar_last4) : null })), counts: Object.fromEntries(counts.map((c) => [c.status, Number(c.n)])) };
   }
 
   async get(principal: Principal, id: string) {
@@ -193,7 +198,7 @@ export class WalkInsService {
     const verification = await this.db
       .selectFrom('verifications as v')
       .leftJoin('users as r', 'r.id', 'v.reviewed_by')
-      .select(['v.id', 'v.status', 'v.method', 'v.review_remarks', 'v.reviewed_at', 'r.full_name as reviewed_by_name', 'v.created_at'])
+      .select(['v.id', 'v.status', 'v.method', 'v.reviewed_by', 'v.review_remarks', 'v.reviewed_at', 'r.full_name as reviewed_by_name', 'v.created_at'])
       .where('v.walk_in_id', '=', id)
       .where('v.verification_type', '=', 'aadhaar')
       .orderBy('v.created_at', 'desc')
@@ -211,7 +216,8 @@ export class WalkInsService {
     for (const d of documents) if (!latest.has(d.document_type)) latest.set(d.document_type, d);
     return {
       ...w,
-      aadhaar_masked: w.aadhaar_last4 ? `XXXXXXXX${w.aadhaar_last4}` : null,
+      shown: shownAs({ status: w.status, reviewed_by: verification?.reviewed_by ?? null }),
+      aadhaar_masked: w.aadhaar_last4 ? maskedLast4(w.aadhaar_last4) : null,
       documents: [...latest.values()],
       credit: await this.credit.overview(principal, { kind: 'walk_in', id }),
       verification: verification ?? null,
@@ -433,7 +439,7 @@ export class WalkInsService {
     // Remarks are stored and audited: a full Aadhaar number must never get in (rule 5).
     if (countAadhaarLike(b.remarks) > 0) throw new AppError(422, 'full_aadhaar_refused', { errors: [{ field: 'remarks', message: 'Do not type the Aadhaar number in the remarks' }] });
     return this.db.transaction().execute(async (trx) => {
-      const w = await trx.selectFrom('walk_ins').select(['status']).where('id', '=', id).forUpdate().executeTakeFirstOrThrow();
+      const w = await trx.selectFrom('walk_ins').select(['status', 'aadhaar_last4']).where('id', '=', id).forUpdate().executeTakeFirstOrThrow();
       const v = await trx
         .selectFrom('verifications')
         .select(['id', 'status'])
@@ -445,6 +451,14 @@ export class WalkInsService {
       if (w.status !== 'in_review' || !v) throw new AppError(409, 'walk_in_locked', { detail: 'Nothing is waiting for review' });
       const now = new Date();
       const accepted = b.decision === 'accept';
+      // A picture with no QR and no number read is never enough by itself: the admin reads the last
+      // four digits from the card. Digits signed in a genuine QR cannot be typed over.
+      if (accepted && !b.aadhaar_last4 && !w.aadhaar_last4) throw invalid('aadhaar_last4', 'Type the last four digits you see on the card');
+      if (accepted && b.aadhaar_last4) {
+        const signed = [...(await this.latestDocs(trx, id)).values()].find((d) => d.qr_last4)?.qr_last4;
+        if (signed && signed !== b.aadhaar_last4) throw invalid('aadhaar_last4', 'These are not the digits signed in the QR of this card');
+      }
+      const last4 = accepted ? (b.aadhaar_last4 ?? w.aadhaar_last4) : w.aadhaar_last4;
       await trx
         .updateTable('verifications')
         .set({ status: accepted ? 'verified' : 'rejected', reviewed_by: principal.userId, reviewed_at: now, review_remarks: b.remarks, updated_at: now })
@@ -466,8 +480,8 @@ export class WalkInsService {
         })
         .execute();
       const next = accepted ? 'verified' : 'rejected';
-      await trx.updateTable('walk_ins').set({ status: next, updated_at: now, version: sql<number>`version + 1` }).where('id', '=', id).execute();
-      await this.audit.write(ctx, { action: `walk_in.aadhaar_${accepted ? 'accept' : 'reject'}`, entityType: 'walk_in', entityId: id, after: { verification_id: v.id, status: next }, reason: b.remarks }, trx);
+      await trx.updateTable('walk_ins').set({ status: next, aadhaar_last4: last4, updated_at: now, version: sql<number>`version + 1` }).where('id', '=', id).execute();
+      await this.audit.write(ctx, { action: `walk_in.aadhaar_${accepted ? 'accept' : 'reject'}`, entityType: 'walk_in', entityId: id, after: { verification_id: v.id, status: next, checked: accepted ? 'by_hand' : null, last4_typed: Boolean(accepted && b.aadhaar_last4) }, reason: b.remarks }, trx);
       return { walk_in_status: next, verification_status: accepted ? 'verified' : 'rejected' };
     });
   }
@@ -572,7 +586,7 @@ export class WalkInsService {
       await trx.updateTable('verifications').set({ customer_id: customerId, updated_at: now }).where('walk_in_id', '=', id).execute();
       await trx.updateTable('consent_records').set({ customer_id: customerId }).where('walk_in_id', '=', id).execute();
       if (w.aadhaar_last4) {
-        await trx.insertInto('customer_identifiers').values({ customer_id: customerId, id_type: 'aadhaar', masked_value: `XXXXXXXX${w.aadhaar_last4}` }).execute();
+        await trx.insertInto('customer_identifiers').values({ customer_id: customerId, id_type: 'aadhaar', masked_value: maskedLast4(w.aadhaar_last4) }).execute();
       }
       if (w.pan_enc) await this.customers.addPanIn(trx, ctx, customerId, this.cipher.decrypt(w.pan_enc, `walk_in:pan:${id}`).toString('utf8'));
       await trx.updateTable('credit_reports').set({ customer_id: customerId }).where('walk_in_id', '=', id).execute();

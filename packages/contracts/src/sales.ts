@@ -154,6 +154,8 @@ export const verificationStartRequest = z.strictObject({
 export const verificationReviewRequest = z.strictObject({
   decision: z.enum(['verified', 'rejected']),
   remarks: text(500),
+  /** Aadhaar only: the last four digits from the card, when none are saved yet. Never the full number. */
+  aadhaar_last4: z.string().regex(/^\d{4}$/, 'The last four digits only').optional(),
 });
 
 /** What an agent may see of a check (§8.8, §27.17 "Agents receive status only"). */

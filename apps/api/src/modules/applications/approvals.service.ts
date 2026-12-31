@@ -18,6 +18,7 @@ import { DocumentsService } from '../documents/documents.service';
 import { build, loadPolicy, workingCalendar, type PolicyRow } from '../loans/terms';
 import { PoliciesService } from '../policies/policies.service';
 import { SettingsService } from '../settings/settings.service';
+import { shownAs } from '../verifications/shown';
 import { evaluate } from './checks';
 
 const AADHAAR_RE = /\b\d{4}[ -]?\d{4}[ -]?\d{4}\b/;
@@ -176,6 +177,7 @@ export class ApprovalsService {
             'v.verification_type',
             'v.status',
             'v.method',
+            'v.reviewed_by',
             'v.valid_until',
             'v.updated_at',
             sql<boolean>`EXISTS (SELECT 1 FROM verification_attempts x WHERE x.verification_id = v.id AND x.is_mock)`.as('is_mock'),
@@ -223,7 +225,7 @@ export class ApprovalsService {
         ...m,
         ...obligations(m),
         monthly_household_income: m.household_annual_income ? new Decimal(m.household_annual_income).div(12).toFixed(2) : null,
-        checks: latest(m.customer_id),
+        checks: latest(m.customer_id).map(({ reviewed_by, ...c }) => ({ ...c, shown: shownAs({ status: c.status, reviewed_by }) })),
       })),
       history,
       warnings: await this.warnings(this.db, id, principal, null),
