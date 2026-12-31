@@ -182,6 +182,10 @@ export interface Column<T> {
   align?: 'left' | 'right';
 }
 
+/** The status column stays in view while a wide table scrolls under it (F-18). */
+const isPinned = (c: { label: string }) => c.label === 'Status';
+const PINNED = 'sticky right-0 border-l border-line bg-surface';
+
 /** Table on desktop; each row becomes a card on phones (§28.3 Tables). */
 export function DataTable<T>({ rows, columns, rowKey, empty }: { rows: T[]; columns: Column<T>[]; rowKey: (r: T) => string; empty: ReactNode }) {
   if (rows.length === 0) return <>{empty}</>;
@@ -192,7 +196,7 @@ export function DataTable<T>({ rows, columns, rowKey, empty }: { rows: T[]; colu
           <thead className="sticky top-0 bg-surface text-xs uppercase tracking-wide text-muted">
             <tr className="border-b border-line">
               {columns.map((c) => (
-                <th key={c.key} scope="col" className={cx('px-4 py-3 font-medium', c.align === 'right' && 'text-right')}>
+                <th key={c.key} scope="col" className={cx('px-4 py-3 font-medium', c.align === 'right' && 'text-right', isPinned(c) && PINNED)}>
                   {c.label}
                 </th>
               ))}
@@ -202,7 +206,7 @@ export function DataTable<T>({ rows, columns, rowKey, empty }: { rows: T[]; colu
             {rows.map((r) => (
               <tr key={rowKey(r)} className="border-b border-line last:border-0 hover:bg-primary-soft/40">
                 {columns.map((c) => (
-                  <td key={c.key} className={cx('px-4 py-3', c.align === 'right' && 'text-right tabular')}>
+                  <td key={c.key} data-pinned={isPinned(c) || undefined} className={cx('px-4 py-3', c.align === 'right' && 'text-right tabular', isPinned(c) && PINNED)}>
                     {c.render(r)}
                   </td>
                 ))}

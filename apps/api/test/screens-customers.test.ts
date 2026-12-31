@@ -148,3 +148,19 @@ describe('F-17: one and many', () => {
   });
 });
 
+describe('F-18: tables at medium width', () => {
+  it('the status stays in view without scrolling', async () => {
+    const paid = await s.admin.agent.post('/api/v1/collections').set({ 'X-CSRF-Token': s.admin.csrf, 'Idempotency-Key': crypto.randomUUID() }).send({ client_uuid: crypto.randomUUID(), loan_id: loan.id, amount: '100.00', payment_mode: 'cash', collected_at: new Date().toISOString() });
+    expect(paid.status, paid.text).toBe(201);
+    for (const path of ['/collection/payments', '/sales', '/customers', '/disbursement/loans']) {
+      const p = await ui.open(DEMO.admin.phone, path, 820);
+      const cell = p.locator('tbody tr').first().locator('[data-pinned]');
+      await cell.waitFor();
+      const box = (await cell.boundingBox())!;
+      expect(box.x + box.width, path).toBeLessThanOrEqual(820);
+      expect(box.x, path).toBeGreaterThan(0);
+      await shot(p, `F-18-medium${path.replace(/\//g, '-')}`);
+    }
+  });
+});
+
