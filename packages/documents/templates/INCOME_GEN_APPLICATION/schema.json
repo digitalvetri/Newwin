@@ -286,11 +286,6 @@
       "type": "boolean",
       "section": "D"
     },
-    "housing.toilet_available": {
-      "label": "Toilet Availability",
-      "type": "boolean",
-      "section": "D"
-    },
     "identifiers.aadhaar": {
       "label": "Aadhaar Card No. (masked)",
       "section": "A"

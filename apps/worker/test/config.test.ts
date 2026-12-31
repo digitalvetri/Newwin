@@ -7,9 +7,11 @@ import { loadConfig } from '../src/config.js';
 const dir = mkdtempSync(join(tmpdir(), 'nw-worker-'));
 const pw = join(dir, 'pw');
 writeFileSync(pw, 'x'.repeat(24));
+const key = join(dir, 'key');
+writeFileSync(key, 'ab'.repeat(32));
 
 beforeEach(() => {
-  Object.assign(process.env, { APP_ENV: 'development', PGHOST: 'db', APP_DB_PASSWORD_FILE: pw, PROVIDER_AADHAAR: 'mock', PROVIDER_PAN: 'off', PROVIDER_CREDIT_BUREAU: 'off', PROVIDER_MESSAGING: 'mock', SCAN_PROVIDER: 'mock' });
+  Object.assign(process.env, { APP_ENV: 'development', PGHOST: 'db', APP_DB_PASSWORD_FILE: pw, FIELD_KEY_FILE: key, PROVIDER_AADHAAR: 'mock', PROVIDER_PAN: 'off', PROVIDER_CREDIT_BUREAU: 'off', PROVIDER_MESSAGING: 'mock', SCAN_PROVIDER: 'mock' });
 });
 
 describe('worker config', () => {
@@ -21,6 +23,13 @@ describe('worker config', () => {
   it('refuses an unknown provider mode', () => {
     process.env.PROVIDER_PAN = 'live';
     expect(() => loadConfig()).toThrow(/PROVIDER_PAN/);
+  });
+  it('refuses a field key that is missing or too short', () => {
+    writeFileSync(join(dir, 'short'), 'abcd');
+    process.env.FIELD_KEY_FILE = join(dir, 'short');
+    expect(() => loadConfig()).toThrow(/32 bytes/);
+    process.env.FIELD_KEY_FILE = join(dir, 'missing');
+    expect(() => loadConfig()).toThrow(/cannot be read/);
   });
   it('refuses a missing password file', () => {
     process.env.APP_DB_PASSWORD_FILE = join(dir, 'missing');

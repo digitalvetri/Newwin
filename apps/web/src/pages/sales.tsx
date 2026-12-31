@@ -8,6 +8,7 @@ import { Button, Card, cx, DataTable, EmptyState, ErrorState, Field, fieldErrors
 import { useSession } from '../session';
 import { CheckStatus } from '../components/check-status';
 import { CustomerForms } from '../components/customer-forms';
+import { MISSING, type Readiness } from '../components/customer-parts';
 import { EvidenceLink } from './disbursement';
 import { CenterBox, CenterSelect, loadCenters, meets, type Center } from '../components/center-box';
 import { loadOpenBranches } from './organization';
@@ -516,7 +517,7 @@ function AddMember({ onAdd, busy, exclude }: { onAdd: (customerId: string) => Pr
       <FormError error={error} />
       {rows && (
         <ul className="mt-2 space-y-1">
-          {rows.length === 0 && <li className="text-sm text-muted">No customer matches. <Link className="text-primary underline" to="/customers/new">Register a customer</Link></li>}
+          {rows.length === 0 && <li className="text-sm text-muted">No customer matches. <Link className="text-primary underline" to="/verification/new">Check a new person first</Link></li>}
           {rows.filter((r) => !exclude.includes(r.id)).map((r) => (
             <li key={r.id} className="flex items-center justify-between gap-2">
               <span className="text-sm">{r.full_name} <span className="font-mono text-xs text-muted">{r.customer_code}</span></span>
@@ -733,7 +734,7 @@ function CheckStep({ ctl, onGo, onNext, steps }: { ctl: Ctl; onGo: (s: string) =
     if (e.field === 'requested_amount' || e.field === 'requested_total' || e.field === 'members') return <button className="text-primary underline" onClick={() => onGo(steps === 'group' ? 'members' : 'loan')}>Fix</button>;
     if (e.field === 'leader' || e.field.startsWith('group')) return <button className="text-primary underline" onClick={() => onGo('group')}>Fix</button>;
     if (e.field === 'tenure_weeks') return <button className="text-primary underline" onClick={() => onGo('loan')}>Fix</button>;
-    if (m && e.field === 'income') return <Link className="shrink-0 text-primary underline" to={`${completeLink(m.customer_id)}&part=income`}>Fix</Link>;
+    if (m && e.field === 'income') return <Link className="shrink-0 text-primary underline" to={`${completeLink(m.customer_id)}&part=family`}>Fix</Link>;
     if (m) return <Link className="shrink-0 text-primary underline" to={completeLink(m.customer_id)}>Fix</Link>;
     return null;
   };
@@ -839,7 +840,7 @@ function SubmitStep({ ctl, onGo }: { ctl: Ctl; onGo: (s: string) => void }) {
 
 // ---------- Individual wizard: 3 steps ----------
 /** The one-page customer screen, with a way back to where the agent was. */
-const completeLink = (customerId: string) => `/customers/${customerId}/complete?back=${encodeURIComponent(window.location.pathname + window.location.search)}`;
+const completeLink = (customerId: string) => `/customers/${customerId}/form?back=${encodeURIComponent(window.location.pathname + window.location.search)}`;
 
 export function IndividualWizard({ ctl }: { ctl?: Ctl }) {
   const navigate = useNavigate();
@@ -870,16 +871,7 @@ export function IndividualWizard({ ctl }: { ctl?: Ctl }) {
   );
 }
 
-/** What each unfinished part of a profile means, in the agent's words. */
-const READINESS_WORDS: Record<string, string> = {
-  personal: 'Gender, marital status and occupation',
-  consent: 'Loan processing consent',
-  address: 'Years at the address, and own or rented',
-  identity: 'Photo and Aadhaar',
-  household: 'Household and income',
-  nominee: 'Nominee',
-};
-interface Readiness { aadhaar_check: { enough: boolean; why: string | null }; id: string; full_name: string; customer_code: string; documents: { document_type: string }[]; consents: { purpose: string; withdrawn_at: string | null }[]; readiness: { steps: { step: string; done: boolean }[] } }
+interface BorrowerState { id: string; full_name: string; customer_code: string; readiness: Readiness; aadhaar_check: { enough: boolean; why: string | null }; identifiers: { type: string; current: boolean }[]; consents: { purpose: string; withdrawn_at: string | null }[] }
 
 function BorrowerStep({ chosen, locked, onChosen, onNext }: { chosen: string | null; locked: boolean; onChosen: (id: string) => void; onNext: () => void }) {
   const [q, setQ] = useState('');
@@ -911,16 +903,15 @@ function BorrowerStep({ chosen, locked, onChosen, onNext }: { chosen: string | n
 
 /** The chosen borrower: ready, or what is still missing, in plain words, with the way to finish it. */
 function BorrowerReadiness({ customerId, onNext }: { customerId: string; onNext: () => void }) {
-  const p = useLoad(() => api<{ data: Readiness }>('GET', `/customers/${customerId}`).then((r) => r.data), [customerId]);
+  const p = useLoad(() => api<{ data: BorrowerState }>('GET', `/customers/${customerId}`).then((r) => r.data), [customerId]);
   const products = useLoad(loadProducts);
   if (p.loading || products.loading) return <Skeleton rows={2} />;
   if (p.error) return <ErrorState error={p.error} onRetry={p.reload} />;
   if (products.error) return <ErrorState error={products.error} onRetry={products.reload} />;
   const d = p.data!;
   const checks = requiredChecks(products.data ?? [], 'individual');
-  const missing = d.readiness.steps.filter((s) => !s.done && READINESS_WORDS[s.step]).map((s) => READINESS_WORDS[s.step]!);
-  if (!d.aadhaar_check.enough) missing.push(`Aadhaar: ${d.aadhaar_check.why}`);
-  if (checks.includes('pan') && !d.documents.some((x) => x.document_type === 'pan')) missing.push('PAN card (this loan checks the PAN)');
+  const missing = d.readiness.missing.map((m) => (m === 'aadhaar' && d.aadhaar_check.why ? `Aadhaar: ${d.aadhaar_check.why}` : MISSING[m] ?? m));
+  if (checks.includes('pan') && !d.identifiers.some((x) => x.type === 'pan' && x.current)) missing.push('PAN card (this loan checks the PAN)');
   for (const n of neededConsents(checks)) {
     if (!d.consents.some((c) => c.purpose === n.purpose && !c.withdrawn_at)) missing.push(`Consent for the ${CHECK_NAME[n.check] ?? n.check} check`);
   }
@@ -997,7 +988,7 @@ function ReviewStep({ ctl, onGo }: { ctl: Ctl; onGo: (s: string) => void }) {
 // ---------- Summary, history and the admin review actions (§15.4, decision 0003) ----------
 const ITEM_LABEL: Record<string, string> = {
   requested_total: 'Total amount', tenure_weeks: 'Duration', purpose: 'Purpose', proposed_first_due_date: 'First due date', members: 'Member list',
-  requested_amount: 'Amount', nominee: 'Nominee', guarantor: 'Guarantor', income: 'Income', address: 'Address', documents: 'Documents', photo: 'Photo', personal: 'Personal details',
+  requested_amount: 'Amount', nominee: 'Nominee', guarantor: 'Guarantor', income: 'Income', address: 'Address', documents: 'Documents', photo: 'Photo', personal: 'Personal details', co_borrower: 'Co-borrower',
 };
 
 function ApplicationView({ app, onChanged }: { app: AppDetail; onChanged: () => Promise<unknown> }) {
@@ -1139,7 +1130,7 @@ function ReviewActions({ app, onChanged }: { app: AppDetail; onChanged: () => Pr
       {app.members.map((m) => (
         <fieldset key={m.application_member_id} className="mb-3">
           <legend className="text-sm font-medium">{m.full_name}</legend>
-          {['requested_amount', 'nominee', 'income', 'address', 'documents', 'photo', 'personal'].map((f) => (
+          {['requested_amount', 'co_borrower', 'income', 'address', 'documents', 'photo', 'personal'].map((f) => (
             <label key={f} className="mr-4 inline-flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" aria-label={`${m.full_name} ${ITEM_LABEL[f]}`} onChange={() => toggle(f, m.application_member_id)} /> {ITEM_LABEL[f]}</label>
           ))}
         </fieldset>

@@ -25,7 +25,7 @@ export class ProductsController {
   @RequirePermission('product.read')
   async list(@Ctx() ctx: RequestContext) {
     const forSale = !ctx.principal!.permissions.has('product.manage');
-    let q = this.db.selectFrom('loan_products').select(['id', 'code', 'name', 'loan_type', 'is_active', 'guarantor_required', 'allocation_must_match_total', 'required_verifications', 'default_interest_policy_id']);
+    let q = this.db.selectFrom('loan_products').select(['id', 'code', 'name', 'loan_type', 'is_active', 'guarantor_required', 'pan_needed', 'allocation_must_match_total', 'required_verifications', 'default_interest_policy_id']);
     if (forSale) q = q.where('is_active', '=', true);
     const products = await q.orderBy('loan_type').orderBy('code').execute();
     const opts = products.length

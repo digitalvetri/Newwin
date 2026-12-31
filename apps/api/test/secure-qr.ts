@@ -2,7 +2,7 @@
  * TEST ONLY: DUMMY Aadhaar-style Secure QRs, signed with a key made fresh for each run, so no test
  * needs a real Aadhaar and no private key is ever committed. The layout mirrors src/…/aadhaar-qr.ts.
  */
-import { generateKeyPairSync, sign } from 'node:crypto';
+import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { deflateSync, gzipSync } from 'node:zlib';
@@ -31,10 +31,14 @@ export const DUMMY_PERSON = {
   vtc: 'Coimbatore',
 };
 
-export async function secureQrText(privatePem: string, opts: { fields?: Partial<typeof DUMMY_PERSON>; photo?: boolean; tamper?: boolean } = {}): Promise<string> {
+export async function secureQrText(privatePem: string, opts: { fields?: Partial<typeof DUMMY_PERSON>; photo?: boolean; tamper?: boolean; mobile?: string } = {}): Promise<string> {
   const f = { ...DUMMY_PERSON, ...opts.fields };
-  const text = ['V2', '0', f.referenceId, f.name, f.dob, f.gender, f.careOf, f.district, f.landmark, f.house, f.location, f.pincode, f.postOffice, f.state, f.street, f.subDistrict, f.vtc, '3210'];
-  const signed = Buffer.concat([...text.flatMap((t) => [Buffer.from(t, 'latin1'), Buffer.from([0xff])]), ...(opts.photo === false ? [] : [Buffer.from(await syntheticJp2())])]);
+  // With a mobile, its code follows the photo, repeated as often as the last digit of the number says.
+  const times = Math.max(1, Number(f.referenceId[3]));
+  let code = opts.mobile ? createHash('sha256').update(opts.mobile).digest() : null;
+  for (let i = 1; code && i < times; i++) code = createHash('sha256').update(code.toString('hex')).digest();
+  const text = ['V2', code ? '2' : '0', f.referenceId, f.name, f.dob, f.gender, f.careOf, f.district, f.landmark, f.house, f.location, f.pincode, f.postOffice, f.state, f.street, f.subDistrict, f.vtc, '3210'];
+  const signed = Buffer.concat([...text.flatMap((t) => [Buffer.from(t, 'latin1'), Buffer.from([0xff])]), ...(opts.photo === false ? [] : [Buffer.from(await syntheticJp2())]), ...(code ? [code] : [])]);
   const signature = sign('sha256', signed, privatePem);
   // One letter of the name changed after signing, as a forger would.
   if (opts.tamper) signed[signed.indexOf('DUMMY') + 1] = 'A'.charCodeAt(0);

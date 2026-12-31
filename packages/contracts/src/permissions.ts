@@ -115,7 +115,7 @@ const special = (key: string, name: string, page: string, label: string, codes: 
 
 export const TICKS: readonly TickDef[] = [
   see('dashboard', 'Dashboard', ['dashboard.view']),
-  see('verification', 'Verification', ['verification.read', 'branch.read', 'document.view']),
+  see('verification', 'Verification', ['verification.read', 'branch.read', 'document.view', 'credit_report.view']),
   edit('verification', 'Verification', ['verification.initiate', 'document.upload']),
   special('verification', 'paid', 'Verification', 'Run paid checks', ['verification.paid']),
   see('customers', 'Customers', ['customer.read', 'business.read', 'branch.read', 'document.view', 'generated_document.create', 'loan.read']),

@@ -14,6 +14,7 @@ import { IdempotencyService } from '../../common/idempotency.service';
 import { nextYearlyNumber } from '../../common/numbers';
 import { decodeOffsetCursor, pageResult } from '../../common/pagination';
 import { requireRecentReauth } from '../../common/reauth';
+import { mobileFor } from '../../common/mobile';
 import { ScopeService } from '../../common/scope.service';
 import { DATABASE, type Database, type Executor } from '../../db/database';
 import { DocumentsService, type QueuedDocument, type QueuedReceipt } from '../documents/documents.service';
@@ -114,7 +115,7 @@ export class CollectionsService {
       WHERE l.status = 'active' AND i.due_date <= ${date} AND i.principal_paid + i.interest_paid < i.total_due ${filters}`;
     const total = await sql<{ n: string }>`SELECT count(DISTINCT l.id) AS n ${base}`.execute(this.db);
     const rows = await sql<Record<string, unknown>>`
-      SELECT l.id AS loan_id, l.loan_no, l.loan_type, c.id AS customer_id, c.customer_code, c.full_name AS customer, g.id AS group_id, g.name AS "group",
+      SELECT l.id AS loan_id, l.loan_no, l.loan_type, c.id AS customer_id, c.customer_code, c.full_name AS customer, c.primary_mobile, g.id AS group_id, g.name AS "group",
              sum(CASE WHEN i.due_date = ${date} THEN i.total_due - i.principal_paid - i.interest_paid ELSE 0 END)::text AS due_today,
              sum(CASE WHEN i.due_date < ${date} THEN i.total_due - i.principal_paid - i.interest_paid ELSE 0 END)::text AS arrears,
              max(i.instalment_no) AS instalment_no, min(i.due_date)::text AS oldest_due_date,
@@ -124,7 +125,7 @@ export class CollectionsService {
       ORDER BY g.name NULLS LAST, c.full_name, l.loan_no
       LIMIT ${page.limit} OFFSET ${page.offset}`.execute(this.db);
     return pageResult(
-      rows.rows.map((r) => ({ ...r, due_today: money(r.due_today), arrears: money(r.arrears), pending_confirmation: money(r.pending_confirmation), total_due: money(new Decimal(String(r.due_today)).plus(String(r.arrears))) })),
+      rows.rows.map((r) => ({ ...r, primary_mobile: mobileFor(principal, String(r.primary_mobile)), due_today: money(r.due_today), arrears: money(r.arrears), pending_confirmation: money(r.pending_confirmation), total_due: money(new Decimal(String(r.due_today)).plus(String(r.arrears))) })),
       page,
       Number(total.rows[0]?.n ?? 0),
     );
@@ -148,7 +149,7 @@ export class CollectionsService {
        WHERE a.effective_to IS NULL AND (a.group_id = ${groupId} OR a.center_id = (SELECT center_id FROM groups WHERE id = ${groupId}))
        ORDER BY (a.group_id IS NOT NULL) DESC LIMIT 1`.execute(this.db);
     const members = await sql<Record<string, string | number | null>>`
-      SELECT l.id AS loan_id, l.loan_no, c.id AS customer_id, c.customer_code, c.full_name AS name, l.sanctioned_amount::text AS sanctioned, coalesce(l.disbursed_amount, 0)::text AS disbursed,
+      SELECT l.id AS loan_id, l.loan_no, c.id AS customer_id, c.customer_code, c.full_name AS name, c.primary_mobile, l.sanctioned_amount::text AS sanctioned, coalesce(l.disbursed_amount, 0)::text AS disbursed,
              (SELECT count(*) FROM repayment_instalments x WHERE x.schedule_id = s.id)::int AS instalments,
              coalesce(sum(i.total_due - i.principal_paid - i.interest_paid) FILTER (WHERE i.due_date <= ${date}), 0)::text AS outstanding_to_date,
              coalesce(sum(i.principal_due - i.principal_paid) FILTER (WHERE i.due_date <= ${date}), 0)::text AS principal_to_date,
@@ -177,6 +178,7 @@ export class CollectionsService {
         customer_id: m.customer_id,
         customer_code: m.customer_code,
         name: m.name,
+        primary_mobile: mobileFor(principal, String(m.primary_mobile)),
         week: m.week,
         due: due.toFixed(2),
         principal_due: money(m.principal_to_date),

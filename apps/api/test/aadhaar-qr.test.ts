@@ -2,6 +2,7 @@
  * Aadhaar Secure QR check, PAN and credit score on a walk-in, encrypted API key (decision 0022).
  * DUMMY people only. QRs are signed with a key made for this run.
  */
+import { randomUUID } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { readFileSync } from 'node:fs';
@@ -33,7 +34,7 @@ const setting = async (key: string, value: unknown) => expect((await put(admin, 
 let mobile = 9810000000;
 async function walkIn(over: object = {}): Promise<string> {
   const res = await post(agentA, '/walk-ins', {
-    full_name: 'DUMMY Meena Kumari', date_of_birth: '1989-06-15', gender: 'female', primary_mobile: String(++mobile), branch_id: h.ids.branch1, center_id: h.ids.center1,
+    full_name: 'DUMMY Meena Kumari', date_of_birth: '1989-06-15', gender: 'female', primary_mobile: String(++mobile), branch_id: h.ids.branch1,
     consent: { notice_version: 'DUMMY-v1', language: 'ta', method: 'in_app' }, spouse_name: 'DUMMY Selvam',
     address: { door_number: '12/4 A', street: 'Gandhi Street', area: 'Ram Nagar', city: 'Coimbatore', state: 'Tamil Nadu', pin_code: '641009' },
     ...over,
@@ -149,15 +150,15 @@ describe('checking a walk-in', () => {
     expect(conv.status, JSON.stringify(conv.body)).toBe(201);
     const c = (await agentA.agent.get(`/api/v1/customers/${conv.body.data.customer_id}`)).body.data;
     expect(c).toMatchObject({ full_name: 'DUMMY Meena Kumari', gender: 'female', spouse_name: 'DUMMY Selvam', father_name: null, photo_file_id: photo });
-    expect(c.readiness.steps.find((s: { step: string }) => s.step === 'identity').done).toBe(true);
+    expect(c.readiness.missing).not.toContain('aadhaar');
   });
 
   it('the stored back image has no readable QR left', async () => {
     const id = await walkIn();
     await check(id, genuine);
-    const [f] = await ownerQuery(h, "SELECT f.storage_key FROM walk_in_documents d JOIN files f ON f.id=d.file_id WHERE d.walk_in_id=$1 AND d.document_type='aadhaar_back'", [id]);
+    const [f] = await ownerQuery(h, "SELECT f.id, f.storage_key, f.is_encrypted FROM walk_in_documents d JOIN files f ON f.id=d.file_id WHERE d.walk_in_id=$1 AND d.document_type='aadhaar_back'", [id]);
     const { FileStorage } = await import('../src/modules/files/file-storage');
-    const stored = await h.built.app.get(FileStorage, { strict: false }).read(f.storage_key);
+    const stored = await h.built.app.get(FileStorage, { strict: false }).open(f as { id: string; storage_key: string; is_encrypted: boolean });
     const again = await raw(agentA, 'post', '/walk-ins/read-aadhaar?part=back', stored);
     expect(again.body.data.qr.status).toBe('none');
   });
@@ -167,9 +168,9 @@ describe('checking a walk-in', () => {
     const up = await raw(agentA, 'put', `/walk-ins/${id}/aadhaar?part=pdf`, await eAadhaarPdf(await secureQrText(signer.privatePem)));
     expect(up.body.data, JSON.stringify(up.body)).toMatchObject({ qr_status: 'genuine', mismatch: [] });
     expect((await post(agentA, `/walk-ins/${id}/aadhaar/submit`, { photo_matches: true })).body.data).toMatchObject({ status: 'verified', reason: 'qr_genuine' });
-    const [f] = await ownerQuery(h, 'SELECT f.storage_key FROM walk_in_documents d JOIN files f ON f.id=d.file_id WHERE d.walk_in_id=$1', [id]);
+    const [f] = await ownerQuery(h, 'SELECT f.id, f.storage_key, f.is_encrypted FROM walk_in_documents d JOIN files f ON f.id=d.file_id WHERE d.walk_in_id=$1', [id]);
     const { FileStorage } = await import('../src/modules/files/file-storage');
-    const stored = await h.built.app.get(FileStorage, { strict: false }).read(f.storage_key);
+    const stored = await h.built.app.get(FileStorage, { strict: false }).open(f as { id: string; storage_key: string; is_encrypted: boolean });
     const { width, height } = await sharp(stored).metadata();
     // The middle of each QR, as a share of the page: black means covered.
     for (const [x, y] of [[(1630 + 335) / 4960, (2920 + 335) / 7016], [(3840 + 335) / 4960, (4540 + 335) / 7016]] as const) {
@@ -178,7 +179,7 @@ describe('checking a walk-in', () => {
     }
     const conv = await post(agentA, `/walk-ins/${id}/convert`);
     const c = (await agentA.agent.get(`/api/v1/customers/${conv.body.data.customer_id}`)).body.data;
-    expect(c.readiness.steps.find((s: { step: string }) => s.step === 'identity').done).toBe(true);
+    expect(c.readiness.missing).not.toContain('aadhaar');
   });
 
   const manual: [string, () => Promise<{ over?: object; back: Buffer; tick?: boolean }>, object][] = [
@@ -207,6 +208,10 @@ describe('checking a walk-in', () => {
   });
 });
 
+/** Takes the right to open credit reports away from the person's role, or gives it back. */
+const mayOpenReports = (who: Session, yes: boolean) =>
+  ownerQuery(h, yes ? "INSERT INTO role_permissions (role_id, permission_code) SELECT role_id, 'credit_report.view' FROM user_roles WHERE user_id = $1 ON CONFLICT DO NOTHING" : "DELETE FROM role_permissions WHERE permission_code = 'credit_report.view' AND role_id IN (SELECT role_id FROM user_roles WHERE user_id = $1)", [who.userId]);
+
 describe('PAN and credit score before registration', () => {
   const KEY = 'DUMMY-key-for-tests';
   let id: string;
@@ -219,42 +224,64 @@ describe('PAN and credit score before registration', () => {
     expect(JSON.stringify(await ownerQuery(h, 'SELECT before_data, after_data FROM audit_logs'))).not.toContain(KEY);
   });
 
+  const pull = (s: Session, path: string, over: object = {}) => post(s, `${path}/credit-report/pull`, { request_key: randomUUID(), buy_new: false, ...over });
+  const pan = (s: Session, who: string, number: string) => put(s, `/walk-ins/${who}/id-card`, { id_type: 'pan', number });
+
   it('needs the PAN, a provider that is on, and the person’s consent', async () => {
     id = await walkIn();
-    expect((await post(agentA, `/walk-ins/${id}/credit-report/pull`)).body.errors[0].field).toBe('pan_number');
-    expect((await put(agentA, `/walk-ins/${id}/pan`, { pan_number: 'ABC' })).status).toBe(422);
-    const pan = await put(agentA, `/walk-ins/${id}/pan`, { pan_number: 'ABCDE1234F' });
-    expect(pan.body.data).toEqual({ pan_masked: 'XXXXX1234X' });
-    expect((await post(agentA, `/walk-ins/${id}/credit-report/pull`)).body.code).toBe('provider_not_configured');
+    expect((await pull(agentA, `/walk-ins/${id}`)).body.errors[0].field).toBe('pan');
+    expect((await pan(agentA, id, 'ABC')).status).toBe(422);
+    expect((await pan(agentA, id, 'ABCDE1234F')).body.data).toMatchObject({ id_type: 'pan', masked: 'XXXXX1234X' });
+    expect((await pull(agentA, `/walk-ins/${id}`)).body.code).toBe('provider_not_configured');
     await setting('integration_credit_bureau_base_url', `http://127.0.0.1:${(bureau.address() as AddressInfo).port}`);
     await setting('integration_credit_bureau_provider', 'surepass_cibil');
     await setting('integration_credit_bureau_enabled', true);
-    expect((await post(agentA, `/walk-ins/${id}/credit-report/pull`)).body.code).toBe('consent_required');
-    expect((await post(agentA, `/walk-ins/${id}/credit-report/pull`, { consent: { notice_version: 'OLD', language: 'ta' } })).body.code).toBe('notice_outdated');
+    expect((await pull(agentA, `/walk-ins/${id}`)).body.code).toBe('consent_required');
+    expect((await pull(agentA, `/walk-ins/${id}`, { consent: { notice_version: 'OLD', language: 'ta' } })).body.code).toBe('notice_outdated');
     expect(asked).toHaveLength(0);
   });
 
-  it('the agent sees that it was done; only the admin sees the score', async () => {
-    const res = await post(agentA, `/walk-ins/${id}/credit-report/pull`, { consent: { notice_version: 'DUMMY-v1', language: 'ta' } });
-    expect(res.status, JSON.stringify(res.body)).toBe(200);
+  it('two presses at the same moment buy one report (C-05)', async () => {
+    const body = { request_key: randomUUID(), buy_new: false, consent: { notice_version: 'DUMMY-v1', language: 'ta' } };
+    const [a, b] = await Promise.all([post(agentA, `/walk-ins/${id}/credit-report/pull`, body), post(agentA, `/walk-ins/${id}/credit-report/pull`, body)]);
+    expect([a.status, b.status].sort(), a.text + b.text).toEqual([200, 409]);
     expect(asked).toHaveLength(1);
+    // The same press again later gives the first answer.
+    expect((await post(agentA, `/walk-ins/${id}/credit-report/pull`, body)).body.data).toMatchObject({ bought: false, failed: false, report: { bureau: 'cibil' } });
+    expect(asked).toHaveLength(1);
+    expect(await ownerQuery(h, 'SELECT status, charged FROM paid_checks WHERE walk_in_id = $1', [id])).toEqual([{ status: 'done', charged: true }]);
+  });
+
+  it('whoever may not open credit reports sees only that it was done; the admin and the managers see the score', async () => {
     expect(asked[0]!.auth).toBe(`Bearer ${KEY}`);
-    expect(res.body.data).toMatchObject({ outcome: 'verified', report: { bureau: 'cibil', restricted: true } });
-    expect(res.body.data.report).not.toHaveProperty('score');
-    expect(withoutIds(res.body)).not.toContain('712');
+    await mayOpenReports(agentA, false);
     const forAgent = await agentA.agent.get(`/api/v1/walk-ins/${id}`);
     expect(forAgent.body.data.credit).toMatchObject({ available: true, consent: true, report: { restricted: true } });
     expect(forAgent.body.data.credit.report).not.toHaveProperty('score');
     expect(withoutIds(forAgent.body)).not.toContain('712');
-    expect((await admin.agent.get(`/api/v1/walk-ins/${id}`)).body.data.credit.report).toMatchObject({ score: 712, active_loan_count: 2, restricted: false });
+    await mayOpenReports(agentA, true);
+    for (const who of [admin, manager]) expect((await who.agent.get(`/api/v1/walk-ins/${id}`)).body.data.credit.report).toMatchObject({ score: 712, active_loan_count: 2, restricted: false });
     expect((await ownerQuery(h, "SELECT provider, outcome FROM integration_logs WHERE operation='credit_report_cibil'"))).toHaveLength(1);
   });
 
-  it('a refusal by the provider is shown, not hidden', async () => {
+  it('a report of the last 30 days is shown free; a new one is bought only when asked for', async () => {
+    expect((await pull(manager, `/walk-ins/${id}`)).body.data).toMatchObject({ bought: false, report: { score: 712, free: true } });
+    expect(asked).toHaveLength(1);
+    expect((await pull(manager, `/walk-ins/${id}`, { buy_new: true })).body.data).toMatchObject({ bought: true });
+    expect(asked).toHaveLength(2);
+  });
+
+  it('a refusal by the provider is shown, not hidden, and counted as "not known if paid"', async () => {
     bureauStatus = 402;
-    const res = await post(manager, `/walk-ins/${id}/credit-report/pull`);
+    const res = await pull(manager, `/walk-ins/${id}`, { buy_new: true });
     bureauStatus = 200;
-    expect(res.body.data).toMatchObject({ outcome: 'error', error_code: 'http_402', provider_message: 'DUMMY provider refused' });
+    expect(res.body.data).toMatchObject({ bought: false, failed: true, charged: null, message: 'DUMMY provider refused' });
+    const month = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 7);
+    const list = (await admin.agent.get(`/api/v1/paid-checks?month=${month}`)).body.data;
+    expect(list).toMatchObject({ not_known: 1 });
+    expect(list.rows).toHaveLength(3);
+    expect(withoutIds(list)).not.toMatch(/ABCDE1234F|"score"/);
+    expect((await manager.agent.get(`/api/v1/paid-checks?month=${month}`)).status).toBe(403);
   });
 
   it('PAN, consent and report carry over on registration', async () => {
@@ -265,12 +292,14 @@ describe('PAN and credit score before registration', () => {
     const c = (await agentA.agent.get(`/api/v1/customers/${cid}`)).body.data;
     expect(c.identifiers.find((i: { type: string }) => i.type === 'pan').masked).toBe('XXXXX1234X');
     expect((await admin.agent.get(`/api/v1/customers/${cid}/credit-report`)).body.data).toMatchObject({ consent: true, report: { score: 712 } });
+    await mayOpenReports(agentA, false);
     expect((await agentA.agent.get(`/api/v1/customers/${cid}/credit-report`)).body.data.report).toMatchObject({ restricted: true });
+    await mayOpenReports(agentA, true);
     // The stored PAN still opens after moving to the customer.
-    expect((await post(manager, `/customers/${cid}/credit-report/pull`)).body.data.outcome).toBe('verified');
+    expect((await pull(manager, `/customers/${cid}`, { buy_new: true })).body.data.bought).toBe(true);
     expect(asked.at(-1)!.body).toEqual(expect.objectContaining({ pan: 'ABCDE1234F' }));
     // The same PAN cannot be used for another person.
-    expect((await put(agentA, `/walk-ins/${await walkIn()}/pan`, { pan_number: 'ABCDE1234F' })).body.code).toBe('duplicate_strong');
+    expect((await pan(agentA, await walkIn(), 'ABCDE1234F')).body.code).toBe('duplicate_strong');
   });
 });
 

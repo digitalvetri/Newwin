@@ -39,7 +39,7 @@ async function main(): Promise<void> {
     if (scanning || stopping) return;
     scanning = true;
     try {
-      await scanPending(pool, scanner, config.scan.filesDir, log);
+      await scanPending(pool, scanner, config.scan.filesDir, log, config.fieldKey);
     } catch (err) {
       log('error', 'scan cycle failed', { error: (err as Error).message });
     } finally {

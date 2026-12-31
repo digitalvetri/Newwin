@@ -15,6 +15,7 @@ interface Product {
   loan_type: 'group' | 'individual' | 'business';
   is_active: boolean;
   guarantor_required: boolean | null;
+  pan_needed: boolean;
   allocation_must_match_total: boolean;
   default_interest_policy_id: string | null;
   options: Partial<Record<OptionSet, { amount: string[]; tenure_weeks: number[] }>>;
@@ -70,6 +71,7 @@ function ProductCard({ product: p, policies, onChange }: { product: Product; pol
   const manage = can('product.manage');
   const [policyId, setPolicyId] = useState(p.default_interest_policy_id ?? '');
   const [guarantor, setGuarantor] = useState(p.guarantor_required === true);
+  const [pan, setPan] = useState(p.pan_needed);
   const [mustMatch, setMustMatch] = useState(p.allocation_must_match_total);
   const [editing, setEditing] = useState<(typeof LISTS)[number] | null>(null);
   const [busy, setBusy] = useState<'save' | 'toggle' | null>(null);
@@ -89,7 +91,7 @@ function ProductCard({ product: p, policies, onChange }: { product: Product; pol
     );
   }
 
-  const dirty = policyId !== (p.default_interest_policy_id ?? '') || guarantor !== (p.guarantor_required === true) || mustMatch !== p.allocation_must_match_total;
+  const dirty = policyId !== (p.default_interest_policy_id ?? '') || guarantor !== (p.guarantor_required === true) || pan !== p.pan_needed || mustMatch !== p.allocation_must_match_total;
   const send = async (kind: 'save' | 'toggle', body: object) => {
     setBusy(kind);
     setError(null);
@@ -102,7 +104,7 @@ function ProductCard({ product: p, policies, onChange }: { product: Product; pol
       setBusy(null);
     }
   };
-  const choices = { default_interest_policy_id: policyId || null, guarantor_required: guarantor, allocation_must_match_total: mustMatch };
+  const choices = { default_interest_policy_id: policyId || null, guarantor_required: guarantor, pan_needed: pan, allocation_must_match_total: mustMatch };
   const save = () => send('save', choices);
   // Turning on also saves the choices on screen, so it is one step. The server still checks everything.
   const toggle = () => send('toggle', p.is_active ? { is_active: false } : { ...choices, is_active: true });
@@ -142,6 +144,7 @@ function ProductCard({ product: p, policies, onChange }: { product: Product; pol
             </label>
           </div>
         </fieldset>
+        <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" className="size-5 accent-primary" checked={pan} onChange={(e) => setPan(e.target.checked)} disabled={!manage} />PAN needed for this loan</label>
         {p.loan_type === 'group' && (
           <label className="flex items-center gap-2 text-sm md:col-span-2">
             <input type="checkbox" checked={mustMatch} onChange={(e) => setMustMatch(e.target.checked)} disabled={!manage} />

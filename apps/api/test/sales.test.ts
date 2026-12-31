@@ -9,7 +9,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { VerificationsService } from '../src/modules/verifications/verifications.service';
 import { adminSession, agentSession, officeSession, ownerQuery, startHarness, type Harness, type Session } from './harness';
-import { aadhaarByHand } from './loan-fixtures';
+import { makeReady } from './loan-fixtures';
 
 const csrf = (s: Session) => ({ 'X-CSRF-Token': s.csrf });
 const today = new Date().toISOString().slice(0, 10);
@@ -53,19 +53,9 @@ async function completeCustomer(name: string, opts: { createdBy?: string; center
     [`NWC-T5${String(seq).padStart(4, '0')}`, h.ids.organizationId, h.ids.branch1, opts.center ?? h.ids.center1, name, `83${String(seq).padStart(8, '0')}`, photo, opts.createdBy ?? h.ids.agentA],
   );
   const id = c.id as string;
-  await ownerQuery(h, `INSERT INTO customer_addresses (customer_id, city, pin_code) VALUES ($1,'DUMMY Town','600001')`, [id]);
-  for (const t of ['aadhaar_front', 'aadhaar_back', 'pan']) {
-    const f = await cleanFile(h.ids.agentA, 'identity');
-    await ownerQuery(h, `INSERT INTO customer_documents (customer_id, document_type, file_id, uploaded_by, is_masked) VALUES ($1,$2,$3,$4,$5)`, [id, t, f, h.ids.agentA, t !== 'pan']);
-  }
-  await ownerQuery(h, `INSERT INTO nominees (customer_id, full_name, relationship) VALUES ($1,'DUMMY Nominee','spouse')`, [id]);
-  await aadhaarByHand(h, id);
-  await ownerQuery(
-    h,
-    `INSERT INTO income_assessments (customer_id, area_type, family_size, earning_members, dependent_members, household_annual_income, assessed_by) VALUES ($1,'rural',4,2,2,120000,$2)`,
-    [id, h.ids.agentA],
-  );
-  const loanConsent = await consent(id, 'loan_processing');
+  await makeReady(h, id);
+  const [loan] = await ownerQuery(h, "SELECT id FROM consent_records WHERE customer_id = $1 AND purpose = 'loan_processing'", [id]);
+  const loanConsent = loan.id as string;
   const panConsent = await consent(id, 'pan_verification');
   return { id, loanConsent, panConsent };
 }
@@ -118,6 +108,8 @@ beforeAll(async () => {
   manager = await officeSession(h, 'manager');
   agentA = await agentSession(h, 'agentA');
   agentB = await agentSession(h, 'agentB');
+  // These products also ask for a PAN check with a provider, so the waiting for a check can be tested.
+  await ownerQuery(h, "UPDATE loan_products SET required_verifications = '{pan}' WHERE code LIKE 'DUMMY-%'");
   groupProduct = (await ownerQuery(h, "SELECT id FROM loan_products WHERE code = 'DUMMY-GROUP'"))[0].id;
   indProduct = (await ownerQuery(h, "SELECT id FROM loan_products WHERE loan_type = 'individual' AND is_active"))[0].id;
 }, 120_000);

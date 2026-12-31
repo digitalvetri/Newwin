@@ -31,8 +31,9 @@ describe('R-03: the approval screen', () => {
     const p = await ui.open(DEMO.admin.phone, `/approval/${id}`);
     await p.getByText(`DUMMY Late Payer is 11 days late on loan ${first.loan.loan_no}: ₹2,046 unpaid`).waitFor();
     await p.getByText(/₹4,433 for loans in this CRM/).waitFor();
-    // R-04: the PAN result came from the MOCK, so nobody checked it.
-    await p.getByText('Not checked (MOCK)').waitFor();
+    // R-04: nobody checked the credit of this person, and the page says so.
+    await p.getByText('Credit score').first().waitFor();
+    await p.getByText('Not checked').first().waitFor();
     expect(await p.getByText('Verified', { exact: true }).count()).toBe(0);
     await shotBoth(p, 'R03-approval');
   });
@@ -41,13 +42,13 @@ describe('R-03: the approval screen', () => {
 describe('R-01: an Aadhaar whose QR was not read', () => {
   it('asks the Admin for the last four digits, then says "Checked by hand"', async () => {
     const blank = await sharp({ create: { width: 800, height: 500, channels: 3, background: '#ffffff' } }).png().toBuffer();
-    const made = await s.manager.agent.post('/api/v1/walk-ins').set(csrf(s.manager)).send({ full_name: 'DUMMY Hand Checked', date_of_birth: '1989-06-15', gender: 'female', primary_mobile: '9840000001', branch_id: h.ids.branch1, center_id: h.ids.center1, consent: { notice_version: 'DUMMY-v1', language: 'ta', method: 'in_app' } });
+    const made = await s.manager.agent.post('/api/v1/walk-ins').set(csrf(s.manager)).send({ full_name: 'DUMMY Hand Checked', date_of_birth: '1989-06-15', gender: 'female', primary_mobile: '9840000001', branch_id: h.ids.branch1, consent: { notice_version: 'DUMMY-v1', language: 'ta', method: 'in_app' } });
     const id = made.body.data.id as string;
     for (const part of ['front', 'back']) expect((await s.manager.agent.put(`/api/v1/walk-ins/${id}/aadhaar?part=${part}`).set(csrf(s.manager)).set('Content-Type', 'application/octet-stream').send(blank)).status).toBe(200);
     expect((await s.manager.agent.post(`/api/v1/walk-ins/${id}/aadhaar/submit`).set(csrf(s.manager)).send({ photo_matches: true })).status).toBe(202);
 
     const bm = await ui.open(DEMO.manager.phone, `/verification/${id}`);
-    await bm.getByText('Waiting for the Admin to look at the card and accept it.').waitFor();
+    await bm.getByText('Waiting for the Admin to look at the card.').waitFor();
     expect(await bm.getByRole('button', { name: 'Accept' }).count()).toBe(0);
 
     const p = await ui.open(DEMO.admin.phone, `/verification/${id}`);
@@ -57,7 +58,7 @@ describe('R-01: an Aadhaar whose QR was not read', () => {
     await shotBoth(p, 'R01-by-hand-asks');
     await p.getByLabel(/Last four digits on the card/).fill('8642');
     await p.getByRole('button', { name: 'Accept' }).click();
-    await p.getByText(/Checked by hand\. .* looked at the card and accepted it\./).waitFor();
+    await p.getByText(/Checked by hand: .* looked at the card and accepted it\./).waitFor();
     expect(await p.getByText('Aadhaar verified').count()).toBe(0);
     await shotBoth(p, 'R01-by-hand-done');
     await bm.goto(bm.url().replace(/\/verification\/.*/, '/verification?status=verified'));
@@ -71,8 +72,8 @@ describe('Aadhaar first: the customer page', () => {
     const c = await completeCustomer(h, 'DUMMY Card Not Checked', 'SL');
     await ownerQuery(h, "DELETE FROM verifications WHERE customer_id = $1 AND verification_type = 'aadhaar'", [c.id]);
     await ownerQuery(h, "DELETE FROM customer_identifiers WHERE customer_id = $1 AND id_type = 'aadhaar'", [c.id]);
-    const p = await ui.open(DEMO.manager.phone, `/customers/${c.id}/complete`);
-    await p.getByText(/No loan can be submitted: the Aadhaar is not checked yet/).waitFor();
+    const p = await ui.open(DEMO.manager.phone, `/customers/${c.id}/form?part=documents`);
+    await p.getByText(/No loan can be sent for approval: the Aadhaar is not checked yet/).waitFor();
     await shotBoth(p, 'AF-needed');
     await p.getByRole('button', { name: 'Ask the Admin to check the card' }).click();
     await p.getByText(/the Admin has not looked at the Aadhaar card yet/).waitFor();
@@ -85,7 +86,7 @@ describe('Aadhaar first: the customer page', () => {
     await a.getByRole('button', { name: 'Accept' }).click();
     await a.getByText('Checked by hand').waitFor();
     await shotBoth(a, 'AF-admin-done');
-    await p.goto(p.url().replace('/complete', ''));
+    await p.goto(p.url().replace(/\/form.*/, ''));
     await p.getByText('Checked by hand').first().waitFor();
     await shotBoth(p, 'AF-profile');
   });

@@ -17,9 +17,8 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { AppConfig } from '../src/config/config';
 import { DocumentsService } from '../src/modules/documents/documents.service';
-import { VerificationsService } from '../src/modules/verifications/verifications.service';
 import { adminSession, agentSession, DEMO, DEMO_PASSWORD, loadShippedTemplates, officeSession, ownerQuery, startHarness, startPdfService, type Harness, type Session } from './harness';
-import { aadhaarByHand } from './loan-fixtures';
+import { askPanCheck, makeReady, panChecks } from './loan-fixtures';
 
 const csrf = (s: Session) => ({ 'X-CSRF-Token': s.csrf });
 const today = new Date().toISOString().slice(0, 10);
@@ -60,15 +59,7 @@ async function completeCustomer(name: string) {
     [`NWC-T6${String(seq).padStart(4, '0')}`, h.ids.organizationId, h.ids.branch1, h.ids.center1, name, `84${String(seq).padStart(8, '0')}`, photo, h.ids.agentA],
   );
   const id = c.id as string;
-  await ownerQuery(h, `INSERT INTO customer_addresses (customer_id, door_number, street, city, pin_code) VALUES ($1,$2,'DUMMY Street','DUMMY Town','600001')`, [id, String(seq)]);
-  for (const t of ['aadhaar_front', 'aadhaar_back', 'pan']) {
-    const f = await cleanFile(h.ids.agentA, 'identity');
-    await ownerQuery(h, `INSERT INTO customer_documents (customer_id, document_type, file_id, uploaded_by, is_masked) VALUES ($1,$2,$3,$4,$5)`, [id, t, f, h.ids.agentA, t !== 'pan']);
-  }
-  await ownerQuery(h, `INSERT INTO nominees (customer_id, full_name, relationship) VALUES ($1,'DUMMY Nominee','spouse')`, [id]);
-  await aadhaarByHand(h, id);
-  await ownerQuery(h, `INSERT INTO income_assessments (customer_id, area_type, family_size, earning_members, dependent_members, household_annual_income, assessed_by) VALUES ($1,'rural',4,2,2,120000,$2)`, [id, h.ids.agentA]);
-  await consent(id, 'loan_processing');
+  await makeReady(h, id);
   return { id, panConsent: await consent(id, 'pan_verification') };
 }
 
@@ -76,6 +67,7 @@ async function completeCustomer(name: string) {
 async function groupUnderReview(amounts: string[], weeks: number) {
   const people = [];
   for (let i = 0; i < amounts.length; i++) people.push(await completeCustomer(`DUMMY Gate6 Member ${i + 1}`));
+  await panChecks(h, agentA, people);
   const g = await agentA.agent.post('/api/v1/groups').set(csrf(agentA)).send({ name: 'DUMMY Gate6 Group', branch_id: h.ids.branch1, center_id: h.ids.center1, main_location: 'DUMMY Street', formed_on: today });
   expect(g.status, JSON.stringify(g.body)).toBe(201);
   const groupId = g.body.data.id as string;
@@ -88,8 +80,6 @@ async function groupUnderReview(amounts: string[], weeks: number) {
   const gv = await agentA.agent.get(`/api/v1/groups/${groupId}`);
   expect((await agentA.agent.patch(`/api/v1/groups/${groupId}`).set(csrf(agentA)).send({ version: gv.body.data.version, photo_file_id: await cleanFile(agentA.userId, 'photo') })).status).toBe(200);
   expect((await agentA.agent.put(`/api/v1/groups/${groupId}/leader`).set(csrf(agentA)).send({ group_member_id: memberIds[0] })).status).toBe(200);
-  for (const p of people) expect((await agentA.agent.post('/api/v1/verifications').set(csrf(agentA)).send({ customer_id: p.id, verification_type: 'pan', consent_id: p.panConsent })).status).toBe(202);
-  await h.built.app.get(VerificationsService).drain();
   const total = amounts.reduce((s, a) => s + Number(a), 0).toFixed(2);
   const product = (await ownerQuery(h, "SELECT id FROM loan_products WHERE code = 'DUMMY-GROUP'"))[0].id;
   const created = await agentA.agent.post('/api/v1/applications').set(csrf(agentA)).send({ product_id: product, group_id: groupId, requested_total: total, tenure_weeks: weeks, purpose: 'DUMMY working capital' });
@@ -136,6 +126,7 @@ const dueOn = (days: number) => new Date(Date.now() + 330 * 60_000 + days * 86_4
 beforeAll(async () => {
   pdf = await startPdfService();
   h = await startHarness('api_loans', { pdf: { url: pdf.url, timeoutMs: 30000 } } as Partial<AppConfig>);
+  await askPanCheck(h);
   admin = await adminSession(h);
   credit = await officeSession(h, 'credit');
   agentA = await agentSession(h, 'agentA');

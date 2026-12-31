@@ -271,6 +271,7 @@ const WAITING: Record<string, { label: string; to: string }> = {
   applications_to_submit: { label: 'Applications not submitted yet', to: '/sales?tab=draft' },
   walk_ins_to_finish: { label: 'Walk-ins waiting for Aadhaar', to: '/verification' },
   walk_ins_to_register: { label: 'Aadhaar checked, ready to register', to: '/verification?status=verified' },
+  customers_not_ready: { label: 'Customers not ready for a loan', to: '/customers?ready=no' },
   loans_to_pay: { label: 'Approved loans to pay', to: '/disbursement' },
   loans_due_today: { label: 'Loans due today', to: '/collection/today' },
   loans_overdue: { label: 'Overdue loans to follow up', to: '/overdue' },

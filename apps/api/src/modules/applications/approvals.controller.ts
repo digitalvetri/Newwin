@@ -19,7 +19,7 @@ export class ApprovalsController {
   @Get('approvals/:applicationId')
   @RequirePermission('approval.read')
   async workspace(@Ctx() ctx: RequestContext, @Param('applicationId', UuidParam) id: string) {
-    return { data: await this.approvals.workspace(ctx.principal!, id) };
+    return { data: await this.approvals.workspace(ctx, id) };
   }
 
   @Post('applications/:id/approve')

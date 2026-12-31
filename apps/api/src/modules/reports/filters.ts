@@ -33,11 +33,12 @@ export const dayBefore = (d: string) => new Date(Date.parse(`${d}T00:00:00Z`) - 
 /**
  * Conditions on a loan row aliased `l` (each starts with AND): the filters, then the agent's own
  * scope. `opts.status` false leaves out the loan status filter where the measure fixes the status.
+ * `opts.at` is the moment the money moved: it belongs to the branch the loan had then, not to the one it moved to (C-07).
  */
-export function loanWhere(scope: ScopeService, principal: Principal, f: Partial<ReportFilters>, opts: { status?: boolean } = {}): RawBuilder<unknown> {
+export function loanWhere(scope: ScopeService, principal: Principal, f: Partial<ReportFilters>, opts: { status?: boolean; at?: RawBuilder<unknown> } = {}): RawBuilder<unknown> {
   const s = scope.of(principal);
   return sql`
-    ${f.branch_id ? sql`AND l.branch_id = ${f.branch_id}` : sql``}
+    ${f.branch_id ? sql`AND ${opts.at ? sql`loan_branch_at(l.id, ${opts.at})` : sql`l.branch_id`} = ${f.branch_id}` : sql``}
     ${f.center_id ? sql`AND EXISTS (SELECT 1 FROM customers fc LEFT JOIN groups fg ON fg.id = l.group_id WHERE fc.id = l.customer_id AND coalesce(fg.center_id, fc.center_id) = ${f.center_id})` : sql``}
     ${f.agent_id ? sql`AND ${ScopeService.agentOfLoan()} = ${f.agent_id}` : sql``}
     ${f.loan_type ? sql`AND l.loan_type = ${f.loan_type}` : sql``}

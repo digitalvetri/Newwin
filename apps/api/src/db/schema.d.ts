@@ -74,6 +74,7 @@ export interface ApplicationDocuments {
 
 export interface ApplicationMembers {
   application_id: string;
+  co_borrower_id: string | null;
   customer_id: string;
   cycle_type: string;
   guarantor_id: string | null;
@@ -83,6 +84,10 @@ export interface ApplicationMembers {
   member_status: Generated<string>;
   nominee_id: string | null;
   profile_snapshot: Json | null;
+  /**
+   * The advice the approver saw (C-05): the result, its reasons and figures at the moment of the decision.
+   */
+  repayment_check: Json | null;
   requested_amount: Numeric;
   sanctioned_amount: Numeric | null;
 }
@@ -165,6 +170,35 @@ export interface AuthTokens {
   token_hash: string;
   used_at: Timestamp | null;
   user_id: string;
+}
+
+export interface BankStatements {
+  added_at: Generated<Timestamp>;
+  added_by: string;
+  average_balance: Numeric | null;
+  average_money_in: Numeric | null;
+  bounced: number | null;
+  bounced_recent: number | null;
+  customer_id: string | null;
+  entries_read: number | null;
+  file_id: string;
+  holder_name: string | null;
+  id: Generated<string>;
+  is_current: Generated<boolean>;
+  large_cash_deposits: Generated<Json>;
+  loan_payments_monthly: Numeric | null;
+  lowest_balance: Numeric | null;
+  months: Generated<Json>;
+  months_covered: number | null;
+  name_match: boolean | null;
+  period_from: string | null;
+  period_to: string | null;
+  problems: Generated<string[]>;
+  review_remarks: string | null;
+  reviewed_at: Timestamp | null;
+  reviewed_by: string | null;
+  status: string;
+  walk_in_id: string | null;
 }
 
 export interface Branches {
@@ -264,6 +298,23 @@ export interface Centers {
   updated_at: Generated<Timestamp>;
 }
 
+export interface CoBorrowers {
+  age_at_capture: number;
+  agreed: boolean;
+  created_at: Generated<Timestamp>;
+  created_by: string;
+  customer_id: string;
+  full_name: string;
+  id: Generated<string>;
+  id_file_id: string | null;
+  id_type: string | null;
+  is_current: Generated<boolean>;
+  is_nominee: boolean;
+  phone: string;
+  relationship: string;
+  signature_file_id: string | null;
+}
+
 export interface CollectionAssignments {
   agent_id: string;
   assigned_by: string;
@@ -309,6 +360,7 @@ export interface CreditReports {
   expires_at: Timestamp;
   id: Generated<string>;
   is_mock: boolean;
+  late_loan_count: number | null;
   max_days_past_due: number | null;
   monthly_obligation: Numeric | null;
   pulled_at: Timestamp;
@@ -339,6 +391,7 @@ export interface CustomerAddresses {
   ownership_status: string | null;
   pin_code: string;
   residence_years: Numeric | null;
+  same_as_aadhaar: Generated<boolean>;
   state: Generated<string>;
   street: string | null;
   village: string | null;
@@ -385,6 +438,10 @@ export interface CustomerDocuments {
   id: Generated<string>;
   is_current: Generated<boolean>;
   is_masked: Generated<boolean>;
+  /**
+   * What an "Other" document is.
+   */
+  name: string | null;
   uploaded_at: Generated<Timestamp>;
   uploaded_by: string;
   version: Generated<number>;
@@ -403,6 +460,8 @@ export interface CustomerIdentifiers {
 }
 
 export interface Customers {
+  aadhaar_fields: Generated<string[]>;
+  aadhaar_photo_file_id: string | null;
   alternate_mobile: string | null;
   branch_id: string;
   center_id: string | null;
@@ -412,6 +471,7 @@ export interface Customers {
   date_of_birth: string;
   education: string | null;
   email: string | null;
+  extra_mobiles: Generated<string[]>;
   father_dob: string | null;
   father_name: string | null;
   full_name: string;
@@ -420,8 +480,12 @@ export interface Customers {
   id: Generated<string>;
   marital_status: string | null;
   merged_into_id: string | null;
+  mobile_matches_aadhaar: boolean | null;
   occupation: string | null;
   organization_id: string;
+  /**
+   * The photo shown for the person: the newest one taken. The one from the Aadhaar is kept in aadhaar_photo_file_id.
+   */
   photo_file_id: string | null;
   primary_mobile: string;
   spouse_dob: string | null;
@@ -519,9 +583,11 @@ export interface FamilyMembers {
   full_name: string;
   id: Generated<string>;
   is_earning: Generated<boolean>;
+  monthly_income: Numeric | null;
   occupation: string | null;
   relationship: string;
   serial_no: number;
+  work_place: string | null;
 }
 
 export interface FileReplicas {
@@ -542,6 +608,10 @@ export interface Files {
   deleted_at: Timestamp | null;
   drive_allowed: Generated<boolean>;
   id: Generated<string>;
+  /**
+   * The bytes on disk are encrypted with the field key (statements, credit reports, ID pictures from 0020 on).
+   */
+  is_encrypted: Generated<boolean>;
   mime_type: string;
   original_name: string;
   scan_status: Generated<string>;
@@ -669,6 +739,19 @@ export interface Holidays {
   name: string;
 }
 
+export interface HousePins {
+  accuracy_m: Numeric | null;
+  consent_id: string;
+  customer_id: string;
+  id: Generated<string>;
+  is_current: Generated<boolean>;
+  latitude: Numeric;
+  longitude: Numeric;
+  moved_by_hand: Generated<boolean>;
+  pinned_at: Generated<Timestamp>;
+  pinned_by: string | null;
+}
+
 export interface HousingAssessments {
   assessed_at: Generated<Timestamp>;
   assessed_by: string;
@@ -679,6 +762,34 @@ export interface HousingAssessments {
   pucca_tile_flooring: Generated<boolean>;
   pucca_with_slab: Generated<boolean>;
   toilet_available: boolean | null;
+}
+
+export interface IdCards {
+  added_at: Generated<Timestamp>;
+  added_by: string;
+  address: string | null;
+  age_on_card: number | null;
+  blind_index: Buffer | null;
+  customer_id: string | null;
+  date_of_birth: string | null;
+  dob_match: boolean | null;
+  enc_aad: string;
+  family: Generated<Json>;
+  file_id: string | null;
+  id: string;
+  id_type: string;
+  is_current: Generated<boolean>;
+  masked_value: string;
+  /**
+   * Against the Aadhaar. NULL: the card shows no name.
+   */
+  name_match: boolean | null;
+  name_on_card: string | null;
+  read_from_photo: Generated<boolean>;
+  relative_name: string | null;
+  valid_until: string | null;
+  value_enc: Buffer;
+  walk_in_id: string | null;
 }
 
 export interface IdempotencyKeys {
@@ -705,6 +816,10 @@ export interface IncomeAssessments {
   existing_monthly_obligations: Generated<Numeric>;
   family_size: number;
   household_annual_income: Numeric;
+  /**
+   * Asked by the month from 0020 on; household_annual_income is this times 12. NULL on older rows.
+   */
+  household_monthly_income: Numeric | null;
   id: Generated<string>;
   legacy_income_band: string | null;
   other_income_sources: string | null;
@@ -774,6 +889,16 @@ export interface LoanApplications {
   version: Generated<number>;
 }
 
+export interface LoanBranchMoves {
+  from_branch_id: string;
+  id: Generated<string>;
+  loan_id: string;
+  moved_at: Generated<Timestamp>;
+  moved_by: string;
+  reason: string;
+  to_branch_id: string;
+}
+
 export interface LoanCycles {
   customer_id: string;
   cycle_no: number;
@@ -831,6 +956,7 @@ export interface LoanProducts {
   loan_type: string;
   name: string;
   organization_id: string;
+  pan_needed: Generated<boolean>;
   repayment_frequency: Generated<string>;
   required_verifications: Generated<string[]>;
   updated_at: Generated<Timestamp>;
@@ -952,6 +1078,24 @@ export interface Organizations {
   updated_at: Generated<Timestamp>;
   website: string | null;
   whatsapp: string | null;
+}
+
+export interface PaidChecks {
+  charged: boolean | null;
+  credit_report_id: string | null;
+  customer_id: string | null;
+  finished_at: Timestamp | null;
+  id: Generated<string>;
+  is_mock: boolean;
+  kind: string;
+  message: string | null;
+  price: Numeric | null;
+  provider: string;
+  request_key: string;
+  requested_at: Generated<Timestamp>;
+  requested_by: string;
+  status: Generated<string>;
+  walk_in_id: string | null;
 }
 
 export interface PaymentAllocations {
@@ -1194,6 +1338,13 @@ export interface UserSessions {
   user_id: string;
 }
 
+export interface VCustomerReady {
+  customer_id: string | null;
+  is_ready: boolean | null;
+  missing: string[] | null;
+  parts_done: string[] | null;
+}
+
 export interface VerificationAttempts {
   attempt_no: number;
   completed_at: Timestamp;
@@ -1257,7 +1408,7 @@ export interface VUserAccess {
 
 export interface WalkInDocuments {
   document_type: string;
-  file_id: string;
+  file_id: string | null;
   id: Generated<string>;
   is_masked: boolean;
   page_no: Generated<number>;
@@ -1281,13 +1432,17 @@ export interface WalkInDocuments {
 }
 
 export interface WalkIns {
+  /**
+   * Names of the fields that came from a QR signed by UIDAI. They cannot be typed over; never the values.
+   */
+  aadhaar_fields: Generated<string[]>;
   aadhaar_last4: string | null;
   /**
    * Address parts as printed on the Aadhaar: door_number, street, area, village, city, district, state, pin_code, landmark.
    */
   address: Json | null;
   branch_id: string;
-  center_id: string;
+  center_id: string | null;
   created_at: Generated<Timestamp>;
   created_by: string;
   customer_id: string | null;
@@ -1296,7 +1451,14 @@ export interface WalkIns {
   full_name: string;
   gender: string | null;
   id: Generated<string>;
+  /**
+   * The typed mobile against the coded one in the QR. NULL: the QR has none.
+   */
+  mobile_matches_aadhaar: boolean | null;
   organization_id: string;
+  /**
+   * Before 0020. The PAN is in id_cards now; kept only so 0020 can be undone.
+   */
   pan_enc: Buffer | null;
   pan_file_id: string | null;
   pan_masked: string | null;
@@ -1320,12 +1482,14 @@ export interface DB {
   attendance_rules: AttendanceRules;
   audit_logs: AuditLogs;
   auth_tokens: AuthTokens;
+  bank_statements: BankStatements;
   branches: Branches;
   business_documents: BusinessDocuments;
   business_financial_profiles: BusinessFinancialProfiles;
   businesses: Businesses;
   cash_handovers: CashHandovers;
   centers: Centers;
+  co_borrowers: CoBorrowers;
   collection_assignments: CollectionAssignments;
   collection_receipts: CollectionReceipts;
   consent_records: ConsentRecords;
@@ -1353,12 +1517,15 @@ export interface DB {
   groups: Groups;
   guarantors: Guarantors;
   holidays: Holidays;
+  house_pins: HousePins;
   housing_assessments: HousingAssessments;
+  id_cards: IdCards;
   idempotency_keys: IdempotencyKeys;
   income_assessments: IncomeAssessments;
   integration_logs: IntegrationLogs;
   interest_policies: InterestPolicies;
   loan_applications: LoanApplications;
+  loan_branch_moves: LoanBranchMoves;
   loan_cycles: LoanCycles;
   loan_ledger: LoanLedger;
   loan_members: LoanMembers;
@@ -1370,6 +1537,7 @@ export interface DB {
   notifications: Notifications;
   number_sequences: NumberSequences;
   organizations: Organizations;
+  paid_checks: PaidChecks;
   payment_allocations: PaymentAllocations;
   payment_confirmations: PaymentConfirmations;
   payment_reversals: PaymentReversals;
@@ -1389,6 +1557,7 @@ export interface DB {
   user_roles: UserRoles;
   user_sessions: UserSessions;
   users: Users;
+  v_customer_ready: VCustomerReady;
   v_loan_balances: VLoanBalances;
   v_overdue_loans: VOverdueLoans;
   v_user_access: VUserAccess;

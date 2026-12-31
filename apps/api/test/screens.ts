@@ -25,7 +25,8 @@ export interface Screens {
   close: () => Promise<void>;
 }
 
-export async function startScreens(h: Harness): Promise<Screens> {
+/** `camera`: a .y4m film shown to the page as the phone's camera. `at`: where the phone says it is. */
+export async function startScreens(h: Harness, o: { camera?: string; at?: { latitude: number; longitude: number; accuracy: number } } = {}): Promise<Screens> {
   await h.built.app.listen(0, '127.0.0.1');
   const api = `http://127.0.0.1:${(h.built.app.getHttpServer().address() as AddressInfo).port}`;
   const need = createRequire(join(WEB, 'package.json'));
@@ -36,12 +37,12 @@ export async function startScreens(h: Harness): Promise<Screens> {
   const web = await vite.preview({ root: WEB, logLevel: 'error', server, build: { outDir }, preview: { host: '127.0.0.1', port: 0, proxy: { '/api': api } } });
   const base = `http://127.0.0.1:${(web.httpServer.address() as AddressInfo).port}`;
   const { chromium } = createRequire(join(__dirname, '..', '..', 'pdf', 'package.json'))('playwright-core') as { chromium: { launch: (o?: object) => Promise<Browser> } };
-  const browser = await chromium.launch({ chromiumSandbox: false });
+  const browser = await chromium.launch({ chromiumSandbox: false, args: o.camera ? ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', `--use-file-for-fake-video-capture=${o.camera}`] : [] });
   // One sign-in per person: sign-ins are rate limited, as they should be.
   const signedIn = new Map<string, Awaited<ReturnType<Awaited<ReturnType<Browser['newContext']>>['storageState']>>>();
   return {
     open: async (who, path = '/', width = 1280) => {
-      const context = await browser.newContext({ baseURL: base, viewport: { width, height: width < 500 ? 812 : 900 }, timezoneId: 'Asia/Kolkata', locale: 'en-IN', storageState: signedIn.get(who) });
+      const context = await browser.newContext({ baseURL: base, viewport: { width, height: width < 500 ? 812 : 900 }, timezoneId: 'Asia/Kolkata', locale: 'en-IN', storageState: signedIn.get(who), ...(o.at ? { geolocation: o.at } : {}), permissions: [...(o.camera ? ['camera'] : []), ...(o.at ? ['geolocation'] : [])] });
       const page = await context.newPage();
       page.setDefaultTimeout(8_000);
       if (!signedIn.has(who)) {
@@ -65,6 +66,8 @@ export async function shot(page: Page, name: string) {
   const dir = process.env.SCREENSHOTS;
   if (!dir) return;
   mkdirSync(dir, { recursive: true });
+  // A whole-page picture shows the fixed bars where the page is scrolled to.
+  await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: join(dir, `${name}.png`), fullPage: true });
 }
 

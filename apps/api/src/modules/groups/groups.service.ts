@@ -6,6 +6,7 @@ import type { Principal, RequestContext } from '../../common/access';
 import { AuditService } from '../../common/audit.service';
 import { todayIst } from '../../common/dates';
 import { AppError, conflict, invalid, isUniqueViolation, notFound } from '../../common/errors';
+import { mobileFor } from '../../common/mobile';
 import { decodeOffsetCursor, likePattern, pageResult } from '../../common/pagination';
 import { ScopeService } from '../../common/scope.service';
 import { DATABASE, type Database, type Executor } from '../../db/database';
@@ -129,7 +130,8 @@ export class GroupsService {
       .where('m.group_id', '=', id)
       .orderBy('m.joined_on')
       .orderBy('c.full_name')
-      .execute();
+      .execute()
+      .then((rows) => rows.map((r) => ({ ...r, primary_mobile: mobileFor(principal, r.primary_mobile) })));
     const leader = await this.db.selectFrom('group_leaders').select(['group_member_id', 'effective_from']).where('group_id', '=', id).where('effective_to', 'is', null).executeTakeFirst();
     const agent = await this.db
       .selectFrom('agent_assignments as a')

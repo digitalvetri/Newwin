@@ -33,8 +33,8 @@ describe('permission catalogue (§4.2)', () => {
 });
 
 describe('settings catalogue', () => {
-  it('cites a question or section for every key', () => {
-    for (const s of SETTINGS) expect(s.questionRef).toMatch(/^(Q-\d{2}|§)/);
+  it('cites a question, a section or an item of the final work order for every key', () => {
+    for (const s of SETTINGS) expect(s.questionRef).toMatch(/^(Q-\d{2}|§|C-\d{2})/);
   });
   it('validates types', () => {
     const idle = SETTINGS_BY_KEY.get('session_admin_idle_minutes')!;

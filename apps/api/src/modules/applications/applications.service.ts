@@ -481,11 +481,12 @@ export class ApplicationsService {
       const members = await trx.selectFrom('application_members').select(['id', 'customer_id', 'income_assessment_id']).where('application_id', '=', id).where('member_status', '!=', 'removed').execute();
       for (const m of members) {
         const c = await trx.selectFrom('customers').select(['customer_code', 'full_name', 'date_of_birth', 'primary_mobile']).where('id', '=', m.customer_id).executeTakeFirstOrThrow();
+        const partner = await trx.selectFrom('co_borrowers').select('id').where('customer_id', '=', m.customer_id).where('is_current', '=', true).executeTakeFirst();
         const income = await trx.selectFrom('income_assessments').select('id').where('customer_id', '=', m.customer_id).orderBy('assessed_at', 'desc').executeTakeFirst();
         // The profile as it stood when submitted; the full Aadhaar never exists to be copied (rule 5).
         await trx
           .updateTable('application_members')
-          .set({ income_assessment_id: income?.id ?? null, profile_snapshot: JSON.stringify({ ...c, primary_mobile: maskText(c.primary_mobile), snapshot_at: now.toISOString() }) })
+          .set({ income_assessment_id: income?.id ?? null, co_borrower_id: partner?.id ?? null, profile_snapshot: JSON.stringify({ ...c, primary_mobile: maskText(c.primary_mobile), snapshot_at: now.toISOString() }) })
           .where('id', '=', m.id)
           .execute();
         // Pin the document versions this submission was made with (§24.3 application_documents).

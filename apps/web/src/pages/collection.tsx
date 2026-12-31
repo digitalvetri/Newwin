@@ -2,6 +2,7 @@ import { addMoney, counted, isMoneyAboveZero, parseMoney, typedMoney } from '@ne
 import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { api, ApiError, openReceipt, type List } from '../api';
+import { Mobile } from '../components/mobile';
 import { istToday, rupees, Tabs, toApiError, useSensitive } from '../components/loan-ui';
 import { fmtDate, Button, Card, cx, DataTable, EmptyState, ErrorState, Field, fieldErrors, fmtDateTime, FormError, Input, PageHeader, Select, Skeleton, StatusBadge, useLoad } from '../components/ui';
 import { useSession } from '../session';
@@ -105,7 +106,7 @@ function AgentCollectionHome() {
             <Card key={r.loan_id} className="py-3">
               <div className="flex items-center justify-between gap-2">
                 <div>
-                  <p className="font-semibold">{r.customer}</p>
+                  <p className="font-semibold">{r.customer} <Mobile n={r.primary_mobile} className="ml-2 text-sm font-normal" /></p>
                   <p className="text-sm text-muted">
                     <span className="font-mono">{r.loan_no}</span> · due <span className="tabular">{rupees(r.due_today)}</span>
                     {Number(r.arrears) > 0 && <span className="text-danger"> + arrears {rupees(r.arrears)}</span>}
@@ -229,7 +230,7 @@ function OfficeCollectionHome() {
   );
 }
 
-interface DueRow { loan_id: string; loan_no: string; loan_type: string; customer: string; customer_code: string; group_id: string | null; group: string | null; due_today: string; arrears: string; total_due: string; pending_confirmation: string; instalment_no: number; oldest_due_date: string }
+interface DueRow { primary_mobile: string; loan_id: string; loan_no: string; loan_type: string; customer: string; customer_code: string; group_id: string | null; group: string | null; due_today: string; arrears: string; total_due: string; pending_confirmation: string; instalment_no: number; oldest_due_date: string }
 
 export function TodayPage() {
   const [date, setDate] = useState(istToday());
@@ -301,7 +302,7 @@ export function TodayPage() {
 
 // ---------- Group sheet (§19.3) ----------
 
-interface SheetMember { loan_id: string; loan_no: string; customer_code: string; name: string; week: number | null; due: string; principal_due: string; interest_due: string; arrears: string; paid: string; pending_confirmation: string; remaining: string; outstanding: string; status: string }
+interface SheetMember { primary_mobile: string; loan_id: string; loan_no: string; customer_code: string; name: string; week: number | null; due: string; principal_due: string; interest_due: string; arrears: string; paid: string; pending_confirmation: string; remaining: string; outstanding: string; status: string }
 interface Sheet {
   group_id: string; group_code: string; name: string; branch: string; center: string; leader: string | null; main_location: string; agent: string | null; date: string; week: number | null; duration_weeks: number | null;
   total_members: number; total_sanctioned: string; total_disbursed: string; principal_due: string; interest_due: string; total_due: string; collected: string; short: string; outstanding: string; paid_through_leader_allowed: boolean; members: SheetMember[];
@@ -402,7 +403,7 @@ export function GroupSheetPage() {
             <Card key={m.loan_id}>
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <p className="font-semibold">{m.name}</p>
+                  <p className="font-semibold">{m.name} <Mobile n={m.primary_mobile} className="ml-2 text-sm font-normal" /></p>
                   <p className="text-xs text-muted"><span className="font-mono">{m.loan_no}</span> · due <span className="tabular">{rupees(m.due)}</span>{Number(m.arrears) > 0 && <> incl. arrears <span className="tabular">{rupees(m.arrears)}</span></>}</p>
                 </div>
                 <StatusBadge status={m.status.replace('_', ' ')} tone={MEMBER_TONE[m.status]} />

@@ -28,6 +28,8 @@ export interface AppConfig {
   ocr: { command: string; timeoutMs: number };
   /** poppler's pdftoppm, used to render an e-Aadhaar PDF in memory (decision 0011). */
   pdfRender: { command: string; timeoutMs: number };
+  /** poppler's pdftotext, for bank statements, and pdftocairo, which saves a copy without its password (C-05). */
+  pdfText: { textCommand: string; unlockCommand: string; timeoutMs: number };
   /**
    * Aadhaar Secure QR check (decision 0022). UIDAI's certificates are in the image. testSignerPem is
    * the public key of a DUMMY signer for tests and the sample copy: refused in production, and every
@@ -113,6 +115,7 @@ export function loadConfig(): AppConfig {
     files: { dir: env('FILES_DIR', '/files') },
     ocr: { command: env('OCR_COMMAND', 'tesseract'), timeoutMs: Number(env('OCR_TIMEOUT_MS', '20000')) },
     pdfRender: { command: env('PDF_RENDER_COMMAND', 'pdftoppm'), timeoutMs: Number(env('PDF_RENDER_TIMEOUT_MS', '20000')) },
+    pdfText: { textCommand: env('PDF_TEXT_COMMAND', 'pdftotext'), unlockCommand: env('PDF_UNLOCK_COMMAND', 'pdftocairo'), timeoutMs: Number(env('PDF_RENDER_TIMEOUT_MS', '20000')) },
     aadhaarQr: { testSignerPem: testSigner ? readFileSync(testSigner, 'utf8') : null },
     pdf: { url: env('PDF_SERVICE_URL', 'http://pdf:3100'), timeoutMs: Number(env('PDF_TIMEOUT_MS', '45000')) },
   };

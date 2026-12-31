@@ -141,23 +141,24 @@ export class ExpensesService {
       .execute();
 
     const inMonth = (col: ReturnType<typeof sql>) => sql`${istDate(col)} >= ${from}::date AND ${istDate(col)} < (${from}::date + interval '1 month')`;
-    const branchCond = branch ? sql`AND l.branch_id = ${branch}` : sql``;
+    // Money belongs to the branch the loan had when it moved (C-07).
+    const branchCond = (at: ReturnType<typeof sql>) => (branch ? sql`AND loan_branch_at(l.id, ${at}) = ${branch}` : sql``);
     const income = await sql<{ part: string; total: string }>`
       SELECT a.component AS part, coalesce(sum(a.amount), 0)::text AS total
         FROM payment_allocations a JOIN payments p ON p.id = a.payment_id JOIN loans l ON l.id = p.loan_id
        WHERE a.amount > 0 AND a.component IN ('interest','fee','penalty') AND p.status IN ('posted','reversed')
-         AND ${inMonth(sql`p.collected_at`)} ${branchCond}
+         AND ${inMonth(sql`p.collected_at`)} ${branchCond(sql`p.collected_at`)}
        GROUP BY a.component
       UNION ALL
       SELECT a.component, coalesce(sum(a.amount), 0)::text
         FROM payment_reversals x JOIN payments p ON p.id = x.payment_id JOIN loans l ON l.id = p.loan_id
         JOIN payment_allocations a ON a.payment_id = p.id AND a.amount < 0 AND a.component IN ('interest','fee','penalty')
-       WHERE x.status = 'approved' AND ${inMonth(sql`x.decided_at`)} ${branchCond}
+       WHERE x.status = 'approved' AND ${inMonth(sql`x.decided_at`)} ${branchCond(sql`x.decided_at`)}
        GROUP BY a.component
       UNION ALL
       SELECT 'processing_fee', coalesce(sum(t.processing_fee), 0)::text
         FROM disbursements d JOIN loans l ON l.id = d.loan_id JOIN loan_terms t ON t.loan_id = l.id
-       WHERE d.status = 'successful' AND d.disbursed_on >= ${from}::date AND d.disbursed_on < (${from}::date + interval '1 month') ${branchCond}`.execute(this.db);
+       WHERE d.status = 'successful' AND d.disbursed_on >= ${from}::date AND d.disbursed_on < (${from}::date + interval '1 month') ${branchCond(sql`(SELECT min(g.posted_at) FROM loan_ledger g WHERE g.disbursement_id = d.id)`)}`.execute(this.db);
 
     const parts: Record<string, Decimal> = { interest: new Decimal(0), fee: new Decimal(0), penalty: new Decimal(0), processing_fee: new Decimal(0) };
     for (const r of income.rows) parts[r.part] = (parts[r.part] ?? new Decimal(0)).plus(r.total);

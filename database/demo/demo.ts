@@ -144,9 +144,11 @@ export async function loadDemo(client: pg.ClientBase, env: string, log: (m: stri
     const customer = async (name: string, centerId: string | null, createdBy: string, branchId: string = b[0]!) => {
       n += 1;
       return (await one<{ id: string }>(
-        `INSERT INTO customers (customer_code, organization_id, branch_id, center_id, full_name, date_of_birth, gender, primary_mobile, created_by)
-         VALUES ($1,$2,$3,$4,$5,'1990-01-01','female',$6,$7) RETURNING id`,
-        [`DUMMY-CU-${String(n).padStart(4, '0')}`, org.id, branchId, centerId, name, `90000001${String(n).padStart(2, '0')}`, createdBy],
+        // The ID comes from the same counter as at registration: NWC-1001, NWC-1002 (C-06).
+        `WITH s AS (UPDATE number_sequences SET last_value = last_value + 1 WHERE scope = 'customer' RETURNING prefix || lpad(last_value::text, greatest(pad_length, length(last_value::text)), '0') AS code)
+         INSERT INTO customers (customer_code, organization_id, branch_id, center_id, full_name, date_of_birth, gender, primary_mobile, created_by)
+         SELECT s.code,$1,$2,$3,$4,'1990-01-01','female',$5,$6 FROM s RETURNING id`,
+        [org.id, branchId, centerId, name, `90000001${String(n).padStart(2, '0')}`, createdBy],
       )).id;
     };
     const customers = {
@@ -205,16 +207,16 @@ export async function loadDemo(client: pg.ClientBase, env: string, log: (m: stri
     );
 
     // Sales (Slice 5). The real products stay inactive until the company confirms terms; these
-    // DUMMY copies are active so the wizards can run. Required checks (Q-55) and the individual
-    // amount list (Q-22) are DUMMY choices, labelled as such.
+    // DUMMY copies are active so the wizards can run. The individual
+    // amount list is a DUMMY choice, labelled as such.
     await client.query(
-      `UPDATE loan_products SET is_active = true, guarantor_required = false, required_verifications = '{pan}', name = 'DUMMY Individual Loan'
+      `UPDATE loan_products SET is_active = true, guarantor_required = false, required_verifications = '{}', name = 'DUMMY Individual Loan'
         WHERE id = $1`,
       [product],
     );
     const groupProduct = (await one<{ id: string }>(
       `INSERT INTO loan_products (organization_id, code, name, loan_type, is_active, guarantor_required, required_verifications)
-       VALUES ($1,'DUMMY-GROUP','DUMMY Group Loan','group',true,false,'{pan}') RETURNING id`,
+       VALUES ($1,'DUMMY-GROUP','DUMMY Group Loan','group',true,false,'{}') RETURNING id`,
       [org.id],
     )).id;
     // Same §10.2 options as the seeded GROUP product.

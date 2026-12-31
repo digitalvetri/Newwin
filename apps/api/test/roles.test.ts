@@ -37,7 +37,7 @@ beforeAll(async () => {
   expect(cash.status, cash.text).toBe(201);
   const upi = await pay('upi', '100.00', { transaction_reference: 'DUMMY-ROLES-1' });
   expect(upi.status, upi.text).toBe(201);
-  const w = await post(s.manager, '/walk-ins', { full_name: 'DUMMY Branch One Walk In', date_of_birth: '1990-01-01', primary_mobile: '9876500901', branch_id: h.ids.branch1, center_id: h.ids.center1, consent: { notice_version: 'DUMMY-v1', language: 'ta', method: 'in_app' } });
+  const w = await post(s.manager, '/walk-ins', { full_name: 'DUMMY Branch One Walk In', date_of_birth: '1990-01-01', primary_mobile: '9876500901', branch_id: h.ids.branch1, consent: { notice_version: 'DUMMY-v1', language: 'ta', method: 'in_app' } });
   expect(w.status, w.text).toBe(201);
   const category = (await post(s.admin, '/expense-categories', { name: 'DUMMY Rent' })).body.data.id;
   expect((await post(s.credit, '/expenses', { branch_id: h.ids.branch1, category_id: category, expense_date: today, amount: '700.00' })).status).toBe(201);
@@ -102,15 +102,15 @@ describe('one record that is not given to a person', () => {
     // With a fresh password, so nothing but whose customer it is stands in the way.
     await reauth(s.credit2);
     const before = await counts();
-    const person = { full_name: 'DUMMY Nobody', relationship: 'spouse', age: 40 };
+    const person = { full_name: 'DUMMY Nobody', relationship: 'spouse', age: 40, phone: '9000000066', agreed: true, is_nominee: true };
     const file2 = await cleanFile(h, s.credit2.userId, 'financial');
     const version = (await ownerQuery(h, 'SELECT version FROM customers WHERE id = $1', [r.customer]))[0]!.version;
     const draftVersion = (await ownerQuery(h, 'SELECT version FROM loan_applications WHERE id = $1', [r.draft]))[0]!.version;
     const byManager: [string, string, object][] = [
       ['patch', `/customers/${r.customer}`, { version, full_name: 'DUMMY Changed' }],
-      ['post', `/customers/${r.customer}/nominees`, person],
+      ['put', `/customers/${r.customer}/co-borrower`, person],
       ['post', `/walk-ins/${r.walkIn}/aadhaar/submit`, { photo_matches: true }],
-      ['put', `/walk-ins/${r.walkIn}/pan`, { pan_number: 'ABCDE1234F' }],
+      ['put', `/walk-ins/${r.walkIn}/id-card`, { id_type: 'pan', number: 'ABCDE1234F' }],
       ['post', `/groups/${r.group}/members/${r.member}/leave`, { left_on: today, reason: 'DUMMY' }],
       ['put', `/groups/${r.group}/leader`, { group_member_id: r.member }],
       ['patch', `/applications/${r.draft}`, { version: draftVersion, purpose: 'DUMMY changed' }],
@@ -178,7 +178,7 @@ describe('lists, dashboard and reports', () => {
     expect((await get(s.admin, '/dashboard/widgets')).body.data.waiting).toContainEqual({ key: 'payments_to_confirm', count: 1 });
     // One approved here and one the demo data brings.
     expect(waiting).toEqual({ loans_to_pay: 2, payments_to_confirm: 0, loans_due_today: 0, loans_overdue: 6 });
-    expect((await get(s.manager, '/dashboard/widgets')).body.data.waiting).toEqual([{ key: 'applications_returned', count: 0 }, { key: 'applications_to_submit', count: 1 }, { key: 'walk_ins_to_finish', count: 1 }, { key: 'walk_ins_to_register', count: 0 }]);
+    expect((await get(s.manager, '/dashboard/widgets')).body.data.waiting).toEqual([{ key: 'applications_returned', count: 0 }, { key: 'applications_to_submit', count: 1 }, { key: 'walk_ins_to_finish', count: 1 }, { key: 'walk_ins_to_register', count: 0 }, { key: 'customers_not_ready', count: 7 }]);
   });
 
   it('every report runs for the roles that may open its page, on the customers the person sees', async () => {

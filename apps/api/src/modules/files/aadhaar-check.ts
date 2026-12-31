@@ -3,6 +3,9 @@ import { execFile } from 'node:child_process';
 import { CONFIG, type AppConfig } from '../../config/config';
 import { AppError } from '../../common/errors';
 import { log } from '../../common/logger';
+import { looksLikeAadhaar } from '../customers/identifiers';
+
+const OTHER_CARD = /driving licen[cs]e|ration|family card|smart card|civil supplies|election commission|elector|income tax|permanent account|passport|republic of india/i;
 
 /**
  * Finds an Aadhaar-like number in OCR text: a run of 12 digits, or two 4-digit groups next to each
@@ -12,6 +15,11 @@ import { log } from '../../common/logger';
  * Returns how many matches were found, never the digits themselves (CLAUDE.md rule 5).
  */
 export function countAadhaarLike(text: string): number {
+  // Another card (C-05) may carry a long number of its own: there, only a number that fits Aadhaar's
+  // check digit counts. The words must name the card, and none may name the Aadhaar.
+  if (OTHER_CARD.test(text) && !/aadha+r|unique identification|uidai|enrol/i.test(text)) {
+    return (text.match(/(?<!\d)\d{4}[ \t.\-–]*\d{4}[ \t.\-–]*\d{4}(?!\d)/g) ?? []).filter((n) => looksLikeAadhaar(n.replace(/\D/g, ''))).length;
+  }
   const runs = text.match(/\d{12}/g)?.length ?? 0;
   // A group that ends a date ("01/01/1990 0124") is not the start of a number.
   const groups = text.match(/(?<![\d/.\-])\d{4}[ \t.\-–]+\d{4}(?!\d)/g)?.length ?? 0;

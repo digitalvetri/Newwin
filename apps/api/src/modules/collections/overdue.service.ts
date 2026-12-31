@@ -6,6 +6,7 @@ import type { z } from 'zod';
 import type { Principal } from '../../common/access';
 import { invalid } from '../../common/errors';
 import { decodeOffsetCursor, pageResult } from '../../common/pagination';
+import { mobileFor } from '../../common/mobile';
 import { ScopeService } from '../../common/scope.service';
 import { DATABASE, type Database } from '../../db/database';
 import { SettingsService } from '../settings/settings.service';
@@ -70,7 +71,7 @@ export class OverdueService {
     const base = this.base(principal, bands, q);
     const total = await sql<{ n: string }>`SELECT count(*) AS n ${base}`.execute(this.db);
     const rows = await sql<Record<string, unknown>>`
-      SELECT l.id AS loan_id, l.loan_no, l.loan_type, c.id AS customer_id, c.customer_code, c.full_name AS customer, g.id AS group_id, g.name AS "group",
+      SELECT l.id AS loan_id, l.loan_no, l.loan_type, c.id AS customer_id, c.customer_code, c.full_name AS customer, c.primary_mobile, g.id AS group_id, g.name AS "group",
              b.name AS branch, ce.name AS center, ad.pin_code, ad.place, ag.agent_id, ag.full_name AS agent,
              o.oldest_unpaid_due_date::text AS due_date, o.days_overdue, o.unpaid_instalments::int AS unpaid_instalments,
              o.overdue_amount::text AS overdue_amount,
@@ -87,7 +88,7 @@ export class OverdueService {
       LIMIT ${page.limit} OFFSET ${page.offset}`.execute(this.db);
     const money = (v: unknown) => new Decimal(String(v ?? 0)).toFixed(2);
     return pageResult(
-      rows.rows.map((r) => ({ ...r, overdue_amount: money(r.overdue_amount), paid_amount: money(r.paid_amount), due_amount: money(r.due_amount), outstanding: money(r.outstanding), hardship: r.hardship === true })),
+      rows.rows.map((r) => ({ ...r, primary_mobile: mobileFor(principal, String(r.primary_mobile)), overdue_amount: money(r.overdue_amount), paid_amount: money(r.paid_amount), due_amount: money(r.due_amount), outstanding: money(r.outstanding), hardship: r.hardship === true })),
       page,
       Number(total.rows[0]?.n ?? 0),
     );

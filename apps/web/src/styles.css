@@ -98,3 +98,9 @@ h3 { font-size: clamp(0.95rem, 0.75rem + 0.3vw, 1.1rem); font-weight: 600; }
 
 @keyframes nw-slide-in { from { transform: translateX(-100%); } to { transform: none; } }
 .nw-slide-in { animation: nw-slide-in 0.18s ease-out both; }
+
+/* A tick box keeps its size beside long words. */
+input[type='checkbox'],
+input[type='radio'] {
+  flex-shrink: 0;
+}

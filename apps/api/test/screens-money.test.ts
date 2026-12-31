@@ -7,8 +7,9 @@ import { shot, startScreens, type Page, type Screens } from './screens';
 const istToday = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
 const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
-/** The open "Household and income" part of the complete-customer page. */
-const form = (p: Page) => p.locator('#section-household ~ div form');
+/** Part 4 of the customer form. */
+const form = (p: Page) => p.locator('main form');
+const box = (p: Page, name: RegExp) => form(p).getByRole('textbox', { name });
 
 let h: Harness;
 let ui: Screens;
@@ -75,61 +76,60 @@ describe('F-05: every amount box reads 500, 1,023 and 9000.00', () => {
     expect(await p.locator('body').innerText()).toContain('₹523');
   });
 
-  it('the income boxes take 9000 and 1,80,000 exactly as typed', async () => {
-    const p = await ui.open(DEMO.manager.phone, `/customers/${customerId}/complete`);
-    await p.getByRole('button', { name: /Household and income/ }).click();
-    await form(p).getByLabel(/Customer's monthly income/).fill('9000');
-    await form(p).getByLabel(/Household annual income/).fill('1,80,000');
-    await form(p).getByLabel(/Any other loan now/).selectOption('no');
-    const sent = p.waitForRequest((r) => r.url().endsWith('/income-assessments') && r.method() === 'POST');
-    await form(p).getByRole('button', { name: 'Save' }).click();
+  it('the income boxes take 9000 and 15,000 exactly as typed', async () => {
+    const p = await ui.open(DEMO.manager.phone, `/customers/${customerId}/form?part=family`);
+    await box(p, /^Customer.s monthly income/).fill('9000');
+    await box(p, /^Household monthly income/).fill('15,000');
+    await form(p).getByRole('radio', { name: 'No' }).last().check();
+    const sent = p.waitForRequest((r) => r.url().endsWith('/family-income') && r.method() === 'PUT');
+    await form(p).getByRole('button', { name: 'Save and next' }).click();
     const r = (await (await sent).response())!;
-    expect(r.status(), await r.text()).toBe(201);
-    expect((await sent).postDataJSON()).toMatchObject({ customer_monthly_income: '9000.00', household_annual_income: '180000.00' });
+    expect(r.status(), await r.text()).toBe(200);
+    const [saved] = await ownerQuery(h, 'SELECT customer_monthly_income, household_monthly_income, household_annual_income FROM income_assessments WHERE customer_id = $1 ORDER BY assessed_at DESC LIMIT 1', [customerId]);
+    expect(saved).toEqual({ customer_monthly_income: '9000.00', household_monthly_income: '15000.00', household_annual_income: '180000.00' });
   });
 });
 
 describe('F-11: the income form starts from what is saved', () => {
-  it('shows the saved amounts and loans, and never answers "No existing loans" by itself', async () => {
-    const saved = { area_type: 'urban', family_size: 5, earning_members: 2, dependent_members: 3, customer_monthly_income: '9000.00', household_annual_income: '180000.00', existing_loans: [{ lender: 'DUMMY Bank', outstanding: '20000.00', instalment: '1500.00' }], no_existing_loans: false, existing_monthly_obligations: '1500.00' };
-    const add = (b: object) => s.manager.agent.post(`/api/v1/customers/${customerId}/income-assessments`).set('X-CSRF-Token', s.manager.csrf).send(b);
-    expect((await add(saved)).status).toBe(201);
-    const p = await ui.open(DEMO.manager.phone, `/customers/${customerId}/complete`);
-    const open = async () => p.getByRole('button', { name: /Household and income/ }).click();
-    await open();
-    expect(await form(p).getByLabel(/Customer's monthly income/).inputValue()).toBe('9000.00');
-    expect(await form(p).getByLabel(/Household annual income/).inputValue()).toBe('180000.00');
-    expect(await form(p).getByLabel(/^Area/).inputValue()).toBe('urban');
-    expect(await form(p).getByLabel(/Any other loan now/).inputValue()).toBe('yes');
-    expect(await form(p).getByLabel(/^Lender/).inputValue()).toBe('DUMMY Bank');
-    await p.getByText('Family size 5, earning 2').waitFor();
+  it('shows the saved amounts and loans, and never answers "No" to other loans by itself', async () => {
+    const saved = { area_type: 'urban', family: [], customer_monthly_income: '9000.00', household_monthly_income: '15000.00', has_existing_loans: true, existing_loans: [{ lender: 'DUMMY Bank', loan_amount: '20000.00', instalment: '1500.00' }], assets: [] };
+    const put = async (b: object) => { const r = await s.manager.agent.put(`/api/v1/customers/${customerId}/family-income`).set('X-CSRF-Token', s.manager.csrf).send(b); expect(r.status, r.text).toBe(200); };
+    await put(saved);
+    const p = await ui.open(DEMO.manager.phone, `/customers/${customerId}/form?part=family`);
+    await box(p, /^Customer.s monthly income/).waitFor();
+    expect(await box(p, /^Customer.s monthly income/).inputValue()).toBe('9000.00');
+    expect(await box(p, /^Household monthly income/).inputValue()).toBe('15000.00');
+    expect(await form(p).getByRole('combobox', { name: 'Area' }).inputValue()).toBe('urban');
+    expect(await form(p).getByRole('radio', { name: 'Yes' }).last().isChecked()).toBe(true);
+    expect(await box(p, /^Company/).inputValue()).toBe('DUMMY Bank');
     await shot(p, 'F-11-income-form');
-    expect((await add({ ...saved, existing_loans: [], no_existing_loans: true, existing_monthly_obligations: '0.00' })).status).toBe(201);
+    await put({ ...saved, has_existing_loans: false, existing_loans: [] });
     await p.reload();
-    await open();
-    expect(await form(p).getByLabel(/Any other loan now/).inputValue()).toBe('');
-    await form(p).getByRole('button', { name: 'Save' }).click();
-    await p.getByText('Fill in the fields marked below').waitFor();
+    await box(p, /^Customer.s monthly income/).waitFor();
+    for (const name of ['Yes', 'No']) expect(await form(p).getByRole('radio', { name }).last().isChecked()).toBe(false);
+    await form(p).getByRole('button', { name: 'Save and next' }).click();
+    await form(p).getByRole('alert').first().waitFor();
+    expect(await p.url()).toContain('part=family');
   });
 });
 
 describe('F-02: "Fix" on the income of a repeat loan', () => {
-  it('opens the income, shows the saved amounts, and one Confirm settles it', async () => {
+  it('opens the income, shows the saved amounts, and one save settles it', async () => {
     const product = (await ownerQuery(h, "SELECT id FROM loan_products WHERE loan_type = 'individual' AND is_active"))[0]!.id;
     const made = await s.agentA.agent.post('/api/v1/applications').set('X-CSRF-Token', s.agentA.csrf).send({ product_id: product, customer_id: customerId, requested_total: '10000', tenure_weeks: 10, purpose: 'DUMMY repeat loan' });
     expect(made.status, made.text).toBe(201);
     const p = await ui.open(DEMO.agentA.phone, `/sales/applications/${made.body.data.id}?step=review`);
     const line = p.getByRole('list', { name: 'Problems to fix' }).getByRole('listitem').filter({ hasText: 'confirm income again' });
     await line.getByRole('link', { name: 'Fix' }).click();
-    await p.getByRole('heading', { name: 'Confirm the income for this loan' }).waitFor();
-    await p.getByText('₹9,000').waitFor();
-    await p.getByText('₹1,80,000').first().waitFor();
+    await box(p, /^Customer.s monthly income/).waitFor();
+    expect(await box(p, /^Customer.s monthly income/).inputValue()).toBe('9000.00');
+    expect(await box(p, /^Household monthly income/).inputValue()).toBe('15000.00');
+    await form(p).getByRole('radio', { name: 'No' }).last().check();
     await shot(p, 'F-02-confirm-income');
-    await p.getByRole('button', { name: 'Confirm', exact: true }).click();
+    await form(p).getByRole('button', { name: /^Save/ }).click();
+    // Back on the loan by itself.
     await p.getByRole('heading', { name: 'Before submitting' }).waitFor();
     expect(await p.locator('body').innerText()).not.toContain('confirm income again');
-    const n = await ownerQuery(h, 'SELECT count(*)::int AS n FROM income_assessments WHERE customer_id = $1', [customerId]);
-    expect(n[0]!.n).toBe(5);
   });
 });
 

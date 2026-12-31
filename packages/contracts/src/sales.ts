@@ -63,7 +63,7 @@ export type ApplicationStatus = (typeof APPLICATION_STATUSES)[number];
 
 /** Items an admin can flag on a returned application (§15.4). Member items need member_id. */
 export const APPLICATION_FIELDS = ['requested_total', 'tenure_weeks', 'purpose', 'proposed_first_due_date', 'members'] as const;
-export const MEMBER_FIELDS = ['requested_amount', 'nominee', 'guarantor', 'income', 'address', 'documents', 'photo', 'personal'] as const;
+export const MEMBER_FIELDS = ['requested_amount', 'co_borrower', 'nominee', 'guarantor', 'income', 'address', 'documents', 'photo', 'personal'] as const;
 export const CORRECTION_FIELDS = [...APPLICATION_FIELDS, ...MEMBER_FIELDS] as const;
 export type CorrectionField = (typeof CORRECTION_FIELDS)[number];
 

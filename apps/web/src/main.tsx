@@ -7,7 +7,8 @@ import { firstPage } from '@newwin/contracts';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
 import { AppShell } from './components/AppShell';
 import { ErrorState, Skeleton } from './components/ui';
-import { CustomerCompletePage, CustomerProfilePage, CustomersPage, CustomerWizardPage } from './pages/customers';
+import { CustomerMapPage } from './pages/customer-map';
+import { CustomerFormPage, CustomerProfilePage, CustomersPage, OldFormAddress } from './pages/customers';
 import { BranchesPage, BranchPage, CompanyPage } from './pages/organization';
 import { RolesPage, UserDetailPage, UsersPage } from './pages/users';
 import { ProfilePage } from './pages/profile';
@@ -56,8 +57,10 @@ function App() {
       <Route path="/verification/:id" element={p(<WalkInDetailPage />, ['verification.read'])} />
       <Route path="/customers" element={p(<CustomersPage />, ['customer.read'])} />
       <Route path="/customers/new" element={<Navigate to="/verification/new" replace />} />
-      <Route path="/customers/:id/register" element={p(<CustomerWizardPage />, ['customer.write'])} />
-      <Route path="/customers/:id/complete" element={p(<CustomerCompletePage />, ['customer.write'])} />
+      <Route path="/customers/map" element={p(<CustomerMapPage />, ['customer.read'])} />
+      <Route path="/customers/:id/form" element={p(<CustomerFormPage />, ['customer.write'])} />
+      <Route path="/customers/:id/register" element={p(<OldFormAddress />, ['customer.write'])} />
+      <Route path="/customers/:id/complete" element={p(<OldFormAddress />, ['customer.write'])} />
       <Route path="/customers/:id" element={p(<CustomerProfilePage />, ['customer.read'])} />
       <Route path="/sales" element={p(<SalesPage />, ['application.read', 'application.write'])} />
       <Route path="/sales/new/group" element={p(<GroupWizard />, ['application.write'])} />

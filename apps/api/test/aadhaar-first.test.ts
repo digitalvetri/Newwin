@@ -8,7 +8,7 @@ import { CONFIG, type AppConfig } from '../src/config/config';
 import { shownAs } from '../src/modules/verifications/shown';
 import { VerificationsService } from '../src/modules/verifications/verifications.service';
 import { adminSession, officeSession, ownerQuery, startHarness, type Harness, type Session } from './harness';
-import { aadhaarByHand, cleanFile, completeCustomer, reauth } from './loan-fixtures';
+import { askPanCheck, aadhaarByHand, cleanFile, completeCustomer, reauth } from './loan-fixtures';
 import { cardBack, dummySigner, secureQrText } from './secure-qr';
 
 const signer = dummySigner();
@@ -25,7 +25,7 @@ let mobile = 9830000000;
 
 async function walkIn(over: object = {}) {
   const res = await post(manager, '/walk-ins', {
-    full_name: 'DUMMY Meena Kumari', date_of_birth: '1989-06-15', gender: 'female', primary_mobile: String(++mobile), branch_id: h.ids.branch1, center_id: h.ids.center1,
+    full_name: 'DUMMY Meena Kumari', date_of_birth: '1989-06-15', gender: 'female', primary_mobile: String(++mobile), branch_id: h.ids.branch1,
     consent: { notice_version: 'DUMMY-v1', language: 'ta', method: 'in_app' }, ...over,
   });
   expect(res.status, res.text).toBe(201);
@@ -44,6 +44,7 @@ const look = async (s: Session, id: string) => (await s.agent.get(`/api/v1/walk-
 
 beforeAll(async () => {
   h = await startHarness('api_aadhaar_first', { aadhaarQr: { testSignerPem: signer.publicPem } });
+  await askPanCheck(h);
   admin = await adminSession(h);
   manager = await officeSession(h, 'manager');
   credit = await officeSession(h, 'credit');

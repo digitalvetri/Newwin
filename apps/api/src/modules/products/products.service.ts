@@ -62,7 +62,7 @@ export class ProductsService {
     return this.db.transaction().execute(async (trx) => {
       const before = await trx
         .selectFrom('loan_products')
-        .select(['id', 'code', 'name', 'loan_type', 'is_active', 'guarantor_required', 'allocation_must_match_total', 'default_interest_policy_id'])
+        .select(['id', 'code', 'name', 'loan_type', 'is_active', 'guarantor_required', 'pan_needed', 'allocation_must_match_total', 'default_interest_policy_id'])
         .where('id', '=', id)
         .forUpdate()
         .executeTakeFirst();
@@ -81,13 +81,14 @@ export class ProductsService {
         .set({
           name: next.name,
           guarantor_required: next.guarantor_required,
+          pan_needed: next.pan_needed,
           allocation_must_match_total: next.allocation_must_match_total,
           default_interest_policy_id: next.default_interest_policy_id,
           is_active: next.is_active,
           updated_at: new Date().toISOString(),
         })
         .where('id', '=', id)
-        .returning(['id', 'code', 'name', 'loan_type', 'is_active', 'guarantor_required', 'allocation_must_match_total', 'default_interest_policy_id'])
+        .returning(['id', 'code', 'name', 'loan_type', 'is_active', 'guarantor_required', 'pan_needed', 'allocation_must_match_total', 'default_interest_policy_id'])
         .executeTakeFirstOrThrow();
       const action = before.is_active !== after.is_active ? (after.is_active ? 'product.activate' : 'product.deactivate') : 'product.update';
       await this.audit.write(ctx, { action, entityType: 'loan_product', entityId: id, before, after }, trx);

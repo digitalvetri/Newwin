@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import type { BaseRole } from '@newwin/contracts';
 import { api, ApiError, setCsrf, setUnauthenticatedHandler } from './api';
+import { clearDrafts } from './components/draft';
 
 export interface SessionInfo {
   user_id: string;
@@ -58,6 +59,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     try {
       await api('POST', '/auth/logout', {});
     } finally {
+      clearDrafts();
       setCsrf(null);
       setSession(null);
     }

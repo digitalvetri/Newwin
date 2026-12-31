@@ -28,6 +28,9 @@ export interface CreditSummary {
   score: number | null;
   scoreNote: string;
   activeLoanCount: number | null;
+  /** What the person's other loans cost a month, in rupees. Null when the report does not say. */
+  monthlyPayments: string | null;
+  lateLoanCount: number | null;
 }
 
 export interface VerificationResult {
@@ -75,7 +78,7 @@ export class MockVerificationProvider implements VerificationProvider {
           summary: { ...base },
           errorCode: null,
           ...(input.check === 'credit_bureau'
-            ? { credit: { reference: ref, score: null, scoreNote: 'MOCK – no real report', activeLoanCount: scenario === 'no_history' ? 0 : null } }
+            ? { credit: { reference: ref, score: null, scoreNote: 'MOCK – no real report', activeLoanCount: scenario === 'no_history' ? 0 : null, monthlyPayments: null, lateLoanCount: null } }
             : {}),
         };
       case 'name_mismatch':
@@ -94,5 +97,31 @@ export class MockVerificationProvider implements VerificationProvider {
 export class ProviderNotConfiguredError extends Error {
   constructor(check: string) {
     super(`No provider is configured for ${check} checks`);
+  }
+}
+
+/**
+ * MOCK credit bureau for the sample copy and the tests (rule 6): made-up scores with the word MOCK
+ * on them, no call to anybody, nothing to pay. The API refuses it in production. The last digit of
+ * the PAN picks the answer: 0 no history, 9 the provider is down, 8 a loan is late.
+ */
+export class MockCreditBureauProvider implements VerificationProvider {
+  readonly isMock = true;
+  readonly name = 'mock_bureau';
+
+  async verify(input: VerificationInput): Promise<VerificationResult> {
+    const reference = `MOCK-CREDIT-${input.attemptReference.slice(0, 8)}`;
+    const summary = { mock: true, label: 'MOCK – NOT A REAL CHECK' };
+    const digit = input.pan?.trim().at(8);
+    if (digit === '9') return { outcome: 'error', providerReference: null, nameMatchScore: null, summary: { ...summary, error: 'MOCK: the provider is down' }, errorCode: 'provider_error' };
+    const none = digit === '0';
+    return {
+      outcome: none ? 'no_match' : 'verified',
+      providerReference: reference,
+      nameMatchScore: null,
+      summary,
+      errorCode: null,
+      credit: { reference, score: none ? null : digit === '8' ? 581 : 742, scoreNote: 'MOCK score, not a real report', activeLoanCount: none ? 0 : 3, monthlyPayments: none ? '0.00' : '2000.00', lateLoanCount: digit === '8' ? 1 : 0 },
+    };
   }
 }

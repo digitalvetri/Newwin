@@ -76,8 +76,7 @@
     "pucca_tile_flooring": false,
     "pucca_cement_flooring": true,
     "patra_roof_wall": false,
-    "pucca_with_slab": false,
-    "toilet_available": true
+    "pucca_with_slab": false
   },
   "assets": {
     "fridge": true,

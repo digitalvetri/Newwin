@@ -2,8 +2,8 @@
 
 The work order is [NEWWIN_FINAL.md](NEWWIN_FINAL.md). Branch `newwin-final`, started from `fix/new-win-dec31`.
 
-**Current phase:** 3, People
-**Next step:** Migration 0020: customer details, second ID, statement, co-borrower
+**Current phase:** 4 Loan rules
+**Next step:** C-14 products and schedule rules
 
 ## Items
 
@@ -12,11 +12,11 @@ The work order is [NEWWIN_FINAL.md](NEWWIN_FINAL.md). Branch `newwin-final`, sta
 | C-01 | Dashboard: new boxes at the top | not started | | | | |
 | C-02 | Weekly savings collected with the loan | not started | | | | |
 | C-03 | Dashboard: work and lists below the three rows | not started | | | | |
-| C-04 | Verification: scan the Aadhaar and everything fills in | not started | | | | |
-| C-05 | Verification step 2: ID card, credit score and bank statement | not started | | | | |
-| C-06 | Customers: a neat customer ID | not started | | | | |
-| C-07 | Customers: full mobile number and choosing the branch | not started | | | | |
-| C-08 | Customer details: the registration form | not started | | | | |
+| C-04 | Verification: scan the Aadhaar and everything fills in | done | walk-ins.tsx, qr-scan.tsx, aadhaar-card.tsx, walk-ins module | `b3e6d41` | screens-people, aadhaar-qr | phase-3/C-04-* |
+| C-05 | Verification step 2: ID card, credit score and bank statement | done | checks.tsx, people module, integrations.tsx, approval.tsx | `b3e6d41` | people, people-rules, screens-people | phase-3/C-05-* |
+| C-06 | Customers: a neat customer ID | done | 0020_people.sql, customers module | `b3e6d41` | people (50 at once), screens-people | phase-3/C-06-* |
+| C-07 | Customers: full mobile number and choosing the branch | done | customers.tsx, scope | `b3e6d41` | people, screens-people | phase-3/C-07-* |
+| C-08 | Customer details: the registration form | done | customer-parts.tsx, customers.tsx, customer-map.tsx | `b3e6d41` | screens-people, screens-money, screens-customers | phase-3/C-08-* (printed form follows in Phase 5 with C-26) |
 | C-09 | Settings: branches only. Centers are created in Sales | done | organization, center-box | `4e4173f` | `screens-base.test.ts`, `base.test.ts`: branch made in Settings can be chosen at once; center made mid-sale keeps what was typed | [phase-2](proof/phase-2) C-09, C-18 |
 | C-10 | Settings: company details can be edited and saved | done | organization, company.ts, 0019 | `4e4173f` | `screens-base.test.ts`: refused with plain words, saved, reloaded; licence reminder 20 days left | [phase-2](proof/phase-2) C-10 |
 | C-11 | "Field Executive" instead of "Agent" | done | all screens, messages, reports | `4e4173f` | `pages.test.ts` fails on the word agent on any page | [phase-2](proof/phase-2) |
@@ -75,6 +75,7 @@ The work order is [NEWWIN_FINAL.md](NEWWIN_FINAL.md). Branch `newwin-final`, sta
 | 0 Prepare | 497 tests pass, 0 failed, 0 skipped; types, lint and build clean; backup restored with the same counts, money and tables; 105 pictures of the pages as they were (docs/proof/before). The new page test found two old faults on System settings (too wide on a phone, shows "null"); C-15 removes that page |
 | 1 Faults | All 20 F items and R-01 to R-04, R-06 were finished before this run. K1 was run again: 120 figures the same, 18 wrong-role attempts refused. R-05 is replaced by C-15 |
 | 2, Base | All 34 API and screen suites, database 62, contracts 43 pass; type check, lint and build clean; 4 roles x every page x 3 widths without a console error |
+| 3 People | 42 suites, 595 tests passed; rehearsal of 0020 kept counts, payments, ledger, schedules and balances |
 
 ## Choices I made
 
@@ -94,6 +95,11 @@ The work order is [NEWWIN_FINAL.md](NEWWIN_FINAL.md). Branch `newwin-final`, sta
 | C-32 | Whole rupees are shown without .00, everywhere on the screens. Paise show when there are any |
 | C-32 | The logo is traced from the 512 px picture |
 | C-12 | MOCK messages reach nobody, so the one-time code is shown to the Admin once |
+| Other loan now, when an earlier answer was No | Asked again, never ticked in advance (F-11) |
+| Maps and area search | Drawn locally and marked MOCK MAP; no outside map service is called |
+| Who may read a full credit report | Admin and Credit Manager; a Field Executive sees the result only |
+| Unsaved form text | Kept in the browser tab, cleared on save and on sign-out |
+| A photo of an Aadhaar without a readable QR | The Admin compares the card by hand; no last four digits asked from staff |
 
 ## Needed from New Win
 
@@ -101,3 +107,5 @@ The work order is [NEWWIN_FINAL.md](NEWWIN_FINAL.md). Branch `newwin-final`, sta
 |---|---|
 | Logo | The original logo drawing (SVG, AI or PDF). The app uses a copy traced from a picture |
 | Text messages | A messaging provider for login codes. Until then the Admin hands the code over |
+| Credit provider | Account, price and written confirmation; CRIF High Mark is prepared but cannot be switched on |
+| Map provider | Choice and key, if real streets are wanted on the customer map |

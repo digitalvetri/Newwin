@@ -65,6 +65,7 @@ export class DashboardService {
     const r = rangeOf(f);
     const lw = loanWhere(this.scope, principal, f);
     const lwAny = loanWhere(this.scope, principal, f, { status: false });
+    const lwThen = loanWhere(this.scope, principal, f, { at: sql`g.posted_at` });
     const n = (q: RawBuilder<{ v: string | number }>) => this.value(q).then(Number);
     const money = (q: RawBuilder<{ v: string | number }>) => this.value(q).then(m);
     const s = this.scope.of(principal);
@@ -88,14 +89,14 @@ export class DashboardService {
       total_disbursed: await money(sql`
         SELECT coalesce(sum(g.debit) FILTER (WHERE g.entry_type = 'disbursement'), 0) - coalesce(sum(g.credit) FILTER (WHERE g.entry_type = 'disbursement_reversal'), 0) AS v
           FROM loan_ledger g JOIN loans l ON l.id = g.loan_id
-         WHERE g.component = 'principal' AND g.entry_type IN ('disbursement','disbursement_reversal') AND g.value_date BETWEEN ${r.from} AND ${r.to} ${lw}`),
+         WHERE g.component = 'principal' AND g.entry_type IN ('disbursement','disbursement_reversal') AND g.value_date BETWEEN ${r.from} AND ${r.to} ${lwThen}`),
       collection_target_today: await money(sql`
         SELECT coalesce(sum(i.total_due), 0) AS v FROM repayment_instalments i JOIN repayment_schedules sc ON sc.id = i.schedule_id AND sc.is_current
           JOIN loans l ON l.id = i.loan_id WHERE i.due_date = ${r.today} AND l.status IN ('active','closed') ${lwAny}`),
       collected_today: await money(sql`
         SELECT coalesce(sum(g.credit) FILTER (WHERE g.entry_type = 'payment'), 0) - coalesce(sum(g.debit) FILTER (WHERE g.entry_type = 'payment_reversal'), 0) AS v
           FROM loan_ledger g JOIN loans l ON l.id = g.loan_id
-         WHERE g.entry_type IN ('payment','payment_reversal') AND g.value_date = ${r.today} ${lw}`),
+         WHERE g.entry_type IN ('payment','payment_reversal') AND g.value_date = ${r.today} ${lwThen}`),
       principal_outstanding: await money(sql`
         SELECT coalesce(sum(g.debit - g.credit), 0) AS v FROM loan_ledger g JOIN loans l ON l.id = g.loan_id WHERE g.component = 'principal' AND g.value_date <= ${r.to} ${lw}`),
       interest_outstanding: await money(sql`
@@ -125,6 +126,7 @@ export class DashboardService {
     const applications = only(sql`a.id`, (w) => this.scope.applicationsOf(w));
     const walkIns = only(sql`w.id`, (w) => this.scope.walkInsOf(w));
     const toConfirm = sql`SELECT count(*)::int AS v FROM payments p JOIN loans l ON l.id = p.loan_id WHERE p.status = 'pending_confirmation' AND ${confirmerOf} = ${confirms(principal)} AND p.collected_by <> ${principal.userId} ${loans}`;
+    const customers = only(sql`v.customer_id`, (w) => this.scope.customersFull(w));
     const work: [PermissionCode, string, RawBuilder<unknown>][] = [
       ['approval.decide', 'loans_to_approve', sql`SELECT count(*)::int AS v FROM loan_applications a WHERE a.status IN ('verification_completed','under_review') ${applications}`],
       ['verification.review', 'aadhaar_to_check', sql`SELECT count(*)::int AS v FROM walk_ins w WHERE w.status = 'in_review' ${walkIns}`],
@@ -133,6 +135,7 @@ export class DashboardService {
       ['application.write', 'applications_to_submit', sql`SELECT count(*)::int AS v FROM loan_applications a WHERE a.status = 'draft' ${applications}`],
       ['verification.initiate', 'walk_ins_to_finish', sql`SELECT count(*)::int AS v FROM walk_ins w WHERE w.status IN ('new','rejected') ${walkIns}`],
       ['customer.write', 'walk_ins_to_register', sql`SELECT count(*)::int AS v FROM walk_ins w WHERE w.status = 'verified' ${walkIns}`],
+      ['customer.write', 'customers_not_ready', sql`SELECT count(*)::int AS v FROM v_customer_ready v JOIN customers c ON c.id = v.customer_id WHERE NOT v.is_ready AND c.status = 'active' ${customers}`],
       ['disbursement.prepare', 'loans_to_pay', sql`SELECT count(*)::int AS v FROM loans l WHERE l.status = 'sanctioned' ${loans}`],
       ['collection.confirm', 'payments_to_confirm', toConfirm],
       ['reversal.decide', 'reversals_to_decide', sql`SELECT count(*)::int AS v FROM payment_reversals x WHERE x.status = 'requested'`],
@@ -162,7 +165,7 @@ export class DashboardService {
       collected_today: await rows(sql`
         SELECT p.id, p.payment_no, l.loan_no, c.full_name AS borrower, p.amount::text AS amount, p.payment_mode AS mode, u.full_name AS agent, p.status
           FROM payments p JOIN loans l ON l.id = p.loan_id JOIN customers c ON c.id = l.customer_id JOIN users u ON u.id = p.collected_by
-         WHERE p.status = 'posted' AND ${istDate(sql`p.collected_at`)} = ${r.today} ${lw}
+         WHERE p.status = 'posted' AND ${istDate(sql`p.collected_at`)} = ${r.today} ${loanWhere(this.scope, principal, f, { at: sql`p.collected_at` })}
          ORDER BY p.collected_at DESC LIMIT ${WIDGET_ROWS}`),
       overdue: await rows(sql`
         SELECT l.id AS loan_id, l.loan_no, c.full_name AS borrower, o.days_overdue AS days, o.overdue_amount::text AS amount
@@ -184,7 +187,7 @@ export class DashboardService {
          WHERE true ${lw} ORDER BY d.updated_at DESC LIMIT ${WIDGET_ROWS}`),
       recent_transactions: await rows(sql`
         SELECT g.id::text AS id, g.entry_type, g.component, g.debit::text AS debit, g.credit::text AS credit, g.value_date::text AS value_date, l.loan_no, l.id AS loan_id
-          FROM loan_ledger g JOIN loans l ON l.id = g.loan_id WHERE true ${lw} ORDER BY g.id DESC LIMIT ${WIDGET_ROWS}`),
+          FROM loan_ledger g JOIN loans l ON l.id = g.loan_id WHERE true ${loanWhere(this.scope, principal, f, { at: sql`g.posted_at` })} ORDER BY g.id DESC LIMIT ${WIDGET_ROWS}`),
       agent_ranking: await this.ranking(principal, f, r.from, r.to),
     };
   }
@@ -201,7 +204,7 @@ export class DashboardService {
                 JOIN loans l ON l.id = i.loan_id AND l.id IN (SELECT id FROM (${this.scope.loansOf(AGENT_COLUMN)}) al)
                WHERE i.due_date BETWEEN ${from} AND ${to} ${loanWhere(this.scope, principal, { ...f, agent_id: undefined }, { status: false })})::text AS due,
              (SELECT coalesce(sum(p.amount), 0) FROM payments p JOIN loans l ON l.id = p.loan_id
-               WHERE p.collected_by = u.id AND p.status = 'posted' AND ${istDate(sql`p.collected_at`)} BETWEEN ${from} AND ${to} ${loanWhere(this.scope, principal, { ...f, agent_id: undefined })})::text AS collected,
+               WHERE p.collected_by = u.id AND p.status = 'posted' AND ${istDate(sql`p.collected_at`)} BETWEEN ${from} AND ${to} ${loanWhere(this.scope, principal, { ...f, agent_id: undefined }, { at: sql`p.collected_at` })})::text AS collected,
              (SELECT count(DISTINCT ci.application_id)::int FROM application_correction_items ci JOIN loan_applications a ON a.id = ci.application_id
                WHERE a.agent_id = u.id AND ${istDate(sql`ci.requested_at`)} BETWEEN ${from} AND ${to} ${applicationWhere(this.scope, principal, { ...f, agent_id: undefined })}) AS returned,
              (SELECT count(*)::int FROM payment_reversals x JOIN payments p ON p.id = x.payment_id JOIN loans l ON l.id = p.loan_id

@@ -1,3 +1,4 @@
+import { createCipheriv, randomBytes } from 'node:crypto';
 import { mkdtempSync, mkdirSync, writeFileSync, existsSync } from 'node:fs';
 import { createServer, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -62,6 +63,16 @@ describe('clamd INSTREAM client', () => {
   });
 });
 
+const KEY = randomBytes(32);
+/** As the API keeps it (FieldCipher). */
+function seal(bytes: Buffer, id: string): Buffer {
+  const iv = randomBytes(12);
+  const c = createCipheriv('aes-256-gcm', KEY, iv);
+  c.setAAD(Buffer.from(`file:${id}`));
+  const body = Buffer.concat([c.update(bytes), c.final()]);
+  return Buffer.concat([Buffer.from([1]), iv, c.getAuthTag(), body]);
+}
+
 describe('scanPending', () => {
   let drop: (() => Promise<void>) | undefined;
   afterAll(async () => drop?.());
@@ -86,11 +97,11 @@ describe('scanPending', () => {
     const log = (_l: string, msg: string) => void logs.push(msg);
 
     const failing = { name: 'broken', scan: async () => { throw new Error('daemon down'); } };
-    expect(await scanPending(pool, failing, dir, log)).toBe(0);
+    expect(await scanPending(pool, failing, dir, log, KEY)).toBe(0);
     expect(logs.filter((m) => m.includes('stays pending'))).toHaveLength(2);
     expect((await pool.query(`SELECT count(*)::int AS n FROM files WHERE scan_status = 'pending'`)).rows[0].n).toBe(2);
 
-    expect(await scanPending(pool, new MockScanner(), dir, log)).toBe(2);
+    expect(await scanPending(pool, new MockScanner(), dir, log, KEY)).toBe(2);
     const rows = (await pool.query(`SELECT id, scan_status, deleted_at IS NOT NULL AS deleted FROM files ORDER BY scan_status`)).rows;
     expect(rows).toEqual([
       { id: clean, scan_status: 'clean', deleted: false },
@@ -100,6 +111,13 @@ describe('scanPending', () => {
     expect(existsSync(join(dir, 'aa/clean.png'))).toBe(true);
     const audit = (await pool.query(`SELECT count(*)::int AS n FROM audit_logs WHERE action = 'file.scan'`)).rows[0].n;
     expect(audit).toBe(2);
+
+    // A file kept encrypted is opened first: its sealed bytes would always look clean.
+    const sealedId = '00000000-0000-4000-8000-00000000000a';
+    writeFileSync(join(dir, 'aa/sealed.pdf'), seal(Buffer.from(MockScanner.EICAR), sealedId));
+    await pool.query(`INSERT INTO files (id, storage_key, original_name, mime_type, size_bytes, sha256, classification, is_encrypted) VALUES ($1, 'aa/sealed.pdf', 'DUMMY', 'application/pdf', 10, $2, 'financial', true)`, [sealedId, 'b'.repeat(64)]);
+    expect(await scanPending(pool, new MockScanner(), dir, log, KEY)).toBe(1);
+    expect((await pool.query(`SELECT scan_status FROM files WHERE id = $1`, [sealedId])).rows[0].scan_status).toBe('infected');
     await pool.end();
   });
 });

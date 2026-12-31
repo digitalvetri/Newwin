@@ -307,7 +307,8 @@ export function Dialog({ title, onClose, children, wide }: { title: string; onCl
     return () => { document.removeEventListener('keydown', key); document.body.style.overflow = scroll; before?.focus?.(); };
   }, []);
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-ink/40 sm:items-center sm:p-4">
+    // React passes events up to the page part that opened the dialog: its form must not be sent too.
+    <div onSubmit={(e) => e.stopPropagation()} className="fixed inset-0 z-50 flex items-end justify-center bg-ink/40 sm:items-center sm:p-4">
       <div ref={box} role="dialog" aria-modal="true" aria-label={title} className={cx('nw-fade-in flex max-h-[92dvh] w-full flex-col rounded-t-card bg-surface shadow-xl sm:rounded-card', wide ? 'sm:max-w-3xl' : 'sm:max-w-lg')}>
         <div className="flex items-center justify-between gap-4 border-b border-line py-2 pl-5 pr-2">
           <h2>{title}</h2>

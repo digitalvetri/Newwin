@@ -7,7 +7,7 @@ import { CONFIG, type AppConfig } from '../../config/config';
 import { DATABASE, type Database, type Executor } from '../../db/database';
 import { FieldCipher } from '../auth/crypto';
 
-const onScreen = (key: string) => key.startsWith('integration_');
+const onScreen = (key: string) => key.startsWith('integration_') || key === 'aadhaar_ovse_registration';
 
 export class UnconfirmedSettingError extends AppError {
   constructor(key: string, questionRef: string | null) {

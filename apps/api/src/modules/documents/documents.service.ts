@@ -49,6 +49,12 @@ export interface QueuedDocument {
  * or failed (never silently dropped). Signed copies are scans uploaded against a generated
  * document, one row per signer.
  */
+/** The paper has boxes for husband, son and daughter; anyone else goes to "Other". */
+const onPaper = (relationship: string) => {
+  const r = relationship.trim().toLowerCase();
+  return ['husband', 'son', 'daughter'].includes(r) ? { relationship: r, relationship_other: null } : { relationship: 'other', relationship_other: relationship };
+};
+
 /** The loan amounts printed on the company's application form (decision 0014). */
 const FORM_AMOUNTS = ['5000.00', '7000.00', '10000.00', '12000.00', '15000.00', '20000.00'];
 
@@ -586,12 +592,7 @@ export class DocumentsService implements OnModuleInit, OnModuleDestroy {
       .where('customer_id', '=', customerId)
       .where('is_current', '=', true)
       .executeTakeFirst();
-    const guarantor = await this.db
-      .selectFrom('guarantors')
-      .select(['full_name', 'relationship', 'relationship_other'])
-      .where('customer_id', '=', customerId)
-      .where('is_current', '=', true)
-      .executeTakeFirst();
+    const guarantor = await this.db.selectFrom('co_borrowers').select(['full_name', 'relationship']).where('customer_id', '=', customerId).where('is_current', '=', true).executeTakeFirst();
     const family = await this.db
       .selectFrom('family_members')
       .select(['serial_no', 'full_name', 'age', 'relationship', 'education', 'occupation', 'is_earning'])
@@ -606,12 +607,6 @@ export class DocumentsService implements OnModuleInit, OnModuleDestroy {
       .executeTakeFirst();
     const housing = await this.db.selectFrom('housing_assessments').selectAll().where('customer_id', '=', customerId).orderBy('assessed_at', 'desc').executeTakeFirst();
     const assets = await this.db.selectFrom('customer_assets').select(['asset_type']).where('customer_id', '=', customerId).execute();
-    const bank = await this.db
-      .selectFrom('customer_bank_accounts')
-      .select(['account_holder_name', 'account_last4', 'bank_name', 'ifsc', 'branch_address'])
-      .where('customer_id', '=', customerId)
-      .where('is_primary', '=', true)
-      .executeTakeFirst();
     const lender = await this.lender(this.db);
     const dob = String(c.date_of_birth).slice(0, 10);
 
@@ -647,12 +642,14 @@ export class DocumentsService implements OnModuleInit, OnModuleDestroy {
       housing: housing ?? {},
       assets: Object.fromEntries((assets ?? []).map((a) => [a.asset_type, true])),
       nominee: nominee ? { full_name: nominee.full_name, relationship: nominee.relationship, age: nominee.age_at_capture } : {},
-      guarantor: guarantor ? { full_name: guarantor.full_name, relationship: guarantor.relationship, relationship_other: guarantor.relationship_other, date_of_birth: null } : {},
+      // The paper says Guarantor; it is the co-borrower (C-08).
+      guarantor: guarantor ? { full_name: guarantor.full_name, ...onPaper(guarantor.relationship), date_of_birth: null } : {},
       loan: { amount_applied: null, amount_other: false },
       family: { family_size: income?.family_size ?? null, earning_members: income?.earning_members ?? null, dependent_members: income?.dependent_members ?? null, members: family ?? [] },
       // The income band is ticked by the audit officer on paper (the form says so).
       income: { band: null },
-      bank: bank ? { account_holder_name: bank.account_holder_name, account_number: `XXXX${bank.account_last4}`, bank_name: bank.bank_name, ifsc: bank.ifsc, branch_address: bank.branch_address } : {},
+      // The Credit Manager takes these at the payout (C-08): the lines stay empty for the pen.
+      bank: {},
       terms: { clauses: [], undertaking_body: null },
     };
     const html = renderHtml(template, snapshot);
@@ -685,11 +682,13 @@ export class DocumentsService implements OnModuleInit, OnModuleDestroy {
       .where('l.id', '=', loanId)
       .executeTakeFirstOrThrow();
     const guarantor = await this.db
-      .selectFrom('guarantors as g')
-      .innerJoin('loans as l', 'l.customer_id', 'g.customer_id')
-      .select(['g.full_name', 'g.phone'])
+      .selectFrom('loans as l')
+      .innerJoin('application_members as m', 'm.id', 'l.application_member_id')
+      // The one who signed for this loan, not whoever is the co-borrower today.
+      .leftJoin('co_borrowers as b', 'b.id', 'm.co_borrower_id')
+      .leftJoin('guarantors as g', 'g.id', 'm.guarantor_id')
+      .select([sql<string | null>`coalesce(b.full_name, g.full_name)`.as('full_name'), sql<string | null>`coalesce(b.phone, g.phone)`.as('phone')])
       .where('l.id', '=', loanId)
-      .where('g.is_current', '=', true)
       .executeTakeFirst();
     const schedule = (await this.currentSchedule(this.db, loanId)) ?? [];
     const terms = await this.db.selectFrom('loan_terms').select('processing_fee').where('loan_id', '=', loanId).executeTakeFirst();
@@ -708,7 +707,7 @@ export class DocumentsService implements OnModuleInit, OnModuleDestroy {
       center: { name: loan.center_name, meeting_day: loan.meeting_weekday ? weekdays[loan.meeting_weekday] : '', meeting_time: loan.meeting_time ? String(loan.meeting_time).slice(0, 5) : '' },
       group: { name: loan.group_name ?? '', group_code: loan.group_code ?? '', member_count: memberCount ?? '' },
       customer: { customer_code: loan.customer_code, full_name: loan.customer_name, primary_mobile: loan.primary_mobile, alternate_mobile: loan.alternate_mobile ?? '', photo: null },
-      guarantor: guarantor ? { full_name: guarantor.full_name, phone: guarantor.phone ?? '' } : {},
+      guarantor: guarantor?.full_name ? { full_name: guarantor.full_name, phone: guarantor.phone ?? '' } : {},
       loan: {
         loan_no: loan.loan_no,
         amount: new Decimal(loan.disbursed_amount ?? loan.sanctioned_amount).toFixed(2),

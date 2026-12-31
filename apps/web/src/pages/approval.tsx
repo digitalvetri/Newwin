@@ -1,10 +1,11 @@
 import { counted, typedMoney } from '@newwin/contracts';
 import { useState } from 'react';
+import { RepayResult, type Credit, type Repay } from '../components/checks';
 import { CheckStatus } from '../components/check-status';
 import { Link, useParams } from 'react-router';
 import { afterScan, api, type List } from '../api';
 import { addDays, DummyLabel, FilePick, istToday, rupees, useSensitive } from '../components/loan-ui';
-import { Button, Card, DataTable, EmptyState, ErrorState, Field, fieldErrors, fmtDateTime, FormError, Input, PageHeader, Select, Skeleton, StatusBadge, useLoad } from '../components/ui';
+import { Button, Card, DataTable, EmptyState, ErrorState, Field, fieldErrors, fmtDate, fmtDateTime, FormError, Input, PageHeader, Select, Skeleton, StatusBadge, useLoad } from '../components/ui';
 import { useSession } from '../session';
 
 // ---------- Queue (§16.1) ----------
@@ -47,7 +48,7 @@ interface Check { id: string; verification_type: string; status: string; shown: 
 interface Member {
   application_member_id: string; member_application_no: string; requested_amount: string; sanctioned_amount: string | null; member_status: string; cycle_type: string;
   customer_id: string; customer_code: string; full_name: string; date_of_birth: string; monthly_household_income: string | null; existing_monthly_obligations: string | null; crm_monthly_obligations: string; total_monthly_obligations: string;
-  other_loans: number; closed_loans: number; loan_id: string | null; loan_no: string | null; loan_status: string | null; checks: Check[];
+  repayment: Repay | null; credit: Credit | null; other_loans: number; closed_loans: number; loan_id: string | null; loan_no: string | null; loan_status: string | null; checks: Check[];
 }
 interface Policy { id: string; code: string; version: number; method: string; annual_rate_pct: string; periods_per_year: number; usable: boolean; is_dummy: boolean }
 interface Workspace {
@@ -84,6 +85,8 @@ export function ApprovalWorkspacePage() {
   const tenure = weeks === '' ? w.tenure_weeks : weeks;
   const fe = fieldErrors(act.error);
   const open = w.status === 'under_review' && can('approval.decide') && !w.cannot_decide;
+
+  const risky = w.members.some((m) => dec(m).approve && m.repayment?.result === 'high');
 
   const doPreview = () =>
     act.run(async () => {
@@ -139,6 +142,7 @@ export function ApprovalWorkspacePage() {
                   </span>
                 ))}
               </p>
+              <Advice m={m} />
               {open && (
                 <div className="mt-2 grid gap-2 md:grid-cols-[auto_1fr_1fr] md:items-end">
                   <Field label="Decision">
@@ -194,7 +198,7 @@ export function ApprovalWorkspacePage() {
           )}
           <p className="mt-2 text-xs text-muted">Preview uses the first approved borrower’s amount and a first due date one week from today. The schedule is built when the money is paid.</p>
           <div className="mt-4">
-            <Field label="Remarks (optional)" hint="Never type a full Aadhaar number.">
+            <Field label={risky ? 'Why is it approved although the check says High risk?' : 'Remarks (optional)'} required={risky} error={fe.remarks} hint="Never type a full Aadhaar number.">
               <Input value={remarks} onChange={(e) => setRemarks(e.target.value)} />
             </Field>
           </div>
@@ -229,6 +233,23 @@ export function ApprovalWorkspacePage() {
         </ol>
       </Card>
     </>
+  );
+}
+
+/** Can they repay, and the credit score. Advice: it never stops the decision (C-05). */
+function Advice({ m }: { m: Member }) {
+  if (!m.repayment && !m.credit) return null;
+  const c = m.credit?.report;
+  const page = <Link className="text-primary underline" to={`/customers/${m.customer_id}`}>Open the customer</Link>;
+  return (
+    <div className="mt-3 grid gap-3 lg:grid-cols-[2fr_1fr]">
+      {m.repayment && <RepayResult r={m.repayment} compact />}
+      <div className="rounded-card border border-line p-3 text-sm">
+        <p className="font-medium">Credit score</p>
+        {!c ? <p className="mt-1"><StatusBadge status="Not checked" tone="grey" /></p> : c.restricted ? <p className="mt-1 text-muted">Checked {fmtDate(c.pulled_at)}</p> : <><p className="mt-1 text-2xl font-bold tabular">{c.score ?? 'No history yet'}</p><p className="text-muted">{c.bureau.toUpperCase()}{c.is_mock ? ' (MOCK)' : ''}, {fmtDate(c.pulled_at)}. {counted(c.active_loan_count ?? 0, 'active loan')}, {c.late_loan_count ?? 0} late</p></>}
+        <p className="mt-2">{page}</p>
+      </div>
+    </div>
   );
 }
 

@@ -2,7 +2,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { completedYears } from '../src/common/age';
 import { adminSession, agentSession, ownerQuery, startHarness, type Harness, type Session, setSetting } from './harness';
-import { completeCustomer } from './loan-fixtures';
+import { completeCustomer, register } from './loan-fixtures';
 
 const today = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
 /** The date `years` years before today, moved by `days`. */
@@ -20,10 +20,9 @@ let agentA: Session;
 let mobile = 8_700_000_000;
 const send = (s: Session, m: 'post' | 'patch' | 'put', path: string, body: object) => s.agent[m](`/api/v1${path}`).set('X-CSRF-Token', s.csrf).send(body);
 const walkIn = (dob: string) => ({
-  full_name: 'DUMMY Age Check', date_of_birth: dob, primary_mobile: String(++mobile), branch_id: h.ids.branch1, center_id: h.ids.center1,
+  full_name: 'DUMMY Age Check', date_of_birth: dob, primary_mobile: String(++mobile), branch_id: h.ids.branch1,
   consent: { notice_version: 'DUMMY-v1', language: 'en', method: 'in_app' },
 });
-const customer = (dob: string) => ({ full_name: 'DUMMY Age Check', date_of_birth: dob, primary_mobile: String(++mobile), branch_id: h.ids.branch1, center_id: h.ids.center1 });
 
 beforeAll(async () => {
   h = await startHarness('api_min_age');
@@ -43,16 +42,28 @@ describe('completed years', () => {
 });
 
 describe('F-19: the server refuses a child', () => {
-  for (const [name, path, body] of [['the walk-in form', '/walk-ins', walkIn], ['registration', '/customers', customer]] as const) {
-    it(`at ${name}: 6 years and one day short of 18 refused, 18 today and 90 allowed`, async () => {
-      for (const dob of ['2020-01-01', born(18, 1)]) {
-        const r = await send(agentA, 'post', path, body(dob));
-        expect(r.status, r.text).toBe(422);
-        expect(r.body.errors).toEqual([{ field: 'date_of_birth', message: expect.stringMatching(TOO_YOUNG) }]);
-      }
-      for (const dob of [born(18), born(90)]) expect((await send(agentA, 'post', path, body(dob))).status).toBe(201);
-    });
-  }
+  it('at the walk-in form: 6 years and one day short of 18 refused, 18 today and 90 allowed', async () => {
+    for (const dob of ['2020-01-01', born(18, 1)]) {
+      const r = await send(agentA, 'post', '/walk-ins', walkIn(dob));
+      expect(r.status, r.text).toBe(422);
+      expect(r.body.errors).toEqual([{ field: 'date_of_birth', message: expect.stringMatching(TOO_YOUNG) }]);
+    }
+    for (const dob of [born(18), born(90)]) expect((await send(agentA, 'post', '/walk-ins', walkIn(dob))).status).toBe(201);
+  });
+  it('at registration, for a child whose walk-in was saved before the rule; 18 today and 90 are registered', async () => {
+    const person = (dob: string) => ({ full_name: 'DUMMY Age Check', date_of_birth: dob, primary_mobile: String(++mobile), branch_id: h.ids.branch1 });
+    for (const dob of ['2020-01-01', born(18, 1)]) {
+      const p = person(born(30));
+      const w = await send(agentA, 'post', '/walk-ins', walkIn(born(30)));
+      const [c] = await ownerQuery(h, 'SELECT id FROM consent_records WHERE walk_in_id = $1', [w.body.data.id]);
+      await ownerQuery(h, "INSERT INTO verifications (walk_in_id, verification_type, consent_id, status, method, reviewed_by, reviewed_at, review_remarks) VALUES ($1,'aadhaar',$2,'verified','manual',$3,now(),'DUMMY')", [w.body.data.id, c.id, admin.userId]);
+      await ownerQuery(h, "UPDATE walk_ins SET status = 'verified', date_of_birth = $2, primary_mobile = $3 WHERE id = $1", [w.body.data.id, dob, p.primary_mobile]);
+      const r = await send(agentA, 'post', `/walk-ins/${w.body.data.id}/convert`, {});
+      expect(r.status, r.text).toBe(422);
+      expect(r.body.errors).toEqual([{ field: 'date_of_birth', message: expect.stringMatching(TOO_YOUNG) }]);
+    }
+    for (const dob of [born(18), born(90)]) expect((await register(h, agentA, person(dob))).status).toBe(201);
+  });
   it('when the date of birth is changed later', async () => {
     const c = await completeCustomer(h, 'DUMMY Changed Age', 'MA');
     const r = await send(agentA, 'patch', `/customers/${c.id}`, { version: 1, date_of_birth: born(17) });

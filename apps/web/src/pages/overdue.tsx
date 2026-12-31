@@ -3,10 +3,11 @@ import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { api, ApiError, type List } from '../api';
 import { rupees, toApiError } from '../components/loan-ui';
+import { Mobile } from '../components/mobile';
 import { fmtDate, Button, Card, DataTable, EmptyState, ErrorState, Field, fieldErrors, fmtDateTime, FormError, Input, PageHeader, Select, Skeleton, StatusBadge, useLoad } from '../components/ui';
 import { useSession } from '../session';
 
-interface OverdueRow { loan_id: string; loan_no: string; loan_type: string; customer: string; customer_code: string; group: string | null; branch: string; center: string | null; pin_code: string | null; place: string | null; agent: string | null; due_date: string; days_overdue: number; unpaid_instalments: number; overdue_amount: string; paid_amount: string; due_amount: string; outstanding: string; band: string; last_outcome: string | null; last_contacted_at: string | null; promised_date: string | null; hardship: boolean }
+interface OverdueRow { primary_mobile: string; loan_id: string; loan_no: string; loan_type: string; customer: string; customer_code: string; group: string | null; branch: string; center: string | null; pin_code: string | null; place: string | null; agent: string | null; due_date: string; days_overdue: number; unpaid_instalments: number; overdue_amount: string; paid_amount: string; due_amount: string; outstanding: string; band: string; last_outcome: string | null; last_contacted_at: string | null; promised_date: string | null; hardship: boolean }
 interface BandTotal { band: string; loans: number; amount: string }
 interface Summary { data: BandTotal[]; groups: { key: string | null; name: string; loans: number; amount: string; outstanding: string; bands: BandTotal[] }[]; group_by: string | null; note: string }
 
@@ -106,6 +107,7 @@ export function OverduePage() {
           empty={<EmptyState title="No overdue loans">Nothing matches these filters.</EmptyState>}
           columns={[
             { key: 'who', label: 'Borrower', render: (r) => <Link className="text-primary underline" to={`/overdue/loans/${r.loan_id}`}>{r.customer}<span className="block font-mono text-xs text-muted">{r.loan_no}</span></Link> },
+            { key: 'mobile', label: 'Mobile', render: (r) => <Mobile n={r.primary_mobile} /> },
             { key: 'where', label: 'Group / place', render: (r) => <>{r.group ?? '—'}<span className="block text-xs text-muted">{[r.place, r.pin_code].filter(Boolean).join(' ')}</span></> },
             { key: 'days', label: 'Days', align: 'right', render: (r) => <><span className="tabular font-semibold">{r.days_overdue}</span><span className="block text-xs text-muted">since {fmtDate(r.due_date)}</span></> },
             { key: 'amt', label: 'Overdue', align: 'right', render: (r) => <><span className="tabular">{rupees(r.overdue_amount)}</span><span className="block text-xs text-muted">{counted(r.unpaid_instalments, 'instalment')}</span></> },

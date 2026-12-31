@@ -1,8 +1,9 @@
 import { Body, Controller, Get, HttpCode, Param, Post, Put, Query, Req } from '@nestjs/common';
-import { aadhaarReadQuery, aadhaarUploadQuery, creditPullRequest, walkInConvertRequest, walkInCreateRequest, walkInListQuery, walkInPanRequest, walkInReviewRequest, walkInSubmitRequest } from '@newwin/contracts';
+import { aadhaarReadQuery, aadhaarScanRequest, aadhaarUploadQuery, creditPullRequest, idCardRequest, mobileMatchRequest, walkInConvertRequest, walkInCreateRequest, walkInListQuery, walkInReviewRequest, walkInSubmitRequest } from '@newwin/contracts';
 import type { z } from 'zod';
 import { Ctx, CurrentPrincipal, RequirePermission, type AppRequest, type Principal, type RequestContext } from '../../common/access';
 import { UuidParam, ZodPipe } from '../../common/zod.pipe';
+import { documentPassword } from '../../common/document-password';
 import { WalkInsService } from './walk-ins.service';
 
 /** Walk-in verification before registration (decision 0011). */
@@ -30,16 +31,31 @@ export class WalkInsController {
   @HttpCode(200)
   @RequirePermission('verification.initiate')
   async read(@Ctx() ctx: RequestContext, @Query(new ZodPipe(aadhaarReadQuery)) q: z.infer<typeof aadhaarReadQuery>, @Req() req: AppRequest) {
-    const raw = req.headers['x-document-password'];
-    const password = typeof raw === 'string' && raw.length > 0 && raw.length <= 64 ? raw : undefined;
+    const password = documentPassword(req);
     const consent = req.headers['x-aadhaar-consent'];
     return this.walkIns.readAadhaar(ctx, q.part, req.body, password, typeof consent === 'string' ? consent : undefined);
   }
 
+  /** The QR a camera read (C-04). Stores nothing. */
+  @Post('scan')
+  @HttpCode(200)
+  @RequirePermission('verification.initiate')
+  scan(@Ctx() ctx: RequestContext, @Body(new ZodPipe(aadhaarScanRequest)) b: z.infer<typeof aadhaarScanRequest>, @Req() req: AppRequest) {
+    const consent = req.headers['x-aadhaar-consent'];
+    return this.walkIns.scan(ctx, b.qr_text, typeof consent === 'string' ? consent : undefined);
+  }
+
+  @Post('mobile-match')
+  @HttpCode(200)
+  @RequirePermission('verification.initiate')
+  mobileMatch(@Body(new ZodPipe(mobileMatchRequest)) b: z.infer<typeof mobileMatchRequest>) {
+    return { data: this.walkIns.mobileMatch(b) };
+  }
+
   @Get(':id')
   @RequirePermission('verification.read')
-  async get(@CurrentPrincipal() p: Principal, @Param('id', UuidParam) id: string) {
-    return { data: await this.walkIns.get(p, id) };
+  async get(@Ctx() ctx: RequestContext, @Param('id', UuidParam) id: string) {
+    return { data: await this.walkIns.get(ctx, id) };
   }
 
   /**
@@ -49,8 +65,7 @@ export class WalkInsController {
   @Put(':id/aadhaar')
   @RequirePermission('verification.initiate')
   async upload(@Ctx() ctx: RequestContext, @Param('id', UuidParam) id: string, @Query(new ZodPipe(aadhaarUploadQuery)) q: z.infer<typeof aadhaarUploadQuery>, @Req() req: AppRequest) {
-    const raw = req.headers['x-document-password'];
-    const password = typeof raw === 'string' && raw.length > 0 && raw.length <= 64 ? raw : undefined;
+    const password = documentPassword(req);
     return { data: await this.walkIns.uploadAadhaar(ctx, id, q.part, req.body, password) };
   }
 
@@ -61,10 +76,17 @@ export class WalkInsController {
     return { data: await this.walkIns.submit(ctx, id, b.photo_matches) };
   }
 
-  @Put(':id/pan')
+  @Put(':id/id-card')
   @RequirePermission('verification.initiate')
-  async pan(@Ctx() ctx: RequestContext, @Param('id', UuidParam) id: string, @Body(new ZodPipe(walkInPanRequest)) b: z.infer<typeof walkInPanRequest>) {
-    return { data: await this.walkIns.putPan(ctx, id, b) };
+  async idCard(@Ctx() ctx: RequestContext, @Param('id', UuidParam) id: string, @Body(new ZodPipe(idCardRequest)) b: z.infer<typeof idCardRequest>) {
+    return { data: await this.walkIns.putIdCard(ctx, id, b) };
+  }
+
+  /** Raw PDF body, like the Aadhaar upload; the password in X-Document-Password. */
+  @Post(':id/bank-statement')
+  @RequirePermission('verification.initiate')
+  async statement(@Ctx() ctx: RequestContext, @Param('id', UuidParam) id: string, @Req() req: AppRequest) {
+    return { data: await this.walkIns.addStatement(ctx, id, req.body, documentPassword(req)) };
   }
 
   @Post(':id/credit-report/pull')

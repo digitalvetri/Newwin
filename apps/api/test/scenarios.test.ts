@@ -16,7 +16,7 @@ import { type AppConfig } from '../src/config/config';
 import { DocumentsService } from '../src/modules/documents/documents.service';
 import { VerificationsService } from '../src/modules/verifications/verifications.service';
 import { adminSession, agentSession, DEMO, DEMO_PASSWORD, loadShippedTemplates, login, officeSession, ownerQuery, startHarness, startPdfService, type Harness, type Session } from './harness';
-import { activeGroupLoans, activeIndividualLoan, completeCustomer, reauth, type ActiveLoan } from './loan-fixtures';
+import { askPanCheck, activeGroupLoans, activeIndividualLoan, completeCustomer, reauth, type ActiveLoan } from './loan-fixtures';
 
 const csrf = (s: Session) => ({ 'X-CSRF-Token': s.csrf });
 const istToday = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
@@ -84,6 +84,7 @@ async function reconciliationFindings(): Promise<unknown[]> {
 beforeAll(async () => {
   pdf = await startPdfService();
   h = await startHarness('api_scen', { pdf: { url: pdf.url, timeoutMs: 30000 } } as Partial<AppConfig>);
+  await askPanCheck(h);
   admin = await adminSession(h);
   credit = await officeSession(h, 'credit');
   agentA = await agentSession(h, 'agentA');
@@ -191,7 +192,7 @@ describe('E3: the same customer takes a repeat loan', () => {
       await pool.end();
     }
     // Repeat borrowers confirm income again (§11.3).
-    await ownerQuery(h, "INSERT INTO income_assessments (customer_id, area_type, family_size, earning_members, dependent_members, household_annual_income, assessed_by, assessed_at) VALUES ($1,'rural',4,2,2,130000,$2, now() + interval '1 minute')", [e2.customerId, h.ids.agentA]);
+    await ownerQuery(h, "INSERT INTO income_assessments (customer_id, area_type, family_size, earning_members, dependent_members, customer_monthly_income, household_monthly_income, household_annual_income, assessed_by, assessed_at) VALUES ($1,'rural',4,2,2,9000,11000,132000,$2, now() + interval '1 minute')", [e2.customerId, h.ids.agentA]);
     const product = (await ownerQuery(h, "SELECT id FROM loan_products WHERE loan_type = 'individual' AND is_active"))[0].id;
     const created = await agentA.agent.post('/api/v1/applications').set(csrf(agentA)).send({ product_id: product, customer_id: e2.customerId, requested_total: '15000.00', tenure_weeks: 10, purpose: 'DUMMY repeat working capital' });
     expect(created.status, JSON.stringify(created.body)).toBe(201);

@@ -17,6 +17,9 @@ import { CONFIG, type AppConfig } from '../../config/config';
 import { DATABASE, type Database, type Executor } from '../../db/database';
 import { DocumentsService } from '../documents/documents.service';
 import { build, loadPolicy, workingCalendar, type PolicyRow } from '../loans/terms';
+import { CreditBureauService } from '../credit/credit-bureau.service';
+import type { Repayment } from '../people/repayment';
+import { RepaymentService } from '../people/repayment.service';
 import { PoliciesService } from '../policies/policies.service';
 import { SettingsService } from '../settings/settings.service';
 import { isMockResult, refusesMock, shownAs } from '../verifications/shown';
@@ -50,7 +53,18 @@ export class ApprovalsService {
     private readonly audit: AuditService,
     private readonly settings: SettingsService,
     private readonly documents: DocumentsService,
+    private readonly repayment: RepaymentService,
+    private readonly credit: CreditBureauService,
   ) {}
+
+  /** Can this borrower repay, this loan included (C-05). Advice: the app never refuses anyone by itself. */
+  private async advice(db: Executor, branchId: string, policy: PolicyRow | null, weeks: number, m: { id: string; customer_id: string; amount: string }): Promise<Repayment> {
+    const who = { kind: 'customer' as const, id: m.customer_id };
+    if (!policy) return this.repayment.of(who, null, db);
+    const t = build(policy, m.amount, weeks, todayIst(), await workingCalendar(db, this.settings, branchId, policy.holiday_rule));
+    const monthly = new Decimal(t.schedule.regularInstalment).mul(policy.periods_per_year).div(12).toFixed(2);
+    return this.repayment.of(who, { monthly, memberId: m.id }, db);
+  }
 
   // ---------- Queue ----------
 
@@ -98,7 +112,8 @@ export class ApprovalsService {
    * every check with its method and mock label, history and warnings. Proposed terms come from
    * POST /policies/preview as the admin picks a policy and duration.
    */
-  async workspace(principal: Principal, id: string) {
+  async workspace(ctx: RequestContext, id: string) {
+    const principal = ctx.principal!;
     const a = await this.db
       .selectFrom('loan_applications as a')
       .innerJoin('loan_products as p', 'p.id', 'a.product_id')
@@ -150,11 +165,13 @@ export class ApprovalsService {
         'm.sanctioned_amount',
         'm.member_status',
         'm.cycle_type',
+        'm.repayment_check',
         'c.id as customer_id',
         'c.customer_code',
         'c.full_name',
         'c.date_of_birth',
         'c.photo_file_id',
+        'ia.household_monthly_income',
         'ia.household_annual_income',
         'ia.existing_monthly_obligations',
         'ia.family_size',
@@ -222,12 +239,25 @@ export class ApprovalsService {
       const crm = monthlyTotal(others(own, m.customer_id, m.application_member_id));
       return { crm_monthly_obligations: crm.toFixed(2), total_monthly_obligations: crm.plus(m.existing_monthly_obligations ?? 0).toFixed(2) };
     };
+    // The advice shown is for the terms asked for; a decided loan keeps the advice its approver saw.
+    const policy = a.default_interest_policy_id && members.length ? await loadPolicy(this.db, a.default_interest_policy_id) : null;
+    const checked = new Map<string, { repayment: unknown; credit: unknown }>();
+    if (principal.permissions.has('verification.read')) {
+      for (const m of members) {
+        checked.set(m.application_member_id, {
+          repayment: m.repayment_check ?? (await this.advice(this.db, a.branch_id, policy, a.tenure_weeks, { id: m.application_member_id, customer_id: m.customer_id, amount: m.requested_amount })),
+          credit: await this.credit.overview(ctx, { kind: 'customer', id: m.customer_id }),
+        });
+      }
+    }
     return {
       ...a,
-      members: members.map((m) => ({
+      members: members.map(({ repayment_check: _saved, ...m }) => ({
         ...m,
+        repayment: checked.get(m.application_member_id)?.repayment ?? null,
+        credit: checked.get(m.application_member_id)?.credit ?? null,
         ...obligations(m),
-        monthly_household_income: m.household_annual_income ? new Decimal(m.household_annual_income).div(12).toFixed(2) : null,
+        monthly_household_income: m.household_monthly_income ?? (m.household_annual_income ? new Decimal(m.household_annual_income).div(12).toFixed(2) : null),
         checks: latest(m.customer_id).map(({ reviewed_by, ...c }) => ({ ...c, shown: shownAs({ status: c.status, reviewed_by, is_mock: c.is_mock }) })),
       })),
       history,
@@ -376,6 +406,13 @@ export class ApprovalsService {
       const now = new Date();
       const today = todayIst(now);
       const calendar = await workingCalendar(trx, this.settings, a.branch_id, policy.holiday_rule);
+      // C-05: what the approver was told is kept with the loan, and "High risk" needs a written reason.
+      const advice = new Map<string, Repayment>();
+      for (const l of live) {
+        const d = decided.get(l.id)!;
+        if (d.decision === 'approved') advice.set(l.id, await this.advice(trx, a.branch_id, policy, b.tenure_weeks, { id: l.id, customer_id: l.customer_id, amount: new Decimal(d.sanctioned_amount).toFixed(2) }));
+      }
+      if (!b.remarks?.trim() && [...advice.values()].some((x) => x.result === 'high')) throw new AppError(422, 'reason_required', { errors: [{ field: 'remarks', message: 'The check says High risk. Write why the loan is approved all the same' }] });
       const loans: { id: string; loan_no: string; status: string; application_member_id: string; sanctioned_amount: string }[] = [];
       for (const l of live) {
         const d = decided.get(l.id)!;
@@ -385,7 +422,7 @@ export class ApprovalsService {
           continue;
         }
         const amount = new Decimal(d.sanctioned_amount).toFixed(2);
-        await trx.updateTable('application_members').set({ member_status: 'approved', sanctioned_amount: amount }).where('id', '=', l.id).execute();
+        await trx.updateTable('application_members').set({ member_status: 'approved', sanctioned_amount: amount, repayment_check: JSON.stringify(advice.get(l.id)) }).where('id', '=', l.id).execute();
         await trx.insertInto('approval_history').values({ application_id: id, application_member_id: l.id, action: 'member_approved', reason: `Sanctioned ${rupees(amount)}`, actor_id: principal.userId }).execute();
         // Terms are frozen now; the schedule itself is built when the money goes (§17.1), from the
         // first due date set then (Q-27). A week from today stands in for the effective rate only.

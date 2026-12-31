@@ -17,7 +17,7 @@ let agentA: Session;
 let agentB: Session;
 
 const consent = { notice_version: 'DUMMY-v1', language: 'ta', method: 'in_app' };
-const person = (mobile: string) => ({ full_name: 'DUMMY Walk In', date_of_birth: '1990-01-01', primary_mobile: mobile, branch_id: h.ids.branch1, center_id: h.ids.center1, consent });
+const person = (mobile: string) => ({ full_name: 'DUMMY Walk In', date_of_birth: '1990-01-01', primary_mobile: mobile, branch_id: h.ids.branch1, consent });
 
 async function create(s: Session, mobile: string): Promise<string> {
   const res = await s.agent.post('/api/v1/walk-ins').set('X-CSRF-Token', s.csrf).send(person(mobile));
@@ -283,10 +283,10 @@ describe('reading the details from the Aadhaar (decision 0012)', () => {
     const [c] = await ownerQuery(h, 'SELECT full_name, gender, primary_mobile FROM customers WHERE id=$1', [cid]);
     expect(c).toEqual({ full_name: 'DUMMY Meena Kumari', gender: 'female', primary_mobile: '9800000021' });
     const addrs = await ownerQuery(h, 'SELECT address_type, door_number, street, area, city, district, state, pin_code, is_current FROM customer_addresses WHERE customer_id=$1 ORDER BY address_type', [cid]);
-    expect(addrs).toEqual(['permanent', 'present'].map((address_type) => ({ address_type, ...address, is_current: true })));
-    // The address step stays open for years at the address and ownership.
+    expect(addrs).toEqual([{ address_type: 'permanent', ...address, is_current: true }]);
+    // The address part stays open: whether they still live there, for how long, and whose house it is (C-08).
     const prof = (await agentA.agent.get(`/api/v1/customers/${cid}`)).body.data;
-    expect(prof.readiness.steps.find((x: { step: string }) => x.step === 'address').done).toBe(false);
+    expect(prof.readiness.missing).toContain('address');
   });
 
   it('the database refuses an Aadhaar number inside the address', async () => {

@@ -1,6 +1,6 @@
 /** F-05: every amount box and every amount field reads what people type, and never guesses. */
 import { describe, expect, it } from 'vitest';
-import { addMoney, paymentRequest, expenseCreateRequest, incomeAssessmentRequest, isMoneyAboveZero, moneyString, parseMoney, typedMoney } from '../src/index';
+import { addMoney, paymentRequest, expenseCreateRequest, familyIncomeRequest, isMoneyAboveZero, moneyString, parseMoney, typedMoney } from '../src/index';
 
 describe('F-05: typed amounts', () => {
   it.each([
@@ -34,7 +34,8 @@ describe('F-05: typed amounts', () => {
     for (const amount of ['9000', '9,000', '9000.00']) {
       expect(paymentRequest.parse({ client_uuid: id, loan_id: id, amount, payment_mode: 'cash', collected_at: '2026-12-31T10:00:00+05:30' }).amount).toBe('9000.00');
       expect(expenseCreateRequest.parse({ branch_id: id, category_id: id, expense_date: '2026-12-31', amount }).amount).toBe('9000.00');
-      expect(incomeAssessmentRequest.parse({ area_type: 'rural', family_size: 1, earning_members: 1, dependent_members: 0, customer_monthly_income: amount, household_annual_income: amount, existing_loans: [], no_existing_loans: true, existing_monthly_obligations: '0' }).customer_monthly_income).toBe('9000.00');
+      const family = familyIncomeRequest.parse({ area_type: 'urban', family: [], customer_monthly_income: amount, household_monthly_income: amount, has_existing_loans: true, existing_loans: [{ lender: 'DUMMY', loan_amount: amount, instalment: amount }] });
+      expect([family.customer_monthly_income, family.household_monthly_income, family.existing_loans[0]!.loan_amount, family.existing_loans[0]!.instalment]).toEqual(['9000.00', '9000.00', '9000.00', '9000.00']);
     }
     expect(expenseCreateRequest.safeParse({ branch_id: id, category_id: id, expense_date: '2026-12-31', amount: '0' }).success).toBe(false);
   });

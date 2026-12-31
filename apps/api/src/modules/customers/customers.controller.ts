@@ -1,20 +1,21 @@
-import { Body, Controller, Get, HttpCode, Param, Patch, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Patch, Post, Put, Query, Req } from '@nestjs/common';
 import {
+  aadhaarAddressRequest,
   addressPutRequest,
-  bankAccountRequest,
-  customerCreateRequest,
-  customerListQuery,
-  customerPatchRequest,
-  guarantorRequest,
-  householdPutRequest,
-  identifierPutRequest,
-  incomeAssessmentRequest,
-  nomineeRequest,
+  branchMoveRequest,
+  coBorrowerRequest,
   creditPullRequest,
-  panCaptureRequest,
+  customerListQuery,
+  customerMapQuery,
+  customerPatchRequest,
+  familyIncomeRequest,
+  housePinRequest,
+  idCardRequest,
+  identifierPutRequest,
 } from '@newwin/contracts';
 import type { z } from 'zod';
-import { Ctx, RequirePermission, type RequestContext } from '../../common/access';
+import { Ctx, RequirePermission, type AppRequest, type RequestContext } from '../../common/access';
+import { documentPassword } from '../../common/document-password';
 import { UuidParam, ZodPipe } from '../../common/zod.pipe';
 import { CustomersService } from './customers.service';
 
@@ -29,16 +30,17 @@ export class CustomersController {
     return this.customers.list(ctx.principal!, q);
   }
 
-  @Post()
-  @RequirePermission('customer.write')
-  create(@Ctx() ctx: RequestContext, @Body(new ZodPipe(customerCreateRequest)) b: z.infer<typeof customerCreateRequest>) {
-    return this.customers.create(ctx, b);
+  /** Pins of the customers in scope (C-08). Before ':id', which would take the word for an ID. */
+  @Get('map')
+  @RequirePermission('customer.read')
+  async map(@Ctx() ctx: RequestContext, @Query(new ZodPipe(customerMapQuery)) q: z.infer<typeof customerMapQuery>) {
+    return { data: await this.customers.map(ctx, q) };
   }
 
   @Get(':id')
   @RequirePermission('customer.read')
   async get(@Ctx() ctx: RequestContext, @Param('id', UuidParam) id: string) {
-    return { data: await this.customers.get(ctx.principal!, id) };
+    return { data: await this.customers.get(ctx, id) };
   }
 
   @Patch(':id')
@@ -59,46 +61,53 @@ export class CustomersController {
     return this.customers.putIdentifier(ctx, id, b);
   }
 
-  @Put(':id/household')
+  @Put(':id/aadhaar-address')
   @RequirePermission('customer.write')
-  async household(@Ctx() ctx: RequestContext, @Param('id', UuidParam) id: string, @Body(new ZodPipe(householdPutRequest)) b: z.infer<typeof householdPutRequest>) {
-    return { data: await this.customers.putHousehold(ctx, id, b) };
+  async aadhaarAddress(@Ctx() ctx: RequestContext, @Param('id', UuidParam) id: string, @Body(new ZodPipe(aadhaarAddressRequest)) b: z.infer<typeof aadhaarAddressRequest>) {
+    return { data: await this.customers.putAadhaarAddress(ctx, id, b) };
   }
 
-  @Post(':id/income-assessments')
+  @Post(':id/house-pin')
   @RequirePermission('customer.write')
-  async income(@Ctx() ctx: RequestContext, @Param('id', UuidParam) id: string, @Body(new ZodPipe(incomeAssessmentRequest)) b: z.infer<typeof incomeAssessmentRequest>) {
-    return { data: await this.customers.addIncome(ctx, id, b) };
+  async housePin(@Ctx() ctx: RequestContext, @Param('id', UuidParam) id: string, @Body(new ZodPipe(housePinRequest)) b: z.infer<typeof housePinRequest>) {
+    return { data: await this.customers.pinHouse(ctx, id, b) };
   }
 
-  @Post(':id/nominees')
-  @RequirePermission('customer.write')
-  async nominee(@Ctx() ctx: RequestContext, @Param('id', UuidParam) id: string, @Body(new ZodPipe(nomineeRequest)) b: z.infer<typeof nomineeRequest>) {
-    return { data: await this.customers.addNominee(ctx, id, b) };
+  @Post(':id/branch')
+  @RequirePermission('customer.branch')
+  async branch(@Ctx() ctx: RequestContext, @Param('id', UuidParam) id: string, @Body(new ZodPipe(branchMoveRequest)) b: z.infer<typeof branchMoveRequest>) {
+    return { data: await this.customers.moveBranch(ctx, id, b) };
   }
 
-  @Post(':id/guarantors')
+  @Put(':id/family-income')
   @RequirePermission('customer.write')
-  async guarantor(@Ctx() ctx: RequestContext, @Param('id', UuidParam) id: string, @Body(new ZodPipe(guarantorRequest)) b: z.infer<typeof guarantorRequest>) {
-    return { data: await this.customers.addGuarantor(ctx, id, b) };
+  familyIncome(@Ctx() ctx: RequestContext, @Param('id', UuidParam) id: string, @Body(new ZodPipe(familyIncomeRequest)) b: z.infer<typeof familyIncomeRequest>) {
+    return this.customers.putFamily(ctx, id, b);
   }
 
-  @Post(':id/bank-accounts')
+  @Put(':id/co-borrower')
   @RequirePermission('customer.write')
-  async bank(@Ctx() ctx: RequestContext, @Param('id', UuidParam) id: string, @Body(new ZodPipe(bankAccountRequest)) b: z.infer<typeof bankAccountRequest>) {
-    return { data: await this.customers.addBankAccount(ctx, id, b) };
+  async coBorrower(@Ctx() ctx: RequestContext, @Param('id', UuidParam) id: string, @Body(new ZodPipe(coBorrowerRequest)) b: z.infer<typeof coBorrowerRequest>) {
+    return { data: await this.customers.putCoBorrower(ctx, id, b) };
+  }
+
+  @Put(':id/id-card')
+  @RequirePermission('customer.write')
+  async idCard(@Ctx() ctx: RequestContext, @Param('id', UuidParam) id: string, @Body(new ZodPipe(idCardRequest)) b: z.infer<typeof idCardRequest>) {
+    return { data: await this.customers.putIdCard(ctx, id, b) };
+  }
+
+  /** Raw PDF body; the password in X-Document-Password. */
+  @Post(':id/bank-statement')
+  @RequirePermission('customer.write')
+  async statement(@Ctx() ctx: RequestContext, @Param('id', UuidParam) id: string, @Req() req: AppRequest) {
+    return { data: await this.customers.addStatement(ctx, id, req.body, documentPassword(req)) };
   }
 
   @Get(':id/history')
   @RequirePermission('customer.read')
   async history(@Ctx() ctx: RequestContext, @Param('id', UuidParam) id: string) {
     return { data: await this.customers.history(ctx.principal!, id) };
-  }
-
-  @Post(':id/pan-capture')
-  @RequirePermission('customer.write')
-  async panCapture(@Ctx() ctx: RequestContext, @Param('id', UuidParam) id: string, @Body(new ZodPipe(panCaptureRequest)) b: z.infer<typeof panCaptureRequest>) {
-    return { data: await this.customers.capturePan(ctx, id, b) };
   }
 
   @Post(':id/credit-report/pull')
@@ -111,6 +120,6 @@ export class CustomersController {
   @Get(':id/credit-report')
   @RequirePermission('customer.read')
   async latestCreditReport(@Ctx() ctx: RequestContext, @Param('id', UuidParam) id: string) {
-    return { data: await this.customers.creditOverview(ctx.principal!, id) };
+    return { data: await this.customers.creditOverview(ctx, id) };
   }
 }

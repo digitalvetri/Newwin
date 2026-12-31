@@ -6,7 +6,9 @@ import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { adminSession, agentSession, loadShippedTemplates, officeSession, ownerQuery, startHarness, uploadFile, type Harness, type Session } from './harness';
+import { familyIncome } from './loan-fixtures';
 
 let h: Harness;
 let admin: Session;
@@ -29,7 +31,6 @@ interface Case {
 }
 
 const reason = 'Slice 1 endpoint test';
-const income = { area_type: 'urban', family_size: 4, earning_members: 2, dependent_members: 2, customer_monthly_income: '9000.00', household_annual_income: '180000.00', existing_loans: [], no_existing_loans: true, existing_monthly_obligations: '0.00' };
 const NONE = '00000000-0000-4000-8000-000000000000';
 const policyBody = { code: 'DUMMY-EP', method: 'flat', annual_rate_pct: '12.0000', periods_per_year: 52, processing_fee_type: 'none', processing_fee_value: null, processing_fee_collection: null, allocation_order: ['penalty', 'fee', 'interest', 'principal'], rounding_unit: '1.00', rounding_mode: 'half_up', holiday_rule: 'no_shift' };
 const prepareBody = { loan_id: NONE, net_amount: '100.00', deductions: [], payment_method: 'cash', beneficiary_name: 'DUMMY' };
@@ -135,12 +136,7 @@ const CASES: Record<string, Case> = {
   'GET /api/v1/audit-logs': { admin: () => ({ path: '/api/v1/audit-logs' }), adminStatus: 200, agent: () => ({ path: '/api/v1/audit-logs' }), agentStatus: 403 },
   // ----- Slice 3: customers (§27.9), consents (§27.10), files (§27.11). Agent A probes Agent B's customer: 404. -----
   'GET /api/v1/customers': { admin: () => ({ path: '/api/v1/customers?q=DUMMY' }), adminStatus: 200, agent: () => ({ path: '/api/v1/customers' }), agentStatus: 200 },
-  'POST /api/v1/customers': { by: 'manager',
-    admin: () => ({ path: '/api/v1/customers', body: { full_name: 'DUMMY Endpoint Customer', date_of_birth: '1991-02-03', primary_mobile: `8${unique().padEnd(9, '3').slice(0, 9)}`, branch_id: h.ids.branch1, center_id: h.ids.center1 } }),
-    adminStatus: 201,
-    agent: () => ({ path: '/api/v1/customers', body: { full_name: 'DUMMY Other Branch', date_of_birth: '1991-02-03', primary_mobile: '8000000001', branch_id: h.ids.branch2, center_id: h.ids.center3 } }),
-    agentStatus: 422,
-  },
+  'GET /api/v1/customers/map': { admin: () => ({ path: '/api/v1/customers/map' }), adminStatus: 200, agent: () => ({ path: '/api/v1/customers/map' }), agentStatus: 200 },
   'GET /api/v1/customers/:id': { admin: () => ({ path: `/api/v1/customers/${h.ids.customers.agentB}` }), adminStatus: 200, agent: () => ({ path: `/api/v1/customers/${h.ids.customers.agentB}` }), agentStatus: 404 },
   'PATCH /api/v1/customers/:id': { by: 'manager',
     admin: () => ({ path: `/api/v1/customers/${h.ids.customers.nobody}`, body: { occupation: 'DUMMY Tailoring', version: 1 } }),
@@ -149,9 +145,9 @@ const CASES: Record<string, Case> = {
     agentStatus: 404,
   },
   'PUT /api/v1/customers/:id/address': { by: 'manager',
-    admin: () => ({ path: `/api/v1/customers/${h.ids.customers.nobody}/address`, body: { street: 'DUMMY Street', city: 'Coimbatore', state: 'Tamil Nadu', pin_code: '641001', residence_years: 5, ownership_status: 'rented' } }),
+    admin: () => ({ path: `/api/v1/customers/${h.ids.customers.nobody}/address`, body: { same_as_aadhaar: false, street: 'DUMMY Street', city: 'Coimbatore', state: 'Tamil Nadu', pin_code: '641001', residence_years: 5, ownership_status: 'rented' } }),
     adminStatus: 200,
-    agent: () => ({ path: `/api/v1/customers/${h.ids.customers.agentB}/address`, body: { street: 'x', city: 'x', state: 'x', pin_code: '641001', residence_years: 1, ownership_status: 'rented' } }),
+    agent: () => ({ path: `/api/v1/customers/${h.ids.customers.agentB}/address`, body: { same_as_aadhaar: false, street: 'x', city: 'x', state: 'x', pin_code: '641001', residence_years: 1, ownership_status: 'rented' } }),
     agentStatus: 404,
   },
   'PUT /api/v1/customers/:id/identifiers': { by: 'manager',
@@ -160,43 +156,24 @@ const CASES: Record<string, Case> = {
     agent: () => ({ path: `/api/v1/customers/${h.ids.customers.agentB}/identifiers`, body: { id_type: 'aadhaar', value: '1234' } }),
     agentStatus: 404,
   },
-  'PUT /api/v1/customers/:id/household': { by: 'manager',
-    admin: () => ({ path: `/api/v1/customers/${h.ids.customers.nobody}/household`, body: { family: [{ serial_no: 1, full_name: 'DUMMY Member', age: 40, relationship: 'Husband' }], housing: { pucca_with_slab: true, toilet_available: true }, assets: [{ asset_type: 'fridge' }] } }),
-    adminStatus: 200,
-    agent: () => ({ path: `/api/v1/customers/${h.ids.customers.agentB}/household`, body: { family: [], housing: {}, assets: [] } }),
-    agentStatus: 404,
-  },
-  'POST /api/v1/customers/:id/income-assessments': { by: 'manager',
-    admin: () => ({ path: `/api/v1/customers/${h.ids.customers.nobody}/income-assessments`, body: income }),
-    adminStatus: 201,
-    agent: () => ({ path: `/api/v1/customers/${h.ids.customers.agentB}/income-assessments`, body: income }),
-    agentStatus: 404,
-  },
-  'POST /api/v1/customers/:id/nominees': { by: 'manager',
-    admin: () => ({ path: `/api/v1/customers/${h.ids.customers.nobody}/nominees`, body: { full_name: 'DUMMY Nominee', relationship: 'Son', age: 20, phone: '9000000012' } }),
-    adminStatus: 201,
-    agent: () => ({ path: `/api/v1/customers/${h.ids.customers.agentB}/nominees`, body: { full_name: 'DUMMY Nominee', relationship: 'Son', age: 20 } }),
-    agentStatus: 404,
-  },
-  'POST /api/v1/customers/:id/guarantors': { by: 'manager',
-    admin: () => ({ path: `/api/v1/customers/${h.ids.customers.nobody}/guarantors`, body: { full_name: 'DUMMY Guarantor', relationship: 'husband', date_of_birth: '1985-01-01', phone: '9000000013' } }),
-    adminStatus: 201,
-    agent: () => ({ path: `/api/v1/customers/${h.ids.customers.agentB}/guarantors`, body: { full_name: 'DUMMY Guarantor', relationship: 'husband' } }),
-    agentStatus: 404,
-  },
-  'POST /api/v1/customers/:id/bank-accounts': { by: 'manager',
-    admin: () => ({ path: `/api/v1/customers/${h.ids.customers.nobody}/bank-accounts`, body: { account_holder_name: 'DUMMY Customer', account_number: '000000000000', bank_name: 'DUMMY Bank', ifsc: 'ABCD0000000', is_primary: true } }),
-    adminStatus: 201,
-    agent: () => ({ path: `/api/v1/customers/${h.ids.customers.agentB}/bank-accounts`, body: { account_holder_name: 'x', account_number: '000000000000', bank_name: 'x', ifsc: 'ABCD0000000' } }),
-    agentStatus: 404,
-  },
+  'PUT /api/v1/customers/:id/aadhaar-address': { by: 'manager', admin: () => ({ path: `/api/v1/customers/${h.ids.customers.nobody}/aadhaar-address`, body: { street: 'DUMMY Street', city: 'Coimbatore', state: 'Tamil Nadu', pin_code: '641001', correction_reason: reason } }), adminStatus: 200, agent: () => ({ path: `/api/v1/customers/${h.ids.customers.agentB}/aadhaar-address`, body: { street: 'DUMMY Street', city: 'Coimbatore', state: 'Tamil Nadu', pin_code: '641001', correction_reason: reason } }), agentStatus: 404 },
+  'POST /api/v1/customers/:id/house-pin': { by: 'manager', admin: () => ({ path: `/api/v1/customers/${h.ids.customers.nobody}/house-pin`, body: { latitude: 11.01, longitude: 76.95, accuracy_m: 9, consent: { notice_version: 'DUMMY-v1', language: 'ta' } } }), adminStatus: 201, agent: () => ({ path: `/api/v1/customers/${h.ids.customers.agentB}/house-pin`, body: { latitude: 11.01, longitude: 76.95, accuracy_m: 9, consent: { notice_version: 'DUMMY-v1', language: 'ta' } } }), agentStatus: 404 },
+  'POST /api/v1/customers/:id/branch': { admin: () => ({ path: `/api/v1/customers/${h.ids.customers.nobody}/branch`, body: { branch_id: h.ids.branch2, center_id: null, reason } }), adminStatus: 201, agent: () => ({ path: `/api/v1/customers/${h.ids.customers.agentB}/branch`, body: { branch_id: h.ids.branch2, center_id: null, reason } }), agentStatus: 403 },
+  'PUT /api/v1/customers/:id/id-card': { by: 'manager', admin: () => ({ path: `/api/v1/customers/${h.ids.customers.nobody}/id-card`, body: { id_type: 'ration_card', number: 'DUMMY123456' } }), adminStatus: 200, agent: () => ({ path: `/api/v1/customers/${h.ids.customers.agentB}/id-card`, body: { id_type: 'ration_card', number: 'DUMMY123456' } }), agentStatus: 404 },
+  // No file bytes: 400. Reading a statement is covered in people.test.ts.
+  'POST /api/v1/customers/:id/bank-statement': { by: 'manager', admin: () => ({ path: `/api/v1/customers/${h.ids.customers.nobody}/bank-statement` }), adminStatus: 400, agent: () => ({ path: `/api/v1/customers/${h.ids.customers.agentB}/bank-statement` }), agentStatus: 404 },
+  'POST /api/v1/bank-statements/:id/review': { admin: () => ({ path: `/api/v1/bank-statements/${NONE}/review`, body: { remarks: reason } }), adminStatus: 404, agent: () => ({ path: `/api/v1/bank-statements/${NONE}/review`, body: { remarks: reason } }), agentStatus: 403 },
+  'POST /api/v1/id-cards/read': { admin: () => ({ path: '/api/v1/id-cards/read', body: { id_type: 'pan', file_id: NONE } }), adminStatus: 422, agent: () => ({ path: '/api/v1/id-cards/read', body: { id_type: 'pan', file_id: NONE } }), agentStatus: 422 },
+  'GET /api/v1/paid-checks': { admin: () => ({ path: '/api/v1/paid-checks?month=2027-01' }), adminStatus: 200, agent: () => ({ path: '/api/v1/paid-checks?month=2027-01' }), agentStatus: 403 },
+  'PUT /api/v1/customers/:id/family-income': { by: 'manager', admin: () => ({ path: `/api/v1/customers/${h.ids.customers.nobody}/family-income`, body: familyIncome() }), adminStatus: 200, agent: () => ({ path: `/api/v1/customers/${h.ids.customers.agentB}/family-income`, body: familyIncome() }), agentStatus: 404 },
+  'PUT /api/v1/customers/:id/co-borrower': { by: 'manager', admin: () => ({ path: `/api/v1/customers/${h.ids.customers.nobody}/co-borrower`, body: { full_name: 'DUMMY Selvam', relationship: 'Husband', age: 42, phone: '9000000012', agreed: true, id_type: null, id_file_id: null, signature_file_id: null, is_nominee: true } }), adminStatus: 200, agent: () => ({ path: `/api/v1/customers/${h.ids.customers.agentB}/co-borrower`, body: { full_name: 'DUMMY Selvam', relationship: 'Husband', age: 42, phone: '9000000012', agreed: true, id_type: null, id_file_id: null, signature_file_id: null, is_nominee: true } }), agentStatus: 404 },
   'GET /api/v1/customers/:id/history': { admin: () => ({ path: `/api/v1/customers/${h.ids.customers.agentB}/history` }), adminStatus: 200, agent: () => ({ path: `/api/v1/customers/${h.ids.customers.agentB}/history` }), agentStatus: 404 },
   // ----- Walk-ins (decision 0011). Agents probe an ID outside their scope: 404. -----
   'GET /api/v1/walk-ins': { admin: () => ({ path: '/api/v1/walk-ins' }), adminStatus: 200, agent: () => ({ path: '/api/v1/walk-ins' }), agentStatus: 200 },
   'POST /api/v1/walk-ins': { by: 'manager',
-    admin: () => ({ path: '/api/v1/walk-ins', body: { full_name: 'DUMMY Walk In', date_of_birth: '1990-01-01', primary_mobile: '9876500001', branch_id: h.ids.branch1, center_id: h.ids.center1, consent: { notice_version: 'DUMMY-v1', language: 'ta', method: 'in_app' } } }),
+    admin: () => ({ path: '/api/v1/walk-ins', body: { full_name: 'DUMMY Walk In', date_of_birth: '1990-01-01', primary_mobile: '9876500001', branch_id: h.ids.branch1, consent: { notice_version: 'DUMMY-v1', language: 'ta', method: 'in_app' } } }),
     adminStatus: 201,
-    agent: () => ({ path: '/api/v1/walk-ins', body: { full_name: 'DUMMY Walk In', date_of_birth: '1990-01-01', primary_mobile: '9876500002', branch_id: h.ids.branch2, center_id: h.ids.center3, consent: { notice_version: 'DUMMY-v1', language: 'ta', method: 'in_app' } } }),
+    agent: () => ({ path: '/api/v1/walk-ins', body: { full_name: 'DUMMY Walk In', date_of_birth: '1990-01-01', primary_mobile: '9876500002', branch_id: NONE, consent: { notice_version: 'DUMMY-v1', language: 'ta', method: 'in_app' } } }),
     agentStatus: 422,
   },
   // No consent header: 422 before any file is read. Reading itself is covered in walk-ins.test.ts.
@@ -212,9 +189,12 @@ const CASES: Record<string, Case> = {
   'PUT /api/v1/walk-ins/:id/aadhaar': { by: 'manager', admin: () => ({ path: `/api/v1/walk-ins/${made.walkIn}/aadhaar?part=front` }), adminStatus: 400, agent: () => ({ path: `/api/v1/walk-ins/${NONE}/aadhaar?part=front` }), agentStatus: 404 },
   'POST /api/v1/walk-ins/:id/aadhaar/submit': { by: 'manager', admin: () => ({ path: `/api/v1/walk-ins/${made.walkIn}/aadhaar/submit` }), adminStatus: 422, agent: () => ({ path: `/api/v1/walk-ins/${NONE}/aadhaar/submit` }), agentStatus: 404 },
   'POST /api/v1/walk-ins/:id/aadhaar/review': { admin: () => ({ path: `/api/v1/walk-ins/${made.walkIn}/aadhaar/review`, body: { decision: 'accept', remarks: 'Endpoint test' } }), adminStatus: 409, agent: () => ({ path: `/api/v1/walk-ins/${NONE}/aadhaar/review`, body: { decision: 'accept', remarks: 'Endpoint test' } }), agentStatus: 403 },
-  'PUT /api/v1/walk-ins/:id/pan': { by: 'manager', admin: () => ({ path: `/api/v1/walk-ins/${made.walkIn}/pan`, body: { pan_number: 'ABCDE1234F' } }), adminStatus: 200, agent: () => ({ path: `/api/v1/walk-ins/${NONE}/pan`, body: { pan_number: 'ABCDE1234F' } }), agentStatus: 404 },
+  'POST /api/v1/walk-ins/scan': { by: 'manager', admin: () => ({ path: '/api/v1/walk-ins/scan', body: { qr_text: '123' } }), adminStatus: 422, agent: () => ({ path: '/api/v1/walk-ins/scan', body: { qr_text: '123' } }), agentStatus: 422 },
+  'POST /api/v1/walk-ins/mobile-match': { by: 'manager', admin: () => ({ path: '/api/v1/walk-ins/mobile-match', body: { check: 'bogus', mobile: '9876500001' } }), adminStatus: 422, agent: () => ({ path: '/api/v1/walk-ins/mobile-match', body: { check: 'bogus', mobile: '9876500001' } }), agentStatus: 422 },
+  'PUT /api/v1/walk-ins/:id/id-card': { by: 'manager', admin: () => ({ path: `/api/v1/walk-ins/${made.walkIn}/id-card`, body: { id_type: 'pan', number: 'ABCPD1234F' } }), adminStatus: 200, agent: () => ({ path: `/api/v1/walk-ins/${NONE}/id-card`, body: { id_type: 'pan', number: 'ABCPD1234F' } }), agentStatus: 404 },
+  'POST /api/v1/walk-ins/:id/bank-statement': { by: 'manager', admin: () => ({ path: `/api/v1/walk-ins/${made.walkIn}/bank-statement` }), adminStatus: 400, agent: () => ({ path: `/api/v1/walk-ins/${NONE}/bank-statement` }), agentStatus: 404 },
   // The provider is off by default: 503 once the PAN is there.
-  'POST /api/v1/walk-ins/:id/credit-report/pull': { by: 'manager', admin: () => ({ path: `/api/v1/walk-ins/${made.walkIn}/credit-report/pull`, body: {} }), adminStatus: 503, agent: () => ({ path: `/api/v1/walk-ins/${NONE}/credit-report/pull`, body: {} }), agentStatus: 404 },
+  'POST /api/v1/walk-ins/:id/credit-report/pull': { by: 'manager', admin: () => ({ path: `/api/v1/walk-ins/${made.walkIn}/credit-report/pull`, body: { request_key: randomUUID(), buy_new: false } }), adminStatus: 503, agent: () => ({ path: `/api/v1/walk-ins/${NONE}/credit-report/pull`, body: { request_key: randomUUID(), buy_new: false } }), agentStatus: 404 },
   'POST /api/v1/walk-ins/:id/convert': { by: 'manager', admin: () => ({ path: `/api/v1/walk-ins/${made.walkIn}/convert`, body: {} }), adminStatus: 422, agent: () => ({ path: `/api/v1/walk-ins/${NONE}/convert`, body: {} }), agentStatus: 404 },
 
   'GET /api/v1/consents/notices': { admin: () => ({ path: '/api/v1/consents/notices' }), adminStatus: 200, agent: () => ({ path: '/api/v1/consents/notices' }), agentStatus: 200 },
@@ -239,10 +219,9 @@ const CASES: Record<string, Case> = {
     agent: () => ({ path: `/api/v1/customers/${h.ids.customers.agentB}/documents`, body: { document_type: 'aadhaar_front', file_id: made.file } }),
     agentStatus: 404,
   },
-  'POST /api/v1/customers/:id/pan-capture': { by: 'manager', admin: () => ({ path: `/api/v1/customers/${NONE}/pan-capture`, body: { pan_number: 'ABCPD1234F', name_on_pan: 'DUMMY', date_of_birth_on_pan: '1990-01-01' } }), adminStatus: 404, agent: () => ({ path: `/api/v1/customers/${h.ids.customers.agentB}/pan-capture`, body: { pan_number: 'ABCPD1234F', name_on_pan: 'DUMMY', date_of_birth_on_pan: '1990-01-01' } }), agentStatus: 404 },
   'GET /api/v1/customers/:id/documents/application-form.pdf': { admin: () => ({ path: `/api/v1/customers/${NONE}/documents/application-form.pdf` }), adminStatus: 404, agent: () => ({ path: `/api/v1/customers/${h.ids.customers.agentB}/documents/application-form.pdf` }), agentStatus: 404 },
   'GET /api/v1/customers/:id/credit-report': { admin: () => ({ path: `/api/v1/customers/${NONE}/credit-report` }), adminStatus: 404, agent: () => ({ path: `/api/v1/customers/${NONE}/credit-report` }), agentStatus: 404 },
-  'POST /api/v1/customers/:id/credit-report/pull': { by: 'manager', admin: () => ({ path: `/api/v1/customers/${NONE}/credit-report/pull`, body: {} }), adminStatus: 404, agent: () => ({ path: `/api/v1/customers/${NONE}/credit-report/pull`, body: {} }), agentStatus: 404 },
+  'POST /api/v1/customers/:id/credit-report/pull': { by: 'manager', admin: () => ({ path: `/api/v1/customers/${NONE}/credit-report/pull`, body: { request_key: randomUUID(), buy_new: false } }), adminStatus: 404, agent: () => ({ path: `/api/v1/customers/${NONE}/credit-report/pull`, body: { request_key: randomUUID(), buy_new: false } }), agentStatus: 404 },
   'GET /api/v1/customers/:id/documents': { admin: () => ({ path: `/api/v1/customers/${h.ids.customers.nobody}/documents` }), adminStatus: 200, agent: () => ({ path: `/api/v1/customers/${h.ids.customers.agentB}/documents` }), agentStatus: 404 },
   // The admin's file belongs to a customer outside Agent A's scope.
   'POST /api/v1/files/:id/view-link': { admin: () => ({ path: `/api/v1/files/${made.file}/view-link`, body: { purpose: 'Endpoint test' } }), adminStatus: 200, agent: () => ({ path: `/api/v1/files/${made.file}/view-link`, body: { purpose: 'Endpoint test' } }), agentStatus: 404 },
@@ -573,8 +552,8 @@ const EVERYONE = `
   GET branches | GET branches/:id | GET centers | GET centers/:id | GET agents
   GET users/me | PATCH users/me | GET users/:id/photo | GET company
   GET attendance | GET attendance/me | GET attendance/rules | POST attendance/check-in | POST attendance/check-out
-  GET customers | GET customers/:id | GET customers/:id/history | GET customers/:id/credit-report | GET customers/:id/documents | GET customers/:id/documents/application-form.pdf
-  GET walk-ins | GET walk-ins/:id | GET consents/notices | GET verifications | GET verifications/:id
+  GET customers | GET customers/:id | GET customers/map | GET customers/:id/history | GET customers/:id/credit-report | GET customers/:id/documents | GET customers/:id/documents/application-form.pdf
+  POST id-cards/read | GET walk-ins | GET walk-ins/:id | GET consents/notices | GET verifications | GET verifications/:id
   POST files/upload-url | PUT files/upload/:token | POST files/:id/view-link | GET files/content/:token
   GET products | POST policies/preview | GET groups | GET groups/:id | GET applications | GET applications/:id | GET applications/:id/history
   GET loans | GET loans/:id | GET loans/:id/documents/loan-card.pdf | GET loans/:id/ledger | GET loans/:id/schedule | GET loans/:id/closure-quote
@@ -587,10 +566,10 @@ const MAY: Record<'BRANCH_MANAGER' | 'CREDIT_MANAGER', string> = {
   // Walk-in, Aadhaar and PAN; customers, groups and documents; applying for a loan.
   BRANCH_MANAGER: `
   POST centers | PATCH centers/:id
-  POST walk-ins | POST walk-ins/read-aadhaar | PUT walk-ins/:id/aadhaar | POST walk-ins/:id/aadhaar/submit | PUT walk-ins/:id/pan | POST walk-ins/:id/credit-report/pull | POST walk-ins/:id/convert
+  POST walk-ins | POST walk-ins/read-aadhaar | PUT walk-ins/:id/aadhaar | POST walk-ins/:id/aadhaar/submit | PUT walk-ins/:id/id-card | POST walk-ins/scan | POST walk-ins/mobile-match | POST walk-ins/:id/bank-statement | POST walk-ins/:id/credit-report/pull | POST walk-ins/:id/convert
   POST verifications | POST verifications/:id/retry | POST customers/:id/credit-report/pull
-  POST customers | PATCH customers/:id | PUT customers/:id/address | PUT customers/:id/identifiers | PUT customers/:id/household | POST customers/:id/income-assessments
-  POST customers/:id/nominees | POST customers/:id/guarantors | POST customers/:id/bank-accounts | POST customers/:id/documents | POST customers/:id/pan-capture
+  PATCH customers/:id | PUT customers/:id/address | PUT customers/:id/aadhaar-address | POST customers/:id/house-pin | PUT customers/:id/identifiers | PUT customers/:id/id-card
+  PUT customers/:id/family-income | PUT customers/:id/co-borrower | POST customers/:id/documents | POST customers/:id/bank-statement
   POST consents | POST consents/:id/withdraw
   POST groups | PATCH groups/:id | POST groups/:id/members | PUT groups/:id/leader | POST groups/:id/members/:memberId/leave
   POST applications | GET applications/responsible-agent | PATCH applications/:id | DELETE applications/:id | PUT applications/:id/members | POST applications/:id/submit`,

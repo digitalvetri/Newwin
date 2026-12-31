@@ -5,14 +5,17 @@ import type { Executor } from '../../db/database';
 import { aadhaarOf } from '../verifications/aadhaar-rule';
 import { isMockResult, shownAs } from '../verifications/shown';
 
-/** Documents each check needs on file before submission (§15.3 check 4). */
-export const DOCUMENTS_FOR_CHECK: Record<VerificationType, string[]> = {
-  aadhaar: ['aadhaar_front', 'aadhaar_back'],
-  pan: ['pan'],
-  voter_id: ['voter_id_front', 'voter_id_back'],
-  credit_bureau: [],
-  bank_account: [],
-  business_document: [],
+/** What v_customer_ready can miss (C-08), in words, with the box of the form it belongs to. */
+const READY_WORDS: Record<string, [field: string, words: string]> = {
+  personal: ['personal', 'gender, marital status and occupation are needed'],
+  photo: ['photo', 'photograph missing'],
+  consent: ['consent', 'loan processing consent missing'],
+  second_id: ['second_id', 'a second ID with its photo is missing'],
+  address: ['address', 'present address missing, with the years there and whose house it is'],
+  income: ['income', 'income assessment missing'],
+  co_borrower: ['co_borrower', 'co-borrower missing'],
+  co_borrower_id: ['co_borrower', 'the co-borrower\'s photo ID is missing'],
+  co_borrower_signature: ['co_borrower', 'the co-borrower\'s signature is missing'],
 };
 
 /** Statuses that end a check for §15.2 "Verification Completed": the admin sees each result. */
@@ -22,7 +25,7 @@ export const FINAL_STATUSES = ['verified', 'rejected', 'expired'] as const;
 export const DEPENDS: Partial<Record<CorrectionField, CorrectionField[]>> = {
   requested_total: ['requested_amount'],
   requested_amount: ['requested_total'],
-  members: ['requested_amount', 'requested_total', 'nominee', 'guarantor'],
+  members: ['requested_amount', 'requested_total', 'co_borrower', 'guarantor'],
 };
 
 export interface MemberState {
@@ -75,6 +78,7 @@ export async function evaluate(
       'p.guarantor_required',
       'p.allocation_must_match_total',
       'p.required_verifications',
+      'p.pan_needed',
       'p.id as product_id',
     ])
     .where('a.id', '=', appId)
@@ -93,7 +97,7 @@ export async function evaluate(
   const rows = await db
     .selectFrom('application_members as m')
     .innerJoin('customers as c', 'c.id', 'm.customer_id')
-    .select(['m.id', 'm.customer_id', 'm.requested_amount', 'm.member_status', 'm.cycle_type', 'm.member_application_no', 'm.nominee_id', 'm.guarantor_id', 'c.customer_code', 'c.full_name', 'c.photo_file_id', 'c.gender', 'c.marital_status', 'c.occupation', 'c.status', 'c.date_of_birth'])
+    .select(['m.id', 'm.customer_id', 'm.requested_amount', 'm.member_status', 'm.cycle_type', 'm.member_application_no', 'c.customer_code', 'c.full_name', 'c.photo_file_id', 'c.status', 'c.date_of_birth'])
     .where('m.application_id', '=', appId)
     .where('m.member_status', '!=', 'removed')
     .orderBy('m.member_application_no')
@@ -103,17 +107,18 @@ export async function evaluate(
   const none = ['00000000-0000-0000-0000-000000000000'];
   const q = ids.length ? ids : none;
 
-  const [addresses, docs, consents, nominees, guarantors, incomes] = await Promise.all([
-    db.selectFrom('customer_addresses').select('customer_id').where('customer_id', 'in', q).where('is_current', '=', true).where('address_type', '=', 'present').execute(),
+  const [ready, pans, unsafe, guarantors, incomes] = await Promise.all([
+    db.selectFrom('v_customer_ready').select(['customer_id', 'missing']).where('customer_id', 'in', q).execute(),
+    db.selectFrom('customer_identifiers').select('customer_id').where('customer_id', 'in', q).where('id_type', '=', 'pan').where('superseded_at', 'is', null).execute(),
+    // Files the loan rests on that the virus scan has not passed.
     db
       .selectFrom('customer_documents as d')
       .innerJoin('files as f', 'f.id', 'd.file_id')
       .select(['d.customer_id', 'd.document_type', 'f.scan_status'])
       .where('d.customer_id', 'in', q)
       .where('d.is_current', '=', true)
+      .where('f.scan_status', '!=', 'clean')
       .execute(),
-    db.selectFrom('consent_records').select(['customer_id', 'purpose']).where('customer_id', 'in', q).where('withdrawn_at', 'is', null).where((eb) => eb.or([eb('expires_at', 'is', null), eb('expires_at', '>', new Date())])).execute(),
-    db.selectFrom('nominees').select(['id', 'customer_id']).where('customer_id', 'in', q).where('is_current', '=', true).execute(),
     db.selectFrom('guarantors').select(['id', 'customer_id']).where('customer_id', 'in', q).where('is_current', '=', true).execute(),
     db.selectFrom('income_assessments').select(['customer_id', 'assessed_at']).where('customer_id', 'in', q).execute(),
   ]);
@@ -143,37 +148,28 @@ export async function evaluate(
     const name = r.full_name;
     allocated = allocated.plus(r.requested_amount);
     if (!amounts.has(new Decimal(r.requested_amount).toFixed(2))) {
-      miss('requested_amount', amounts.size ? `${name}: ${rupees(new Decimal(r.requested_amount))} is not one of this product's amounts` : `${name}: no amount options are confirmed for this product (Q-22)`);
+      miss('requested_amount', amounts.size ? `${name}: ${rupees(new Decimal(r.requested_amount))} is not one of this product's amounts` : `${name}: this product has no amounts yet`);
     }
     if (r.status !== 'active') miss('personal', `${name}: the customer record is not active`);
     const age = opts.minimumAge === null ? null : tooYoung(String(r.date_of_birth), opts.minimumAge);
     if (age) miss('date_of_birth', `${name}: ${age}`);
-    // 2. Required customer fields (the registration wizard's own completeness rules, Slice 3).
-    if (!r.gender || !r.marital_status || !r.occupation) miss('personal', `${name}: gender, marital status and occupation are needed`);
-    if (!r.photo_file_id) miss('photo', `${name}: photograph missing`);
-    if (!addresses.some((a) => a.customer_id === r.customer_id)) miss('address', `${name}: present address missing`);
-    // 3. Loan processing consent.
-    if (!consents.some((c) => c.customer_id === r.customer_id && c.purpose === 'loan_processing')) miss('consent', `${name}: loan processing consent missing`);
-    // 4. Documents present and virus-scanned: Aadhaar (Slice 3 identity step) and those the required checks need.
-    const mine = docs.filter((d) => d.customer_id === r.customer_id);
-    const needDocs = new Set(['aadhaar_front', 'aadhaar_back', ...required.flatMap((t) => DOCUMENTS_FOR_CHECK[t] ?? [])]);
-    for (const t of needDocs) {
-      const d = mine.find((x) => x.document_type === t);
-      if (!d) miss('documents', `${name}: ${t.replace(/_/g, ' ')} missing`);
-      else if (d.scan_status !== 'clean') miss('documents', `${name}: ${t.replace(/_/g, ' ')} ${d.scan_status === 'pending' ? 'is still being virus-scanned' : 'failed the virus scan'}`);
+    // 2. Ready for a loan (C-08): the same list the customer page shows. The Aadhaar has its own words below.
+    const open = ready.find((x) => x.customer_id === r.customer_id)?.missing ?? [];
+    for (const k of open) {
+      const words = READY_WORDS[k];
+      if (words) miss(words[0], `${name}: ${words[1]}`);
     }
+    if (app.pan_needed && !pans.some((x) => x.customer_id === r.customer_id)) miss('pan', `${name}: this product needs a PAN`);
+    for (const d of unsafe.filter((x) => x.customer_id === r.customer_id)) miss('documents', `${name}: ${d.document_type.replace(/_/g, ' ')} ${d.scan_status === 'pending' ? 'is still being virus-scanned' : 'failed the virus scan'}`);
     // The Aadhaar itself was read from its QR, or accepted by the admin (A6 "Aadhaar first").
     const noAadhaar = aadhaar.get(r.customer_id)?.why;
     if (noAadhaar) {
       miss('aadhaar', `${name}: ${noAadhaar}`);
       verificationsDone = false;
     }
-    // 5. Nominee.
-    if (!nominees.some((n) => n.customer_id === r.customer_id)) miss('nominee', `${name}: nominee missing`);
-    // 6. Income assessment recorded for this application. Repeat borrowers re-confirm it (§11.3, §11.4).
+    // 6. Repeat borrowers confirm their income again (§11.3, §11.4).
     const inc = incomes.filter((i) => i.customer_id === r.customer_id);
-    if (!inc.length) miss('income', `${name}: income assessment missing`);
-    else if (r.cycle_type === 'repeat' && !inc.some((i) => new Date(i.assessed_at) >= new Date(app.created_at))) miss('income', `${name}: confirm income again for this repeat loan`);
+    if (inc.length && r.cycle_type === 'repeat' && !inc.some((i) => new Date(i.assessed_at) >= new Date(app.created_at))) miss('income', `${name}: confirm income again for this repeat loan`);
     // 7. Guarantor when the product needs one. Unset (Q-30) is reported, not enforced.
     if (app.guarantor_required === true && !guarantors.some((g) => g.customer_id === r.customer_id)) miss('guarantor', `${name}: guarantor missing`);
 
@@ -198,7 +194,6 @@ export async function evaluate(
     });
   }
   if (app.guarantor_required === null) warnings.push({ code: 'guarantor_rule_unconfirmed', message: 'Whether this product needs a guarantor is not confirmed.' });
-  if (!productChecks.length) warnings.push({ code: 'required_checks_unconfirmed', message: 'No checks are set as required for this product yet.' });
 
   // Individual loans: the amount is the borrower's amount.
   const total = new Decimal(app.requested_total);

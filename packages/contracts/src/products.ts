@@ -8,6 +8,8 @@ export const productPatchRequest = z
   .strictObject({
     name: z.string().trim().min(2).max(80).optional(),
     guarantor_required: z.boolean().nullable().optional(),
+    /** C-05: off by default; any accepted ID will do. */
+    pan_needed: z.boolean().optional(),
     allocation_must_match_total: z.boolean().optional(),
     default_interest_policy_id: z.uuid().nullable().optional(),
     is_active: z.boolean().optional(),

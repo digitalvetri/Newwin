@@ -149,7 +149,8 @@ export class ReportsService {
   // ---------- 9 Daily Collection: one row per payment, and per reversal ----------
 
   private async dailyCollection(principal: Principal, f: Partial<ReportFilters>, r: Range) {
-    const where = loanWhere(this.scope, principal, f);
+    // Money stays with the branch that collected it, also after the customer moves (C-07).
+    const where = (at: ReturnType<typeof sql>) => loanWhere(this.scope, principal, f, { at });
     const payments = await sql<Row>`
       SELECT 'payment' AS kind, p.payment_no, rc.receipt_no, ${istDate(sql`p.collected_at`)}::text AS date, l.loan_no, c.customer_code, c.full_name AS borrower, g.name AS "group",
              coalesce((SELECT sum(a.amount) FROM payment_allocations a WHERE a.payment_id = p.id AND a.amount > 0 AND a.component = 'principal'), 0)::text AS principal,
@@ -160,7 +161,7 @@ export class ReportsService {
        WHERE p.status <> 'rejected' AND ${istDate(sql`p.collected_at`)} BETWEEN ${r.from} AND ${r.to}
          ${f.payment_mode ? sql`AND p.payment_mode = ${f.payment_mode}` : sql``}
          ${f.payment_status ? sql`AND p.status = ${f.payment_status}` : sql``}
-         ${where}
+         ${where(sql`p.collected_at`)}
        ORDER BY 4, p.payment_no`.execute(this.db);
     const reversals = await sql<Row>`
       SELECT 'reversal' AS kind, p.payment_no, rc.receipt_no, ${istDate(sql`x.decided_at`)}::text AS date, l.loan_no, c.customer_code, c.full_name AS borrower, g.name AS "group",
@@ -172,7 +173,7 @@ export class ReportsService {
        WHERE x.status = 'approved' AND ${istDate(sql`x.decided_at`)} BETWEEN ${r.from} AND ${r.to}
          ${f.payment_mode ? sql`AND p.payment_mode = ${f.payment_mode}` : sql``}
          ${f.payment_status && f.payment_status !== 'reversed' ? sql`AND false` : sql``}
-         ${where}
+         ${where(sql`x.decided_at`)}
        ORDER BY 4, p.payment_no`.execute(this.db);
     const due = await sql<{ v: string }>`
       SELECT coalesce(sum(i.total_due), 0)::text AS v FROM repayment_instalments i JOIN repayment_schedules s ON s.id = i.schedule_id AND s.is_current
@@ -261,20 +262,20 @@ export class ReportsService {
   // ---------- 8 Disbursement: one row per disbursement, and per reversal ----------
 
   private async disbursement(principal: Principal, f: Partial<ReportFilters>, r: Range) {
-    const where = loanWhere(this.scope, principal, f);
+    const where = (at: ReturnType<typeof sql>) => loanWhere(this.scope, principal, f, { at });
     const rows = await sql<Row>`
       SELECT 'disbursement' AS kind, d.disbursed_on::text AS date, d.disbursement_no, l.loan_no, c.full_name AS borrower, d.approved_amount::text AS amount, d.net_amount::text AS net_amount,
              d.payment_method AS method, (SELECT t.transaction_reference FROM disbursement_transactions t WHERE t.disbursement_id = d.id AND t.result = 'successful' ORDER BY t.attempt_no DESC LIMIT 1) AS reference,
              d.status, pu.full_name AS prepared_by, au.full_name AS authorised_by
         FROM disbursements d JOIN loans l ON l.id = d.loan_id JOIN customers c ON c.id = l.customer_id
         JOIN users pu ON pu.id = d.prepared_by LEFT JOIN users au ON au.id = d.authorised_by
-       WHERE d.status IN ('successful','reversed') AND d.disbursed_on BETWEEN ${r.from} AND ${r.to} ${where}
+       WHERE d.status IN ('successful','reversed') AND d.disbursed_on BETWEEN ${r.from} AND ${r.to} ${where(sql`(SELECT min(g.posted_at) FROM loan_ledger g WHERE g.disbursement_id = d.id)`)}
       UNION ALL
       SELECT 'reversal', ${istDate(sql`t.occurred_at`)}::text, d.disbursement_no, l.loan_no, c.full_name, (-d.approved_amount)::text, (-d.net_amount)::text,
              d.payment_method, NULL, 'reversal', pu.full_name, ru.full_name
         FROM disbursement_transactions t JOIN disbursements d ON d.id = t.disbursement_id JOIN loans l ON l.id = d.loan_id JOIN customers c ON c.id = l.customer_id
         JOIN users pu ON pu.id = d.prepared_by JOIN users ru ON ru.id = t.recorded_by
-       WHERE t.result = 'reversed' AND ${istDate(sql`t.occurred_at`)} BETWEEN ${r.from} AND ${r.to} ${where}
+       WHERE t.result = 'reversed' AND ${istDate(sql`t.occurred_at`)} BETWEEN ${r.from} AND ${r.to} ${where(sql`t.occurred_at`)}
       ORDER BY 2, 3`.execute(this.db);
     const out = rows.rows.map((x): Row => ({ ...x, amount: m(x.amount), net_amount: m(x.net_amount) }));
     return {

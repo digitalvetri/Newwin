@@ -34,6 +34,11 @@ import { FileStorage } from './modules/files/file-storage';
 import { FilesController } from './modules/files/files.controller';
 import { CreditBureauService } from './modules/credit/credit-bureau.service';
 import { FilesService } from './modules/files/files.service';
+import { DuplicatesService } from './modules/people/duplicates.service';
+import { IdCardsService } from './modules/people/id-cards.service';
+import { PeopleController } from './modules/people/people.controller';
+import { RepaymentService } from './modules/people/repayment.service';
+import { StatementsService } from './modules/people/statements.service';
 import { ProductsController } from './modules/products/products.controller';
 import { ProductsService } from './modules/products/products.service';
 import { GroupsController } from './modules/groups/groups.controller';
@@ -77,7 +82,7 @@ class AttendanceModule {}
 @Module({ controllers: [SettingsController] })
 class SettingsModule {}
 
-@Module({ controllers: [FilesController], providers: [FilesService, FileStorage, AadhaarMaskCheck], exports: [FilesService, FileStorage, AadhaarMaskCheck] })
+@Module({ controllers: [FilesController], providers: [FilesService, FileStorage, AadhaarMaskCheck, AadhaarImageProcessor], exports: [FilesService, FileStorage, AadhaarMaskCheck, AadhaarImageProcessor] })
 class FilesModule {}
 
 @Module({ imports: [FilesModule], controllers: [UsersController], providers: [UsersService] })
@@ -86,10 +91,14 @@ class UsersModule {}
 @Module({ providers: [CreditBureauService], exports: [CreditBureauService] })
 class CreditModule {}
 
-@Module({ imports: [FilesModule, CreditModule], controllers: [CustomersController], providers: [CustomersService], exports: [CustomersService] })
+/** Second ID, bank statement and the repayment result (C-05), for walk-ins, customers and approvals. */
+@Module({ imports: [FilesModule, CreditModule], controllers: [PeopleController], providers: [IdCardsService, StatementsService, RepaymentService, DuplicatesService], exports: [IdCardsService, StatementsService, RepaymentService, DuplicatesService] })
+class PeopleModule {}
+
+@Module({ imports: [FilesModule, CreditModule, PeopleModule], controllers: [CustomersController], providers: [CustomersService], exports: [CustomersService] })
 class CustomersModule {}
 
-@Module({ imports: [FilesModule, CustomersModule, CreditModule], controllers: [WalkInsController], providers: [WalkInsService, AadhaarImageProcessor] })
+@Module({ imports: [FilesModule, CustomersModule, CreditModule, PeopleModule], controllers: [WalkInsController], providers: [WalkInsService] })
 class WalkInsModule {}
 
 /** Decision 0014: expenses and the monthly profit and loss. */
@@ -122,7 +131,7 @@ class ApplicationsModule {}
 @Module({ imports: [ApplicationsModule], controllers: [VerificationsController], providers: [VerificationsService] })
 class VerificationsModule {}
 
-@Module({ imports: [DocumentsModule], controllers: [ApprovalsController], providers: [ApprovalsService] })
+@Module({ imports: [DocumentsModule, CreditModule, PeopleModule], controllers: [ApprovalsController], providers: [ApprovalsService] })
 class ApprovalsModule {}
 
 @Module({ controllers: [LoansController, ReconciliationController], providers: [LoansService] })
@@ -144,7 +153,7 @@ export class AppModule {
   static forRoot(config: AppConfig, db: Database): DynamicModule {
     return {
       module: AppModule,
-      imports: [CoreModule.forRoot(config, db), DiscoveryModule, AuthModule, UsersModule, OrganizationModule, AgentsModule, AttendanceModule, SettingsModule, FilesModule, CustomersModule, WalkInsModule, ConsentsModule, TemplatesModule, ProductsModule, GroupsModule, ApplicationsModule, VerificationsModule, PoliciesModule, DocumentsModule, ApprovalsModule, LoansModule, DisbursementsModule, CollectionsModule, ReportsModule, ExpensesModule],
+      imports: [CoreModule.forRoot(config, db), DiscoveryModule, AuthModule, UsersModule, OrganizationModule, AgentsModule, AttendanceModule, SettingsModule, FilesModule, PeopleModule, CustomersModule, WalkInsModule, ConsentsModule, TemplatesModule, ProductsModule, GroupsModule, ApplicationsModule, VerificationsModule, PoliciesModule, DocumentsModule, ApprovalsModule, LoansModule, DisbursementsModule, CollectionsModule, ReportsModule, ExpensesModule],
       providers: [
         { provide: APP_GUARD, useClass: AccessGuard },
         { provide: APP_FILTER, useClass: ProblemFilter },

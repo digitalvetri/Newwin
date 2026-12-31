@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { phoneSchema } from './schemas.js';
-import { CONSENT_METHODS, GENDERS, isoDate, panNumber } from './customers.js';
+import { CONSENT_METHODS, GENDERS, isoDate } from './customers.js';
 
 /**
  * Walk-ins (decision 0011): a person is verified before they become a customer. The agent records
@@ -46,34 +46,44 @@ export const walkInAddress = z.strictObject({
 
 const relative = z.string().trim().min(2, 'At least 2 characters').max(100, 'At most 100 characters').optional();
 
-export const walkInCreateRequest = z.strictObject({
-  full_name: z.string().trim().min(2, 'At least 2 characters').max(100, 'At most 100 characters'),
-  date_of_birth: pastDate,
-  gender: z.enum(GENDERS).optional(),
-  primary_mobile: phoneSchema,
-  branch_id: uuid,
-  center_id: uuid,
-  /** Consent for Aadhaar verification (§8.2). No check starts without it. */
-  consent: walkInConsent,
-  /**
-   * The loan-processing notice version, when the person also agreed to it at the walk-in. The same
-   * language, method and evidence as the Aadhaar consent are recorded; it moves to the customer.
-   */
-  loan_processing_notice_version: z.string().trim().min(1).max(40).optional(),
-  address: walkInAddress.optional(),
-  /** From "S/O", "D/O" or "W/O" on the Aadhaar, checked by the agent (decision 0022). */
-  father_name: relative,
-  spouse_name: relative,
-});
+/** The digits a phone or laptop camera read from the QR. Held in memory only, never stored. */
+const qrText = z.string().trim().min(20, 'This is not an Aadhaar QR').max(8000, 'This is not an Aadhaar QR');
+export const aadhaarScanRequest = z.strictObject({ qr_text: qrText });
+/** The typed mobile against the coded one in the QR; `check` is the sealed value the reading gave. */
+export const mobileMatchRequest = z.strictObject({ check: z.string().min(20).max(1000), mobile: phoneSchema });
+
+export const walkInCreateRequest = z
+  .strictObject({
+    /** Needed when no QR is sent; with a genuine QR everything it holds is taken from it. */
+    full_name: z.string().trim().min(2, 'At least 2 characters').max(100, 'At most 100 characters').optional(),
+    date_of_birth: pastDate.optional(),
+    gender: z.enum(GENDERS).optional(),
+    primary_mobile: phoneSchema,
+    /** Only the branch (C-07). The center is chosen in Sales. */
+    branch_id: uuid,
+    /** Consent for Aadhaar verification (§8.2). No check starts without it. */
+    consent: walkInConsent,
+    /**
+     * The loan-processing notice version, when the person also agreed to it at the walk-in. The same
+     * language, method and evidence as the Aadhaar consent are recorded; it moves to the customer.
+     */
+    loan_processing_notice_version: z.string().trim().min(1).max(40).optional(),
+    address: walkInAddress.optional(),
+    /** From "S/O", "D/O" or "W/O" on the Aadhaar, checked by the agent (decision 0022). */
+    father_name: relative,
+    spouse_name: relative,
+    /** A scan with the camera: the check is made in the same step, no picture is needed (C-04). */
+    qr_text: qrText.optional(),
+    photo_matches: z.boolean().default(false),
+  })
+  .superRefine((v, c) => {
+    if (v.qr_text) return;
+    if (!v.full_name) c.addIssue({ code: 'custom', message: 'Required', path: ['full_name'] });
+    if (!v.date_of_birth) c.addIssue({ code: 'custom', message: 'Required', path: ['date_of_birth'] });
+  });
 
 /** Sending the Aadhaar for checking. The tick says the person in front of the agent is the one in the photo. */
 export const walkInSubmitRequest = z.strictObject({ photo_matches: z.boolean().default(false) }).prefault({});
-
-export const walkInPanRequest = z.strictObject({
-  pan_number: panNumber,
-  /** A photo or PDF of the PAN card, uploaded first. */
-  file_id: uuid.optional(),
-});
 
 export const walkInListQuery = z.strictObject({
   status: z.enum(WALK_IN_STATUSES).optional(),

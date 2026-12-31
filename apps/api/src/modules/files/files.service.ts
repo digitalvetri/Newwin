@@ -11,6 +11,7 @@ import { maskText } from '../../common/masking';
 import { ScopeService } from '../../common/scope.service';
 import { CONFIG, type AppConfig } from '../../config/config';
 import { DATABASE, type Database, type Executor } from '../../db/database';
+import { AadhaarImageProcessor } from '../walk-ins/aadhaar-image';
 import { AadhaarMaskCheck } from './aadhaar-check';
 import { EXTENSION, sniffType } from './file-type';
 import { FileStorage } from './file-storage';
@@ -22,6 +23,8 @@ export const VIEW_LINK_SECONDS = 60;
 /** Classifications that must be images: they are shown on screen and, for identity, OCR-checked. */
 // Identity documents are photos only, so the Aadhaar masking check can read them (rule 5).
 const IMAGE_ONLY = new Set(['photo', 'signed_document', 'identity']);
+/** Kept encrypted on disk (C-05). */
+const ENCRYPTED = new Set(['identity', 'financial', 'credit']);
 const AADHAAR_TYPES = new Set(['aadhaar_front', 'aadhaar_back']);
 /** Longest side after re-encoding. Large enough to read a card, small enough to store and OCR quickly. */
 const MAX_SIDE_PX = 2400;
@@ -35,7 +38,7 @@ type DocumentType = (typeof DOCUMENT_TYPES)[number];
  * 60-second signed link, and every content request is audited.
  */
 interface FileUse {
-  kind: 'customer' | 'walk_in' | 'paper' | 'receipt' | 'application' | 'group' | 'expense' | 'payout' | 'reversal' | 'staff' | 'company' | 'admin' | 'export';
+  kind: 'customer' | 'walk_in' | 'private' | 'paper' | 'receipt' | 'application' | 'group' | 'expense' | 'payout' | 'reversal' | 'staff' | 'company' | 'admin' | 'export';
   customer_id: string | null;
   walk_in_id: string | null;
   loan_id: string | null;
@@ -47,6 +50,8 @@ interface FileUse {
 const OPENS: Record<Exclude<FileUse['kind'], 'staff' | 'company' | 'admin' | 'export'>, readonly PermissionCode[]> = {
   customer: ['customer.read'],
   walk_in: ['verification.read'],
+  // ID cards, statements and credit reports: the Admin and the managers only (C-05).
+  private: ['verification.read'],
   paper: ['loan.read', 'application.read'],
   receipt: ['loan.read', 'collection.read'],
   application: ['application.read'],
@@ -65,6 +70,7 @@ export class FilesService {
     @Inject(CONFIG) private readonly config: AppConfig,
     private readonly storage: FileStorage,
     private readonly maskCheck: AadhaarMaskCheck,
+    private readonly images: AadhaarImageProcessor,
     private readonly scope: ScopeService,
     private readonly audit: AuditService,
   ) {}
@@ -106,10 +112,20 @@ export class FilesService {
       bytes = await this.reencode(body, real, ctx.requestId);
     }
     // Rule 5: an identity photo with a readable full Aadhaar number is refused before anything is stored.
-    if (claims.c === 'identity') await this.maskCheck.assertMasked(bytes, ctx.requestId);
+    // A photo is covered for the user, as the walk-in's own Aadhaar is; a PDF must come covered.
+    if (claims.c === 'identity') {
+      try {
+        await this.maskCheck.assertMasked(bytes, ctx.requestId);
+      } catch (err) {
+        if (!(err instanceof AppError && err.code === 'unmasked_aadhaar') || real === 'application/pdf') throw err;
+        const { masked } = await this.images.process(bytes, ctx.requestId);
+        bytes = real === 'image/png' ? await sharp(masked).png().toBuffer() : masked;
+      }
+    }
 
     const key = this.storage.newKey(EXTENSION[real]);
-    await this.storage.write(key, bytes);
+    const encrypted = ENCRYPTED.has(String(claims.c));
+    await this.storage.write(key, encrypted ? this.storage.seal(claims.f, bytes) : bytes);
     try {
       await this.db.transaction().execute(async (trx) => {
         await trx
@@ -122,6 +138,7 @@ export class FilesService {
             size_bytes: String(bytes.length),
             sha256: createHash('sha256').update(bytes).digest('hex'),
             classification: String(claims.c),
+            is_encrypted: encrypted,
             scan_status: 'pending',
             uploaded_by: ctx.principal!.userId,
           })
@@ -156,7 +173,7 @@ export class FilesService {
   async visible(principal: Principal, fileId: string, db: Executor = this.db) {
     const file = await db
       .selectFrom('files')
-      .select(['id', 'storage_key', 'original_name', 'mime_type', 'size_bytes', 'scan_status', 'uploaded_by', 'classification', 'deleted_at'])
+      .select(['id', 'storage_key', 'original_name', 'mime_type', 'size_bytes', 'scan_status', 'uploaded_by', 'classification', 'is_encrypted', 'deleted_at'])
       .where('id', '=', fileId)
       .executeTakeFirst();
     if (!file || file.deleted_at) return null;
@@ -186,8 +203,13 @@ export class FilesService {
   private async usesOf(db: Executor, fileId: string): Promise<FileUse[]> {
     const none = sql`NULL::uuid`;
     const r = await sql<FileUse>`
-      SELECT 'customer' AS kind, customer_id, ${none} AS walk_in_id, ${none} AS loan_id, ${none} AS group_id, ${none} AS user_id FROM customer_documents WHERE file_id = ${fileId}
-      UNION ALL SELECT 'customer', id, NULL, NULL, NULL, NULL FROM customers WHERE photo_file_id = ${fileId}
+      SELECT 'customer' AS kind, d.customer_id, ${none} AS walk_in_id, ${none} AS loan_id, ${none} AS group_id, ${none} AS user_id FROM customer_documents d JOIN files f ON f.id = d.file_id WHERE d.file_id = ${fileId} AND f.classification <> 'identity'
+      UNION ALL SELECT 'private', d.customer_id, NULL, NULL, NULL, NULL FROM customer_documents d JOIN files f ON f.id = d.file_id WHERE d.file_id = ${fileId} AND f.classification = 'identity'
+      UNION ALL SELECT 'customer', id, NULL, NULL, NULL, NULL FROM customers WHERE ${fileId}::uuid IN (photo_file_id, aadhaar_photo_file_id)
+      UNION ALL SELECT 'private', customer_id, walk_in_id, NULL, NULL, NULL FROM id_cards WHERE file_id = ${fileId}
+      UNION ALL SELECT 'private', customer_id, walk_in_id, NULL, NULL, NULL FROM bank_statements WHERE file_id = ${fileId}
+      UNION ALL SELECT 'private', customer_id, walk_in_id, NULL, NULL, NULL FROM credit_reports WHERE report_file_id = ${fileId}
+      UNION ALL SELECT CASE WHEN f.classification = 'identity' THEN 'private' ELSE 'customer' END, b.customer_id, NULL, NULL, NULL, NULL FROM co_borrowers b JOIN files f ON f.id = ${fileId}::uuid WHERE ${fileId}::uuid IN (b.id_file_id, b.signature_file_id)
       UNION ALL SELECT CASE WHEN customer_id IS NULL THEN 'walk_in' ELSE 'customer' END, customer_id, walk_in_id, NULL, NULL, NULL FROM consent_records WHERE evidence_file_id = ${fileId}
       UNION ALL SELECT 'customer', customer_id, NULL, NULL, NULL, NULL FROM guarantors WHERE document_file_id = ${fileId}
       UNION ALL SELECT CASE WHEN g.payment_id IS NULL THEN 'paper' ELSE 'receipt' END, l.customer_id, NULL, l.id, NULL, NULL FROM generated_documents g JOIN loans l ON l.id = g.loan_id WHERE g.file_id = ${fileId}
@@ -240,13 +262,13 @@ export class FilesService {
     if (!file) throw new AppError(410, 'link_expired');
     assertClean(file.scan_status);
     await this.audit.write(ctx, { action: 'file.view', entityType: 'file', entityId: file.id, reason: typeof claims.p === 'string' ? claims.p : null });
-    const bytes = await this.storage.read(file.storage_key);
+    const bytes = await this.storage.open(file);
     return { bytes, mime: file.mime_type, name: file.original_name };
   }
 
   // ----- Customer documents (§27.11) -----
 
-  async attachDocument(ctx: RequestContext, customerId: string, b: { document_type: DocumentType; file_id: string }) {
+  async attachDocument(ctx: RequestContext, customerId: string, b: { document_type: DocumentType; file_id: string; name?: string | undefined }) {
     return this.db.transaction().execute(async (trx) => {
       if ((await this.scope.customerAccess(ctx.principal!, customerId, trx)) !== 'full') throw notFound();
       await trx.selectFrom('customers').select('id').where('id', '=', customerId).forUpdate().executeTakeFirstOrThrow();
@@ -269,11 +291,12 @@ export class FilesService {
         .where('document_type', '=', b.document_type)
         .executeTakeFirst();
       const version = Number(last?.v ?? 0) + 1;
-      const replaced = await trx.selectFrom('customer_documents').select('id').where('customer_id', '=', customerId).where('document_type', '=', b.document_type).where('is_current', '=', true).execute();
-      await trx.updateTable('customer_documents').set({ is_current: false }).where('customer_id', '=', customerId).where('document_type', '=', b.document_type).where('is_current', '=', true).execute();
+      // "Other" papers stand beside each other; one with the same name replaces the older one.
+      const same = b.document_type === 'other' ? sql<boolean>`name = ${b.name ?? null}` : sql<boolean>`true`;
+      const replaced = await trx.updateTable('customer_documents').set({ is_current: false }).where('customer_id', '=', customerId).where('document_type', '=', b.document_type).where('is_current', '=', true).where(same).returning('id').execute();
       const row = await trx
         .insertInto('customer_documents')
-        .values({ customer_id: customerId, document_type: b.document_type, file_id: b.file_id, version, is_current: true, is_masked: isMasked, uploaded_by: ctx.principal!.userId })
+        .values({ customer_id: customerId, document_type: b.document_type, file_id: b.file_id, version, is_current: true, is_masked: isMasked, name: b.document_type === 'other' ? (b.name ?? null) : null, uploaded_by: ctx.principal!.userId })
         .returning('id')
         .executeTakeFirstOrThrow();
       // §8.1 rule 5: a check of the replaced document goes back to Pending, now about the new one.
@@ -303,7 +326,8 @@ export class FilesService {
     let q = this.db
       .selectFrom('customer_documents as d')
       .innerJoin('files as f', 'f.id', 'd.file_id')
-      .select(['d.id', 'd.document_type', 'd.version', 'd.is_current', 'd.is_masked', 'd.uploaded_at', 'd.file_id', 'f.mime_type', 'f.scan_status'])
+      .innerJoin('users as u', 'u.id', 'd.uploaded_by')
+      .select(['d.id', 'd.document_type', 'd.name', 'd.version', 'd.is_current', 'd.is_masked', 'd.uploaded_at', 'd.file_id', 'f.mime_type', 'f.scan_status', 'u.full_name as uploaded_by_name'])
       .where('d.customer_id', '=', customerId);
     if (!includeOld) q = q.where('d.is_current', '=', true);
     const rows = await q.orderBy('d.document_type').orderBy('d.version', 'desc').execute();

@@ -1,7 +1,6 @@
 /** R-02 and R-03 of the 31 December fix list: who may approve, and what the approver is shown. DUMMY data only. */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { VerificationsService } from '../src/modules/verifications/verifications.service';
 import { adminSession, agentSession, officeSession, ownerQuery, startHarness, type Harness, type Session } from './harness';
 import { activeIndividualLoan, approveAndDisburse, completeCustomer, confirmIncome, csrf } from './loan-fixtures';
 
@@ -20,8 +19,6 @@ afterAll(async () => { await h?.close(); });
 
 async function borrower(name: string, prefix: string) {
   const p = await completeCustomer(h, name, prefix);
-  expect((await agentA.agent.post('/api/v1/verifications').set(csrf(agentA)).send({ customer_id: p.id, verification_type: 'pan', consent_id: p.panConsent })).status).toBe(202);
-  await h.built.app.get(VerificationsService).drain();
   return p.id;
 }
 
@@ -74,8 +71,8 @@ describe('R-03: the approver sees lateness and what the borrower already pays Ne
     const w = (await admin.agent.get(`/api/v1/approvals/${id}`)).body.data;
     // Weeks 1 and 2 less ₹500: 2046.00 - 500.00. A month: 1023.00 x 52 / 12 = 4433.00.
     expect(w.warnings.filter((x: { code: string }) => ['overdue', 'existing_loan'].includes(x.code)).map((x: { message: string }) => x.message)).toEqual([
-      `DUMMY Late Payer is 11 days late on loan ${first.loan.loan_no}: ₹1546.00 unpaid`,
-      `DUMMY Late Payer already has loan ${first.loan.loan_no} (₹4433.00 a month)`,
+      `DUMMY Late Payer is 11 days late on loan ${first.loan.loan_no}: ₹1,546 unpaid`,
+      `DUMMY Late Payer already has loan ${first.loan.loan_no} (₹4,433 a month)`,
     ]);
     expect(w.members[0]).toMatchObject({ crm_monthly_obligations: '4433.00', total_monthly_obligations: '5933.00' });
     // The same figures as the overdue list.

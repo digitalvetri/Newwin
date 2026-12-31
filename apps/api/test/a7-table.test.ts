@@ -9,7 +9,7 @@ import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { VerificationsService } from '../src/modules/verifications/verifications.service';
 import { adminSession, agentSession, officeSession, ownerQuery, startHarness, type Harness, type Session } from './harness';
-import { cleanFile, reauth } from './loan-fixtures';
+import { cleanFile, reauth, familyIncome } from './loan-fixtures';
 import { cardBack, dummySigner, secureQrText } from './secure-qr';
 
 const signer = dummySigner();
@@ -43,7 +43,7 @@ const sees = async (people: Session[], path: string) => {
 };
 const version = async (table: string, id: string) => (await ownerQuery(h, `SELECT version FROM ${table} WHERE id = $1`, [id]))[0].version;
 const walkIn = (name: string, primary_mobile: string) => ({
-  full_name: name, date_of_birth: '1989-06-15', gender: 'female', primary_mobile, branch_id: h.ids.branch1, center_id: h.ids.center1,
+  full_name: name, date_of_birth: '1989-06-15', gender: 'female', primary_mobile, branch_id: h.ids.branch1,
   consent: { notice_version: 'DUMMY-v1', language: 'ta', method: 'in_app' },
 });
 const daysAgo = (n: number) => new Date(Date.now() + 330 * 60_000 - n * 86_400_000).toISOString().slice(0, 10);
@@ -69,7 +69,7 @@ describe('A7: every row of the table, on one loan from walk-in to closed', () =>
     await only(manager, [admin, credit], 'put', `/walk-ins/${me.walkIn}/aadhaar?part=front`, blank);
     await only(manager, [admin, credit], 'put', `/walk-ins/${me.walkIn}/aadhaar?part=back`, await cardBack(await secureQrText(signer.privatePem)));
     expect((await only(manager, [admin, credit], 'post', `/walk-ins/${me.walkIn}/aadhaar/submit`, { photo_matches: true })).walk_in_status).toBe('verified');
-    await only(manager, [admin, credit], 'put', `/walk-ins/${me.walkIn}/pan`, { pan_number: 'ABCPD1234F' });
+    await only(manager, [admin, credit], 'put', `/walk-ins/${me.walkIn}/id-card`, { id_type: 'pan', number: 'ABCPD1234F', name_on_card: 'DUMMY Meena Kumari', file_id: await cleanFile(h, manager.userId, 'identity') });
     await sees([admin, credit], `/walk-ins/${me.walkIn}`);
     me.customer = (await only(manager, [admin, credit], 'post', `/walk-ins/${me.walkIn}/convert`, {})).customer_id;
     const consent = await only(manager, [admin, credit], 'post', '/consents', { customer_id: me.customer, purpose: 'pan_verification', notice_version: 'DUMMY-v1', language: 'ta', method: 'in_app' });
@@ -86,13 +86,12 @@ describe('A7: every row of the table, on one loan from walk-in to closed', () =>
   });
 
   it('Customers, groups, documents: the Branch Manager adds and edits; the others view', async () => {
-    await only(manager, [admin, credit], 'post', '/customers', { full_name: 'DUMMY Added', date_of_birth: '1990-01-01', primary_mobile: '9820000003', branch_id: h.ids.branch1, center_id: h.ids.center1 });
     const photo = await cleanFile(h, manager.userId, 'photo');
     await only(manager, [admin, credit], 'patch', `/customers/${me.customer}`, { marital_status: 'married', occupation: 'DUMMY tailoring', photo_file_id: photo, version: await version('customers', me.customer) });
-    await only(manager, [admin, credit], 'put', `/customers/${me.customer}/address`, { address_type: 'present', door_number: '7', street: 'DUMMY Street', city: 'DUMMY Town', district: 'DUMMY', state: 'Tamil Nadu', pin_code: '600001', residence_years: 5, ownership_status: 'rented' });
-    await only(manager, [admin, credit], 'post', `/customers/${me.customer}/nominees`, { full_name: 'DUMMY Nominee', relationship: 'Son', age: 20 });
-    await only(manager, [admin, credit], 'post', `/customers/${me.customer}/income-assessments`, { area_type: 'urban', family_size: 4, earning_members: 2, dependent_members: 2, customer_monthly_income: '9000.00', household_annual_income: '180000.00', existing_loans: [], no_existing_loans: true, existing_monthly_obligations: '0.00' });
-    await only(manager, [admin, credit], 'post', `/customers/${me.customer}/documents`, { document_type: 'pan', file_id: await cleanFile(h, manager.userId, 'identity') });
+    await only(manager, [admin, credit], 'put', `/customers/${me.customer}/address`, { same_as_aadhaar: true, residence_years: 5, ownership_status: 'rented' });
+    await only(manager, [admin, credit], 'put', `/customers/${me.customer}/co-borrower`, { full_name: 'DUMMY Selvam', relationship: 'Husband', age: 42, phone: '9820000044', agreed: true, id_type: 'voter_id', id_file_id: await cleanFile(h, manager.userId, 'identity'), signature_file_id: await cleanFile(h, manager.userId, 'signed_document'), is_nominee: true });
+    await only(manager, [admin, credit], 'put', `/customers/${me.customer}/family-income`, familyIncome());
+    await only(manager, [admin, credit], 'post', `/customers/${me.customer}/documents`, { document_type: 'other', name: 'DUMMY electricity bill', file_id: await cleanFile(h, manager.userId, 'identity') });
     const group = await only(manager, [admin, credit], 'post', '/groups', { name: 'DUMMY Roles Group', branch_id: h.ids.branch1, center_id: h.ids.center1, main_location: 'DUMMY', formed_on: daysAgo(1), agent_id: h.ids.agentA });
     await only(manager, [admin, credit], 'patch', `/groups/${group.id}`, { version: await version('groups', group.id), main_location: 'DUMMY renamed' });
     await sees([admin, credit], `/customers/${me.customer}`);
@@ -209,7 +208,7 @@ describe('A7: every row of the table, on one loan from walk-in to closed', () =>
     await only(admin, [manager, credit], 'put', '/settings/integration_aadhaar_qr_enabled', { value: true, is_confirmed: false, reason });
     // C-15: no other system value can be seen or changed through the API, not even by the Admin.
     expect((await call(admin, 'put', '/settings/expected_branch_count', { value: 3, is_confirmed: false, reason })).status).toBe(404);
-    expect((await call(admin, 'get', '/settings')).body.data.filter((x: { key: string }) => !x.key.startsWith('integration_'))).toEqual([]);
+    expect((await call(admin, 'get', '/settings')).body.data.map((x: { key: string }) => x.key).filter((k: string) => !k.startsWith('integration_'))).toEqual(['aadhaar_ovse_registration']); // C-04: a box on the Integrations page
     await only(admin, [manager, credit], 'get', '/audit-logs');
   });
 

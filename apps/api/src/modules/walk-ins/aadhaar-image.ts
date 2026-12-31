@@ -41,10 +41,10 @@ type Share = { left: number; top: number; width: number; height: number };
  * What the Secure QR said (decision 0022). `data` and `photo` exist only for a genuine QR and stay in
  * memory: the caller stores the last four digits, the outcome and the photo, never the QR's text.
  */
-export type QrReading = { boxes: Share[] } & (
-  | { status: 'genuine'; isTest: boolean; data: AadhaarQrData; photo: Buffer | null }
-  | { status: 'not_genuine' | 'old_format' | 'unreadable' | 'not_aadhaar' | 'none' }
-);
+export type QrMeaning =
+  | { status: 'genuine'; isTest: boolean; data: AadhaarQrData; photo: Buffer | null; mobileHash: string | null }
+  | { status: 'not_genuine' | 'old_format' | 'unreadable' | 'not_aadhaar' | 'none' };
+export type QrReading = { boxes: Share[] } & QrMeaning;
 
 const MAX_SIDE_PX = 2400;
 const PDF_DPI = 200;
@@ -165,19 +165,24 @@ export class AadhaarImageProcessor {
   async readQr(file: Buffer, part: 'front' | 'back' | 'pdf', password: string | undefined, requestId: string): Promise<QrReading> {
     const image = part === 'pdf' ? await this.renderPdf(file, password, requestId, PDF_QR_DPI) : file;
     const { text, boxes } = await this.scanQr(image, requestId);
-    if (text === null) return { status: 'none', boxes };
-    if (!isSecure(text) && !isOldXml(text)) return { status: 'not_aadhaar', boxes };
+    return { ...(await this.readQrText(text, requestId)), boxes };
+  }
+
+  /** The text of a QR, from a picture or straight from the camera (C-04). It is never stored or logged. */
+  async readQrText(text: string | null, requestId: string): Promise<QrMeaning> {
+    if (text === null) return { status: 'none' };
+    if (!isSecure(text) && !isOldXml(text)) return { status: 'not_aadhaar' };
     const r = readAadhaarQr(text, this.uidai);
     if (!r.ok) {
       // `step` names a place in the layout, never what the QR holds.
       log.warn('aadhaar QR not usable', { request_id: requestId, reason: r.reason, step: r.step });
-      return { status: r.reason === 'OLD_XML_QR' ? 'old_format' : r.reason === 'NOT_SECURE_QR' ? 'not_aadhaar' : 'unreadable', boxes };
+      return { status: r.reason === 'OLD_XML_QR' ? 'old_format' : r.reason === 'NOT_SECURE_QR' ? 'not_aadhaar' : 'unreadable' };
     }
     let isTest = false;
     if (r.signature !== 'VALID') {
       const pem = this.config.env === 'production' ? null : this.config.aadhaarQr.testSignerPem;
       const test = pem ? readAadhaarQr(text, [pem]) : null;
-      if (!test?.ok || test.signature !== 'VALID') return { status: 'not_genuine', boxes };
+      if (!test?.ok || test.signature !== 'VALID') return { status: 'not_genuine' };
       isTest = true;
     }
     let photo: Buffer | null = null;
@@ -189,7 +194,7 @@ export class AadhaarImageProcessor {
         log.warn('aadhaar QR photo could not be opened', { request_id: requestId, error: (err as Error).message });
       }
     }
-    return { status: 'genuine', isTest, data: r.decoded.data, photo, boxes };
+    return { status: 'genuine', isTest, data: r.decoded.data, photo, mobileHash: r.decoded.mobileHashHex };
   }
 
   /** Tries the image at several sizes until an Aadhaar QR is read. Returns every QR position seen. */
