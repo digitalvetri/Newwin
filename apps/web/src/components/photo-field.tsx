@@ -7,7 +7,7 @@ import { cx, FormError } from './ui';
 const LONGEST = 1600;
 
 /** The whole picture, made small enough for a slow phone line. */
-async function small(file: File): Promise<Blob> {
+export async function small(file: File): Promise<Blob> {
   const img = await readPhoto(file);
   const k = Math.min(1, LONGEST / Math.max(img.width, img.height));
   const c = document.createElement('canvas');

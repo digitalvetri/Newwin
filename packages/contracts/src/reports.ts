@@ -1,6 +1,7 @@
 import type { PermissionCode } from './permissions.js';
 import { z } from 'zod';
 import { isoDate } from './customers.js';
+import { EXPENSE_STATUSES } from './expenses.js';
 
 /**
  * Slice 8 request schemas: dashboards (§6, §27.25) and reports (§22, §27.25). Every object is
@@ -9,13 +10,13 @@ import { isoDate } from './customers.js';
 
 const uuid = z.uuid({ message: 'Enter a valid ID' });
 
-/** The six reports built in Slice 8 (§22.1 rows 4, 7, 8, 9, 12, 15). */
-export const REPORT_CODES = ['daily_collection', 'active_loan', 'disbursement', 'overdue', 'sales', 'financial_summary'] as const;
+/** The reports built in Slice 8 (§22.1 rows 4, 7, 8, 9, 12, 15) and the list of expenses (C-29). */
+export const REPORT_CODES = ['daily_collection', 'active_loan', 'disbursement', 'overdue', 'sales', 'financial_summary', 'expenses'] as const;
 export type ReportCode = (typeof REPORT_CODES)[number];
 /** Reports a field agent may run, on their own data only (§27.25 "Own"). */
 /** C-30: a person sees the reports of the pages they may open. */
 export const REPORT_NEEDS: Readonly<Record<ReportCode, PermissionCode>> = {
-  daily_collection: 'collection.read', active_loan: 'loan.read', disbursement: 'disbursement.read', overdue: 'overdue.read', sales: 'application.read', financial_summary: 'expense.read',
+  daily_collection: 'collection.read', active_loan: 'loan.read', disbursement: 'disbursement.read', overdue: 'overdue.read', sales: 'application.read', financial_summary: 'expense.read', expenses: 'expense.read',
 };
 /** Reports that end with the §22.3 principal check. */
 export const RECONCILED_REPORTS: readonly ReportCode[] = ['daily_collection', 'active_loan', 'disbursement', 'financial_summary'];
@@ -26,6 +27,7 @@ export const REPORT_TITLES: Record<ReportCode, string> = {
   overdue: 'Overdue',
   sales: 'Sales',
   financial_summary: 'Financial Summary',
+  expenses: 'Expenses',
 };
 
 /** A date range of at most this many days (422 range_too_long). A technical limit, not a policy. */
@@ -43,6 +45,9 @@ const filterShape = {
   payment_mode: z.enum(['cash', 'upi', 'bank_transfer', 'other']).optional(),
   payment_status: z.enum(['pending_confirmation', 'posted', 'rejected', 'reversed']).optional(),
   pin_code: z.string().regex(/^\d{6}$/, 'Enter a 6-digit PIN code').optional(),
+  category_id: uuid.optional(),
+  spent_by: uuid.optional(),
+  expense_status: z.enum(EXPENSE_STATUSES).optional(),
 };
 
 /** §6.3 dashboard filters (date range, branch, center, agent, loan type, loan status). */

@@ -6,6 +6,7 @@ import type { Principal } from '../../common/access';
 import { ScopeService, type Limited } from '../../common/scope.service';
 import { DATABASE, type Database } from '../../db/database';
 import { confirmerOf, confirms } from '../collections/confirmer';
+import { expensesWaiting } from '../expenses/expenses.queries';
 import { applicationWhere, customerWhere, istDate, loanWhere, rangeOf } from './filters';
 
 const m = (v: unknown) => new Decimal(String(v ?? 0)).toFixed(2);
@@ -142,6 +143,7 @@ export class DashboardService {
       ['disbursement.prepare', 'loans_to_pay', sql`SELECT count(*)::int AS v FROM loans l WHERE l.status = 'sanctioned' ${loans}`],
       ['collection.confirm', 'payments_to_confirm', toConfirm],
       ['reversal.decide', 'reversals_to_decide', sql`SELECT count(*)::int AS v FROM payment_reversals x WHERE x.status = 'requested'`],
+      ['expense.approve', 'expenses_to_approve', expensesWaiting],
       ['collection.record', 'loans_due_today', sql`SELECT count(DISTINCT l.id)::int AS v FROM loans l JOIN repayment_schedules sc ON sc.loan_id = l.id AND sc.is_current JOIN repayment_instalments i ON i.schedule_id = sc.id
           WHERE l.status = 'active' AND i.due_date = ${rangeOf({}).today} AND i.total_due > i.principal_paid + i.interest_paid ${loans}`],
       ['followup.write', 'loans_overdue', sql`SELECT count(*)::int AS v FROM v_overdue_loans o JOIN loans l ON l.id = o.loan_id WHERE true ${loans}`],

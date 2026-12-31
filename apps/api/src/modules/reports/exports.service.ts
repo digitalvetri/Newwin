@@ -198,6 +198,7 @@ export class ExportsService implements OnModuleInit, OnModuleDestroy {
   // ---------- Formats ----------
 
   private filterLines(report: ReportResult) {
+    if (report.filter_words) return [['Period', `${report.range.from} to ${report.range.to}`], ...report.filter_words];
     const f = report.filters as Record<string, unknown>;
     return [['Period', `${report.range.from} to ${report.range.to}`], ...Object.entries(f).filter(([k, v]) => v !== undefined && k !== 'from' && k !== 'to').map(([k, v]) => [k.replace(/_/g, ' '), String(v)])];
   }

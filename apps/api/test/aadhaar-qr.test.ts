@@ -241,6 +241,9 @@ describe('PAN and credit score before registration', () => {
     expect(asked).toHaveLength(0);
   });
 
+  /** C-29: each paid check is one counted expense of the branch. */
+  const costs = async () => (await ownerQuery(h, "SELECT e.amount::text AS amount FROM v_expenses e JOIN paid_checks p ON p.id = e.source_id WHERE e.source = 'credit_check' AND e.is_counted AND p.walk_in_id = $1", [id])).map((x) => x.amount);
+
   it('two presses at the same moment buy one report (C-05)', async () => {
     const body = { request_key: randomUUID(), buy_new: false, consent: { notice_version: 'DUMMY-v1', language: 'ta' } };
     const [a, b] = await Promise.all([post(agentA, `/walk-ins/${id}/credit-report/pull`, body), post(agentA, `/walk-ins/${id}/credit-report/pull`, body)]);
@@ -250,6 +253,7 @@ describe('PAN and credit score before registration', () => {
     expect((await post(agentA, `/walk-ins/${id}/credit-report/pull`, body)).body.data).toMatchObject({ bought: false, failed: false, report: { bureau: 'cibil' } });
     expect(asked).toHaveLength(1);
     expect(await ownerQuery(h, 'SELECT status, charged FROM paid_checks WHERE walk_in_id = $1', [id])).toEqual([{ status: 'done', charged: true }]);
+    expect(await costs()).toEqual(['98.00']);
   });
 
   it('whoever may not open credit reports sees only that it was done; the admin and the managers see the score', async () => {
@@ -269,6 +273,7 @@ describe('PAN and credit score before registration', () => {
     expect(asked).toHaveLength(1);
     expect((await pull(manager, `/walk-ins/${id}`, { buy_new: true })).body.data).toMatchObject({ bought: true });
     expect(asked).toHaveLength(2);
+    expect(await costs()).toEqual(['98.00', '98.00']);
   });
 
   it('a refusal by the provider is shown, not hidden, and counted as "not known if paid"', async () => {
