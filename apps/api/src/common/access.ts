@@ -22,13 +22,16 @@ export interface Principal {
   userId: string;
   sessionId: string;
   fullName: string;
+  /** The person's round photo, when they have one. */
+  photoFileId?: string | null;
   baseRole: BaseRole;
   roles: string[];
   permissions: ReadonlySet<string>;
-  /** Set when the user is a field agent: their agent_profiles.user_id (same as userId). */
+  roleName: string;
+  /** The role sees every customer; without it, only the customers given to this person (C-12). */
+  seesAll: boolean;
+  /** Set when the role does not see everything: whose customers they see (the same as userId). */
   agentId: string | null;
-  /** Set for a Branch Manager and a Credit Manager: the one branch they work in. */
-  branchId: string | null;
   /** The last day of a temporary role, when that is what `baseRole` comes from. */
   coverUntil: string | null;
   expiresAt: Date;

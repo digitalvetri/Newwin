@@ -401,7 +401,7 @@ describe('decision 0009: the agent an office application belongs to', () => {
     s.agent.post('/api/v1/applications').set(csrf(s)).send({ product_id: indProduct, customer_id: customerId, requested_total: '20000.00', tenure_weeks: 20, purpose: 'DUMMY shop stock', ...extra });
   const responsible = (s: Session, q: string) => s.agent.get(`/api/v1/applications/responsible-agent?${q}`);
 
-  it('needs no agent when nobody answers for the borrower, and accepts one of the same branch', async () => {
+  it('needs no agent when nobody answers for the borrower, and accepts any active one', async () => {
     // Registered by the office in center 1, which has no agent: nobody answers for this borrower.
     const c = await completeCustomer('DUMMY Admin Registered', { createdBy: h.ids.adminId });
     const none = await responsible(manager, `customer_id=${c.id}`);
@@ -411,8 +411,9 @@ describe('decision 0009: the agent an office application belongs to', () => {
     const own = await create(manager, c.id);
     expect(own.status, JSON.stringify(own.body)).toBe(201);
     expect(await getApp(manager, own.body.data.id)).toMatchObject({ agent_name: null, created_by_name: 'DUMMY Branch Manager' });
+    // C-12: a Field Executive is not tied to a branch, so any active one may be chosen.
     const other = await create(manager, c.id, { agent_id: h.ids.agentB });
-    expect(other.body.errors).toEqual([{ field: 'agent_id', message: 'Choose an active field agent of this branch' }]);
+    expect(other.status, JSON.stringify(other.body)).toBe(201);
     const chosen = await create(manager, c.id, { agent_id: h.ids.agentA });
     expect(chosen.status, JSON.stringify(chosen.body)).toBe(201);
     expect((await getApp(manager, chosen.body.data.id)).agent_name).toBe('DUMMY Agent A');
@@ -422,7 +423,7 @@ describe('decision 0009: the agent an office application belongs to', () => {
     const c = await completeCustomer('DUMMY Admin Registered Two', { createdBy: h.ids.adminId });
     const r = await create(manager, c.id, { agent_id: h.ids.adminId });
     expect(r.status).toBe(422);
-    expect(r.body.errors).toEqual([{ field: 'agent_id', message: 'Choose an active field agent of this branch' }]);
+    expect(r.body.errors).toEqual([{ field: 'agent_id', message: 'Choose an active Field Executive' }]);
   });
 
   it('fills in the center\'s one agent, then the registering agent, then the directly assigned agent', async () => {

@@ -42,10 +42,6 @@ export class DisbursementsService {
     private readonly idempotency: IdempotencyService,
   ) {}
 
-  private isAgent(p: Principal) {
-    return this.scope.of(p).agentId !== null;
-  }
-
   // ---------- Reading ----------
 
   async list(principal: Principal, q: z.infer<typeof disbursementListQuery>) {
@@ -85,10 +81,7 @@ export class DisbursementsService {
       .limit(page.limit)
       .offset(page.offset)
       .execute();
-    // §27.20: agents see the status only.
-    const data = this.isAgent(principal)
-      ? rows.map((r) => ({ id: r.id, loan_id: r.loan_id, loan_no: r.loan_no, full_name: r.full_name, status: r.status, disbursed_on: r.disbursed_on }))
-      : rows.map((r) => ({ ...r, approved_amount: money(r.approved_amount), net_amount: money(r.net_amount) }));
+    const data = rows.map((r) => ({ ...r, approved_amount: money(r.approved_amount), net_amount: money(r.net_amount) }));
     return pageResult(data, page, total);
   }
 
@@ -130,7 +123,6 @@ export class DisbursementsService {
       .where('d.id', '=', id)
       .executeTakeFirst();
     if (!d || !(await this.scope.loanVisible(principal, d.loan_id))) throw notFound();
-    if (this.isAgent(principal)) return { id: d.id, loan_id: d.loan_id, loan_no: d.loan_no, full_name: d.full_name, status: d.status, disbursed_on: d.disbursed_on };
     const attempts = await this.db
       .selectFrom('disbursement_transactions as x')
       .innerJoin('users as u', 'u.id', 'x.recorded_by')
@@ -180,7 +172,6 @@ export class DisbursementsService {
 
   /** Decision 0018: what the guided screen shows before and while a loan is paid. Reads only. */
   async readiness(principal: Principal, loanId: string) {
-    if (this.isAgent(principal)) throw new AppError(403, 'forbidden');
     if (!(await this.scope.loanVisible(principal, loanId))) throw notFound();
     const loan = await this.db.selectFrom('loans').select(['id', 'application_id', 'customer_id', 'sanctioned_amount']).where('id', '=', loanId).executeTakeFirstOrThrow();
     const required = await this.settings.get<string[]>('disbursement_required_signed_documents');

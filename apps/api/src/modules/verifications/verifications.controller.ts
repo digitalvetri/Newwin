@@ -17,7 +17,7 @@ export class VerificationsController {
   }
 
   @Post()
-  @RequirePermission('verification.initiate')
+  @RequirePermission('verification.paid')
   @HttpCode(202)
   async start(@Ctx() ctx: RequestContext, @Body(new ZodPipe(verificationStartRequest)) b: z.infer<typeof verificationStartRequest>) {
     return { data: await this.verifications.start(ctx, b) };
@@ -30,7 +30,7 @@ export class VerificationsController {
   }
 
   @Post(':id/retry')
-  @RequirePermission('verification.initiate')
+  @RequirePermission('verification.paid')
   @HttpCode(202)
   async retry(@Ctx() ctx: RequestContext, @Param('id', UuidParam) id: string) {
     return { data: await this.verifications.retry(ctx, id) };

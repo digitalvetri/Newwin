@@ -278,7 +278,7 @@ export class ApplicationsService {
         agentId = scope.agentId;
       } else {
         agentId = b.agent_id ?? defaultAgent;
-        if (agentId) await this.scope.requireAgent(principal, agentId, branchId, trx);
+        if (agentId) await this.scope.requireAgent(agentId, trx);
       }
       const applicationNo = await this.nextApplicationNo(trx);
       const row = await trx

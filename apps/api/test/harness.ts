@@ -9,7 +9,9 @@ import request from 'supertest';
 import { DEMO, DEMO_PASSWORD, loadDemo, type DemoIds } from '../../../database/demo/demo';
 import { setAppRolePassword } from '../../../database/src/migrate';
 import { freshDatabase } from '../../../database/tests/helpers';
+import { setSetting as commandSetSetting } from '../../../database/src/settings';
 import { loadTemplates } from '../../../database/src/templates';
+import { codesOfTicks, START_TICKS } from '@newwin/contracts';
 import { buildApp, type BuiltApp } from '../src/app.factory';
 import type { AppConfig } from '../src/config/config';
 
@@ -34,6 +36,31 @@ export function testConfig(overrides: Partial<AppConfig> = {}): Omit<AppConfig, 
   };
 }
 
+/**
+ * The Field Executive starts with collections only (C-12). In the tests the Admin has also ticked
+ * verification, customers, sales and reports for the role, as New Win may do on the Roles page, so
+ * every rule about "only the customers given to them" is tested on those pages too. What the role
+ * starts with is tested in users-roles.test.ts.
+ */
+export const FIELD_WITH_SALES = [...START_TICKS.FIELD_AGENT, 'verification.edit', 'verification.paid', 'customers.edit', 'sales.edit', 'reports.export'];
+
+async function setRole(client: pg.ClientBase, code: string, ticks: string[], seesAll: boolean) {
+  await client.query('DELETE FROM role_permissions WHERE role_id = (SELECT id FROM roles WHERE code = $1)', [code]);
+  await client.query('INSERT INTO role_permissions (role_id, permission_code) SELECT r.id, c FROM roles r, unnest($2::text[]) c WHERE r.code = $1', [code, codesOfTicks(ticks, seesAll)]);
+  await client.query('UPDATE roles SET sees_all = $2, edited_at = now() WHERE code = $1', [code, seesAll]);
+}
+
+/** Changes a system value the way DigitalVetri does on the server: no API can (C-15). */
+export async function setSetting(h: Harness, key: string, value: unknown) {
+  const c = new pg.Client({ connectionString: h.ownerUrl });
+  await c.connect();
+  try {
+    await commandSetSetting(c, { key, value, by: 'DUMMY tester', reason: 'DUMMY test' });
+  } finally {
+    await c.end();
+  }
+}
+
 export interface Harness {
   built: BuiltApp;
   ids: DemoIds;
@@ -50,6 +77,7 @@ export async function startHarness(prefix: string, overrides: Partial<AppConfig>
   const appPassword = randomBytes(18).toString('hex');
   await setAppRolePassword(client, appPassword);
   const ids = await loadDemo(client, 'test', () => undefined);
+  await setRole(client, 'FIELD_AGENT', FIELD_WITH_SALES, false);
   await client.end();
   const appUrl = new URL(db.url);
   appUrl.username = 'newwin_app';
@@ -97,24 +125,27 @@ export async function adminSession(h: Harness, phone: string = DEMO.admin.phone)
 const officeCache = new WeakMap<Harness, Map<string, Promise<Session>>>();
 
 /**
- * Signs in a Branch Manager or Credit Manager: the demo's own for branch 1, and a DUMMY one made
- * for this test in branch 2. The same session is given back each time.
+ * Signs in the demo's Branch Manager or Branch Credit Manager. They see every branch. With `own`,
+ * a DUMMY person whose role has the same ticks but sees only the customers given to them: center 3,
+ * in branch 2. The same session is given back each time.
  */
-export function officeSession(h: Harness, who: 'manager' | 'credit', branch: 1 | 2 = 1): Promise<Session> {
+export function officeSession(h: Harness, who: 'manager' | 'credit', own?: 'own'): Promise<Session> {
   const made = officeCache.get(h) ?? new Map<string, Promise<Session>>();
   officeCache.set(h, made);
-  const key = `${who}${branch}`;
+  const key = `${who}${own ?? ''}`;
   let s = made.get(key);
   if (!s) {
     s = (async () => {
-      if (branch === 1) return adminSession(h, DEMO[who].phone);
-      const phone = who === 'manager' ? '9000000015' : '9000000016';
+      if (!own) return adminSession(h, DEMO[who].phone);
+      const [phone, base] = who === 'manager' ? (['9000000015', 'BRANCH_MANAGER'] as const) : (['9000000016', 'CREDIT_MANAGER'] as const);
       await ownerQuery(
         h,
-        `WITH u AS (INSERT INTO users (organization_id, full_name, phone, password_hash, status, branch_id)
-           SELECT organization_id, full_name || ' Tiruppur', $1, password_hash, 'active', $2 FROM users WHERE phone = $3 RETURNING id)
-         INSERT INTO user_roles (user_id, role_id) SELECT u.id, ur.role_id FROM u, user_roles ur JOIN users x ON x.id = ur.user_id WHERE x.phone = $3`,
-        [phone, h.ids.branch2, DEMO[who].phone],
+        `WITH r AS (INSERT INTO roles (code, name, base_role, sees_all, is_system) SELECT 'OWN_' || code, name || ', own customers', 'CUSTOM', false, false FROM roles WHERE code = $1 RETURNING id),
+         p AS (INSERT INTO role_permissions (role_id, permission_code) SELECT r.id, c FROM r, unnest($2::text[]) c),
+         u AS (INSERT INTO users (organization_id, full_name, phone, password_hash, status) SELECT organization_id, full_name || ' Own', $3, password_hash, 'active' FROM users WHERE phone = $4 RETURNING id),
+         g AS (INSERT INTO user_roles (user_id, role_id) SELECT u.id, r.id FROM u, r)
+         INSERT INTO agent_assignments (agent_id, center_id, assigned_by, reason) SELECT u.id, $5, $6, 'DUMMY' FROM u`,
+        [base, codesOfTicks(START_TICKS[base], false), phone, DEMO[who].phone, h.ids.center3, h.ids.adminId],
       );
       return adminSession(h, phone);
     })();

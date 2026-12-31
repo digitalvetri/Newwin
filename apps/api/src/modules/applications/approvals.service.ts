@@ -77,7 +77,7 @@ export class ApprovalsService {
         'p.name as product_name',
         'g.name as group_name',
         'u.full_name as agent_name',
-        sql<number>`GREATEST(0, (now() AT TIME ZONE 'Asia/Kolkata')::date - (a.submitted_at AT TIME ZONE 'Asia/Kolkata')::date)`.as('waiting_days'),
+        sql<number>`GREATEST(0, business_today() - (a.submitted_at AT TIME ZONE 'Asia/Kolkata')::date)`.as('waiting_days'),
         sql<number>`(SELECT count(*)::int FROM application_members m WHERE m.application_id = a.id AND m.member_status <> 'removed')`.as('members'),
         sql<string | null>`(SELECT c.full_name FROM application_members m JOIN customers c ON c.id = m.customer_id WHERE m.application_id = a.id AND m.member_status <> 'removed' ORDER BY m.member_application_no LIMIT 1)`.as('first_borrower'),
       ])
@@ -133,7 +133,7 @@ export class ApprovalsService {
         'ap.interest_policy_id',
         'ap.remarks',
         'd.full_name as decided_by_name',
-        sql<number>`GREATEST(0, (now() AT TIME ZONE 'Asia/Kolkata')::date - (a.submitted_at AT TIME ZONE 'Asia/Kolkata')::date)`.as('waiting_days'),
+        sql<number>`GREATEST(0, business_today() - (a.submitted_at AT TIME ZONE 'Asia/Kolkata')::date)`.as('waiting_days'),
       ])
       .where('a.id', '=', id)
       .executeTakeFirst();

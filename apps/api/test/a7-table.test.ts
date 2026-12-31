@@ -190,11 +190,11 @@ describe('A7: every row of the table, on one loan from walk-in to closed', () =>
     await only(admin, [manager, credit], 'post', `/expenses/${e.id}/reverse`, { reason });
   });
 
-  it('Reports: both managers their own branch, the Admin every branch', async () => {
-    const at = (s: Session, branch: string) => call(s, 'get', `/reports/disbursement?from=${daysAgo(90)}&to=${daysAgo(0)}&branch_id=${branch}`);
+  it('Reports: both managers and the Admin every branch; who sees only their own customers, only those (C-12)', async () => {
+    const at = (s: Session, branch: string) => call(s, 'get', `/reports/sales?from=${daysAgo(90)}&to=${daysAgo(0)}&branch_id=${branch}`);
     const count = async (s: Session, branch: string) => (await at(s, branch)).body.data?.rows?.length ?? 0;
-    const other = await officeSession(h, 'credit', 2);
-    for (const s of [manager, credit, admin]) expect(await count(s, h.ids.branch1)).toBe(1);
+    const other = await officeSession(h, 'credit', 'own');
+    for (const s of [manager, credit, admin]) expect(await count(s, h.ids.branch1)).toBeGreaterThan(0);
     expect(await count(other, h.ids.branch1)).toBe(0);
     expect((await at(admin, h.ids.branch2)).status).toBe(200);
   });
@@ -206,7 +206,10 @@ describe('A7: every row of the table, on one loan from walk-in to closed', () =>
     await only(admin, [manager, credit], 'post', '/users', { full_name: 'DUMMY Admin Three', phone: '9820000009', role_ids: [role.id] });
     await only(admin, [manager, credit], 'patch', `/products/${product.id}`, { name: product.name });
     await only(admin, [manager, credit], 'get', `/policies/${policy.id}`);
-    await only(admin, [manager, credit], 'put', '/settings/expected_branch_count', { value: 3, is_confirmed: false, reason });
+    await only(admin, [manager, credit], 'put', '/settings/integration_aadhaar_qr_enabled', { value: true, is_confirmed: false, reason });
+    // C-15: no other system value can be seen or changed through the API, not even by the Admin.
+    expect((await call(admin, 'put', '/settings/expected_branch_count', { value: 3, is_confirmed: false, reason })).status).toBe(404);
+    expect((await call(admin, 'get', '/settings')).body.data.filter((x: { key: string }) => !x.key.startsWith('integration_'))).toEqual([]);
     await only(admin, [manager, credit], 'get', '/audit-logs');
   });
 

@@ -408,9 +408,9 @@ describe('E8: Agent A leaves the company', () => {
   it('moves the accounts to Agent B, ends access and keeps the history', async () => {
     const loanId = group.loans[0]!.id;
     expect((await agentB.agent.get(`/api/v1/loans/${loanId}`)).status).toBe(404);
-    const refused = await admin.agent.post(`/api/v1/agents/${h.ids.agentA}/deactivate`).set(csrf(admin)).send({ reason: 'DUMMY: resigned' });
-    console.log('[gate] E8 deactivate with accounts still assigned:', refused.status, refused.body.code, JSON.stringify(refused.body.errors));
-    expect([refused.status, refused.body.code]).toEqual([409, 'checklist_incomplete']);
+    const refused = await admin.agent.post(`/api/v1/users/${h.ids.agentA}/deactivate`).set(csrf(admin)).send({ reason: 'DUMMY: resigned' });
+    console.log('[gate] E8 stop login with accounts still given:', refused.status, refused.body.code, refused.body.detail);
+    expect([refused.status, refused.body.code]).toEqual([409, 'work_to_hand_over']);
 
     const open = await ownerQuery(h, 'SELECT center_id, group_id, customer_id FROM agent_assignments WHERE agent_id = $1 AND effective_to IS NULL', [h.ids.agentA]);
     const viaCollection = await ownerQuery(h, 'SELECT DISTINCT l.customer_id FROM collection_assignments ca JOIN loans l ON l.id = ca.loan_id WHERE ca.agent_id = $1 AND ca.effective_to IS NULL', [h.ids.agentA]);
@@ -422,7 +422,7 @@ describe('E8: Agent A leaves the company', () => {
     expect(moved.status, JSON.stringify(moved.body)).toBeLessThan(300);
     const [paymentsBefore] = await ownerQuery(h, 'SELECT count(*)::int AS n FROM payments WHERE collected_by = $1', [h.ids.agentA]);
 
-    const done = await admin.agent.post(`/api/v1/agents/${h.ids.agentA}/deactivate`).set(csrf(admin)).send({ reason: 'DUMMY: resigned' });
+    const done = await admin.agent.post(`/api/v1/users/${h.ids.agentA}/deactivate`).set(csrf(admin)).send({ reason: 'DUMMY: resigned' });
     expect(done.status, JSON.stringify(done.body)).toBe(200);
     const oldSession = await agentA.agent.get('/api/v1/auth/session');
     const relogin = await login(h, DEMO.agentA.phone, DEMO_PASSWORD);

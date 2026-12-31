@@ -11,13 +11,13 @@ export class ApprovalsController {
   constructor(private readonly approvals: ApprovalsService) {}
 
   @Get('approvals/queue')
-  @RequirePermission('approval.decide')
+  @RequirePermission('approval.read')
   queue(@Ctx() ctx: RequestContext, @Query(new ZodPipe(approvalQueueQuery)) q: z.infer<typeof approvalQueueQuery>) {
     return this.approvals.queue(ctx.principal!, q);
   }
 
   @Get('approvals/:applicationId')
-  @RequirePermission('approval.decide')
+  @RequirePermission('approval.read')
   async workspace(@Ctx() ctx: RequestContext, @Param('applicationId', UuidParam) id: string) {
     return { data: await this.approvals.workspace(ctx.principal!, id) };
   }

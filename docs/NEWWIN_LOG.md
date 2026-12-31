@@ -2,8 +2,8 @@
 
 The work order is [NEWWIN_FINAL.md](NEWWIN_FINAL.md). Branch `newwin-final`, started from `fix/new-win-dec31`.
 
-**Current phase:** 1, Faults
-**Next step:** Run K1 and all F/R tests as the gate of Phase 1
+**Current phase:** 2, Base
+**Next step:** Migration 0018: roles, staff codes, company details, attendance
 
 ## Items
 
@@ -73,6 +73,7 @@ The work order is [NEWWIN_FINAL.md](NEWWIN_FINAL.md). Branch `newwin-final`, sta
 | Phase | Result |
 |---|---|
 | 0 Prepare | 497 tests pass, 0 failed, 0 skipped; types, lint and build clean; backup restored with the same counts, money and tables; 105 pictures of the pages as they were (docs/proof/before). The new page test found two old faults on System settings (too wide on a phone, shows "null"); C-15 removes that page |
+| 1 Faults | All 20 F items and R-01 to R-04, R-06 were finished before this run. K1 was run again: 120 figures the same, 18 wrong-role attempts refused. R-05 is replaced by C-15 |
 
 ## Choices I made
 

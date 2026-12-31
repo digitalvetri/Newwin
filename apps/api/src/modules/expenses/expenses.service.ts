@@ -54,7 +54,6 @@ export class ExpensesService {
 
   async create(ctx: RequestContext, b: { branch_id: string; category_id: string; expense_date: string; amount: string; note?: string; receipt_file_id?: string }) {
     const field = (f: string, message: string) => new AppError(422, 'validation_failed', { errors: [{ field: f, message }] });
-    await this.scope.requireBranch(ctx.principal!, b.branch_id);
     const branch = await this.db.selectFrom('branches').select('id').where('id', '=', b.branch_id).executeTakeFirst();
     if (!branch) throw field('branch_id', 'Choose a branch');
     const cat = await this.db.selectFrom('expense_categories').select(['id', 'is_active']).where('id', '=', b.category_id).executeTakeFirst();
@@ -123,9 +122,7 @@ export class ExpensesService {
 
   async month(principal: Principal, q: { month: string; branch_id?: string }) {
     const from = `${q.month}-01`;
-    const own = this.scope.of(principal).branchId;
-    if (own && q.branch_id && q.branch_id !== own) throw new AppError(404, 'not_found');
-    const branch = own ?? q.branch_id;
+    const branch = q.branch_id;
     const rows = await this.db
       .selectFrom('expenses as e')
       .innerJoin('expense_categories as c', 'c.id', 'e.category_id')

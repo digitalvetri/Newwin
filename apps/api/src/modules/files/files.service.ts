@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { DOCUMENT_TYPES, MAX_UPLOAD_BYTES, UPLOAD_MIME_TYPES } from '@newwin/contracts';
+import { DOCUMENT_TYPES, MAX_UPLOAD_BYTES, UPLOAD_MIME_TYPES, type PermissionCode } from '@newwin/contracts';
 import { createHash, randomUUID } from 'node:crypto';
 import { sql } from 'kysely';
 import sharp from 'sharp';
@@ -34,6 +34,28 @@ type DocumentType = (typeof DOCUMENT_TYPES)[number];
  * the Aadhaar masking check on every image, and stores nothing that fails. Viewing needs a
  * 60-second signed link, and every content request is audited.
  */
+interface FileUse {
+  kind: 'customer' | 'walk_in' | 'paper' | 'receipt' | 'application' | 'group' | 'expense' | 'payout' | 'reversal' | 'staff' | 'company' | 'admin' | 'export';
+  customer_id: string | null;
+  walk_in_id: string | null;
+  loan_id: string | null;
+  group_id: string | null;
+  user_id: string | null;
+}
+
+/** The right that opens a file of each kind of record; one of them is enough. */
+const OPENS: Record<Exclude<FileUse['kind'], 'staff' | 'company' | 'admin' | 'export'>, readonly PermissionCode[]> = {
+  customer: ['customer.read'],
+  walk_in: ['verification.read'],
+  paper: ['loan.read', 'application.read'],
+  receipt: ['loan.read', 'collection.read'],
+  application: ['application.read'],
+  group: ['group.read'],
+  expense: ['expense.read'],
+  payout: ['disbursement.read'],
+  reversal: ['collection.read'],
+};
+
 /** Which check a document feeds (§8.3, §8.4, §8.6). */
 
 @Injectable()
@@ -126,10 +148,10 @@ export class FilesService {
   }
 
   /**
-   * A file is visible to an admin, to the user who uploaded it, and to an agent who has the full
-   * profile of a customer it belongs to (§4.3), or a receipt of a loan they collect. Anything else is 404.
-   * A Branch or Credit Manager keeps their own upload only until it is attached to a record; then the
-   * record's branch decides, so nothing stays open after a temporary role or a branch ends (A7).
+   * Who may open a file. It follows the records that use it: the person needs the right to that kind
+   * of record and must be able to see that customer, walk-in or loan (C-12). A file that no record
+   * uses yet belongs to who uploaded it; a report export stays with who asked for it. The Admin may
+   * open everything else. Anything outside is 404.
    */
   async visible(principal: Principal, fileId: string, db: Executor = this.db) {
     const file = await db
@@ -138,65 +160,54 @@ export class FilesService {
       .where('id', '=', fileId)
       .executeTakeFirst();
     if (!file || file.deleted_at) return null;
-    if (this.scope.of(principal).all) return file;
-    if (file.uploaded_by === principal.userId && (principal.agentId || !(await this.attached(db, fileId)))) return (await this.exportStillAllowed(db, fileId)) ? file : null;
-    // §23.7: an agent opens receipts of the loans they collect, even without the customer's full profile.
-    const receipt = await db.selectFrom('generated_documents').select('loan_id').where('file_id', '=', fileId).where('payment_id', 'is not', null).executeTakeFirst();
-    if (receipt?.loan_id && (await this.scope.loanVisible(principal, receipt.loan_id, db))) return file;
-    // A branch's managers also open that branch's expense receipts, payout proofs and reversal evidence.
-    const own = this.scope.of(principal).branchId;
-    if (own) {
-      const office = await sql`
-        SELECT 1 FROM expenses WHERE receipt_file_id = ${fileId} AND branch_id = ${own}
-        UNION ALL SELECT 1 FROM disbursement_transactions x JOIN disbursements d ON d.id = x.disbursement_id JOIN loans l ON l.id = d.loan_id WHERE x.evidence_file_id = ${fileId} AND l.branch_id = ${own}
-        UNION ALL SELECT 1 FROM payment_reversals x JOIN payments p ON p.id = x.payment_id JOIN loans l ON l.id = p.loan_id WHERE x.evidence_file_id = ${fileId} AND l.branch_id = ${own}
-        UNION ALL SELECT 1 FROM groups WHERE photo_file_id = ${fileId} AND branch_id = ${own}
-        LIMIT 1`.execute(db);
-      if (office.rows.length) return file;
-    }
-    const owners = await sql<{ customer_id: string }>`
-      SELECT customer_id FROM customer_documents WHERE file_id = ${fileId}
-      UNION SELECT id FROM customers WHERE photo_file_id = ${fileId}
-      UNION SELECT customer_id FROM consent_records WHERE evidence_file_id = ${fileId} AND customer_id IS NOT NULL
-      UNION SELECT customer_id FROM guarantors WHERE document_file_id = ${fileId}
-      UNION SELECT l.customer_id FROM generated_documents g JOIN loans l ON l.id = g.loan_id WHERE g.file_id = ${fileId}
-      UNION SELECT m.customer_id FROM generated_documents g JOIN application_members m ON m.id = g.application_member_id WHERE g.file_id = ${fileId} AND g.loan_id IS NULL
-      UNION SELECT l.customer_id FROM signed_documents s JOIN generated_documents g ON g.id = s.generated_document_id JOIN loans l ON l.id = g.loan_id WHERE s.file_id = ${fileId}
-      UNION SELECT m.customer_id FROM signed_documents s JOIN generated_documents g ON g.id = s.generated_document_id JOIN application_members m ON m.id = g.application_member_id WHERE s.file_id = ${fileId}`.execute(db);
-    for (const o of owners.rows) {
-      if ((await this.scope.customerAccess(principal, o.customer_id, db)) === 'full') return file;
-    }
-    // Masked Aadhaar images, the QR photo, the PAN card and consent evidence of a walk-in the caller can see (decision 0011).
-    const walkIns = await sql<{ walk_in_id: string }>`
-      SELECT walk_in_id FROM walk_in_documents WHERE file_id = ${fileId} OR photo_file_id = ${fileId}
-      UNION SELECT id FROM walk_ins WHERE pan_file_id = ${fileId}
-      UNION SELECT walk_in_id FROM consent_records WHERE evidence_file_id = ${fileId} AND walk_in_id IS NOT NULL`.execute(db);
-    for (const w of walkIns.rows) {
-      if (await this.scope.walkInVisible(principal, w.walk_in_id, db)) return file;
-    }
+    if (principal.baseRole === 'ADMIN') return file;
+    const uses = await this.usesOf(db, fileId);
+    if (file.uploaded_by === principal.userId && uses.every((u) => u.kind === 'export')) return (await this.exportStillAllowed(db, fileId)) ? file : null;
+    for (const u of uses) if (await this.mayOpen(principal, u, db)) return file;
     return null;
   }
 
-  /** Whether a record of the business uses this file. A report export is not one: it belongs to who asked for it. */
-  private async attached(db: Executor, fileId: string) {
-    const r = await sql`
-      SELECT 1 FROM customer_documents WHERE file_id = ${fileId}
-      UNION ALL SELECT 1 FROM customers WHERE photo_file_id = ${fileId}
-      UNION ALL SELECT 1 FROM consent_records WHERE evidence_file_id = ${fileId}
-      UNION ALL SELECT 1 FROM guarantors WHERE document_file_id = ${fileId}
-      UNION ALL SELECT 1 FROM generated_documents WHERE file_id = ${fileId}
-      UNION ALL SELECT 1 FROM signed_documents WHERE file_id = ${fileId}
-      UNION ALL SELECT 1 FROM application_documents WHERE file_id = ${fileId}
-      UNION ALL SELECT 1 FROM groups WHERE photo_file_id = ${fileId}
-      UNION ALL SELECT 1 FROM walk_in_documents WHERE file_id = ${fileId} OR photo_file_id = ${fileId}
-      UNION ALL SELECT 1 FROM walk_ins WHERE pan_file_id = ${fileId}
-      UNION ALL SELECT 1 FROM expenses WHERE receipt_file_id = ${fileId}
-      UNION ALL SELECT 1 FROM disbursement_transactions WHERE evidence_file_id = ${fileId}
-      UNION ALL SELECT 1 FROM payment_reversals WHERE evidence_file_id = ${fileId}
-      UNION ALL SELECT 1 FROM interest_policies WHERE approval_document_file_id = ${fileId}
-      UNION ALL SELECT 1 FROM document_templates WHERE source_file_id = ${fileId}
-      LIMIT 1`.execute(db);
-    return r.rows.length > 0;
+  private async mayOpen(principal: Principal, u: FileUse, db: Executor): Promise<boolean> {
+    if (u.kind === 'export' || u.kind === 'admin') return false;
+    // The logo and the payment QR of the company are for everybody.
+    if (u.kind === 'company') return true;
+    if (u.kind === 'staff') return u.user_id === principal.userId || principal.permissions.has('attendance.all');
+    if (!OPENS[u.kind].some((p) => principal.permissions.has(p))) return false;
+    if (principal.seesAll) return true;
+    // §23.7: receipts of the loans they collect open even without the customer's full profile.
+    if (u.kind === 'receipt') return Boolean(u.loan_id && (await this.scope.loanVisible(principal, u.loan_id, db)));
+    if (u.customer_id) return (await this.scope.customerAccess(principal, u.customer_id, db)) === 'full';
+    if (u.walk_in_id) return this.scope.walkInVisible(principal, u.walk_in_id, db);
+    if (u.group_id) return this.scope.groupVisible(principal, u.group_id, db);
+    return false;
+  }
+
+  /** Every record that uses this file. */
+  private async usesOf(db: Executor, fileId: string): Promise<FileUse[]> {
+    const none = sql`NULL::uuid`;
+    const r = await sql<FileUse>`
+      SELECT 'customer' AS kind, customer_id, ${none} AS walk_in_id, ${none} AS loan_id, ${none} AS group_id, ${none} AS user_id FROM customer_documents WHERE file_id = ${fileId}
+      UNION ALL SELECT 'customer', id, NULL, NULL, NULL, NULL FROM customers WHERE photo_file_id = ${fileId}
+      UNION ALL SELECT CASE WHEN customer_id IS NULL THEN 'walk_in' ELSE 'customer' END, customer_id, walk_in_id, NULL, NULL, NULL FROM consent_records WHERE evidence_file_id = ${fileId}
+      UNION ALL SELECT 'customer', customer_id, NULL, NULL, NULL, NULL FROM guarantors WHERE document_file_id = ${fileId}
+      UNION ALL SELECT CASE WHEN g.payment_id IS NULL THEN 'paper' ELSE 'receipt' END, l.customer_id, NULL, l.id, NULL, NULL FROM generated_documents g JOIN loans l ON l.id = g.loan_id WHERE g.file_id = ${fileId}
+      UNION ALL SELECT 'paper', m.customer_id, NULL, NULL, NULL, NULL FROM generated_documents g JOIN application_members m ON m.id = g.application_member_id WHERE g.file_id = ${fileId} AND g.loan_id IS NULL
+      UNION ALL SELECT 'paper', l.customer_id, NULL, l.id, NULL, NULL FROM signed_documents s JOIN generated_documents g ON g.id = s.generated_document_id JOIN loans l ON l.id = g.loan_id WHERE s.file_id = ${fileId}
+      UNION ALL SELECT 'paper', m.customer_id, NULL, NULL, NULL, NULL FROM signed_documents s JOIN generated_documents g ON g.id = s.generated_document_id JOIN application_members m ON m.id = g.application_member_id WHERE s.file_id = ${fileId}
+      UNION ALL SELECT 'application', m.customer_id, NULL, NULL, NULL, NULL FROM application_documents d JOIN application_members m ON m.application_id = d.application_id WHERE d.file_id = ${fileId}
+      UNION ALL SELECT 'group', NULL, NULL, NULL, id, NULL FROM groups WHERE photo_file_id = ${fileId}
+      UNION ALL SELECT 'walk_in', NULL, walk_in_id, NULL, NULL, NULL FROM walk_in_documents WHERE file_id = ${fileId} OR photo_file_id = ${fileId}
+      UNION ALL SELECT 'walk_in', NULL, id, NULL, NULL, NULL FROM walk_ins WHERE pan_file_id = ${fileId}
+      UNION ALL SELECT 'expense', NULL, NULL, NULL, NULL, NULL FROM expenses WHERE receipt_file_id = ${fileId}
+      UNION ALL SELECT 'payout', l.customer_id, NULL, l.id, NULL, NULL FROM disbursement_transactions x JOIN disbursements d ON d.id = x.disbursement_id JOIN loans l ON l.id = d.loan_id WHERE x.evidence_file_id = ${fileId}
+      UNION ALL SELECT 'reversal', l.customer_id, NULL, l.id, NULL, NULL FROM payment_reversals x JOIN payments p ON p.id = x.payment_id JOIN loans l ON l.id = p.loan_id WHERE x.evidence_file_id = ${fileId}
+      UNION ALL SELECT 'company', NULL, NULL, NULL, NULL, NULL FROM organizations WHERE ${fileId}::uuid IN (logo_file_id, payment_qr_file_id)
+      UNION ALL SELECT 'admin', NULL, NULL, NULL, NULL, NULL FROM organizations WHERE ${fileId}::uuid IN (rbi_file_id, tn_mle_file_id, other_licence_file_id)
+      UNION ALL SELECT 'staff', NULL, NULL, NULL, NULL, id FROM users WHERE photo_file_id = ${fileId}
+      UNION ALL SELECT 'admin', NULL, NULL, NULL, NULL, NULL FROM interest_policies WHERE approval_document_file_id = ${fileId}
+      UNION ALL SELECT 'admin', NULL, NULL, NULL, NULL, NULL FROM document_templates WHERE source_file_id = ${fileId}
+      UNION ALL SELECT 'export', NULL, NULL, NULL, NULL, NULL FROM report_export_results WHERE file_id = ${fileId}`.execute(db);
+    return r.rows;
   }
 
   /** An export made under a temporary role that is over, or before the person's role was changed, is closed to them. */

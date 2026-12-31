@@ -75,9 +75,9 @@ export class OverdueService {
              o.oldest_unpaid_due_date::text AS due_date, o.days_overdue, o.unpaid_instalments::int AS unpaid_instalments,
              o.overdue_amount::text AS overdue_amount,
              (SELECT coalesce(sum(i.principal_paid + i.interest_paid), 0) FROM repayment_instalments i JOIN repayment_schedules s ON s.id = i.schedule_id AND s.is_current
-               WHERE i.loan_id = l.id AND i.due_date < (now() AT TIME ZONE 'Asia/Kolkata')::date)::text AS paid_amount,
+               WHERE i.loan_id = l.id AND i.due_date < business_today())::text AS paid_amount,
              (SELECT coalesce(sum(i.total_due), 0) FROM repayment_instalments i JOIN repayment_schedules s ON s.id = i.schedule_id AND s.is_current
-               WHERE i.loan_id = l.id AND i.due_date < (now() AT TIME ZONE 'Asia/Kolkata')::date)::text AS due_amount,
+               WHERE i.loan_id = l.id AND i.due_date < business_today())::text AS due_amount,
              (SELECT coalesce(sum(i.total_due - i.principal_paid - i.interest_paid), 0) FROM repayment_instalments i JOIN repayment_schedules s ON s.id = i.schedule_id AND s.is_current
                WHERE i.loan_id = l.id)::text AS outstanding,
              ${this.bandCase(bands)} AS band,

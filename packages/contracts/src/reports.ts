@@ -1,3 +1,4 @@
+import type { PermissionCode } from './permissions.js';
 import { z } from 'zod';
 import { isoDate } from './customers.js';
 
@@ -12,7 +13,10 @@ const uuid = z.uuid({ message: 'Enter a valid ID' });
 export const REPORT_CODES = ['daily_collection', 'active_loan', 'disbursement', 'overdue', 'sales', 'financial_summary'] as const;
 export type ReportCode = (typeof REPORT_CODES)[number];
 /** Reports a field agent may run, on their own data only (§27.25 "Own"). */
-export const AGENT_REPORTS: readonly ReportCode[] = ['daily_collection', 'active_loan', 'overdue', 'sales'];
+/** C-30: a person sees the reports of the pages they may open. */
+export const REPORT_NEEDS: Readonly<Record<ReportCode, PermissionCode>> = {
+  daily_collection: 'collection.read', active_loan: 'loan.read', disbursement: 'disbursement.read', overdue: 'overdue.read', sales: 'application.read', financial_summary: 'expense.read',
+};
 /** Reports that end with the §22.3 principal check. */
 export const RECONCILED_REPORTS: readonly ReportCode[] = ['daily_collection', 'active_loan', 'disbursement', 'financial_summary'];
 export const REPORT_TITLES: Record<ReportCode, string> = {

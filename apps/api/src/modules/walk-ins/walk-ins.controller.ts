@@ -68,7 +68,7 @@ export class WalkInsController {
   }
 
   @Post(':id/credit-report/pull')
-  @RequirePermission('verification.initiate')
+  @RequirePermission('verification.paid')
   @HttpCode(200)
   async pullCredit(@Ctx() ctx: RequestContext, @Param('id', UuidParam) id: string, @Body(new ZodPipe(creditPullRequest)) b: z.infer<typeof creditPullRequest>) {
     return { data: await this.walkIns.pullCredit(ctx, id, b) };

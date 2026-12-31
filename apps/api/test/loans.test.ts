@@ -359,14 +359,13 @@ describe('gate 3: disbursement needs evidence; a failed transfer is retried as a
     expect(printed).toBe(row.d);
   }, 60_000);
 
-  it('shows Agent A the disbursement status only, and Agent B nothing', async () => {
-    const asAgent = await agentA.agent.get(`/api/v1/disbursements/${state.disbursementId}`);
-    console.log('[gate] agent view of a disbursement:', JSON.stringify(asAgent.body.data));
-    expect(Object.keys(asAgent.body.data).sort()).toEqual(['disbursed_on', 'full_name', 'id', 'loan_id', 'loan_no', 'status']);
-    expect((await agentB.agent.get(`/api/v1/disbursements/${state.disbursementId}`)).status).toBe(404);
+  it('opens to who may see payouts and sees this customer; a Field Executive is refused (C-12)', async () => {
+    const own = await officeSession(h, 'credit', 'own');
+    expect((await credit.agent.get(`/api/v1/disbursements/${state.disbursementId}`)).body.data.net_amount).toMatch(/^\d+\.\d{2}$/);
+    expect((await own.agent.get(`/api/v1/disbursements/${state.disbursementId}`)).status).toBe(404);
+    expect((await own.agent.get('/api/v1/disbursements')).body.data).toEqual([]);
+    for (const s of [agentA, agentB]) for (const path of [`/${state.disbursementId}`, '']) expect((await s.agent.get(`/api/v1/disbursements${path}`)).status).toBe(403);
     expect((await agentB.agent.get(`/api/v1/loans/${state.loans![0]!.id}`)).status).toBe(404);
-    const list = await agentA.agent.get('/api/v1/disbursements');
-    expect(list.body.data.every((d: Record<string, unknown>) => !('net_amount' in d))).toBe(true);
   });
 
   it('reverses a disbursement before any repayment: principal back to ₹0.00, loan cancelled', async () => {

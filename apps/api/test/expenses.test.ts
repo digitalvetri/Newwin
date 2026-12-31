@@ -10,7 +10,6 @@ import { adminSession, agentSession, officeSession, ownerQuery, startHarness, ty
 let h: Harness;
 let admin: Session;
 let credit: Session;
-let credit2: Session;
 let agent: Session;
 const post = (s: Session, path: string, body: object = {}) => s.agent.post(path).set('X-CSRF-Token', s.csrf).send(body);
 
@@ -18,7 +17,6 @@ beforeAll(async () => {
   h = await startHarness('api_expenses');
   admin = await adminSession(h);
   credit = await officeSession(h, 'credit');
-  credit2 = await officeSession(h, 'credit', 2);
   agent = await agentSession(h, 'agentA');
 }, 120_000);
 afterAll(async () => h?.close());
@@ -44,7 +42,7 @@ describe('expenses and monthly profit and loss (decision 0014)', () => {
     const a = await post(credit, '/api/v1/expenses', { branch_id: h.ids.branch1, category_id: rent, expense_date: '2027-01-05', amount: '15000', note: 'DUMMY January rent' });
     expect(a.status, JSON.stringify(a.body)).toBe(201);
     expect(a.body.data.amount).toBe('15000.00');
-    expect((await post(credit2, '/api/v1/expenses', { branch_id: h.ids.branch2, category_id: rent, expense_date: '2027-01-20', amount: '0.10' })).status).toBe(201);
+    expect((await post(credit, '/api/v1/expenses', { branch_id: h.ids.branch2, category_id: rent, expense_date: '2027-01-20', amount: '0.10' })).status).toBe(201);
     expect((await post(credit, '/api/v1/expenses', { branch_id: h.ids.branch1, category_id: rent, expense_date: '2027-02-01', amount: '999' })).status).toBe(201);
 
     const all = await admin.agent.get('/api/v1/expenses?month=2027-01');

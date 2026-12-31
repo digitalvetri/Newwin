@@ -5,7 +5,8 @@ import type pg from 'pg';
  * Reference seeds (§31 "database/seeds: roles, permissions, option sets; no rates").
  * Idempotent: safe to run on every deploy.
  *
- * - Permissions and system-role grants are synchronised to the catalogue in code.
+ * - Permissions are synchronised to the catalogue in code, and so are the rights of the roles that
+ *   are there from the start, until the Admin edits one on the Roles page (C-12).
  * - Settings are inserted once, unconfirmed. An existing row is never overwritten, so a value the
  *   company has confirmed survives every later deploy.
  * - Loan products are inserted inactive with the option sets from §10.2 (§24.3: inactive until the
@@ -32,12 +33,14 @@ export async function seed(client: pg.ClientBase, log: (m: string) => void = con
     }
 
     for (const r of SYSTEM_ROLES) {
-      const { rows } = await client.query<{ id: string }>(
-        `INSERT INTO roles (code, name, base_role, is_system) VALUES ($1, $2, $3, true)
-         ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name RETURNING id`,
-        [r.code, r.name, r.base_role],
+      const { rows } = await client.query<{ id: string; edited_at: Date | null }>(
+        `INSERT INTO roles (code, name, base_role, sees_all, is_system) VALUES ($1, $2, $3, $4, true)
+         ON CONFLICT (code) DO UPDATE SET name = CASE WHEN roles.edited_at IS NULL THEN EXCLUDED.name ELSE roles.name END RETURNING id, edited_at`,
+        [r.code, r.name, r.base_role, r.sees_all],
       );
       const roleId = rows[0]!.id;
+      // The Admin changed this role on the Roles page: their ticks stay (C-12).
+      if (rows[0]!.edited_at) continue;
       const grants = permissionsForBaseRole(r.base_role);
       await client.query('DELETE FROM role_permissions WHERE role_id = $1 AND NOT (permission_code = ANY($2::text[]))', [
         roleId,

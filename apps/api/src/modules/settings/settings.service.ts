@@ -7,6 +7,8 @@ import { CONFIG, type AppConfig } from '../../config/config';
 import { DATABASE, type Database, type Executor } from '../../db/database';
 import { FieldCipher } from '../auth/crypto';
 
+const onScreen = (key: string) => key.startsWith('integration_');
+
 export class UnconfirmedSettingError extends AppError {
   constructor(key: string, questionRef: string | null) {
     super(503, 'setting_unconfirmed', { detail: `Setting ${key} awaits a company answer (${questionRef ?? 'no reference'})` });
@@ -14,7 +16,8 @@ export class UnconfirmedSettingError extends AppError {
 }
 
 /**
- * Reads and changes settings (§27.28). In production an unconfirmed value is never used:
+ * Reads settings (§27.28). Only the Integrations page may show or change any (C-15): every other system
+ * value is changed with the server command `setting` (database/src/settings.ts). In production an unconfirmed value is never used:
  * reading one throws, so a TBD policy can never fall back silently to a default (rule 2 of
  * "How to read this document").
  */
@@ -58,10 +61,11 @@ export class SettingsService {
     return this.open(key, row.value ?? null) as T | null;
   }
 
+  /** The settings of the Integrations page. */
   async list() {
     const rows = await this.db.selectFrom('settings').selectAll().orderBy('key').execute();
     // A setting that a later version dropped stays in the table and off the screen.
-    return rows.filter((r) => SETTINGS_BY_KEY.has(r.key)).map((r) => ({
+    return rows.filter((r) => SETTINGS_BY_KEY.has(r.key) && onScreen(r.key)).map((r) => ({
       key: r.key,
       // A secret never goes back to a screen: only whether one is saved.
       value: SETTINGS_BY_KEY.get(r.key)?.secret ? null : r.value,
@@ -77,7 +81,7 @@ export class SettingsService {
 
   async put(ctx: RequestContext, key: string, value: unknown, isConfirmed: boolean, reason: string) {
     const def = SETTINGS_BY_KEY.get(key);
-    if (!def) throw new AppError(404, 'unknown_setting');
+    if (!def || !onScreen(key)) throw new AppError(404, 'unknown_setting');
     const problem = validateSettingValue(def, value);
     if (problem) throw new AppError(422, 'wrong_type', { errors: [{ field: 'value', message: problem }] });
     if (isConfirmed && value === null) {

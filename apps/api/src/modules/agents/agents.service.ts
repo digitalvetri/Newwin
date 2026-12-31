@@ -1,165 +1,60 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { sql } from 'kysely';
-import { DATABASE, type Database, type Tx } from '../../db/database';
+import { DATABASE, type Database, type Executor } from '../../db/database';
 import type { Principal, RequestContext } from '../../common/access';
-import { notifyAdmins } from '../../common/admins';
 import { AuditService } from '../../common/audit.service';
-import { AppError, conflict, isUniqueViolation, notFound } from '../../common/errors';
+import { AppError, conflict } from '../../common/errors';
 import { decodeOffsetCursor, pageResult } from '../../common/pagination';
 import { ScopeService } from '../../common/scope.service';
-import { SessionService } from '../auth/session.service';
-import { SettingsService } from '../settings/settings.service';
-import { UsersService } from '../users/users.service';
 
 type Target = { type: 'center' | 'group' | 'customer'; id: string };
 
 /** Today's business date in India; assignment and collection dates are IST dates (§26.5). */
 const istToday = () => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 
-/** Field agents and their assignments (§21, §27.8). */
+/** The people who handle customers ("Field Executives", C-11) and what is given to each. */
 @Injectable()
 export class AgentsService {
   constructor(
     @Inject(DATABASE) private readonly db: Database,
     private readonly scope: ScopeService,
-    private readonly users: UsersService,
-    private readonly sessions: SessionService,
-    private readonly settings: SettingsService,
     private readonly audit: AuditService,
   ) {}
 
-  private agentQuery() {
-    return this.db
-      .selectFrom('agent_profiles as ap')
-      .innerJoin('users as u', 'u.id', 'ap.user_id')
-      .select((eb) => [
-        'ap.user_id as id',
-        'ap.agent_code',
-        'u.full_name',
-        'u.phone',
-        'u.email',
-        'ap.branch_id',
-        'ap.joined_on',
-        'u.status',
-        'ap.deactivated_at',
-        eb.selectFrom('agent_assignments as a').select(eb.fn.countAll<string>().as('n')).whereRef('a.agent_id', '=', 'ap.user_id').where('a.effective_to', 'is', null).as('open_assignments'),
-      ]);
-  }
-
-  private async activeCustomers(agentId: string): Promise<number> {
-    const r = await sql<{ n: string }>`SELECT count(*) AS n FROM (${this.scope.customersFull(agentId)}) s`.execute(this.db);
-    return Number(r.rows[0]?.n ?? 0);
-  }
-
-  private async shape(row: Awaited<ReturnType<ReturnType<AgentsService['agentQuery']>['executeTakeFirstOrThrow']>>) {
-    return {
-      ...row,
-      status: row.deactivated_at ? 'deactivated' : row.status,
-      open_assignments: Number(row.open_assignments ?? 0),
-      active_customers: await this.activeCustomers(row.id),
-    };
-  }
-
-  async list(p: Principal, q: { limit: number; cursor?: string; branch_id?: string; status?: string }) {
+  /** Names for a list to choose from. Someone who sees only their own customers sees only themselves. */
+  async list(p: Principal, q: { limit: number; cursor?: string }) {
     const page = decodeOffsetCursor(q.cursor, q.limit);
-    const ids = await this.scope.agentIds(p);
-    let base = this.agentQuery();
-    if (ids !== 'all') base = base.where('ap.user_id', 'in', ids.length ? ids : ['00000000-0000-0000-0000-000000000000']);
-    if (q.branch_id) base = base.where('ap.branch_id', '=', q.branch_id);
-    if (q.status === 'deactivated') base = base.where('ap.deactivated_at', 'is not', null);
-    else if (q.status) base = base.where('u.status', '=', q.status).where('ap.deactivated_at', 'is', null);
-    const all = await base.orderBy('ap.agent_code').execute();
-    const rows = await Promise.all(all.slice(page.offset, page.offset + page.limit).map((r) => this.shape(r)));
-    return pageResult(rows, page, all.length);
+    const scope = this.scope.of(p);
+    let base = this.db.selectFrom('users as u').where('u.id', 'in', sql<string>`(SELECT id FROM (${this.scope.handlers()}) h)`);
+    if (!scope.all) base = base.where('u.id', '=', scope.agentId);
+    const total = Number((await base.select((eb) => eb.fn.countAll().as('n')).executeTakeFirstOrThrow()).n);
+    const rows = await base.select(['u.id', 'u.staff_code', 'u.full_name', 'u.status']).orderBy('u.full_name').orderBy('u.id').limit(page.limit).offset(page.offset).execute();
+    return pageResult(rows, page, total);
   }
 
-  async get(p: Principal, id: string) {
-    ScopeService.require(await this.scope.agentIds(p), id);
-    const row = await this.agentQuery().where('ap.user_id', '=', id).executeTakeFirst();
-    if (!row) throw notFound();
-    return this.shape(row);
-  }
-
-  async create(ctx: RequestContext, input: { full_name: string; phone: string; email?: string; agent_code: string; branch_id: string; joined_on?: string }) {
-    const branch = await this.db.selectFrom('branches').select(['id', 'status']).where('id', '=', input.branch_id).executeTakeFirst();
-    if (!branch || branch.status !== 'active') throw new AppError(422, 'validation_failed', { errors: [{ field: 'branch_id', message: 'Choose an active branch' }] });
-    const role = await this.db.selectFrom('roles').select('id').where('code', '=', 'FIELD_AGENT').executeTakeFirstOrThrow();
-    const { userId, inviteToken } = await this.db.transaction().execute(async (trx) => {
-      const r = await this.users.createLogin(ctx, trx, { fullName: input.full_name, phone: input.phone, email: input.email, roleId: role.id }, 'agent');
-      try {
-        await trx.insertInto('agent_profiles').values({ user_id: r.userId, agent_code: input.agent_code, branch_id: input.branch_id, joined_on: input.joined_on ?? null }).execute();
-      } catch (err) {
-        if (isUniqueViolation(err, 'agent_profiles_agent_code_key')) throw conflict('code_in_use');
-        throw err;
-      }
-      await this.audit.write(ctx, { action: 'agent.create', entityType: 'agent', entityId: r.userId, after: input }, trx);
-      return r;
-    });
-    const invite = await this.users.deliverInvite(ctx, userId, input.phone, inviteToken);
-    return { id: userId, status: 'invited', invite };
-  }
-
-  async patch(ctx: RequestContext, id: string, input: { full_name?: string; branch_id?: string; email?: string | null }) {
-    return this.db.transaction().execute(async (trx) => {
-      const before = await trx.selectFrom('agent_profiles').select(['user_id', 'branch_id', 'deactivated_at']).where('user_id', '=', id).forUpdate().executeTakeFirst();
-      if (!before) throw notFound();
-      if (input.branch_id && input.branch_id !== before.branch_id) {
-        const open = await trx.selectFrom('agent_assignments').select('id').where('agent_id', '=', id).where('effective_to', 'is', null).limit(1).executeTakeFirst();
-        if (open) throw conflict('open_assignments');
-        const branch = await trx.selectFrom('branches').select('status').where('id', '=', input.branch_id).executeTakeFirst();
-        if (!branch || branch.status !== 'active') throw new AppError(422, 'validation_failed', { errors: [{ field: 'branch_id', message: 'Choose an active branch' }] });
-        await trx.updateTable('agent_profiles').set({ branch_id: input.branch_id }).where('user_id', '=', id).execute();
-      }
-      const userSet: { full_name?: string; email?: string | null; updated_at: Date } = { updated_at: new Date() };
-      if (input.full_name !== undefined) userSet.full_name = input.full_name;
-      if (input.email !== undefined) userSet.email = input.email;
-      try {
-        await trx.updateTable('users').set(userSet).where('id', '=', id).execute();
-      } catch (err) {
-        if (isUniqueViolation(err, 'users_email_key')) throw conflict('email_in_use');
-        throw err;
-      }
-      await this.audit.write(ctx, { action: 'agent.update', entityType: 'agent', entityId: id, before, after: input }, trx);
-      return { id };
-    });
-  }
-
-  /** The §21.3 checklist. Each item is true when satisfied. */
-  async checklist(trx: Tx, id: string) {
-    const count = async (q: Promise<{ n: string | number | bigint }>) => Number((await q).n);
-    const assignments = await count(trx.selectFrom('agent_assignments').select((eb) => eb.fn.countAll().as('n')).where('agent_id', '=', id).where('effective_to', 'is', null).executeTakeFirstOrThrow());
-    const collections = await count(trx.selectFrom('collection_assignments').select((eb) => eb.fn.countAll().as('n')).where('agent_id', '=', id).where('effective_to', 'is', null).executeTakeFirstOrThrow());
-    const handovers = await count(trx.selectFrom('cash_handovers').select((eb) => eb.fn.countAll().as('n')).where('agent_id', '=', id).where('status', '!=', 'accepted').executeTakeFirstOrThrow());
-    const drafts = await count(trx.selectFrom('loan_applications').select((eb) => eb.fn.countAll().as('n')).where('agent_id', '=', id).where('status', 'in', ['draft', 'correction_required']).executeTakeFirstOrThrow());
-    // Unsynced payments exist only on the phone. With offline collection off (Q-44) there can be none;
-    // when it is switched on, the sync queue (Slice 7) must report here before this can pass.
-    const offline = await this.settings.get<boolean>('offline_collection_enabled').catch(() => true);
-    return [
-      { item: 'no_active_assignments', ok: assignments === 0 && collections === 0, detail: `${assignments} assignments, ${collections} collection loans open` },
-      { item: 'no_unsynced_payments', ok: !offline, detail: offline ? 'Offline collection is on: confirm the phone has synced' : 'Offline collection is off' },
-      { item: 'cash_handover_accepted', ok: handovers === 0, detail: `${handovers} handovers not accepted` },
-      { item: 'drafts_transferred', ok: drafts === 0, detail: `${drafts} draft applications` },
-    ];
-  }
-
-  async deactivate(ctx: RequestContext, id: string, reason: string, forceBlock: boolean) {
-    return this.db.transaction().execute(async (trx) => {
-      const agent = await trx.selectFrom('agent_profiles').select(['user_id', 'deactivated_at']).where('user_id', '=', id).forUpdate().executeTakeFirst();
-      if (!agent) throw notFound();
-      if (agent.deactivated_at) return { id, status: 'deactivated' };
-      const items = await this.checklist(trx, id);
-      const failing = items.filter((i) => !i.ok);
-      if (failing.length && !forceBlock) {
-        throw new AppError(409, 'checklist_incomplete', { errors: failing.map((f) => ({ field: f.item, message: f.detail })) });
-      }
-      const now = new Date();
-      await trx.updateTable('agent_profiles').set({ deactivated_at: now, deactivation_reason: reason }).where('user_id', '=', id).execute();
-      await trx.updateTable('users').set({ status: 'deactivated', updated_at: now }).where('id', '=', id).execute();
-      const revoked = await this.sessions.revokeAll(id, trx);
-      await this.audit.write(ctx, { action: forceBlock ? 'agent.emergency_block' : 'agent.deactivate', entityType: 'agent', entityId: id, after: { checklist: items, sessions_revoked: revoked }, reason }, trx);
-      if (forceBlock) await notifyAdmins(trx, 'agent_emergency_block', { agent_id: id, open_items: failing.map((f) => f.item) });
-      return { id, status: 'deactivated' };
-    });
+  /**
+   * Gives a center to one person (C-15). From this moment all its groups, customers and open loans are
+   * theirs; what was collected before keeps the name of who collected it.
+   */
+  async giveCenter(ctx: RequestContext, trx: Executor, centerId: string, agentId: string, reason: string): Promise<void> {
+    await this.scope.requireAgent(agentId, trx);
+    const open = await trx.selectFrom('agent_assignments').select(['id', 'agent_id']).where('center_id', '=', centerId).where('effective_to', 'is', null).forUpdate().execute();
+    const by = ctx.principal!.userId;
+    const now = new Date();
+    const old = open.filter((a) => a.agent_id !== agentId).map((a) => a.id);
+    if (old.length) await trx.updateTable('agent_assignments').set({ effective_to: now }).where('id', 'in', old).execute();
+    await trx
+      .updateTable('agent_assignments')
+      .set({ effective_to: now })
+      .where('effective_to', 'is', null)
+      .where((eb) => eb.or([eb('customer_id', 'in', eb.selectFrom('customers').select('id').where('center_id', '=', centerId)), eb('group_id', 'in', eb.selectFrom('groups').select('id').where('center_id', '=', centerId))]))
+      .execute();
+    if (old.length === open.length) await trx.insertInto('agent_assignments').values({ agent_id: agentId, center_id: centerId, assigned_by: by, reason, effective_from: now }).execute();
+    const today = istToday();
+    const loans = await sql<{ loan_id: string }>`
+      UPDATE collection_assignments ca SET effective_to = ${today} FROM loans l JOIN customers c ON c.id = l.customer_id LEFT JOIN groups g ON g.id = l.group_id
+       WHERE ca.loan_id = l.id AND ca.effective_to IS NULL AND ca.agent_id <> ${agentId} AND coalesce(g.center_id, c.center_id) = ${centerId} AND l.status IN ('sanctioned','active') RETURNING ca.loan_id`.execute(trx);
+    for (const l of loans.rows) await trx.insertInto('collection_assignments').values({ loan_id: l.loan_id, agent_id: agentId, effective_from: today, assigned_by: by, reason }).execute();
   }
 
   // ---------- Assignments ----------
@@ -188,15 +83,10 @@ export class AgentsService {
     const keys = input.targets.map((t) => `${t.type}:${t.id}`);
     if (new Set(keys).size !== keys.length) throw new AppError(422, 'validation_failed', { errors: [{ field: 'targets', message: 'A target appears twice' }] });
     return this.db.transaction().execute(async (trx) => {
-      const agent = await trx
-        .selectFrom('agent_profiles as ap')
-        .innerJoin('users as u', 'u.id', 'ap.user_id')
-        .select(['ap.user_id', 'ap.deactivated_at', 'u.status'])
-        .where('ap.user_id', '=', input.agent_id)
-        .forUpdate()
-        .executeTakeFirst();
-      if (!agent) throw new AppError(422, 'validation_failed', { errors: [{ field: 'agent_id', message: 'Unknown agent' }] });
-      if (agent.deactivated_at || !['active', 'invited'].includes(agent.status)) throw conflict('agent_inactive');
+      const agent = await trx.selectFrom('users').select('status').where('id', '=', input.agent_id).forUpdate().executeTakeFirst();
+      if (!agent) throw new AppError(422, 'validation_failed', { errors: [{ field: 'agent_id', message: 'Unknown person' }] });
+      if (agent.status !== 'active') throw conflict('agent_inactive');
+      await this.scope.requireAgent(input.agent_id, trx);
 
       const now = new Date();
       const today = istToday();

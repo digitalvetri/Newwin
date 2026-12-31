@@ -10,9 +10,11 @@ export const SESSION_COOKIE = 'nw_session';
 
 export interface UserAccess {
   baseRole: BaseRole;
+  roleName: string;
   roles: string[];
   permissions: Set<string>;
-  branchId: string | null;
+  /** The role sees every customer; without it only those given to the person (C-12). */
+  seesAll: boolean;
   coverUntil: string | null;
 }
 
@@ -38,7 +40,7 @@ export class SessionService {
     const rows = await db
       .selectFrom('v_user_access as a')
       .leftJoin('role_permissions as rp', 'rp.role_id', 'a.role_id')
-      .select(['a.code', 'a.base_role', 'a.branch_id', 'a.cover_until', 'rp.permission_code'])
+      .select(['a.code', 'a.name', 'a.base_role', 'a.sees_all', 'a.cover_until', 'rp.permission_code'])
       .where('a.user_id', '=', userId)
       .execute();
     const roles = [...new Set(rows.map((r) => r.code!))];
@@ -47,15 +49,15 @@ export class SessionService {
     if (bases.size > 1) throw new Error(`User ${userId} mixes ${[...bases].join(' and ')} roles`);
     const [baseRole] = bases;
     if (!isBaseRole(baseRole)) throw new Error(`User ${userId} has no known role`);
-    return { baseRole, roles, permissions, branchId: rows[0]!.branch_id, coverUntil: rows[0]!.cover_until };
+    return { baseRole, roleName: rows[0]!.name!, roles, permissions, seesAll: rows.every((r) => r.sees_all === true), coverUntil: rows[0]!.cover_until };
   }
 
   /** Returns the raw token for the cookie. Call inside the transaction that authenticated the user. */
   async create(
     db: Executor,
-    input: { userId: string; baseRole: BaseRole; ip: string | null; deviceLabel: string | null },
+    input: { userId: string; seesAll: boolean; ip: string | null; deviceLabel: string | null },
   ): Promise<{ token: string; sessionId: string; expiresAt: Date; csrfToken: string }> {
-    const hours = await this.settings.get<number>(input.baseRole === 'FIELD_AGENT' ? 'session_agent_absolute_hours' : 'session_admin_absolute_hours');
+    const hours = await this.settings.get<number>(input.seesAll ? 'session_admin_absolute_hours' : 'session_agent_absolute_hours');
     const token = randomToken(32);
     const tokenHash = sha256Hex(token);
     const expiresAt = new Date(Date.now() + hours * 3_600_000);
@@ -80,18 +82,17 @@ export class SessionService {
     const s = await this.db
       .selectFrom('user_sessions as s')
       .innerJoin('users as u', 'u.id', 's.user_id')
-      .leftJoin('agent_profiles as ap', 'ap.user_id', 'u.id')
       .select([
         's.id', 's.user_id', 's.expires_at', 's.revoked_at', 's.last_seen_at',
-        'u.full_name', 'u.status', 'ap.user_id as agent_id', 'ap.deactivated_at as agent_deactivated_at',
+        'u.full_name', 'u.photo_file_id', 'u.status',
       ])
       .where('s.token_hash', '=', tokenHash)
       .executeTakeFirst();
     const now = new Date();
-    if (!s || s.revoked_at || s.expires_at <= now || s.status !== 'active' || s.agent_deactivated_at) return null;
+    if (!s || s.revoked_at || s.expires_at <= now || s.status !== 'active') return null;
 
     const access = await this.access(s.user_id);
-    if (access.baseRole !== 'FIELD_AGENT') {
+    if (access.seesAll) {
       const idleMinutes = await this.settings.get<number>('session_admin_idle_minutes');
       if (now.getTime() - s.last_seen_at.getTime() > idleMinutes * 60_000) {
         await this.revoke(s.id);
@@ -105,12 +106,9 @@ export class SessionService {
       userId: s.user_id,
       sessionId: s.id,
       fullName: s.full_name,
-      baseRole: access.baseRole,
-      roles: access.roles,
-      permissions: access.permissions,
-      agentId: access.baseRole === 'FIELD_AGENT' ? s.agent_id : null,
-      branchId: access.branchId,
-      coverUntil: access.coverUntil,
+      photoFileId: s.photo_file_id,
+      ...access,
+      agentId: access.seesAll ? null : s.user_id,
       expiresAt: s.expires_at,
       csrfToken: this.csrfFor(tokenHash),
     };

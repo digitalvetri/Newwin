@@ -102,7 +102,7 @@ export class CustomersController {
   }
 
   @Post(':id/credit-report/pull')
-  @RequirePermission('customer.write')
+  @RequirePermission('verification.paid')
   @HttpCode(200)
   async pullCreditReport(@Ctx() ctx: RequestContext, @Param('id', UuidParam) id: string, @Body(new ZodPipe(creditPullRequest)) b: z.infer<typeof creditPullRequest>) {
     return { data: await this.customers.pullCreditReport(ctx, id, b) };

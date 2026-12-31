@@ -1,10 +1,10 @@
 /**
- * A7 rule 1 with real records: a Branch Manager and a Credit Manager of another branch get 404 for
- * every record of this branch, see none of them in a list, a dashboard or a report, and change
- * nothing. The two managers of the branch itself see the same records. DUMMY data only.
+ * C-12 with real records: nobody is tied to a branch. The two managers see every record of every
+ * branch. A role that the Admin set to "only the customers given to them" gets 404 for every other
+ * record, sees none of them in a list, a dashboard or a report, and changes nothing. DUMMY data only.
  */
 import { randomUUID } from 'node:crypto';
-import { REPORT_CODES } from '@newwin/contracts';
+import { REPORT_CODES, REPORT_NEEDS } from '@newwin/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { adminSession, agentSession, officeSession, ownerQuery, startHarness, type Harness, type Session } from './harness';
 import { activeGroupLoans, activeIndividualLoan, cleanFile, reauth } from './loan-fixtures';
@@ -14,7 +14,7 @@ const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) 
 
 let h: Harness;
 let s: Record<'admin' | 'agentA' | 'manager' | 'credit' | 'manager2' | 'credit2', Session>;
-/** One record of each kind, all in branch 1. */
+/** One record of each kind, none of them given to the two people of the 'own' roles. */
 let r: Record<'customer' | 'group' | 'application' | 'draft' | 'loan' | 'groupLoan' | 'waiting' | 'disbursement' | 'cash' | 'upi' | 'walkIn' | 'verification' | 'receiptNo' | 'member' | 'photo' | 'product' | 'category', string>;
 
 const post = (who: Session, path: string, body: object = {}) => who.agent.post(`/api/v1${path}`).set({ 'X-CSRF-Token': who.csrf, 'Idempotency-Key': randomUUID() }).send(body);
@@ -25,7 +25,7 @@ beforeAll(async () => {
   s = {
     admin: await adminSession(h), agentA: await agentSession(h, 'agentA'),
     manager: await officeSession(h, 'manager'), credit: await officeSession(h, 'credit'),
-    manager2: await officeSession(h, 'manager', 2), credit2: await officeSession(h, 'credit', 2),
+    manager2: await officeSession(h, 'manager', 'own'), credit2: await officeSession(h, 'credit', 'own'),
   };
   const paid = addDays(today, -8);
   const at = `${paid}T10:00:00+05:30`;
@@ -60,17 +60,17 @@ afterAll(async () => { await h?.close(); });
 
 /** Pages both branch roles open, and pages of one role. */
 const reads = () => [
-  `/customers/${r.customer}`, `/customers/${r.customer}/history`, `/customers/${r.customer}/documents`, `/customers/${r.customer}/credit-report`, `/customers/${r.customer}/documents/application-form.pdf`,
+  `/customers/${r.customer}`, `/customers/${r.customer}/history`, `/customers/${r.customer}/documents`, `/customers/${r.customer}/documents/application-form.pdf`,
   `/groups/${r.group}`, `/applications/${r.application}`, `/applications/${r.application}/history`, `/walk-ins/${r.walkIn}`, `/verifications/${r.verification}`,
   `/loans/${r.loan}`, `/loans/${r.loan}/ledger`, `/loans/${r.loan}/schedule`, `/loans/${r.loan}/closure-quote`, `/loans/${r.loan}/followups`, `/loans/${r.loan}/documents/loan-card.pdf`,
-  `/collections/${r.cash}`, `/receipts/${r.receiptNo}`, `/branches/${h.ids.branch1}`, `/centers/${h.ids.center1}`, `/agents/${h.ids.agentA}`,
+  `/collections/${r.cash}`, `/receipts/${r.receiptNo}`, `/branches/${h.ids.branch1}`, `/centers/${h.ids.center1}`,
 ];
 const readsOfCredit = () => [`/disbursements/${r.disbursement}`, `/disbursements/readiness?loan_id=${r.waiting}`];
 
 const counts = async () => (await ownerQuery(h, `SELECT ${['customers', 'groups', 'group_members', 'loan_applications', 'loans', 'disbursements', 'disbursement_transactions', 'payments', 'payment_reversals', 'followups', 'expenses', 'walk_ins', 'loan_ledger', 'consent_records', 'verifications', 'income_assessments', 'nominees', 'generated_documents'].map((t) => `(SELECT count(*)::int FROM ${t}) AS ${t}`).join(', ')}, (SELECT md5(string_agg(c::text, '' ORDER BY id)) FROM customers c) AS c, (SELECT md5(string_agg(a::text, '' ORDER BY id)) FROM loan_applications a) AS a, (SELECT md5(string_agg(p::text, '' ORDER BY id)) FROM payments p) AS p`))[0];
 
-describe('one record of another branch', () => {
-  it('opens for the branch’s own managers', async () => {
+describe('one record that is not given to a person', () => {
+  it('opens for both managers', async () => {
     const wrong: string[] = [];
     for (const [who, paths] of [['manager', reads()], ['credit', [...reads(), ...readsOfCredit()]]] as const) {
       for (const p of paths) {
@@ -82,10 +82,11 @@ describe('one record of another branch', () => {
     expect(wrong).toEqual([]);
   });
 
-  it('is 404 for another branch’s managers, the same as a record that does not exist', async () => {
+  it('is 404 for a role that sees only its own customers, the same as a record that does not exist', async () => {
     const wrong: string[] = [];
     for (const [who, paths] of [['manager2', reads()], ['credit2', [...reads(), ...readsOfCredit()]]] as const) {
-      for (const p of paths) {
+      // Branches are one list for everybody (C-12): a name and an address, no customer in it.
+      for (const p of paths.filter((x) => !x.startsWith('/branches/'))) {
         const x = await get(s[who], p);
         if (x.status !== 404) wrong.push(`${who} ${p} -> ${x.status} ${x.text.slice(0, 140)}`);
       }
@@ -97,8 +98,8 @@ describe('one record of another branch', () => {
     expect(wrong).toEqual([]);
   });
 
-  it('cannot be changed by another branch’s managers', async () => {
-    // With a fresh password, so nothing but the branch stands in the way.
+  it('cannot be changed by a role that sees only its own customers', async () => {
+    // With a fresh password, so nothing but whose customer it is stands in the way.
     await reauth(s.credit2);
     const before = await counts();
     const person = { full_name: 'DUMMY Nobody', relationship: 'spouse', age: 40 };
@@ -122,10 +123,8 @@ describe('one record of another branch', () => {
       ['post', '/disbursements', { loan_id: r.waiting, net_amount: '20000.00', deductions: [], payment_method: 'cash', beneficiary_name: 'DUMMY' }],
       ['post', `/disbursements/${r.disbursement}/retry`, { reason: 'DUMMY' }],
       ['post', '/collections', { client_uuid: randomUUID(), loan_id: r.loan, amount: '100.00', payment_mode: 'cash', collected_at: new Date().toISOString() }],
-      ['post', `/collections/${r.upi}/confirm`, { decision: 'posted' }],
       ['post', `/collections/${r.cash}/reversal-requests`, { reason: 'DUMMY', evidence_file_id: file2 }],
       ['post', '/followups', { loan_id: r.loan, channel: 'phone', outcome: 'other', contacted_at: new Date().toISOString() }],
-      ['post', '/expenses', { branch_id: h.ids.branch1, category_id: r.category, expense_date: today, amount: '1.00' }],
     ];
     const wrong: string[] = [];
     for (const [who, calls] of [['manager2', byManager], ['credit2', byCredit]] as const) {
@@ -142,9 +141,9 @@ describe('one record of another branch', () => {
 });
 
 describe('lists, dashboard and reports', () => {
-  const lists = () => ['/customers', '/groups', '/applications', '/loans', '/walk-ins', '/verifications', '/collections', `/collections/due?date=${today}`, '/overdue', '/reversal-requests', '/agents', '/centers'];
+  const lists = () => ['/customers', '/groups', '/applications', '/loans', '/walk-ins', '/verifications', '/collections', `/collections/due?date=${today}`, '/overdue', '/reversal-requests', '/centers'];
 
-  it('hold nothing of another branch, and the branch’s own managers find it there', async () => {
+  it('hold nothing that is not theirs, and both managers find it there', async () => {
     const wrong: string[] = [];
     const ours = new Set([r.customer, r.group, r.application, r.draft, r.loan, r.groupLoan, r.waiting, r.cash, r.upi, r.walkIn, r.verification, h.ids.agentA, h.ids.center1]);
     const found = (rows: Record<string, unknown>[]) => rows.some((x) => Object.values(x).some((v) => typeof v === 'string' && ours.has(v)));
@@ -153,13 +152,13 @@ describe('lists, dashboard and reports', () => {
         const x = await get(s[who], path);
         const seen = x.status === 200 && found(x.body.data);
         const should = !who.endsWith('2') && path !== '/reversal-requests';
-        if (x.status !== 200 || seen !== should) wrong.push(`${who} ${path} -> ${x.status}, rows of branch 1: ${seen}`);
+        if (x.status !== 200 || seen !== should) wrong.push(`${who} ${path} -> ${x.status}, rows of others: ${seen}`);
       }
     }
     expect(wrong).toEqual([]);
   });
 
-  it('count only the person’s own branch', async () => {
+  it('count only the customers the person sees', async () => {
     const mine = (await get(s.credit, '/dashboard/summary')).body.data;
     const all = (await get(s.admin, '/dashboard/summary')).body.data;
     expect(mine.collected_today).toBe('500.00');
@@ -170,12 +169,9 @@ describe('lists, dashboard and reports', () => {
       for (const k of ['collected_today', 'collection_target_today', 'principal_outstanding', 'interest_outstanding', 'total_overdue', 'total_disbursed']) expect(d[k], `${who} ${k}`).toBe('0.00');
       const w = (await get(s[who], '/dashboard/widgets')).body.data;
       for (const [k, v] of Object.entries(w)) if (k !== 'waiting') expect(JSON.stringify(v), `${who} ${k}`).not.toMatch(/DUMMY (Branch One|G |Waiting|Agent A)/);
-      expect(w.waiting.map((x: { count: number }) => x.count), who).toEqual([0, 0, 0, 0]);
-      // Asking for the other branch by its ID changes nothing.
+      expect(w.waiting, who).toEqual([]);
+      // Asking for a branch by its ID changes nothing.
       expect((await get(s[who], `/dashboard/summary?branch_id=${h.ids.branch1}`)).body.data?.principal_outstanding ?? '0.00').toBe('0.00');
-      const month = (await get(s[who], `/expenses?month=${today.slice(0, 7)}`)).body.data;
-      expect(month.expenses.total).toBe('0.00');
-      expect(month.income.total).toBe('0.00');
     }
     const waiting = Object.fromEntries((await get(s.credit, '/dashboard/widgets')).body.data.waiting.map((x: { key: string; count: number }) => [x.key, x.count]));
     // R-06: the Credit Manager recorded the UPI payment, so it waits for the Admin and not for them.
@@ -185,16 +181,21 @@ describe('lists, dashboard and reports', () => {
     expect((await get(s.manager, '/dashboard/widgets')).body.data.waiting).toEqual([{ key: 'applications_returned', count: 0 }, { key: 'applications_to_submit', count: 1 }, { key: 'walk_ins_to_finish', count: 1 }, { key: 'walk_ins_to_register', count: 0 }]);
   });
 
-  it('every report runs for both roles, on the own branch only', async () => {
+  it('every report runs for the roles that may open its page, on the customers the person sees', async () => {
     for (const code of REPORT_CODES) {
       const range = `from=${addDays(today, -30)}&to=${today}`;
       for (const who of ['manager', 'credit', 'manager2', 'credit2'] as const) {
         const x = await get(s[who], `/reports/${code}?${range}`);
+        // Payouts are not a page of the Branch Manager; income and expenses are not for who sees only their own customers.
+        if ((code === 'disbursement' && who.startsWith('manager')) || (code === 'financial_summary' && who.endsWith('2'))) {
+          expect(x.status, `${who} ${code} needs ${REPORT_NEEDS[code]}`).toBe(403);
+          continue;
+        }
         expect(x.status, `${who} ${code} ${x.text.slice(0, 200)}`).toBe(200);
         const names = /DUMMY (Branch One|G |Waiting)|NWL/.test(JSON.stringify(x.body.data));
         if (who.endsWith('2')) expect(names, `${who} ${code}`).toBe(false);
       }
-      const own = (await get(s.manager, `/reports/${code}?${range}`)).body.data;
+      const own = (await get(code === 'disbursement' ? s.credit : s.manager, `/reports/${code}?${range}`)).body.data;
       const whole = (await get(s.admin, `/reports/${code}?${range}`)).body.data;
       expect(own.rows, code).toEqual(whole.rows);
       expect(own.totals, code).toEqual(whole.totals);

@@ -1,7 +1,7 @@
 /** F-19: nobody under 18 at the walk-in, at registration, on a changed date of birth, or at loan submission. DUMMY data only. */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { completedYears } from '../src/common/age';
-import { adminSession, agentSession, ownerQuery, startHarness, type Harness, type Session } from './harness';
+import { adminSession, agentSession, ownerQuery, startHarness, type Harness, type Session, setSetting } from './harness';
 import { completeCustomer } from './loan-fixtures';
 
 const today = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
@@ -75,7 +75,11 @@ describe('F-19: the server refuses a child', () => {
   it('the number is a setting', async () => {
     const [row] = await ownerQuery(h, "SELECT value, is_confirmed FROM settings WHERE key = 'minimum_customer_age_years'");
     expect(row).toEqual({ value: 18, is_confirmed: false });
-    const put = await send(admin, 'put', '/settings/minimum_customer_age_years', { value: 17, is_confirmed: false, reason: 'DUMMY test' });
-    expect(put.status).toBe(422); // the setting can go up, never below 18
+    // The setting can go up, never below 18. Only the server command changes it (C-15).
+    await expect(setSetting(h, 'minimum_customer_age_years', 17)).rejects.toThrow(/minimum_customer_age_years/);
+    await setSetting(h, 'minimum_customer_age_years', 21);
+    const [log] = await ownerQuery(h, "SELECT before_data, after_data, reason FROM audit_logs WHERE action = 'settings.change' AND entity_id = 'minimum_customer_age_years'");
+    expect([log.before_data.value, log.after_data.value, log.after_data.by, log.reason]).toEqual([18, 21, 'DUMMY tester', 'DUMMY test']);
+    await setSetting(h, 'minimum_customer_age_years', 18);
   });
 });

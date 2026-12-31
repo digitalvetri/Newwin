@@ -16,6 +16,7 @@ import { DATABASE, type Database, type Executor } from '../../db/database';
 import { FileStorage } from '../files/file-storage';
 import { FilesService } from '../files/files.service';
 import { build, feeAmount, loadPolicy, workingCalendar, type PolicyRow, termsMissing } from '../loans/terms';
+import { CompanyService } from '../organization/company.service';
 import { SettingsService } from '../settings/settings.service';
 import { PdfClient, PdfUnavailable } from '../templates/pdf.client';
 
@@ -66,6 +67,7 @@ export class DocumentsService implements OnModuleInit, OnModuleDestroy {
     private readonly files: FilesService,
     private readonly storage: FileStorage,
     private readonly pdf: PdfClient,
+    private readonly company: CompanyService,
     @Inject(CONFIG) private readonly config: AppConfig,
   ) {}
 
@@ -194,7 +196,6 @@ export class DocumentsService implements OnModuleInit, OnModuleDestroy {
       .innerJoin('loans as l', 'l.id', 'p.loan_id')
       .innerJoin('customers as c', 'c.id', 'l.customer_id')
       .innerJoin('users as u', 'u.id', 'p.collected_by')
-      .leftJoin('agent_profiles as ap', 'ap.user_id', 'p.collected_by')
       .leftJoin('groups as g', 'g.id', 'l.group_id')
       .leftJoin('businesses as b', 'b.id', 'l.business_id')
       .select([
@@ -211,7 +212,7 @@ export class DocumentsService implements OnModuleInit, OnModuleDestroy {
         'c.customer_code',
         'c.full_name',
         'u.full_name as agent_name',
-        'ap.agent_code',
+        'u.staff_code',
         'g.name as group_name',
         'g.group_code',
         'b.name as business_name',
@@ -256,7 +257,7 @@ export class DocumentsService implements OnModuleInit, OnModuleDestroy {
         reference: p.transaction_reference ?? '',
         balance: new Decimal(p.outstanding_after).toFixed(2),
       },
-      agent: { name: p.agent_name, code: p.agent_code },
+      agent: { name: p.agent_name, code: p.staff_code },
     };
     const row = await trx
       .insertInto('generated_documents')
@@ -359,12 +360,8 @@ export class DocumentsService implements OnModuleInit, OnModuleDestroy {
 
   // ---------- Snapshots ----------
 
-  private async lender(db: Executor = this.db) {
-    return {
-      legal_name: await this.settings.getOrNull<string>('lender_legal_name', db),
-      registration_no: await this.settings.getOrNull<string>('lender_registration_no', db),
-      grievance_contact: await this.settings.getOrNull<string>('grievance_contact', db),
-    };
+  private lender(db: Executor = this.db) {
+    return this.company.forPapers(db);
   }
 
   private rateLabel(p: PolicyRow, value: string) {

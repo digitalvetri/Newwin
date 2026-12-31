@@ -112,6 +112,37 @@ export interface Approvals {
   sanctioned_total: Numeric | null;
 }
 
+export interface AttendanceDays {
+  check_in_accuracy_m: Numeric | null;
+  check_in_at: Timestamp | null;
+  check_in_lat: Numeric | null;
+  check_in_lng: Numeric | null;
+  check_out_accuracy_m: Numeric | null;
+  check_out_at: Timestamp | null;
+  check_out_lat: Numeric | null;
+  check_out_lng: Numeric | null;
+  corrected_at: Timestamp | null;
+  corrected_by: string | null;
+  correction_reason: string | null;
+  created_at: Generated<Timestamp>;
+  id: Generated<string>;
+  marked_as: string | null;
+  user_id: string;
+  work_date: string;
+}
+
+export interface AttendanceRules {
+  full_day_hours: Numeric;
+  half_day_hours: Numeric;
+  id: Generated<string>;
+  late_minutes: number;
+  office_start: string;
+  set_at: Generated<Timestamp>;
+  set_by: string;
+  valid_from: string;
+  weekly_off: number[];
+}
+
 export interface AuditLogs {
   action: string;
   actor_id: string | null;
@@ -138,7 +169,7 @@ export interface AuthTokens {
 
 export interface Branches {
   address: string | null;
-  city: string;
+  city: string | null;
   code: string;
   created_at: Generated<Timestamp>;
   district: string | null;
@@ -212,8 +243,18 @@ export interface Centers {
   branch_id: string;
   code: string;
   created_at: Generated<Timestamp>;
+  created_by: string | null;
+  first_meeting_on: string | null;
   id: Generated<string>;
   latitude: Numeric | null;
+  /**
+   * The center leader: one member for the whole center (C-20).
+   */
+  leader_customer_id: string | null;
+  location_accuracy_m: Numeric | null;
+  location_address: string | null;
+  location_at: Timestamp | null;
+  location_by: string | null;
   longitude: Numeric | null;
   meeting_place: string | null;
   meeting_time: string | null;
@@ -622,6 +663,7 @@ export interface Guarantors {
 
 export interface Holidays {
   branch_id: string | null;
+  created_by: string | null;
   holiday_date: string;
   id: Generated<string>;
   name: string;
@@ -869,17 +911,47 @@ export interface NumberSequences {
 export interface Organizations {
   created_at: Generated<Timestamp>;
   display_name: string;
+  email: string | null;
   entity_type: Generated<string>;
+  /**
+   * Set the first time the Admin saves the page with every required field. Until then production prints no company paper.
+   */
+  filled_in_at: Timestamp | null;
   grievance_contact: Json | null;
+  grievance_email: string | null;
+  grievance_name: string | null;
+  grievance_phone: string | null;
+  gst_no: string | null;
   id: Generated<string>;
   is_lender: Generated<boolean>;
   legal_name: string;
   logo_file_id: string | null;
+  office_address: string | null;
+  other_licence_file_id: string | null;
+  other_licence_name: string | null;
+  other_licence_no: string | null;
+  other_licence_valid_until: string | null;
+  pan_no: string | null;
+  /**
+   * The original payment QR of the company, uploaded by the Admin. It is never drawn by the app.
+   */
+  payment_qr_file_id: string | null;
+  phone: string | null;
+  rbi_file_id: string | null;
+  rbi_registered_on: string | null;
   rbi_registration_no: string | null;
+  receipt_note: string | null;
+  registered_address: string | null;
+  registered_on: string | null;
+  registration_no: string | null;
   status: Generated<string>;
+  tn_mle_file_id: string | null;
+  tn_mle_registered_on: string | null;
   tn_mle_registration_no: string | null;
   tn_mle_valid_until: string | null;
   updated_at: Generated<Timestamp>;
+  website: string | null;
+  whatsapp: string | null;
 }
 
 export interface PaymentAllocations {
@@ -1033,9 +1105,22 @@ export interface RolePermissions {
 export interface Roles {
   base_role: string;
   code: string;
+  created_at: Generated<Timestamp>;
+  /**
+   * Set when the Admin changes the ticks; the seeds then leave the role alone.
+   */
+  edited_at: Timestamp | null;
   id: Generated<string>;
   is_system: Generated<boolean>;
   name: string;
+  /**
+   * A removed role is kept for the history of who had it; nobody can be given it.
+   */
+  removed_at: Timestamp | null;
+  /**
+   * true: every customer. false: only the customers given to the person.
+   */
+  sees_all: Generated<boolean>;
 }
 
 export interface Settings {
@@ -1068,20 +1153,27 @@ export interface UserRoles {
 }
 
 export interface Users {
+  address: string | null;
   /**
-   * Branch of a Branch Manager or Credit Manager, who see only that branch. NULL for every other role.
+   * Not used since 0018: everyone works in all branches as far as their role allows.
    */
   branch_id: string | null;
   created_at: Generated<Timestamp>;
+  date_of_birth: string | null;
   email: string | null;
+  emergency_contact_name: string | null;
+  emergency_contact_phone: string | null;
   failed_login_count: Generated<number>;
   full_name: string;
   id: Generated<string>;
+  joining_date: string | null;
   last_login_at: Timestamp | null;
   locked_until: Timestamp | null;
   organization_id: string;
   password_hash: string;
   phone: string;
+  photo_file_id: string | null;
+  staff_code: Generated<string>;
   status: Generated<string>;
   updated_at: Generated<Timestamp>;
 }
@@ -1154,12 +1246,12 @@ export interface VOverdueLoans {
 
 export interface VUserAccess {
   base_role: string | null;
-  branch_id: string | null;
   code: string | null;
   cover_id: string | null;
   cover_until: string | null;
   name: string | null;
   role_id: string | null;
+  sees_all: boolean | null;
   user_id: string | null;
 }
 
@@ -1224,6 +1316,8 @@ export interface DB {
   application_members: ApplicationMembers;
   approval_history: ApprovalHistory;
   approvals: Approvals;
+  attendance_days: AttendanceDays;
+  attendance_rules: AttendanceRules;
   audit_logs: AuditLogs;
   auth_tokens: AuthTokens;
   branches: Branches;

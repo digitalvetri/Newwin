@@ -67,7 +67,7 @@ export class AuthService {
 
     const access = await this.sessions.access(user.id);
     const signedIn = await this.db.transaction().execute(async (trx) => {
-      const s = await this.sessions.create(trx, { userId: user.id, baseRole: access.baseRole, ip: ctx.ip, deviceLabel });
+      const s = await this.sessions.create(trx, { userId: user.id, seesAll: access.seesAll, ip: ctx.ip, deviceLabel });
       await trx.updateTable('users').set({ last_login_at: new Date() }).where('id', '=', user.id).execute();
       await this.audit.write({ ...ctx, principal: { userId: user.id } as Principal }, { action: 'auth.login', entityType: 'user', entityId: user.id }, trx);
       return s;
@@ -148,7 +148,7 @@ export class AuthService {
       .values({ user_id: user.id, purpose: 'password_reset', token_hash: sha256Hex(token), expires_at: new Date(Date.now() + RESET_MINUTES * 60_000) })
       .execute();
     try {
-      await this.messaging.send({ to: user.phone, channel: 'sms', templateCode: 'password_reset', body: `New Win CRM password reset code: ${token}. It expires in ${RESET_MINUTES} minutes.` });
+      await this.messaging.send({ to: user.phone, channel: 'sms', templateCode: 'password_reset', body: `NEWWIN Microfinance password reset code: ${token}. It expires in ${RESET_MINUTES} minutes.` });
       await this.audit.write(ctx, { action: 'auth.password_reset_requested', entityType: 'user', entityId: user.id });
     } catch (err) {
       if (!(err instanceof MessagingDisabledError)) log.error('password reset message failed', { user_id: user.id, error: (err as Error).message });

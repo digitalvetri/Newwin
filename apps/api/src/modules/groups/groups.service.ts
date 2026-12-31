@@ -72,13 +72,11 @@ export class GroupsService {
       if (scope.agentId) {
         if (b.agent_id && b.agent_id !== scope.agentId) throw invalid('agent_id', 'Only the office can choose another agent');
         const centers = await this.scope.centerIds(principal, trx);
-        const branches = await this.scope.branchIds(principal, trx);
-        if (centers !== 'all' && !centers.includes(b.center_id) && branches !== 'all' && !branches.includes(b.branch_id)) throw notFound();
+        if (centers !== 'all' && !centers.includes(b.center_id)) throw notFound();
         agentId = scope.agentId;
       } else {
-        await this.scope.requireBranch(principal, b.branch_id, trx);
         agentId = b.agent_id ?? null;
-        if (agentId) await this.scope.requireAgent(principal, agentId, b.branch_id, trx);
+        if (agentId) await this.scope.requireAgent(agentId, trx);
       }
       const clash = await trx.selectFrom('groups').select('id').where('center_id', '=', b.center_id).where(sql<boolean>`lower(name) = lower(${b.name})`).where('status', '!=', 'dissolved').executeTakeFirst();
       if (clash) throw conflict('name_in_use');

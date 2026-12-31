@@ -140,8 +140,6 @@ export class CustomersService {
     {
       const center = await trx.selectFrom('centers').select(['id', 'branch_id']).where('id', '=', b.center_id).executeTakeFirst();
       if (!center || center.branch_id !== b.branch_id) throw invalid('center_id', 'Choose a center in this branch');
-      const branches = await this.scope.branchIds(principal, trx);
-      if (branches !== 'all' && !branches.includes(b.branch_id)) throw invalid('branch_id', 'Choose your own branch');
       const centers = await this.scope.centerIds(principal, trx);
       if (centers !== 'all' && !centers.includes(b.center_id)) throw invalid('center_id', 'Choose a center you serve');
 

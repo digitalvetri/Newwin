@@ -28,7 +28,7 @@ async function register(s: Session, body: Record<string, unknown>) {
 beforeAll(async () => {
   h = await startHarness('api_customers');
   admin = await adminSession(h);
-  manager2 = await officeSession(h, 'manager', 2);
+  manager2 = await officeSession(h, 'manager', 'own');
   agentA = await agentSession(h, 'agentA');
   agentB = await agentSession(h, 'agentB');
 });
@@ -89,7 +89,7 @@ describe('gate: duplicate PAN is refused and the agent’s message has no person
     expect(dup.body.existing_customer_id).toBeUndefined();
     console.log('[gate] duplicate PAN, agent outside scope sees:', text);
 
-    // The manager of branch 2 cannot see a customer of branch 1, so the refusal says no more than the agent's.
+    // Someone who sees only their own customers cannot see this one, so the refusal says no more than the agent's.
     const asManager2 = await manager2.agent.put(`/api/v1/customers/${second.body.data.id}/identifiers`).set(csrf(manager2)).send({ id_type: 'pan', value: 'ABCDE1234F' });
     expect(asManager2.status).toBe(409);
     expect(JSON.stringify(asManager2.body)).not.toContain(firstId);

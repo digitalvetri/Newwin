@@ -7,9 +7,12 @@ import { CoreModule } from './core.module';
 import type { Database } from './db/database';
 import { AgentsController } from './modules/agents/agents.controller';
 import { AgentsService } from './modules/agents/agents.service';
+import { AttendanceController } from './modules/attendance/attendance.controller';
+import { AttendanceService } from './modules/attendance/attendance.service';
 import { AuthController } from './modules/auth/auth.controller';
 import { AuthService } from './modules/auth/auth.service';
 import { OrganizationController } from './modules/organization/organization.controller';
+import { CompanyService } from './modules/organization/company.service';
 import { OrganizationService } from './modules/organization/organization.service';
 import { SettingsController } from './modules/settings/settings.controller';
 import { UsersController } from './modules/users/users.controller';
@@ -62,20 +65,23 @@ import { VerificationsService } from './modules/verifications/verifications.serv
 @Module({ controllers: [AuthController], providers: [AuthService] })
 class AuthModule {}
 
-@Module({ controllers: [UsersController], providers: [UsersService], exports: [UsersService] })
-class UsersModule {}
+@Module({ controllers: [AgentsController], providers: [AgentsService], exports: [AgentsService] })
+class AgentsModule {}
 
-@Module({ controllers: [OrganizationController], providers: [OrganizationService] })
+@Module({ imports: [AgentsModule], controllers: [OrganizationController], providers: [OrganizationService, CompanyService], exports: [CompanyService] })
 class OrganizationModule {}
 
-@Module({ imports: [UsersModule], controllers: [AgentsController], providers: [AgentsService] })
-class AgentsModule {}
+@Module({ controllers: [AttendanceController], providers: [AttendanceService] })
+class AttendanceModule {}
 
 @Module({ controllers: [SettingsController] })
 class SettingsModule {}
 
 @Module({ controllers: [FilesController], providers: [FilesService, FileStorage, AadhaarMaskCheck], exports: [FilesService, FileStorage, AadhaarMaskCheck] })
 class FilesModule {}
+
+@Module({ imports: [FilesModule], controllers: [UsersController], providers: [UsersService] })
+class UsersModule {}
 
 @Module({ providers: [CreditBureauService], exports: [CreditBureauService] })
 class CreditModule {}
@@ -106,7 +112,7 @@ class GroupsModule {}
 @Module({ imports: [FilesModule], controllers: [PoliciesController], providers: [PoliciesService] })
 class PoliciesModule {}
 
-@Module({ imports: [FilesModule], controllers: [DocumentsController], providers: [DocumentsService, PdfClient], exports: [DocumentsService] })
+@Module({ imports: [FilesModule, OrganizationModule], controllers: [DocumentsController], providers: [DocumentsService, PdfClient], exports: [DocumentsService] })
 class DocumentsModule {}
 
 @Module({ imports: [DocumentsModule], controllers: [ApplicationsController], providers: [ApplicationsService], exports: [ApplicationsService] })
@@ -130,7 +136,7 @@ class DisbursementsModule {}
 class CollectionsModule {}
 
 /** Slice 8: dashboards, reports with reconciliation, PDF and Excel exports. */
-@Module({ imports: [FilesModule], controllers: [DashboardController, ReportsController, JobsController], providers: [DashboardService, ReportsService, ExportsService, PdfClient] })
+@Module({ imports: [FilesModule, OrganizationModule], controllers: [DashboardController, ReportsController, JobsController], providers: [DashboardService, ReportsService, ExportsService, PdfClient] })
 class ReportsModule {}
 
 @Module({})
@@ -138,7 +144,7 @@ export class AppModule {
   static forRoot(config: AppConfig, db: Database): DynamicModule {
     return {
       module: AppModule,
-      imports: [CoreModule.forRoot(config, db), DiscoveryModule, AuthModule, UsersModule, OrganizationModule, AgentsModule, SettingsModule, FilesModule, CustomersModule, WalkInsModule, ConsentsModule, TemplatesModule, ProductsModule, GroupsModule, ApplicationsModule, VerificationsModule, PoliciesModule, DocumentsModule, ApprovalsModule, LoansModule, DisbursementsModule, CollectionsModule, ReportsModule, ExpensesModule],
+      imports: [CoreModule.forRoot(config, db), DiscoveryModule, AuthModule, UsersModule, OrganizationModule, AgentsModule, AttendanceModule, SettingsModule, FilesModule, CustomersModule, WalkInsModule, ConsentsModule, TemplatesModule, ProductsModule, GroupsModule, ApplicationsModule, VerificationsModule, PoliciesModule, DocumentsModule, ApprovalsModule, LoansModule, DisbursementsModule, CollectionsModule, ReportsModule, ExpensesModule],
       providers: [
         { provide: APP_GUARD, useClass: AccessGuard },
         { provide: APP_FILTER, useClass: ProblemFilter },

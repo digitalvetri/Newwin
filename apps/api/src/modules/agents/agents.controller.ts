@@ -1,14 +1,10 @@
-import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query } from '@nestjs/common';
-import { agentCreateRequest, agentDeactivateRequest, agentPatchRequest, assignmentCreateRequest, listQuery } from '@newwin/contracts';
+import { Body, Controller, Get, HttpCode, Post, Query } from '@nestjs/common';
+import { assignmentCreateRequest, listQuery } from '@newwin/contracts';
 import { z } from 'zod';
 import { Ctx, CurrentPrincipal, RequirePermission, type Principal, type RequestContext } from '../../common/access';
-import { UuidParam, ZodPipe } from '../../common/zod.pipe';
+import { ZodPipe } from '../../common/zod.pipe';
 import { AgentsService } from './agents.service';
 
-const agentsQuery = listQuery.extend({
-  branch_id: z.uuid().optional(),
-  status: z.enum(['invited', 'active', 'locked', 'deactivated']).optional(),
-});
 const assignmentsQuery = listQuery.extend({
   agent_id: z.uuid().optional(),
   group_id: z.uuid().optional(),
@@ -24,33 +20,8 @@ export class AgentsController {
 
   @Get('agents')
   @RequirePermission('agent.read')
-  list(@CurrentPrincipal() p: Principal, @Query(new ZodPipe(agentsQuery)) q: z.infer<typeof agentsQuery>) {
+  list(@CurrentPrincipal() p: Principal, @Query(new ZodPipe(listQuery)) q: z.infer<typeof listQuery>) {
     return this.agents.list(p, q);
-  }
-
-  @Get('agents/:id')
-  @RequirePermission('agent.read')
-  async get(@CurrentPrincipal() p: Principal, @Param('id', UuidParam) id: string) {
-    return { data: await this.agents.get(p, id) };
-  }
-
-  @Post('agents')
-  @RequirePermission('agent.manage')
-  async create(@Ctx() ctx: RequestContext, @Body(new ZodPipe(agentCreateRequest)) b: z.infer<typeof agentCreateRequest>) {
-    return { data: await this.agents.create(ctx, b) };
-  }
-
-  @Patch('agents/:id')
-  @RequirePermission('agent.manage')
-  async patch(@Ctx() ctx: RequestContext, @Param('id', UuidParam) id: string, @Body(new ZodPipe(agentPatchRequest)) b: z.infer<typeof agentPatchRequest>) {
-    return { data: await this.agents.patch(ctx, id, b) };
-  }
-
-  @Post('agents/:id/deactivate')
-  @RequirePermission('agent.manage')
-  @HttpCode(200)
-  async deactivate(@Ctx() ctx: RequestContext, @Param('id', UuidParam) id: string, @Body(new ZodPipe(agentDeactivateRequest)) b: z.infer<typeof agentDeactivateRequest>) {
-    return { data: await this.agents.deactivate(ctx, id, b.reason, b.force_block) };
   }
 
   @Get('assignments')

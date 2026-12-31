@@ -20,9 +20,9 @@ const attach = async (customerId: string, type: string) => {
   expect(r.status, r.text).toBe(201);
   return file;
 };
-const cover = async (code: string, branchId?: string) => {
+const cover = async (code: string) => {
   const [role] = await ownerQuery(h, 'SELECT id FROM roles WHERE code = $1', [code]);
-  const r = await post(admin, `/users/${manager.userId}/covers`, { role_id: role!.id, ...(branchId ? { branch_id: branchId } : {}), from_date: today, to_date: today, reason: 'DUMMY leave' });
+  const r = await post(admin, `/users/${manager.userId}/covers`, { role_id: role!.id, from_date: today, to_date: today, reason: 'DUMMY leave' });
   expect(r.status, r.text).toBe(201);
   return async () => {
     const e = await post(admin, `/users/${manager.userId}/covers/${r.body.data.id}/end`, { reason: 'DUMMY back' });
@@ -109,31 +109,29 @@ it('the first Aadhaar picture put on file after the check opens the check again'
 describe('files after a temporary role ends', () => {
   const link = (file: string) => post(manager, `/files/${file}/view-link`, { purpose: 'DUMMY look' });
 
-  it('a group photo opens for the managers of that branch only, whoever uploaded it', async () => {
-    const credit = await officeSession(h, 'credit');
+  it('a group photo opens for whoever sees the group, whoever uploaded it', async () => {
+    const own = await officeSession(h, 'credit', 'own');
     const photo = await cleanFile(h, admin.userId, 'photo');
-    const [g] = await ownerQuery(h, 'SELECT id, branch_id FROM groups LIMIT 1');
-    await ownerQuery(h, 'UPDATE groups SET photo_file_id = $2, branch_id = $3 WHERE id = $1', [g!.id, photo, h.ids.branch1]);
-    expect([(await link(photo)).status, (await post(credit, `/files/${photo}/view-link`, { purpose: 'DUMMY look' })).status]).toEqual([200, 200]);
-    await ownerQuery(h, 'UPDATE groups SET branch_id = $2 WHERE id = $1', [g!.id, h.ids.branch2]);
-    expect((await link(photo)).status).toBe(404);
-    await ownerQuery(h, 'UPDATE groups SET branch_id = $2 WHERE id = $1', [g!.id, g!.branch_id]);
+    const [g] = await ownerQuery(h, 'SELECT id, center_id FROM groups LIMIT 1');
+    await ownerQuery(h, 'UPDATE groups SET photo_file_id = $2 WHERE id = $1', [g!.id, photo]);
+    expect([(await link(photo)).status, (await post(own, `/files/${photo}/view-link`, { purpose: 'DUMMY look' })).status]).toEqual([200, 404]);
+    await ownerQuery(h, 'UPDATE groups SET center_id = $2 WHERE id = $1', [g!.id, h.ids.center3]);
+    expect((await post(own, `/files/${photo}/view-link`, { purpose: 'DUMMY look' })).status).toBe(200);
+    await ownerQuery(h, 'UPDATE groups SET center_id = $2 WHERE id = $1', [g!.id, g!.center_id]);
   });
 
-  it('a file on another branch’s customer closes with the role; own branch and unattached files stay open', async () => {
-    const own = await completeCustomer(h, 'DUMMY Own Branch', 'RVE');
-    const ownFile = await attach(own.id, 'aadhaar_back');
-    const loose = await cleanFile(h, manager.userId, 'identity');
-    const other = await completeCustomer(h, 'DUMMY Other Branch', 'RVF');
-    await ownerQuery(h, 'UPDATE customers SET branch_id = $2, center_id = NULL WHERE id = $1', [other.id, h.ids.branch2]);
-    const end = await cover('BRANCH_MANAGER', h.ids.branch2);
-    const file = await attach(other.id, 'aadhaar_front');
+  it('a file on a customer who is no longer theirs closes, although they uploaded it', async () => {
+    const own = await officeSession(h, 'manager', 'own');
+    const c = await completeCustomer(h, 'DUMMY Moved Away', 'RVE');
+    await ownerQuery(h, 'UPDATE customers SET center_id = $2 WHERE id = $1', [c.id, h.ids.center3]);
+    const file = await cleanFile(h, own.userId, 'identity');
+    expect((await post(own, `/customers/${c.id}/documents`, { document_type: 'aadhaar_back', file_id: file })).status).toBe(201);
+    const see = async () => [(await get(own, `/customers/${c.id}`)).status, (await post(own, `/files/${file}/view-link`, { purpose: 'DUMMY look' })).status];
+    expect(await see()).toEqual([200, 200]);
+    await ownerQuery(h, 'UPDATE customers SET center_id = $2 WHERE id = $1', [c.id, h.ids.center1]);
+    expect(await see()).toEqual([404, 404]);
+    // The manager sees every branch, so for them it stays open.
     expect((await link(file)).status).toBe(200);
-    await end();
-    expect((await get(manager, `/customers/${other.id}`)).status).toBe(404);
-    expect((await link(file)).status).toBe(404);
-    expect((await link(ownFile)).status).toBe(200);
-    expect((await link(loose)).status).toBe(200);
   });
 
   it('a report made while covering the Admin cannot be downloaded afterwards; their own report can', async () => {
@@ -153,11 +151,5 @@ describe('files after a temporary role ends', () => {
     await end();
     expect((await get(manager, `/jobs/${wide}`)).status).toBe(404);
     expect((await get(manager, `/jobs/${mine}`)).status).toBe(200);
-    // Moved to another branch: the old branch's report closes too. Moved back for the tests that follow.
-    for (const branch of [h.ids.branch2, h.ids.branch1]) {
-      const r = await admin.agent.patch(`/api/v1/users/${manager.userId}`).set(csrf(admin)).send({ branch_id: branch });
-      expect(r.status, r.text).toBe(200);
-    }
-    expect((await get(manager, `/jobs/${mine}`)).status).toBe(404);
   });
 });

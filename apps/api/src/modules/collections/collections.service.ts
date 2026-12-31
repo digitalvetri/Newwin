@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { BaseRole, collectionDueQuery, confirmPaymentRequest, groupCollectionRequest, paymentListQuery, paymentRequest, printLinkRequest, reversalDecisionRequest, reversalListQuery, reversalRequest } from '@newwin/contracts';
+import type { collectionDueQuery, confirmPaymentRequest, groupCollectionRequest, paymentListQuery, paymentRequest, printLinkRequest, reversalDecisionRequest, reversalListQuery, reversalRequest } from '@newwin/contracts';
 import Decimal from 'decimal.js';
 import { sql } from 'kysely';
 import { randomUUID } from 'node:crypto';
@@ -19,7 +19,7 @@ import { DocumentsService, type QueuedDocument, type QueuedReceipt } from '../do
 import { FilesService } from '../files/files.service';
 import { postInterestDemands } from '../loans/interest-demand';
 import { SettingsService } from '../settings/settings.service';
-import { confirmerOf, whyNotConfirm } from './confirmer';
+import { confirmerOf, recorderRole, whyNotConfirm, type Confirmer } from './confirmer';
 
 const money = (v: unknown) => new Decimal(String(v ?? 0)).toFixed(2);
 /** A collection may be entered a few minutes ahead of the server clock (phone clocks drift), never later. */
@@ -281,7 +281,7 @@ export class CollectionsService {
         paid_by_name: b.paid_by_name ?? null,
         paid_through_leader: b.paid_through_leader ?? false,
         collected_by: me,
-        recorded_role: ctx.principal!.baseRole,
+        recorded_role: recorderRole(ctx.principal!),
         collected_at: new Date(b.collected_at),
         status: cash ? 'posted' : 'pending_confirmation',
         remarks: b.remarks ?? null,
@@ -594,7 +594,7 @@ export class CollectionsService {
       ORDER BY p.collected_at DESC, p.payment_no DESC
       LIMIT ${page.limit} OFFSET ${page.offset}`.execute(this.db);
     // The screens draw the Confirm button from this, so they never offer it to someone the server refuses.
-    const refusal = (r: Record<string, unknown>) => (r.status === 'pending_confirmation' ? whyNotConfirm(r as { collected_by: string; confirmer: BaseRole }, principal)?.detail ?? null : null);
+    const refusal = (r: Record<string, unknown>) => (r.status === 'pending_confirmation' ? whyNotConfirm(r as { collected_by: string; confirmer: Confirmer }, principal)?.detail ?? null : null);
     return pageResult(rows.rows.map((r) => ({ ...r, amount: money(r.amount), cannot_confirm: refusal(r) })), page, Number(total.rows[0]?.n ?? 0));
   }
 

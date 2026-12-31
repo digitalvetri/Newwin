@@ -66,7 +66,7 @@ it('the dashboard lists payouts for the Admin and the Credit Manager, not for th
   expect([await seen(admin), await seen(credit), await seen(manager)]).toEqual([true, true, false]);
 });
 
-it('a signed form opens for the managers of the loan’s branch, whoever uploaded it, and closes with the branch', async () => {
+it('a signed form opens for the managers in every branch, whoever uploaded it, and only to who sees the customer', async () => {
   const manager = await officeSession(h, 'manager');
   const [m] = await ownerQuery(h, 'SELECT id, application_id, customer_id FROM application_members LIMIT 1');
   const [t] = await ownerQuery(h, "INSERT INTO document_templates (code, version, name, language, html_body, field_schema, page_setup, created_by) VALUES ('DUMMY_FORM', 1, 'DUMMY form', 'en', '<p>DUMMY</p>', '{}', '{}', $1) RETURNING id", [h.ids.adminId]);
@@ -75,8 +75,8 @@ it('a signed form opens for the managers of the loan’s branch, whoever uploade
   await ownerQuery(h, "INSERT INTO signed_documents (generated_document_id, signer_role, signer_name, signature_method, file_id, signed_on, uploaded_by) VALUES ($1, 'borrower', 'DUMMY Signer', 'ink', $2, $3, $4)", [g!.id, d.file_id, day(0), h.ids.adminId]);
   const open = async (s: Session) => (await s.agent.post(`/api/v1/files/${d.file_id}/view-link`).set(csrf(s)).send({ purpose: 'DUMMY look' })).status;
   expect([await open(manager), await open(credit)]).toEqual([200, 200]);
-  const [c] = await ownerQuery(h, 'SELECT branch_id FROM customers WHERE id = $1', [d.customer_id]);
-  await ownerQuery(h, 'UPDATE customers SET branch_id = $2 WHERE id = $1', [d.customer_id, h.ids.branch2]);
-  expect([await open(manager), await open(credit)]).toEqual([404, 404]);
-  await ownerQuery(h, 'UPDATE customers SET branch_id = $2 WHERE id = $1', [d.customer_id, c!.branch_id]);
+  const own = await officeSession(h, 'credit', 'own');
+  expect(await open(own)).toBe(404);
+  await ownerQuery(h, 'UPDATE customers SET center_id = $2 WHERE id = $1', [d.customer_id, h.ids.center3]);
+  expect(await open(own)).toBe(200);
 });

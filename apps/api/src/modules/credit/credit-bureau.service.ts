@@ -153,7 +153,7 @@ export class CreditBureauService {
     return { outcome: result.outcome, error_code: result.errorCode, provider_message: message || null, report: await this.latest(ctx.principal!, s) };
   }
 
-  /** The latest report. A field agent gets the date only, never the score (§8.8). */
+  /** The latest report. Without the right to open credit reports, only its date is shown, never the score (§8.8). */
   async latest(principal: Principal, s: CreditSubject) {
     const row = await this.db
       .selectFrom('credit_reports')
@@ -162,7 +162,7 @@ export class CreditBureauService {
       .orderBy('pulled_at', 'desc')
       .executeTakeFirst();
     if (!row) return null;
-    if (!this.scope.of(principal).all) return { id: row.id, bureau: row.bureau, is_mock: row.is_mock, pulled_at: row.pulled_at, expires_at: row.expires_at, restricted: true as const };
+    if (!principal.permissions.has('credit_report.view')) return { id: row.id, bureau: row.bureau, is_mock: row.is_mock, pulled_at: row.pulled_at, expires_at: row.expires_at, restricted: true as const };
     return { ...row, restricted: false as const };
   }
 

@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { AGENT_REPORTS, RECONCILED_REPORTS, REPORT_TITLES, type ReportCode, type ReportFilters } from '@newwin/contracts';
+import { REPORT_NEEDS, RECONCILED_REPORTS, REPORT_TITLES, type ReportCode, type ReportFilters } from '@newwin/contracts';
 import Decimal from 'decimal.js';
 import { sql } from 'kysely';
 import type { Principal } from '../../common/access';
@@ -70,9 +70,9 @@ export class ReportsService {
     private readonly settings: SettingsService,
   ) {}
 
-  /** Agents run their own reports only; Disbursement and Financial Summary are office reports. */
+  /** The reports of the pages a person may open. The company's income and expenses are for people who see all customers. */
   assertAllowed(principal: Principal, code: ReportCode) {
-    if (this.scope.of(principal).agentId && !AGENT_REPORTS.includes(code)) throw forbidden();
+    if (!principal.permissions.has(REPORT_NEEDS[code]) || (code === 'financial_summary' && !principal.seesAll)) throw forbidden();
   }
 
   /** Totals always cover every row; `screen` keeps the first SCREEN_ROWS rows for the page. */
