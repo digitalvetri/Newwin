@@ -1,0 +1,59 @@
+/**
+ * Screen tests: the real web app (built to a temporary folder) in Chromium, in front of the test
+ * harness's API and database. They catch faults that only exist between the screen and the server.
+ */
+import { createRequire } from 'node:module';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import type { Browser, Page } from '../../pdf/node_modules/playwright-core';
+import { DEMO_PASSWORD, type Harness } from './harness';
+
+export type { Page };
+const WEB = join(__dirname, '..', '..', 'web');
+
+export interface Screens {
+  /** A signed-in page. `width` 375 is a phone; the default is a desktop. */
+  open: (phoneOrEmail: string, path?: string, width?: number) => Promise<Page>;
+  close: () => Promise<void>;
+}
+
+export async function startScreens(h: Harness): Promise<Screens> {
+  await h.built.app.listen(0, '127.0.0.1');
+  const api = `http://127.0.0.1:${(h.built.app.getHttpServer().address() as AddressInfo).port}`;
+  const need = createRequire(join(WEB, 'package.json'));
+  const vite = (await import(pathToFileURL(need.resolve('vite')).href)) as typeof import('../../web/node_modules/vite');
+  const outDir = mkdtempSync(join(tmpdir(), 'newwin-web-'));
+  const server = { proxy: { '/api': api } };
+  await vite.build({ root: WEB, logLevel: 'error', build: { outDir, emptyOutDir: true, minify: false } });
+  const web = await vite.preview({ root: WEB, logLevel: 'error', server, build: { outDir }, preview: { host: '127.0.0.1', port: 0, proxy: { '/api': api } } });
+  const base = `http://127.0.0.1:${(web.httpServer.address() as AddressInfo).port}`;
+  const { chromium } = createRequire(join(__dirname, '..', '..', 'pdf', 'package.json'))('playwright-core') as { chromium: { launch: (o?: object) => Promise<Browser> } };
+  const browser = await chromium.launch({ chromiumSandbox: false });
+  return {
+    open: async (who, path = '/', width = 1280) => {
+      const context = await browser.newContext({ baseURL: base, viewport: { width, height: width < 500 ? 812 : 900 }, timezoneId: 'Asia/Kolkata', locale: 'en-IN' });
+      const page = await context.newPage();
+      page.setDefaultTimeout(8_000);
+      const r = await context.request.post(`${base}/api/v1/auth/login`, { data: { identifier: who, password: DEMO_PASSWORD } });
+      if (!r.ok()) throw new Error(`sign-in failed: ${r.status()} ${await r.text()}`);
+      await page.goto(path);
+      return page;
+    },
+    close: async () => {
+      await browser.close();
+      await web.close();
+      rmSync(outDir, { recursive: true, force: true });
+    },
+  };
+}
+
+/** Saves a picture when SCREENSHOTS names a folder; otherwise does nothing. */
+export async function shot(page: Page, name: string) {
+  const dir = process.env.SCREENSHOTS;
+  if (!dir) return;
+  mkdirSync(dir, { recursive: true });
+  await page.screenshot({ path: join(dir, `${name}.png`), fullPage: true });
+}

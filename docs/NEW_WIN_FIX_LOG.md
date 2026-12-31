@@ -45,13 +45,15 @@ Line numbers are those of the starting code, `e77707d`.
 
 | ID | Fix | Commit | Test and result | Status |
 |---|---|---|---|---|
-| F-01 | The loan opens and says "This loan has no approved terms". Payment page, payment, closure quote and documents answer with the same reason (code `terms_missing`) instead of a server error. No terms are invented | (this commit) | `fix-list-money.test.ts`: 3 failed before, 3 pass after. loans 6, collections 13, templates 14 pass | fixed |
+| F-01 | The loan opens and says "This loan has no approved terms". Payment page, payment, closure quote and documents answer with the same reason (code `terms_missing`) instead of a server error. No terms are invented | `87791e4` | `fix-list-money.test.ts`: 3 failed before, 3 pass after. loans 6, collections 13, templates 14 pass | fixed |
+| F-04 | The card on the payment page asks the server again after every payment. It reads its own loan only, not the first 100 loans due, and says so if it cannot refresh | (this commit) | `screens-money.test.ts` (real browser): failed before, card still showed ₹1,023.00; passes after, card shows ₹523.00 | fixed |
 
 ## Decisions I took (small choices)
 
 | Where | Choice |
 |---|---|
 | F-01 | The loan without terms stays unpaid. The message tells the user to have a new application approved, because terms can only come from an approval |
+| F-04 | Screen faults are tested in a real browser with the real web app, using the Vite and Playwright packages the project already has. No new package was added |
 
 ## Needs a decision by Vetri or New Win
 

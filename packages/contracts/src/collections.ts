@@ -20,6 +20,7 @@ const reference = z.string().trim().min(4, 'Enter the UPI or bank reference').ma
 
 export const collectionDueQuery = z.strictObject({
   date: isoDate.optional(),
+  loan_id: uuid.optional(),
   group_id: uuid.optional(),
   agent_id: uuid.optional(),
   loan_type: z.enum(['group', 'individual', 'business']).optional(),

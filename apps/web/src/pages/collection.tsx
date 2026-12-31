@@ -457,7 +457,7 @@ interface PaymentResult { payment_id: string; payment_no: string; status: string
 export function CollectPage() {
   const { id } = useParams();
   const loan = useLoad(() => api<{ data: LoanInfo }>('GET', `/loans/${id}`).then((r) => r.data), [id]);
-  const dues = useLoad(() => api<List<DueRow>>('GET', `/collections/due?limit=100`).then((r) => r.data.find((d) => d.loan_id === id) ?? null), [id]);
+  const dues = useLoad(() => api<List<DueRow>>('GET', `/collections/due?loan_id=${id}`).then((r) => r.data[0] ?? null), [id]);
   const [form, setForm] = useState({ amount: '', mode: 'cash', reference: '', paid_by: '', at: nowIstLocal(), remarks: '' });
   const [key] = useState(uuid);
   const [client] = useState(uuid);
@@ -465,8 +465,11 @@ export function CollectPage() {
   const [error, setError] = useState<ApiError | null>(null);
   const [done, setDone] = useState<PaymentResult | null>(null);
   if (loan.loading && !loan.data) return <Skeleton />;
-  if (loan.error) return <ErrorState error={loan.error} onRetry={loan.reload} />;
+  if (loan.error && !loan.data) return <ErrorState error={loan.error} onRetry={loan.reload} />;
+  if (dues.error && !done) return <ErrorState error={dues.error} onRetry={dues.reload} />;
   const l = loan.data!;
+  // No row means nothing is due on this loan today.
+  const dueNow = dues.loading && !dues.data ? null : (dues.data ?? { due_today: '0.00', arrears: '0.00' });
   const errs = fieldErrors(error);
   const submit = async () => {
     setError(null);
@@ -479,6 +482,8 @@ export function CollectPage() {
         { 'Idempotency-Key': key },
       );
       setDone(r.data);
+      // The card above must show the loan as it is now, not as it was before the payment.
+      await Promise.all([loan.reload(), dues.reload()]);
     } catch (e) {
       setError(toApiError(e));
     } finally {
@@ -492,12 +497,13 @@ export function CollectPage() {
       </PageHeader>
       <Card className="mb-3">
         <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-sm">
-          <dt className="text-muted">Due today</dt><dd className="tabular font-semibold">{dues.data ? rupees(dues.data.due_today) : '—'}</dd>
-          <dt className="text-muted">Arrears</dt><dd className={cx('tabular', Number(dues.data?.arrears ?? 0) > 0 && 'text-danger')}>{dues.data ? rupees(dues.data.arrears) : '—'}</dd>
+          <dt className="text-muted">Due today</dt><dd className="tabular font-semibold">{dueNow ? rupees(dueNow.due_today) : '—'}</dd>
+          <dt className="text-muted">Arrears</dt><dd className={cx('tabular', Number(dueNow?.arrears ?? 0) > 0 && 'text-danger')}>{dueNow ? rupees(dueNow.arrears) : '—'}</dd>
           <dt className="text-muted">Next instalment</dt><dd>{l.next_due ? `#${l.next_due.instalment_no} on ${l.next_due.due_date}` : '—'}</dd>
           <dt className="text-muted">Principal outstanding</dt><dd className="tabular">{rupees(l.balances.principal_outstanding)}</dd>
           {dues.data && Number(dues.data.pending_confirmation) > 0 && (<><dt className="text-muted">Waiting confirmation</dt><dd className="tabular text-warning">{rupees(dues.data.pending_confirmation)}</dd></>)}
         </dl>
+        {done && (loan.error || dues.error) && <p role="alert" className="mt-2 text-sm text-warning">These figures are from before the payment and could not be refreshed: {(loan.error ?? dues.error)!.message}</p>}
       </Card>
       {done ? (
         <Card>

@@ -1,0 +1,53 @@
+/** The 31 December fix list on the screens: money and loans (F-01 to F-06, F-11). DUMMY data only. */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { adminSession, agentSession, DEMO, startHarness, type Harness, type Session } from './harness';
+import { activeIndividualLoan, type ActiveLoan } from './loan-fixtures';
+import { shot, startScreens, type Screens } from './screens';
+
+const istToday = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+
+let h: Harness;
+let ui: Screens;
+let s: { admin: Session; admin2: Session; agentA: Session };
+let loan: ActiveLoan;
+let customerId: string;
+
+beforeAll(async () => {
+  h = await startHarness('api_screens_money');
+  s = { admin: await adminSession(h), admin2: await adminSession(h, DEMO.admin2.phone), agentA: await agentSession(h, 'agentA') };
+  // Paid 8 days ago: week 1 fell due yesterday.
+  const paid = addDays(istToday(), -8);
+  const made = await activeIndividualLoan(h, s, { name: 'DUMMY Screens Borrower', amount: '10000.00', weeks: 10, firstDueDate: addDays(paid, 7), disbursedAt: `${paid}T10:00:00+05:30`, prefix: 'SM' });
+  loan = made.loan;
+  customerId = made.customerId;
+  ui = await startScreens(h);
+}, 180_000);
+afterAll(async () => {
+  await ui?.close();
+  await h?.close();
+});
+
+describe('F-01: a loan with no approved terms', () => {
+  it('the loan page opens and says the terms are missing', async () => {
+    const p = await ui.open(DEMO.admin.phone, `/disbursement/loans/${h.ids.loanViaCollection}`);
+    await p.getByText('This loan has no approved terms').waitFor();
+    await p.getByText('This loan cannot be paid').waitFor();
+    await shot(p, 'F-01-loan-page');
+  });
+});
+
+describe('F-04: after a payment', () => {
+  it('the top card shows the new figures at once', async () => {
+    const p = await ui.open(DEMO.admin.phone, `/collection/loans/${loan.id}`);
+    await p.getByText('Arrears').waitFor();
+    const card = p.locator('dl').first();
+    await expect.poll(() => card.innerText()).toContain('₹1,023.00');
+    await p.getByLabel(/Amount received/).fill('500');
+    await p.getByRole('button', { name: 'Save payment' }).click();
+    await p.getByText('Payment posted').waitFor();
+    await expect.poll(() => card.innerText()).toContain('₹523.00');
+    await expect.poll(() => card.innerText()).not.toContain('₹1,023.00');
+    await shot(p, 'F-04-after-payment');
+  });
+});

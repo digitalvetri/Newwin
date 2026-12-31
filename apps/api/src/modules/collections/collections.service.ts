@@ -94,6 +94,7 @@ export class CollectionsService {
     const date = q.date ?? todayIst();
     const page = decodeOffsetCursor(q.cursor, q.limit);
     const filters = sql`
+      ${q.loan_id ? sql`AND l.id = ${q.loan_id}` : sql``}
       ${q.group_id ? sql`AND l.group_id = ${q.group_id}` : sql``}
       ${q.loan_type ? sql`AND l.loan_type = ${q.loan_type}` : sql``}
       ${q.agent_id ? sql`AND EXISTS (SELECT 1 FROM collection_assignments ca WHERE ca.loan_id = l.id AND ca.agent_id = ${q.agent_id} AND ca.effective_to IS NULL)` : sql``}
