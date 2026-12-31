@@ -156,3 +156,13 @@ The work order is [NEWWIN_FINAL.md](NEWWIN_FINAL.md). Branch `newwin-final`, sta
 | A Tamil reader | To check the number words and the Tamil page |
 | Tamil wording for loans that are not weekly group loans | The paper covers weekly group loans only; the others print as SAMPLE |
 | Real product rates and charges | The products on the test site are DUMMY |
+
+## Paused on 1 January 2027, about 2:45 am: carry on here
+
+Step 10 (Prove it) is under way. Nothing was pushed or deployed.
+
+1. Run again: month.test.ts (it now also reads the printed receipts; the last run before the pause had only a line-wrap difference on the receipt, since changed) and links.test.ts for the Admin (Field Executive, Branch Manager and Credit Manager passed), and pages.test.ts "keyboard only: credit".
+2. Branch `nw-break` holds steps 14, 15 and 17 (break-double, break-input, break-speed). Its last commit is unfinished work on step 15: finish, read the whole difference, then merge into `newwin-final`.
+3. Full run on the newest commit (tests, types, lint, build). The last full run was on 749fad6: 52 of 53 suites passed; screens-money failed because a late answer overwrote typed text in the Sales form, since fixed.
+4. Look at the pictures of step 18, copy them to docs/proof/phase-7 and phase-10, and log C-30 and the phases.
+5. Fault hunt as each role, two clean rounds in a row, a fresh-eyes review, then docs/NEWWIN_REPORT.md.

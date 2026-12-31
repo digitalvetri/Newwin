@@ -1,0 +1,97 @@
+{
+  "fields": {
+    "agent.name": {
+      "label": "name"
+    },
+    "customer.customer_code": {
+      "label": "customer code"
+    },
+    "customer.full_name": {
+      "label": "full name"
+    },
+    "document.document_no": {
+      "label": "document no"
+    },
+    "lender.address": {
+      "label": "address"
+    },
+    "lender.grievance_contact": {
+      "label": "grievance contact"
+    },
+    "lender.legal_name": {
+      "label": "legal name"
+    },
+    "lender.phone": {
+      "label": "phone"
+    },
+    "lender.receipt_note": {
+      "label": "receipt note"
+    },
+    "lender.registration_no": {
+      "label": "registration no"
+    },
+    "loan.business": {
+      "label": "business"
+    },
+    "loan.group": {
+      "label": "group"
+    },
+    "loan.loan_no": {
+      "label": "loan no"
+    },
+    "receipt.amount": {
+      "label": "amount",
+      "type": "money"
+    },
+    "receipt.balance": {
+      "label": "balance",
+      "type": "money"
+    },
+    "receipt.duplicate": {
+      "label": "duplicate",
+      "type": "boolean"
+    },
+    "receipt.interest": {
+      "label": "interest",
+      "type": "money"
+    },
+    "receipt.loan": {
+      "label": "loan",
+      "type": "money"
+    },
+    "receipt.mode": {
+      "label": "mode"
+    },
+    "receipt.paid_by_name": {
+      "label": "paid by name"
+    },
+    "receipt.payment_label": {
+      "label": "payment label"
+    },
+    "receipt.principal": {
+      "label": "principal",
+      "type": "money"
+    },
+    "receipt.receipt_no": {
+      "label": "receipt no"
+    },
+    "receipt.received_at": {
+      "label": "received at"
+    },
+    "receipt.reference": {
+      "label": "reference"
+    },
+    "receipt.savings": {
+      "label": "savings",
+      "type": "money"
+    },
+    "receipt.savings_total": {
+      "label": "savings total",
+      "type": "money"
+    },
+    "receipt.void": {
+      "label": "void",
+      "type": "boolean"
+    }
+  }
+}

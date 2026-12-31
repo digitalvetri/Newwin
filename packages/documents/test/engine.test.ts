@@ -118,7 +118,7 @@ describe('fields: every field the template reads must be declared (422 unknown_f
 describe('the shipped templates', () => {
   const all = readAllTemplates();
   it('are the forms of the work order (C-24, C-26) and the §33.6 check', () => {
-    expect(all.map((t) => t.code)).toEqual(['GROUP_FORM', 'INCOME_GEN_APPLICATION', 'LOAN_CARD', 'LOAN_TERMS_SHEET', 'TAMIL_LOAN_FORM', 'TAMIL_RENDER_CHECK']);
+    expect(all.map((t) => t.code)).toEqual(['GROUP_FORM', 'INCOME_GEN_APPLICATION', 'LOAN_CARD', 'LOAN_TERMS_SHEET', 'PAYMENT_RECEIPT', 'PAYOUT_RECEIPT', 'TAMIL_LOAN_FORM', 'TAMIL_RENDER_CHECK']);
     expect(all.filter((t) => t.test_only).map((t) => t.code)).toEqual(['TAMIL_RENDER_CHECK']);
   });
   for (const t of all) {

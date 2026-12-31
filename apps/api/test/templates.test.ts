@@ -36,7 +36,7 @@ beforeAll(async () => {
   admin = await adminSession(h);
   agent = await agentSession(h, 'agentA');
   const loaded = await loadShippedTemplates(h);
-  expect(loaded.inserted).toHaveLength(15);
+  expect(loaded.inserted).toHaveLength(17);
   for (const r of await ownerQuery(h, 'SELECT id, code FROM document_templates')) ids[r.code] = r.id;
 }, 120_000);
 afterAll(async () => {
@@ -48,7 +48,7 @@ describe('loading by script', () => {
   it('loads every template as a draft and changes nothing when run again', async () => {
     const again = await loadShippedTemplates(h);
     expect(again.inserted).toEqual([]);
-    expect(again.unchanged).toHaveLength(15);
+    expect(again.unchanged).toHaveLength(17);
     const rows = await ownerQuery(h, 'SELECT code, version, status FROM document_templates ORDER BY code');
     expect(rows.every((r) => r.version === 1 && r.status === 'draft')).toBe(true);
     const audit = await ownerQuery(h, "SELECT count(*)::int AS n FROM audit_logs WHERE action = 'template.load'");

@@ -7,7 +7,6 @@ import { AuditService } from '../../common/audit.service';
 import { todayIst } from '../../common/dates';
 import { AppError, isUniqueViolation } from '../../common/errors';
 import { CONFIG, type AppConfig } from '../../config/config';
-import { ScopeService } from '../../common/scope.service';
 import { DATABASE, type Database } from '../../db/database';
 import { addAutomaticExpense } from '../expenses/expenses.queries';
 import { columnOf, keyOf, type Subject } from '../people/subject';
@@ -32,7 +31,6 @@ export class CreditBureauService {
     @Inject(CONFIG) private readonly config: AppConfig,
     private readonly settings: SettingsService,
     private readonly audit: AuditService,
-    private readonly scope: ScopeService,
   ) {}
 
   private async provider(): Promise<Provider> {

@@ -369,7 +369,7 @@ export class DisbursementsService {
           { action: 'disbursement.successful', entityType: 'disbursement', entityId: d.id, after: { loan: loan.loan_no, amount: d.amount, method: b.payment_method, reference, charges: charges.total.toFixed(2), photo: Boolean(b.photo_file_id), first_due_date: s.instalments[0]!.dueDate, instalments: s.instalments.length, ...(b.admin_reason ? { paid_by_admin: true } : {}) }, ...(b.admin_reason ? { reason: b.admin_reason } : {}) },
           trx,
         );
-        const ack = await this.documents.queue(trx, ctx, 'DISBURSEMENT_ACK', loan.id);
+        const ack = await this.documents.queue(trx, ctx, 'PAYOUT_RECEIPT', loan.id);
         return { id: d.id, disbursement_no: d.no, status: 'successful', loan_id: loan.id, loan_status: 'active', amount: d.amount, first_due_date: s.instalments[0]!.dueDate, documents: [{ id: ack.id, status: ack.status }] };
       });
     } catch (e) {
@@ -483,7 +483,7 @@ export class DisbursementsService {
     await trx.updateTable('disbursements').set({ status: 'reversed', updated_at: new Date() }).where('id', '=', d.id).execute();
     await trx.updateTable('loans').set({ status: 'sanctioned', disbursed_amount: null, activated_at: null, version: sql<number>`version + 1` }).where('id', '=', l.id).execute();
     await sql`UPDATE generated_documents g SET voided_at = now(), voided_by = ${me}, void_reason = ${`Wrong entry: ${reason}`.slice(0, 500)} FROM document_templates t
-      WHERE t.id = g.template_id AND t.code = 'DISBURSEMENT_ACK' AND g.loan_id = ${l.id} AND g.voided_at IS NULL`.execute(trx);
+      WHERE t.id = g.template_id AND t.code IN ('PAYOUT_RECEIPT','DISBURSEMENT_ACK') AND g.loan_id = ${l.id} AND g.voided_at IS NULL`.execute(trx);
     return 'sanctioned';
   }
 }

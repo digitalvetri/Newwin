@@ -2,16 +2,13 @@ import { addMoney, counted } from '@newwin/contracts';
 import type { ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { Cell, Pie, PieChart, ResponsiveContainer } from 'recharts';
-import { api, type List } from '../api';
+import { api } from '../api';
 import { BranchPick } from '../components/branch-pick';
 import { FiveBoxes, type Figures } from '../components/figures';
 import { rupees } from '../components/loan-ui';
-import { Button, Card, cx, ErrorState, Field, fmtDate, Input, Select, Skeleton, useLoad } from '../components/ui';
+import { Button, Card, cx, ErrorState, fmtDate, Skeleton, useLoad } from '../components/ui';
 import { WorkPanel, type Work } from '../components/work-panel';
 import { useSession } from '../session';
-
-/** §6.3: the six filters live in the URL so a view can be shared with another admin. */
-export const FILTER_KEYS = ['from', 'to', 'branch_id', 'center_id', 'agent_id', 'loan_type', 'loan_status'] as const;
 
 type Day = Figures & { date: string };
 interface Summary {
@@ -25,9 +22,6 @@ interface Summary {
   pending_approvals: number;
   total_active_agents: number;
 }
-interface Named { id: string; name: string }
-
-const words = (s: string) => s.replace(/_/g, ' ');
 const DAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const TODAY: [string, string, string, string, string] = ['Today collection', 'Today collected', 'Today savings collection', 'Today savings collected', 'Overall collected today'];
 const WEEK: [string, string, string, string, string] = ['Total weekly collection', 'Total weekly collected', 'Total weekly savings collection', 'Total weekly savings collected', 'Total weekly overall collected'];
@@ -126,73 +120,6 @@ function Left({ name, amount, people, to, late }: { name: string; amount: string
         {people !== undefined && <span className="mt-0.5 block text-sm text-muted">{counted(people, 'borrower')}</span>}
       </Link>
     </li>
-  );
-}
-
-export function useFilters() {
-  const [params, setParams] = useSearchParams();
-  const f: Record<string, string> = {};
-  for (const k of FILTER_KEYS) {
-    const v = params.get(k);
-    if (v) f[k] = v;
-  }
-  const set = (k: string, v: string) => {
-    const n = new URLSearchParams(params);
-    if (v) n.set(k, v);
-    else n.delete(k);
-    if (k === 'branch_id') n.delete('center_id');
-    setParams(n, { replace: true });
-  };
-  return { f, qs: new URLSearchParams(f).toString(), set, params, setParams };
-}
-
-/** The filter bar shared by the dashboard and the reports. Agents do not see branch, center or agent. */
-export function FilterBar({ f, set, extra, admin }: { f: Record<string, string>; set: (k: string, v: string) => void; extra?: ReactNode; admin: boolean }) {
-  const branches = useLoad(() => (admin ? api<List<Named>>('GET', '/branches?limit=200').then((r) => r.data) : Promise.resolve([] as Named[])), [admin]);
-  const centers = useLoad(() => (admin ? api<List<Named>>('GET', `/centers?limit=200${f.branch_id ? `&branch_id=${f.branch_id}` : ''}`).then((r) => r.data) : Promise.resolve([] as Named[])), [admin, f.branch_id]);
-  const agents = useLoad(() => (admin ? api<List<{ id: string; full_name: string }>>('GET', '/agents?limit=200').then((r) => r.data) : Promise.resolve([])), [admin]);
-  return (
-    <div className="mb-4 flex flex-wrap items-end gap-3" role="group" aria-label="Filters">
-      <Field label="From"><Input type="date" value={f.from ?? ''} max={f.to} onChange={(e) => set('from', e.target.value)} /></Field>
-      <Field label="To"><Input type="date" value={f.to ?? ''} min={f.from} onChange={(e) => set('to', e.target.value)} /></Field>
-      {admin && (
-        <>
-          <Field label="Branch">
-            <Select value={f.branch_id ?? ''} onChange={(e) => set('branch_id', e.target.value)}>
-              <option value="">All branches</option>
-              {branches.data?.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-            </Select>
-          </Field>
-          <Field label="Center">
-            <Select value={f.center_id ?? ''} onChange={(e) => set('center_id', e.target.value)}>
-              <option value="">All centers</option>
-              {centers.data?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </Select>
-          </Field>
-          <Field label="Field Executive">
-            <Select value={f.agent_id ?? ''} onChange={(e) => set('agent_id', e.target.value)}>
-              <option value="">All Field Executives</option>
-              {agents.data?.map((a) => <option key={a.id} value={a.id}>{a.full_name}</option>)}
-            </Select>
-          </Field>
-        </>
-      )}
-      <Field label="Loan type">
-        <Select value={f.loan_type ?? ''} onChange={(e) => set('loan_type', e.target.value)}>
-          <option value="">All types</option>
-          <option value="group">Group</option>
-          <option value="individual">Individual</option>
-          <option value="business">Business</option>
-        </Select>
-      </Field>
-      <Field label="Loan status">
-        <Select value={f.loan_status ?? ''} onChange={(e) => set('loan_status', e.target.value)}>
-          <option value="">All statuses</option>
-          {['sanctioned', 'active', 'closed', 'written_off', 'cancelled'].map((s) => <option key={s} value={s}>{words(s)}</option>)}
-        </Select>
-      </Field>
-      {extra}
-    </div>
   );
 }
 

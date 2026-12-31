@@ -14,7 +14,7 @@ import { addAutomaticExpense } from '../expenses/expenses.queries';
 import { CompanyService } from '../organization/company.service';
 import { PdfClient } from '../templates/pdf.client';
 import { monthName, paySlipHtml, type Slip } from './pay-slip';
-import { countDays, salaryLock, workOut } from './salary.rules';
+import { countDays, withPaidDays, salaryLock, workOut } from './salary.rules';
 
 const first = (month: string) => `${month}-01`;
 const monthEnd = (month: string) => addDays(new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 1)).toISOString().slice(0, 10), -1);
@@ -86,15 +86,15 @@ export class SalaryService {
       const who = { user_id: a.id, staff_code: a.staff_code, full_name: a.full_name };
       if (!rate) { no_salary.push(who); continue; }
       const seen = working ? null : (a.days.filter((d) => d.check_in_at || d.correction).at(-1)?.date ?? first(month));
-      const days = countDays(a.days, { joined, last: seen, leavePaid: rate.leave_paid });
+      const counted = countDays(a.days, { joined, last: seen, leavePaid: rate.leave_paid });
       const c = change.get(a.id);
       const set = c?.paid_days == null ? null : Number(c.paid_days);
-      const paid_days = set ?? days.paid;
+      const days = set === null ? counted : withPaidDays(counted, set, rate.leave_paid);
       const advance_open = open.get(a.id) ?? '0.00';
-      const { below_zero, ...money } = workOut(rate, { paidDays: paid_days, daysInMonth: a.days.length, correction: c?.correction ?? '0', advanceOpen: advance_open, advance: c?.advance ?? null });
+      const { below_zero, ...money } = workOut(rate, { paidDays: days.paid, daysInMonth: a.days.length, correction: c?.correction ?? '0', advanceOpen: advance_open, advance: c?.advance ?? null });
       lines.push({
-        ...who, role_name: a.role_name, days_in_month: a.days.length, paid_days, leave_days: days.leave, absent_days: days.absent, ...money, change_reason: c?.reason ?? null, slip_id: null,
-        open: { days_to_check: set === null ? days.to_check : [], paid_days_from_attendance: days.paid, changed: { paid_days: set, advance: c?.advance ?? null }, advance_open, below_zero },
+        ...who, role_name: a.role_name, days_in_month: a.days.length, paid_days: days.paid, leave_days: days.leave, absent_days: days.absent, ...money, change_reason: c?.reason ?? null, slip_id: null,
+        open: { days_to_check: days.to_check, paid_days_from_attendance: counted.paid, changed: { paid_days: set, advance: c?.advance ?? null }, advance_open, below_zero },
       });
     }
     return { month, paid: null, lines, no_salary, totals: totals(lines) };

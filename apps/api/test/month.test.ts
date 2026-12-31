@@ -501,6 +501,7 @@ describe('5 to 8: the loans', () => {
     groups.push({ name: 'DUMMY Malligai', id: await groupForm(p, 'DUMMY Malligai', 'DUMMY Kamarajar Street', A, true), list: A });
     await p.goto('/sales/new/group');
     groups.push({ name: 'DUMMY Thamarai', id: await groupForm(p, 'DUMMY Thamarai', 'DUMMY Kamarajar Street', [...B, refused], false), list: [...B, refused] });
+    await seen(p, 'DUMMY Thamarai');
     await shot(p, 'A5-05-group-b');
     await oneForm(p, 'individual', single, 'DUMMY Individual fortnight', /^(Payments|How many|Number|Times|Weeks)/);
     await shot(p, 'A5-05-individual');
@@ -627,6 +628,7 @@ describe('5 to 8: the loans', () => {
       if (l.how === 'upi') { await give('Save: did not go through'); await m.getByText('DUMMY: the bank returned it').waitFor(); }
       await give();
       await m.getByText(/^Paid /).first().waitFor();
+      says(await printed(p, m.getByRole('button', { name: `Payout receipt of ${l.who.name}` }), `payout receipt ${l.who.name}`), `payout receipt of ${l.who.name}`, [l.who.name, l.who.code, `Amount given ${inr(l.amount * 100)}`, 'DUMMY']);
       const rows = await ownerQuery(h, 'SELECT i.due_date::text AS due, (i.principal_due * 100)::int AS principal, (i.interest_due * 100)::int AS interest FROM repayment_instalments i JOIN repayment_schedules s ON s.id = i.schedule_id WHERE s.loan_id = $1 ORDER BY i.instalment_no', [l.id]);
       expect(rows, `${l.who.name}: the dates and amounts`).toEqual(l.rows.map(({ due, principal, interest }) => ({ due, principal, interest })));
     }
@@ -648,6 +650,19 @@ describe('5 to 8: the loans', () => {
 
 // ---------- The papers ----------
 
+/** Presses a button that opens a paper and reads the words on it. */
+async function printed(p: Page, button: ReturnType<Page['getByRole']>, name: string) {
+  const [tab] = await Promise.all([p.waitForEvent('popup'), button.click()]);
+  const file = join(process.env.SCREENSHOTS ?? dir, `${name.replace(/\W+/g, '-')}.pdf`);
+  await (await tab.waitForEvent('download')).saveAs(file);
+  await tab.close().catch(() => undefined);
+  return execFileSync('pdftotext', ['-layout', file, '-']).toString().replace(/\s+/g, ' ');
+}
+const says = (paper: string, what: string, words: string[]) => {
+  for (const w of words) { compared += 1; if (!paper.includes(w)) differences.push(`${what}: the paper has no ${w}`); }
+  if (/undefined|\bnull\b|NaN|\{\{/.test(paper)) differences.push(`${what}: a computer word`);
+};
+
 describe('8: every form of every member', () => {
   it('opens on the customer page, with the right name, amounts and dates', async () => {
     const wrong: string[] = [];
@@ -659,12 +674,7 @@ describe('8: every form of every member', () => {
       const names = await set.evaluateAll((all) => all.map((b) => (b as unknown as { ariaLabel: string }).ariaLabel));
       expect(names.length, l.who.name).toBeGreaterThanOrEqual(4);
       for (const name of names) {
-        const [tab] = await Promise.all([p.waitForEvent('popup'), p.getByRole('button', { name, exact: true }).click()]);
-        const file = join(process.env.SCREENSHOTS ?? dir, `${name.replace(/\W+/g, '-')}.pdf`);
-        await (await tab.waitForEvent('download')).saveAs(file);
-        await tab.close().catch(() => undefined);
-        const text = execFileSync('pdftotext', ['-layout', file, '-']).toString();
-        const flat = text.replace(/\s+/g, ' ');
+        const flat = await printed(p, p.getByRole('button', { name, exact: true }), name);
         const must = [l.who.name, l.who.code];
         // On the loan application the amount is a box with a tick; it is looked at in the picture.
         if (!/loan application/i.test(name)) must.push(inr(l.amount * 100).slice(1));
@@ -806,6 +816,15 @@ async function collect(l: Loan, o: How = {}): Promise<{ receipt: string; id: str
   book.savings += amount - toLoan;
   const [saved] = await ownerQuery(h, "SELECT p.id, r.receipt_no, count(*) OVER () ::int AS n FROM payments p LEFT JOIN collection_receipts r ON r.payment_id = p.id WHERE p.loan_id = $1 ORDER BY p.payment_no DESC LIMIT 1", [l.id]);
   await sameEverywhere(l, `paid ${inr(amount)}`, saved.receipt_no);
+  // The paper receipt of the first payments, of each unusual one, and of every tenth.
+  if (payments <= 12 || o.by || o.ahead || o.amount !== undefined || payments % 10 === 0) {
+    const shown = l.how === 'cash' ? p : await as('credit', '/collection?tab=collected');
+    const button = (l.how === 'cash' ? p.getByRole('status') : person(shown, l)).getByRole('button', { name: 'Print receipt' }).first();
+    says(await printed(shown, button, `receipt ${saved.receipt_no}`), `receipt ${saved.receipt_no}`, [
+      l.who.name, l.who.code, saved.receipt_no, `Amount received ${inr(amount)}`, `To the loan ${inr(toLoan)}`, `To savings ${inr(amount - toLoan)}`, `Savings total ${inr(l.savings)}`,
+      `Total balance after this payment ${inr(principalLeft(l) + l.rows.filter((r) => r.due <= day).reduce((t, r) => t + Math.max(0, r.interest - r.paid), 0))}`, ...(o.by ? [o.by] : []),
+    ]);
+  }
   return { receipt: saved.receipt_no, id: saved.id };
 }
 async function didNotPay(l: Loan, promise?: string) {
@@ -845,7 +864,7 @@ describe('9 to 11: collection until every loan is closed', () => {
         else if (l === B[3] && n === 3) {
           const was = l.rows.map((r) => r.paid);
           const got = dueBy(l, day);
-          await collect(l);
+          const bad = await collect(l);
           const p = await as('credit', '/collection?tab=collected');
           await person(p, l).getByRole('button', { name: 'Wrong entry' }).click();
           const d = p.getByRole('dialog', { name: /^Wrong entry/ });
@@ -859,8 +878,10 @@ describe('9 to 11: collection until every loan is closed', () => {
           l.rows.forEach((r, i) => { r.paid = was[i]!; });
           earn(l, interest);
           book.loan -= got;
-          await sameEverywhere(l, 'the wrong entry is cancelled');
           await shot(a, 'A5-09-cancelled');
+          await sameEverywhere(l, 'the wrong entry is cancelled');
+          await p.goto(`/collection/receipts/${bad.receipt}`);
+          says(await printed(p, p.getByRole('button', { name: 'Print, marked VOID' }), `void ${bad.receipt}`), 'a cancelled receipt', [bad.receipt, 'VOID']);
           await collect(l);
         } else if (l === B[4] && n === 4) await collect(l, { by: A[0]!.who.name });
         else await collect(l);

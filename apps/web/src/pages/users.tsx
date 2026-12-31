@@ -126,7 +126,7 @@ export function UserDetailPage() {
   const user = useLoad(() => api<{ data: UserPage }>('GET', `/users/${id}`).then((r) => r.data), [id]);
   const roles = useLoad(loadRoles);
   const [editing, setEditing] = useState(false);
-  const [box, setBox] = useState<'stop' | 'cover' | null>(null);
+  const [box, setBox] = useState<'code' | 'stop' | 'cover' | null>(null);
   const [code, setCode] = useState<{ code: string | null } | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const failed = user.error ?? roles.error;
@@ -169,12 +169,18 @@ export function UserDetailPage() {
           <h2 className="mb-3">Login</h2>
           {u.covers.map((c) => <CoverLine key={c.id} user={u} cover={c} onDone={() => void user.reload()} />)}
           <div className="flex flex-wrap gap-2">
-            <Button onClick={() => void newCode()}>{u.status === 'deactivated' ? 'Start login again' : 'New login code'}</Button>
+            <Button onClick={() => (u.status === 'active' || u.status === 'locked' ? setBox('code') : void newCode())}>{u.status === 'deactivated' ? 'Start login again' : 'New login code'}</Button>
             {u.status !== 'deactivated' && <Button onClick={() => setBox('cover')}>Temporary role</Button>}
             {u.status !== 'deactivated' && <Button variant="danger" onClick={() => setBox('stop')}>Stop login</Button>}
           </div>
           <p className="mt-3 text-sm text-muted">A user is never deleted. Their past work keeps their name.</p>
         </Card>
+      )}
+      {box === 'code' && (
+        <Dialog title={`New login code for ${u.full_name}?`} onClose={() => setBox(null)}>
+          <p className="mb-4 text-sm">Their password stops working and they are signed out everywhere at once. They choose a new password with the code.</p>
+          <div className="flex gap-2"><Button variant="primary" onClick={() => { setBox(null); void newCode(); }}>Make the code</Button><Button onClick={() => setBox(null)}>Cancel</Button></div>
+        </Dialog>
       )}
       {box === 'stop' && <StopLogin user={u} onClose={() => setBox(null)} onDone={() => { setBox(null); void user.reload(); }} />}
       {box === 'cover' && <CoverForm user={u} roles={roles.data} onClose={() => setBox(null)} onDone={() => { setBox(null); void user.reload(); }} />}

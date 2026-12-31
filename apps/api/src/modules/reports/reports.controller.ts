@@ -2,7 +2,6 @@ import { Body, Controller, Get, HttpCode, Param, Post, Query } from '@nestjs/com
 import { dashboardQuery, dashboardWorkQuery, reportExportRequest, reportPageQuery } from '@newwin/contracts';
 import type { z } from 'zod';
 import { Ctx, RequirePermission, SignedIn, type RequestContext } from '../../common/access';
-import { notFound } from '../../common/errors';
 import { UuidParam, ZodPipe } from '../../common/zod.pipe';
 import { DashboardService } from './dashboard.service';
 import { ExportsService } from './exports.service';

@@ -25,7 +25,6 @@ export const VIEW_LINK_SECONDS = 60;
 const IMAGE_ONLY = new Set(['photo', 'identity']);
 /** Kept encrypted on disk (C-05). */
 const ENCRYPTED = new Set(['identity', 'financial', 'credit']);
-const AADHAAR_TYPES = new Set(['aadhaar_front', 'aadhaar_back']);
 /** Longest side after re-encoding. Large enough to read a card, small enough to store and OCR quickly. */
 const MAX_SIDE_PX = 2400;
 

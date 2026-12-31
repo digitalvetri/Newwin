@@ -4,7 +4,7 @@
  */
 import { execFileSync } from 'node:child_process';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { countDays, workOut } from '../src/modules/salary/salary.rules';
+import { countDays, withPaidDays, workOut } from '../src/modules/salary/salary.rules';
 import type { AttendanceDay } from '../src/modules/attendance/attendance.service';
 import { adminSession, agentSession, officeSession, ownerQuery, startHarness, startPdfService, type Harness, type Session } from './harness';
 
@@ -58,6 +58,11 @@ describe('the figures', () => {
     const days = [d('2026-11-01', 'none'), d('2026-11-02', 'present'), d('2026-11-03', 'check_out_missing'), d('2026-11-04', 'leave'), d('2026-11-05', 'weekly_off')];
     expect(countDays(days, { joined: '2026-11-02', last: null, leavePaid: false })).toEqual({ paid: 2, leave: 1, absent: 0, to_check: ['2026-11-03'] });
     expect(countDays(days, { joined: '2026-11-02', last: '2026-11-04', leavePaid: true })).toEqual({ paid: 2, leave: 1, absent: 0, to_check: ['2026-11-03'] });
+    // The Admin's own number: what is left over is absent, so the slip never says 28 of 28 paid and 23 absent.
+    const seen = { paid: 5, leave: 2, absent: 20, to_check: ['2026-11-03'] };
+    expect(withPaidDays(seen, 28, false)).toEqual({ paid: 28, leave: 0, absent: 0, to_check: [] });
+    expect(withPaidDays(seen, 20, false)).toEqual({ paid: 20, leave: 2, absent: 6, to_check: [] });
+    expect(withPaidDays(seen, 20, true)).toEqual({ paid: 20, leave: 2, absent: 6, to_check: [] });
   });
 });
 

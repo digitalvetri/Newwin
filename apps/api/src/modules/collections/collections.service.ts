@@ -20,6 +20,7 @@ import { DocumentsService, type QueuedDocument, type QueuedReceipt } from '../do
 import { FilesService } from '../files/files.service';
 import { postInterestDemands, postInterestEarly, takeBackEarlyInterest } from '../loans/interest-demand';
 import { SettingsService } from '../settings/settings.service';
+import { splitOf } from './split';
 import { confirmerOf, recorderRole, whyNotConfirm, type Confirmer } from './confirmer';
 
 const money = (v: unknown) => new Decimal(String(v ?? 0)).toFixed(2);
@@ -500,7 +501,6 @@ export class CollectionsService {
     if (loan.status !== 'closed') return false;
     const bal = await this.balances(trx, loanId);
     if (new Decimal(bal.owed).isZero() && !(await this.instalments(trx, loanId)).some((i) => owed(i).gt(0))) return false;
-    const now = new Date();
     await trx.updateTable('loans').set({ status: 'active', closed_at: null, closure_type: null, version: sql<number>`version + 1` }).where('id', '=', loanId).execute();
     await this.audit.write(ctx, { action: 'loan.reopen', entityType: 'loan', entityId: loanId, before: { status: 'closed', closed_at: (loan.closed_at as Date).toISOString(), closure_type: loan.closure_type }, after: { status: 'active', balances: bal }, reason }, trx);
     await this.documents.voidClosureCertificates(trx, ctx, loanId, `Loan reopened: ${reason}`);
@@ -544,18 +544,6 @@ export class CollectionsService {
     return r.rows[0]!;
   }
 
-  /** The loan part, the savings part and the savings after one posted payment; the figures stay the same on a receipt opened later. */
-  private async splitOf(db: Executor, loanId: string, paymentId: string) {
-    const r = await sql<{ loan: string; savings: string; total: string }>`
-      SELECT (SELECT coalesce(sum(a.amount), 0) FROM payment_allocations a WHERE a.payment_id = ${paymentId} AND a.amount > 0)::numeric(14,2)::text AS loan,
-             (SELECT coalesce(sum(s.credit), 0) FROM savings_ledger s WHERE s.payment_id = ${paymentId})::numeric(14,2)::text AS savings,
-             (SELECT coalesce(sum(s.credit - s.debit), 0) FROM savings_ledger s WHERE s.loan_id = ${loanId} AND s.id <= coalesce(
-                (SELECT min(m.id) FROM savings_ledger m WHERE m.payment_id = ${paymentId}),
-                (SELECT max(x.id) FROM savings_ledger x WHERE x.loan_id = ${loanId} AND x.posted_at <= (SELECT r.issued_at FROM collection_receipts r WHERE r.payment_id = ${paymentId}))))::numeric(14,2)::text AS total`.execute(db);
-    const x = r.rows[0]!;
-    return { loan: x.loan, savings: x.savings, savings_total: x.total };
-  }
-
   private async result(db: Executor, paymentId: string): Promise<PaymentResult> {
     const p = await db
       .selectFrom('payments as p')
@@ -597,7 +585,7 @@ export class CollectionsService {
       outstanding_after: p.outstanding_after === null ? null : money(p.outstanding_after),
       balance_after: p.outstanding_after === null ? null : await this.balanceAfter(db, p.loan_id, paymentId),
       receipt_document: doc ? { id: doc.id, status: doc.status } : null,
-      split: await this.splitOf(db, p.loan_id, paymentId),
+      split: await splitOf(db, p.loan_id, paymentId),
       loan_status: loan.status,
       closure_document: cert ? { id: cert.id, status: cert.status } : null,
     };
