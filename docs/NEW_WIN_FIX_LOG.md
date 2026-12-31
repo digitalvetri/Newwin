@@ -63,13 +63,14 @@ Line numbers are those of the starting code, `e77707d`.
 | F-17 | One helper, `counted`, writes "1 loan" and "2 loans" everywhere a count stands before a word: overdue, collection, sales, dashboard, reports, approval, disbursement, walk-ins, customers, the submission messages and the PDF export | `eb1063c` | `screens-customers.test.ts`: overdue, due and report pages failed before, pass after. sales 14, reports 7 pass | fixed |
 | F-18 | In every table the Status column stays in view at the right edge while the other columns scroll | `845fedb` | `screens-customers.test.ts` at 820 px on payments, applications, customers and loans: failed before, passes after | fixed |
 | F-20 | The button is gone from the list. At the bottom of the customer page, "Deactivate customer" asks first and says what it means; "Activate again" undoes it. The old button never worked: the server did not know the field it sent. The server now accepts it, refuses it while the customer has a loan or one being decided, and writes it to the audit log | `ff4b09b` | `screens-customers.test.ts`: failed before, passes after; server refusal 409 `customer_has_loan`. customers 18 pass | fixed |
-| F-19 | One rule in `apps/api/src/common/age.ts`: at least 18 completed years on the day of the check, birthday today counts, no upper limit. The server checks it at the walk-in form, at registration, when a date of birth is changed, and at loan submission (which also stops a child registered earlier). The number is the setting `minimum_customer_age_years`; it can be raised but not set below 18 | (this commit) | `minimum-age.test.ts` 6 pass: born 2020, one day short of 18, 18 today, 90, changed date, old record. walk-ins 26, customers 18, sales 14 pass | fixed |
+| F-19 | One rule in `apps/api/src/common/age.ts`: at least 18 completed years on the day of the check, birthday today counts, no upper limit. The server checks it at the walk-in form, at registration, when a date of birth is changed, and at loan submission (which also stops a child registered earlier). The number is the setting `minimum_customer_age_years`; it can be raised but not set below 18 | `68709ea` | `minimum-age.test.ts` 6 pass: born 2020, one day short of 18, 18 today, 90, changed date, old record. walk-ins 26, customers 18, sales 14 pass | fixed |
 
 ## Gates
 
 | Phase | Result |
 |---|---|
 | 1 | 414 tests pass, 0 fail (API 202, contracts 34, database 62, documents 31, finance engine 63, integrations 7, PDF 4, worker 11). Type check and web build exit 0. Money check: 101 figures compared, all the same, principal difference ₹0.00 after every step: [phase-1-money-check.txt](evidence/fix-dec31/phase-1-money-check.txt). Step 6 (the wrong role is refused) needs the three roles, so it runs at the Phase 3 gate |
+| 2 | 431 tests: 430 passed at the first run. One failed because the new age setting did not cite a section of the document; the reference was corrected and the file passes (34 of 34). Type check and web build exit 0. Every changed screen opened at desktop size and 375 px: [phase-2-screens](evidence/fix-dec31/phase-2-screens/) |
 
 ## Decisions I took (small choices)
 

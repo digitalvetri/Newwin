@@ -2,7 +2,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { adminSession, agentSession, DEMO, ownerQuery, startHarness, type Harness, type Session } from './harness';
 import { activeIndividualLoan, completeCustomer, type ActiveLoan } from './loan-fixtures';
-import { shot, startScreens, type Page, type Screens } from './screens';
+import { shot, shotBoth, startScreens, type Page, type Screens } from './screens';
 
 const istToday = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
 const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
@@ -51,7 +51,7 @@ describe('F-07: the application page offers the same form as the customer page',
     const p = await ui.open(DEMO.agentA.phone, `/sales/applications/${made.body.data.id}?step=review`);
     await p.getByText(/The application form is saved for each borrower when you submit/).waitFor();
     expect(await words(p)).not.toContain('None is generated at submission');
-    await shot(p, 'F-07-before-submitting');
+    await shotBoth(p, 'F-07-before-submitting');
   });
 });
 
@@ -76,7 +76,7 @@ describe('F-10: "Continue" uploads a chosen photo or says what is missing', () =
     await p.getByText(/Aadhaar back: drag over the first eight digits/).waitFor();
     await expect.poll(async () => (await ownerQuery(h, 'SELECT photo_file_id FROM customers WHERE id = $1', [c.id]))[0]!.photo_file_id).not.toBeNull();
     expect(await ownerQuery(h, "SELECT 1 FROM customer_documents WHERE customer_id = $1 AND document_type = 'aadhaar_back'", [c.id])).toHaveLength(0);
-    await shot(p, 'F-10-continue');
+    await shotBoth(p, 'F-10-continue');
   });
 });
 
@@ -140,7 +140,7 @@ describe('F-17: one and many', () => {
       const p = await ui.open(DEMO.admin.phone, path);
       await p.getByText(wait).first().waitFor();
       expect(await words(p)).not.toMatch(/\b1 (instalments|loans|members|days|weeks|payments|rows|problems|agents|fields|years)\b|\(s\)/);
-      await shot(p, `F-17-${name}`);
+      await shotBoth(p, `F-17-${name}`);
     };
     await read('/overdue', /1 instalment\b/, 'overdue');
     await read('/collection/today', /1 loan\b/, 'due');
@@ -178,7 +178,7 @@ describe('F-20: deactivating a customer', () => {
     await p.getByRole('button', { name: 'Deactivate customer' }).click();
     await p.getByText(/No new loan can start/).waitFor();
     expect(await status()).toBe('active');
-    await shot(p, 'F-20-confirm-phone');
+    await shotBoth(p, 'F-20-confirm');
     await p.getByRole('button', { name: 'Cancel' }).click();
     await p.getByRole('button', { name: 'Deactivate customer' }).click();
     await p.getByRole('button', { name: 'Yes, deactivate' }).click();

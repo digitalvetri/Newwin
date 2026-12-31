@@ -67,3 +67,15 @@ export async function shot(page: Page, name: string) {
   mkdirSync(dir, { recursive: true });
   await page.screenshot({ path: join(dir, `${name}.png`), fullPage: true });
 }
+
+/** The same page as a desktop and as a phone (375 px). */
+export async function shotBoth(page: Page, name: string) {
+  if (!process.env.SCREENSHOTS) return;
+  const was = page.viewportSize()!;
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await shot(page, `${name}-desktop`);
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.waitForTimeout(150);
+  await shot(page, `${name}-phone`);
+  await page.setViewportSize(was);
+}
