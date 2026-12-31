@@ -718,7 +718,7 @@ export class CollectionsService {
   }
 
   async get(principal: Principal, id: string) {
-    const p = await this.db.selectFrom('payments').select(['id', 'loan_id']).where('id', '=', id).executeTakeFirst();
+    const p = await this.db.selectFrom('payments').select(['id', 'loan_id', 'paid_by_name', 'remarks']).where('id', '=', id).executeTakeFirst();
     if (!p || !(await this.scope.loanVisible(principal, p.loan_id))) throw notFound();
     const row = ((await this.list(principal, { loan_id: p.loan_id, limit: 100 })).data as Record<string, unknown>[]).find((r) => r.id === id) ?? {};
     const reversals = await this.db
@@ -730,7 +730,7 @@ export class CollectionsService {
       .orderBy('x.requested_at')
       .execute();
     const confirmation = await this.db.selectFrom('payment_confirmations as k').innerJoin('users as u', 'u.id', 'k.decided_by').select(['k.decision', 'k.remarks', 'k.decided_at', 'u.full_name as decided_by']).where('k.payment_id', '=', id).executeTakeFirst();
-    return { ...row, ...(await this.result(this.db, id)), reversals, confirmation: confirmation ?? null };
+    return { ...row, ...(await this.result(this.db, id)), paid_by_name: p.paid_by_name, remarks: p.remarks, reversals, confirmation: confirmation ?? null };
   }
 
   /** §19.5: someone who has seen the money on the statement posts it; otherwise rejects it (no effect). Who that is: confirmer.ts. */

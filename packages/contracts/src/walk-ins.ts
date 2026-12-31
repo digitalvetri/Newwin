@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { phoneSchema } from './schemas.js';
-import { CONSENT_METHODS, GENDERS, isoDate } from './customers.js';
+import { CONSENT_METHODS, GENDERS, NO_AADHAAR, noAadhaar } from './customers.js';
+import { pastDate } from './dates.js';
 
 /**
  * Walk-ins (decision 0011): a person is verified before they become a customer. The agent records
@@ -9,7 +10,6 @@ import { CONSENT_METHODS, GENDERS, isoDate } from './customers.js';
  */
 
 const uuid = z.uuid({ message: 'Enter a valid ID' });
-const pastDate = isoDate.refine((v) => v < new Date().toISOString().slice(0, 10), 'Must be in the past');
 
 export const WALK_IN_STATUSES = ['new', 'in_review', 'verified', 'rejected', 'converted'] as const;
 export type WalkInStatus = (typeof WALK_IN_STATUSES)[number];
@@ -30,7 +30,7 @@ export const walkInConsent = z
     path: ['evidence_file_id'],
   });
 
-const addrText = (max: number) => z.string().trim().min(1).max(max).optional();
+const addrText = (max: number) => z.string().trim().min(1).max(max).refine(noAadhaar, NO_AADHAAR).optional();
 /** The address as printed on the Aadhaar, checked by the agent (decision 0012). Every part may be blank. */
 export const walkInAddress = z.strictObject({
   door_number: addrText(30),
@@ -44,7 +44,7 @@ export const walkInAddress = z.strictObject({
   landmark: addrText(120),
 });
 
-const relative = z.string().trim().min(2, 'At least 2 characters').max(100, 'At most 100 characters').optional();
+const relative = z.string().trim().min(2, 'At least 2 characters').max(100, 'At most 100 characters').refine(noAadhaar, NO_AADHAAR).optional();
 
 /** The digits a phone or laptop camera read from the QR. Held in memory only, never stored. */
 const qrText = z.string().trim().min(20, 'This is not an Aadhaar QR').max(8000, 'This is not an Aadhaar QR');

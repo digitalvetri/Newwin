@@ -63,7 +63,8 @@ export class SavingsService {
       : sql`FROM loans l JOIN v_savings v ON v.loan_id = l.id AND v.balance > 0 JOIN customers c ON c.id = l.customer_id LEFT JOIN groups g ON g.id = l.group_id LEFT JOIN savings_returns x ON x.loan_id = l.id AND x.status IN ('requested','approved') LEFT JOIN users u ON u.id = x.requested_by WHERE l.status = 'closed' ${mine}`;
     const total = await sql<{ n: number }>`SELECT count(*)::int AS n ${base}`.execute(this.db);
     const rows = await sql<Record<string, unknown>>`
-      SELECT x.id, x.status, l.id AS loan_id, l.loan_no, l.closed_at, c.id AS customer_id, c.full_name AS customer, c.customer_code, g.group_code, coalesce(x.amount, v.balance)::text AS amount, x.requested_at, u.full_name AS requested_by, x.requested_by = ${principal.userId} AS mine, x.paid_at, x.payment_mode, x.reference
+      SELECT x.id, x.status, l.id AS loan_id, l.loan_no, l.closed_at, c.id AS customer_id, c.full_name AS customer, c.customer_code, g.group_code, coalesce(x.amount, v.balance)::text AS amount, x.requested_at, u.full_name AS requested_by, x.requested_by = ${principal.userId} AS mine,
+             (SELECT CASE WHEN y.status = 'rejected' THEN y.decision_note END FROM savings_returns y WHERE y.loan_id = l.id ORDER BY y.requested_at DESC LIMIT 1) AS refused_why, x.paid_at, x.payment_mode, x.reference
       ${base} ORDER BY coalesce(x.requested_at, l.closed_at) LIMIT ${page.limit} OFFSET ${page.offset}`.execute(this.db);
     return pageResult(rows.rows, page, total.rows[0]!.n);
   }

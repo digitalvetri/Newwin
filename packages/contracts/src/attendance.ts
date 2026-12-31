@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isoDate } from './dates.js';
 
 /** Attendance (NEWWIN_FINAL C-13). */
 const place = {
@@ -28,8 +29,8 @@ export const attendanceRules = z.strictObject({
   half_day_hours: z.number().min(0.25).max(24),
   weekly_off: z.array(z.number().int().min(0).max(6)).max(6, 'Leave at least one working day').transform((v) => [...new Set(v)].sort()),
 }).refine((b) => b.half_day_hours < b.full_day_hours, { path: ['half_day_hours'], message: 'Must be less than a full day' });
-export const holidayRequest = z.strictObject({ holiday_date: z.iso.date('Choose a date'), name: z.string().trim().min(1, 'Required').max(100) });
-export const monthSchema = z.string().regex(/^20\d{2}-(0[1-9]|1[0-2])$/, 'Use a month such as 2026-12');
+export const holidayRequest = z.strictObject({ holiday_date: isoDate, name: z.string().trim().min(1, 'Required').max(100) });
+export const monthSchema = z.string().regex(/^20\d{2}-(0[1-9]|1[0-2])$/, 'Choose a month');
 
 export type DayStatus = 'present' | 'half_day' | 'absent' | 'leave' | 'holiday' | 'weekly_off' | 'working' | 'check_out_missing' | 'worked' | 'not_in' | 'none';
 export const DAY_STATUS: Readonly<Record<DayStatus, { label: string; short: string }>> = {

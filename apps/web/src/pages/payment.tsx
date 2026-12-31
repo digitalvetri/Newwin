@@ -80,6 +80,7 @@ interface PaymentRow { id: string; payment_no: string; amount: string; payment_m
 interface PaymentDetail extends PaymentRow {
   split: Split; allocations: { instalment_no: number | null; component: string; amount: string }[];
   principal_outstanding: string;
+  paid_by_name: string | null; remarks: string | null;
   balance_after: BalanceAfter | null;
   reversals: { id: string; status: string; reason: string; requested_at: string; requested_by: string; decided_at: string | null; decided_by: string | null; decision_remarks: string | null }[];
   confirmation: { decision: string; remarks: string | null; decided_at: string; decided_by: string } | null;
@@ -109,7 +110,9 @@ export function PaymentDetailPage() {
             <dt className="text-muted">How</dt><dd>{HOW[x.payment_mode] ?? x.payment_mode}{x.transaction_reference && <> · <span className="font-mono">{x.transaction_reference}</span></>}</dd>
             {x.same_reference && x.same_reference.count > 1 && (<><dt className="text-muted">Same reference</dt><dd className="text-warning">{counted(x.same_reference.count, 'payment')} share it, total {rupees(x.same_reference.total)}. Check the statement shows that total.</dd></>)}
             <dt className="text-muted">Taken</dt><dd>{fmtDateTime(x.collected_at)} by {x.collected_by_name}</dd>
+            {x.paid_by_name && (<><dt className="text-muted">Paid by</dt><dd>{x.paid_by_name}</dd></>)}
             <dt className="text-muted">Date</dt><dd>{fmtDate(x.value_date)}</dd>
+            {x.remarks && (<><dt className="text-muted">Note</dt><dd>{x.remarks}</dd></>)}
             <dt className="text-muted">Principal outstanding now</dt><dd className="tabular">{rupees(x.principal_outstanding)}</dd>
             {x.confirmation && (<><dt className="text-muted">{x.confirmation.decision === 'posted' ? 'Money received, checked by' : 'Not received, checked by'}</dt><dd>{x.confirmation.decided_by}, {fmtDateTime(x.confirmation.decided_at)}{x.confirmation.remarks ? ` – ${x.confirmation.remarks}` : ''}</dd></>)}
           </dl>

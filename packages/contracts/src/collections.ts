@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import { isoDate } from './customers.js';
-import { moneyString } from './money.js';
+import { isoDate } from './dates.js';
+import { moneyAbove, moneyString } from './money.js';
 
 /**
  * Slice 7 request schemas: collection (§19, §27.22), receipts (§23.6, §27.23), overdue and
@@ -34,7 +34,7 @@ export const groupSheetQuery = z.strictObject({ date: isoDate.optional() });
 export const paymentRequest = z.strictObject({
   client_uuid: uuid,
   loan_id: uuid,
-  amount: moneyString,
+  amount: moneyAbove,
   payment_mode: z.enum(PAYMENT_MODES),
   transaction_reference: reference,
   paid_by_name: text(150).optional(),
@@ -59,7 +59,7 @@ export const groupCollectionRequest = z.strictObject({
       z.strictObject({
         client_uuid: uuid,
         loan_id: uuid,
-        amount: moneyString,
+        amount: moneyAbove,
         payment_mode: z.enum(PAYMENT_MODES),
         transaction_reference: reference,
         paid_through_leader: z.boolean().default(false),
@@ -117,7 +117,7 @@ export const followupRequest = z
     channel: z.enum(FOLLOWUP_CHANNELS),
     contacted_at: at,
     outcome: z.enum(FOLLOWUP_OUTCOMES),
-    promised_amount: moneyString.optional(),
+    promised_amount: moneyAbove.optional(),
     promised_date: isoDate.optional(),
     next_followup_at: at.optional(),
     notes: text(1000).optional(),
@@ -150,7 +150,7 @@ export const deskListQuery = z.strictObject({ ...deskFilters, promise: z.enum(PR
 export const deskExportQuery = z.strictObject({ ...deskFilters, promise: z.enum(PROMISE_STATES).optional() });
 /** "Did not pay" on a row: the reason, and the day the person promised. */
 export const notPaidRequest = z
-  .strictObject({ loan_id: uuid, reason: z.enum(UNPAID_REASONS), promised_date: isoDate.optional(), promised_amount: moneyString.optional(), notes: text(500).optional(), outside_hours_reason: text(500).optional() })
+  .strictObject({ loan_id: uuid, reason: z.enum(UNPAID_REASONS), promised_date: isoDate.optional(), promised_amount: moneyAbove.optional(), notes: text(500).optional(), outside_hours_reason: text(500).optional() })
   .refine((u) => u.reason !== 'promise_to_pay' || !!u.promised_date, { path: ['promised_date'], message: 'A promise to pay needs a date' });
 
 // ---------- Savings (C-02) ----------

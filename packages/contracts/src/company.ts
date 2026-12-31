@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isoDate } from './dates.js';
 import { emailSchema, phoneSchema } from './schemas.js';
 
 /** Company details (NEWWIN_FINAL C-10). Nothing is filled in by the app; the Admin types it. */
@@ -11,7 +12,7 @@ export const CIN_TYPES: readonly EntityType[] = ['company', 'nbfc_mfi', 'nbfc_ot
 
 const required = (label: string, max: number) => z.string().trim().min(1, `Fill in the ${label}`).max(max, `At most ${max} characters`);
 const text = (max: number) => z.string().trim().max(max, `At most ${max} characters`).nullable().default(null).transform((v) => v || null);
-const day = z.iso.date('Choose a date').nullable().default(null);
+const day = isoDate.nullable().default(null);
 const file = z.uuid().nullable().default(null);
 const shaped = (re: RegExp, say: string) => z.string().trim().toUpperCase().refine((v) => v === '' || re.test(v), say).nullable().default(null).transform((v) => v || null);
 const optional = <T extends z.ZodType<string>>(s: T) => z.union([s, z.literal('')]).nullable().default(null).transform((v) => v || null);

@@ -1,6 +1,6 @@
 import type { PermissionCode } from './permissions.js';
 import { z } from 'zod';
-import { isoDate } from './customers.js';
+import { isoDate } from './dates.js';
 import { EXPENSE_STATUSES } from './expenses.js';
 import { STAGES } from './sales.js';
 
