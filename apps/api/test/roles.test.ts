@@ -178,8 +178,10 @@ describe('lists, dashboard and reports', () => {
       expect(month.income.total).toBe('0.00');
     }
     const waiting = Object.fromEntries((await get(s.credit, '/dashboard/widgets')).body.data.waiting.map((x: { key: string; count: number }) => [x.key, x.count]));
+    // R-06: the Credit Manager recorded the UPI payment, so it waits for the Admin and not for them.
+    expect((await get(s.admin, '/dashboard/widgets')).body.data.waiting).toContainEqual({ key: 'payments_to_confirm', count: 1 });
     // One approved here and one the demo data brings.
-    expect(waiting).toEqual({ loans_to_pay: 2, payments_to_confirm: 1, loans_due_today: 0, loans_overdue: 6 });
+    expect(waiting).toEqual({ loans_to_pay: 2, payments_to_confirm: 0, loans_due_today: 0, loans_overdue: 6 });
     expect((await get(s.manager, '/dashboard/widgets')).body.data.waiting).toEqual([{ key: 'applications_returned', count: 0 }, { key: 'applications_to_submit', count: 1 }, { key: 'walk_ins_to_finish', count: 1 }, { key: 'walk_ins_to_register', count: 0 }]);
   });
 

@@ -5,6 +5,7 @@ import { sql, type RawBuilder } from 'kysely';
 import type { Principal } from '../../common/access';
 import { ScopeService, type Limited } from '../../common/scope.service';
 import { DATABASE, type Database } from '../../db/database';
+import { confirmerOf } from '../collections/confirmer';
 import { applicationWhere, customerWhere, istDate, loanWhere, rangeOf } from './filters';
 
 const m = (v: unknown) => new Decimal(String(v ?? 0)).toFixed(2);
@@ -124,7 +125,7 @@ export class DashboardService {
     const loans = only(sql`l.id`, (w) => this.scope.loansOf(w));
     const applications = only(sql`a.id`, (w) => this.scope.applicationsOf(w));
     const walkIns = only(sql`w.id`, (w) => this.scope.walkInsOf(w));
-    const toConfirm = sql`SELECT count(*)::int AS v FROM payments p JOIN loans l ON l.id = p.loan_id WHERE p.status = 'pending_confirmation' ${loans}`;
+    const toConfirm = sql`SELECT count(*)::int AS v FROM payments p JOIN loans l ON l.id = p.loan_id WHERE p.status = 'pending_confirmation' AND ${confirmerOf} = ${principal.baseRole} AND p.collected_by <> ${principal.userId} ${loans}`;
     const work: Record<Exclude<BaseRole, 'FIELD_AGENT'>, [string, RawBuilder<unknown>][]> = {
       ADMIN: [
         ['loans_to_approve', sql`SELECT count(*)::int AS v FROM loan_applications a WHERE a.status IN ('verification_completed','under_review') ${applications}`],

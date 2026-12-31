@@ -333,13 +333,13 @@ describe('E1: group of five', () => {
 
 // ---------------------------------------------------------------------------------------------
 describe('E9: UPI payment not found in the bank', () => {
-  it('is rejected by the admin and the balance is unchanged', async () => {
+  it('is rejected by the Credit Manager and the balance is unchanged', async () => {
     const l = group.loans[2]!;
     const before = await balances(l.id);
     const i = await instalment(l.id, 4);
     const upi = await pay(agentA, l.id, i.owed, new Date().toISOString(), { payment_mode: 'upi', transaction_reference: 'DUMMY-UPI-E9-01' });
     expect(upi.body.data.status).toBe('pending_confirmation');
-    const rej = await admin.agent.post(`/api/v1/collections/${upi.body.data.payment_id}/confirm`).set(csrf(admin)).send({ decision: 'rejected', remarks: 'DUMMY: not on the bank statement' });
+    const rej = await credit.agent.post(`/api/v1/collections/${upi.body.data.payment_id}/confirm`).set(csrf(credit)).send({ decision: 'rejected', remarks: 'DUMMY: not on the bank statement' });
     expect(rej.body.data).toMatchObject({ status: 'rejected' });
     const after = await balances(l.id);
     console.log('[gate] E9 balance before/after the rejected UPI:', JSON.stringify(before), JSON.stringify(after));

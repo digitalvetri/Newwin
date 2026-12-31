@@ -208,7 +208,7 @@ describe('gate: rules on the amount and the mode', () => {
     expect([noRef.status, noRef.body.code]).toEqual([422, 'reference_required']);
   });
 
-  it('keeps UPI waiting for an admin: rejected leaves the balance unchanged; confirmed posts with a receipt', async () => {
+  it("keeps a field agent's UPI waiting for the Credit Manager: rejected leaves the balance unchanged; confirmed posts with a receipt", async () => {
     const now = new Date().toISOString();
     const before = await balances(loans[2]!.id);
     const upi = await pay(agentA, loans[2]!.id, '200.00', now, { payment_mode: 'upi', transaction_reference: 'DUMMY-UPI-7001' });
@@ -222,17 +222,42 @@ describe('gate: rules on the amount and the mode', () => {
     expect(list.body.data.find((p: { id: string }) => p.id === upi.body.data.payment_id).same_reference).toEqual({ count: 2, total: '350.00' });
 
     expect((await agentA.agent.post(`/api/v1/collections/${upi.body.data.payment_id}/confirm`).set(csrf(agentA)).send({ decision: 'posted' })).status).toBe(403);
-    const rej = await admin.agent.post(`/api/v1/collections/${upi.body.data.payment_id}/confirm`).set(csrf(admin)).send({ decision: 'rejected', remarks: 'DUMMY: not on the statement' });
+    // R-06: a field agent's payment is the Credit Manager's to confirm, not the Admin's.
+    const byAdmin = await admin.agent.post(`/api/v1/collections/${upi.body.data.payment_id}/confirm`).set(csrf(admin)).send({ decision: 'posted' });
+    expect([byAdmin.status, byAdmin.body.code, byAdmin.body.detail]).toEqual([403, 'forbidden', 'This payment is confirmed by the Branch Credit Manager']);
+    const rej = await credit.agent.post(`/api/v1/collections/${upi.body.data.payment_id}/confirm`).set(csrf(credit)).send({ decision: 'rejected', remarks: 'DUMMY: not on the statement' });
     expect(rej.body.data).toMatchObject({ status: 'rejected' });
     const afterReject = await balances(loans[2]!.id);
     console.log('[gate] UPI rejected, balance before/after:', JSON.stringify(before), JSON.stringify(afterReject));
     expect(afterReject).toEqual(before);
-    const twice = await admin.agent.post(`/api/v1/collections/${upi.body.data.payment_id}/confirm`).set(csrf(admin)).send({ decision: 'posted' });
+    const twice = await credit.agent.post(`/api/v1/collections/${upi.body.data.payment_id}/confirm`).set(csrf(credit)).send({ decision: 'posted' });
     expect([twice.status, twice.body.code]).toEqual([409, 'not_pending']);
-    const ok = await admin.agent.post(`/api/v1/collections/${shared.body.data.payment_id}/confirm`).set(csrf(admin)).send({ decision: 'posted', remarks: 'DUMMY: seen on statement' });
+    const ok = await credit.agent.post(`/api/v1/collections/${shared.body.data.payment_id}/confirm`).set(csrf(credit)).send({ decision: 'posted', remarks: 'DUMMY: seen on statement' });
     console.log('[gate] UPI confirmed:', ok.status, JSON.stringify(ok.body.data));
     expect(ok.body.data).toMatchObject({ status: 'posted' });
     expect(ok.body.data.receipt_no).toMatch(/^NWR-BR-01-\d{4}-\d{6}$/);
+  });
+
+  it("R-06: a Credit Manager's UPI is confirmed by the Admin, never by who recorded it", async () => {
+    const mine = await pay(credit, loans[4]!.id, '10.00', new Date().toISOString(), { payment_mode: 'upi', transaction_reference: 'DUMMY-UPI-7002' });
+    const id = mine.body.data.payment_id as string;
+    const send = (s: Session, decision: string) => s.agent.post(`/api/v1/collections/${id}/confirm`).set(csrf(s)).send({ decision });
+    const before = await balances(loans[4]!.id);
+    for (const decision of ['posted', 'rejected']) {
+      const r = await send(credit, decision);
+      expect([r.status, r.body.code]).toEqual([403, 'same_person']);
+    }
+    // The branch's Admin of today: even with the Admin's role for the day, the recorder stays refused.
+    await ownerQuery(h, "INSERT INTO role_covers (user_id, role_id, from_date, to_date, reason, granted_by) SELECT $1, r.id, (now() AT TIME ZONE 'Asia/Kolkata')::date, (now() AT TIME ZONE 'Asia/Kolkata')::date, 'DUMMY leave', $2 FROM roles r WHERE r.code = 'ADMIN'", [credit.userId, admin.userId]);
+    const covering = await send(credit, 'posted');
+    expect([covering.status, covering.body.code]).toEqual([403, 'same_person']);
+    await ownerQuery(h, 'UPDATE role_covers SET ended_at = now(), ended_by = $2 WHERE user_id = $1', [credit.userId, admin.userId]);
+    expect(await balances(loans[4]!.id)).toEqual(before);
+    const seen = async (s: Session) => (await s.agent.get('/api/v1/collections?status=pending_confirmation')).body.data.find((p: { id: string }) => p.id === id).cannot_confirm;
+    expect([await seen(credit), await seen(admin)]).toEqual(['You recorded this payment, so another person must confirm it', null]);
+    const refused = await ownerQuery(h, "SELECT count(*)::int AS n FROM audit_logs WHERE action = 'access.refused' AND actor_id = $1 AND entity_id LIKE '%confirm%'", [credit.userId]);
+    expect(refused[0].n).toBe(3);
+    expect((await send(admin, 'posted')).body.data).toMatchObject({ status: 'posted' });
   });
 });
 

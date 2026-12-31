@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { collectionDueQuery, confirmPaymentRequest, groupCollectionRequest, paymentListQuery, paymentRequest, printLinkRequest, reversalDecisionRequest, reversalListQuery, reversalRequest } from '@newwin/contracts';
+import type { BaseRole, collectionDueQuery, confirmPaymentRequest, groupCollectionRequest, paymentListQuery, paymentRequest, printLinkRequest, reversalDecisionRequest, reversalListQuery, reversalRequest } from '@newwin/contracts';
 import Decimal from 'decimal.js';
 import { sql } from 'kysely';
 import { randomUUID } from 'node:crypto';
@@ -18,6 +18,7 @@ import { DATABASE, type Database, type Executor } from '../../db/database';
 import { DocumentsService, type QueuedDocument, type QueuedReceipt } from '../documents/documents.service';
 import { FilesService } from '../files/files.service';
 import { SettingsService } from '../settings/settings.service';
+import { confirmerOf, whyNotConfirm } from './confirmer';
 
 const money = (v: unknown) => new Decimal(String(v ?? 0)).toFixed(2);
 /** A collection may be entered a few minutes ahead of the server clock (phone clocks drift), never later. */
@@ -591,14 +592,16 @@ export class CollectionsService {
     const rows = await sql<Record<string, unknown>>`
       SELECT p.id, p.payment_no, p.amount::text, p.payment_mode, p.transaction_reference, p.status, p.collected_at, p.received_at, p.paid_through_leader, p.collection_batch_id,
              (p.collected_at AT TIME ZONE 'Asia/Kolkata')::date::text AS value_date,
-             l.id AS loan_id, l.loan_no, c.full_name AS customer, c.customer_code, g.name AS "group", u.full_name AS collected_by_name, p.collected_by,
+             l.id AS loan_id, l.loan_no, c.full_name AS customer, c.customer_code, g.name AS "group", u.full_name AS collected_by_name, p.collected_by, ${confirmerOf} AS confirmer,
              r.receipt_no, r.voided_at,
              (SELECT x.id FROM payment_reversals x WHERE x.payment_id = p.id AND x.status = 'requested') AS open_reversal_id,
              CASE WHEN p.transaction_reference IS NOT NULL THEN (SELECT json_build_object('count', count(*), 'total', sum(o.amount)::text) FROM payments o WHERE o.payment_mode = p.payment_mode AND o.transaction_reference = p.transaction_reference AND o.status <> 'rejected') END AS same_reference
       ${base}
       ORDER BY p.collected_at DESC, p.payment_no DESC
       LIMIT ${page.limit} OFFSET ${page.offset}`.execute(this.db);
-    return pageResult(rows.rows.map((r) => ({ ...r, amount: money(r.amount) })), page, Number(total.rows[0]?.n ?? 0));
+    // The screens draw the Confirm button from this, so they never offer it to someone the server refuses.
+    const refusal = (r: Record<string, unknown>) => (r.status === 'pending_confirmation' ? whyNotConfirm(r as { collected_by: string; confirmer: BaseRole }, principal)?.detail ?? null : null);
+    return pageResult(rows.rows.map((r) => ({ ...r, amount: money(r.amount), cannot_confirm: refusal(r) })), page, Number(total.rows[0]?.n ?? 0));
   }
 
   async get(principal: Principal, id: string) {
@@ -617,13 +620,15 @@ export class CollectionsService {
     return { ...row, ...(await this.result(this.db, id)), reversals, confirmation: confirmation ?? null };
   }
 
-  /** §19.5: an admin who has seen the money on the statement posts it; otherwise rejects it (no effect). */
+  /** §19.5: someone who has seen the money on the statement posts it; otherwise rejects it (no effect). Who that is: confirmer.ts. */
   async confirm(ctx: RequestContext, id: string, b: z.infer<typeof confirmPaymentRequest>) {
     const p0 = await this.db.selectFrom('payments').select(['id', 'loan_id']).where('id', '=', id).executeTakeFirst();
     if (!p0 || !(await this.scope.loanVisible(ctx.principal!, p0.loan_id))) throw notFound();
     const out = await this.db.transaction().execute(async (trx) => {
       const loan = await trx.selectFrom('loans').select(['id', 'loan_no', 'status', 'branch_id']).where('id', '=', p0.loan_id).forUpdate().executeTakeFirstOrThrow();
-      const p = await trx.selectFrom('payments').select(['id', 'status', 'amount', 'collected_at', 'payment_no']).where('id', '=', id).forUpdate().executeTakeFirstOrThrow();
+      const p = await trx.selectFrom('payments as p').select(['p.id', 'p.status', 'p.amount', 'p.collected_at', 'p.payment_no', 'p.collected_by', confirmerOf.as('confirmer')]).where('p.id', '=', id).forUpdate().executeTakeFirstOrThrow();
+      const no = whyNotConfirm(p, ctx.principal!);
+      if (no) throw new AppError(403, no.code, { detail: no.detail });
       if (p.status !== 'pending_confirmation') throw new AppError(409, 'not_pending', { detail: `This payment is ${p.status}` });
       await trx.insertInto('payment_confirmations').values({ payment_id: id, decision: b.decision, remarks: b.remarks ?? null, decided_by: ctx.principal!.userId }).execute();
       let doc: Posted | null = null;

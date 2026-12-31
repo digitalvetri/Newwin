@@ -148,7 +148,7 @@ function OfficeCollectionHome() {
   return (
     <>
       <PageHeader title="Collection" crumbs={['Collection']} actions={can('collection.record') ? <Link className="text-sm text-primary underline" to="/collection/today">Who is due</Link> : undefined}>
-        Each payment is one member’s money. Cash posts at once; UPI and bank transfers post when you confirm them against the statement.
+        Each payment is one member’s money. Cash posts at once; UPI and bank transfers post when another person confirms them against the statement.
       </PageHeader>
       <Card className="mb-4">
         <div className="grid grid-cols-2 gap-4 text-sm md:grid-cols-4">
@@ -173,7 +173,7 @@ function OfficeCollectionHome() {
                 { key: 'amt', label: 'Amount', align: 'right', render: (r) => rupees(r.amount) },
                 { key: 'mode', label: 'Mode', render: (r) => <>{r.payment_mode.replace('_', ' ')}{r.transaction_reference && <span className="block font-mono text-xs text-muted">{r.transaction_reference}</span>}</> },
                 { key: 'by', label: 'Collected by', render: (r) => r.collected_by_name },
-                { key: 'go', label: '', render: (r) => <Link className="text-primary underline" to={`/collection/payments/${r.id}`}>{can('collection.confirm') ? 'Confirm' : 'Open'}</Link> },
+                { key: 'go', label: '', render: (r) => <Link className="text-primary underline" to={`/collection/payments/${r.id}`}>{can('collection.confirm') && !r.cannot_confirm ? 'Confirm' : 'Open'}</Link> },
               ]}
             />
           </div>
@@ -596,7 +596,7 @@ function ReceiptButtons({ receiptNo, voided }: { receiptNo: string; voided?: boo
 
 // ---------- Payments, confirmation and reversal requests (admin) ----------
 
-interface PaymentRow { id: string; payment_no: string; amount: string; payment_mode: string; transaction_reference: string | null; status: string; collected_at: string; value_date: string; loan_id: string; loan_no: string; customer: string; customer_code: string; group: string | null; collected_by_name: string; collected_by: string; receipt_no: string | null; voided_at: string | null; open_reversal_id: string | null; same_reference: { count: number; total: string } | null }
+interface PaymentRow { id: string; payment_no: string; amount: string; payment_mode: string; transaction_reference: string | null; status: string; collected_at: string; value_date: string; loan_id: string; loan_no: string; customer: string; customer_code: string; group: string | null; collected_by_name: string; collected_by: string; receipt_no: string | null; voided_at: string | null; open_reversal_id: string | null; /** Why this user may not confirm it; null when they may, or when nothing waits. */ cannot_confirm: string | null; same_reference: { count: number; total: string } | null }
 interface ReversalRow { id: string; status: string; reason: string; requested_at: string; requested_by_id: string; requested_by: string; decided_by: string | null; decided_at: string | null; payment_id: string; payment_no: string; amount: string; loan_no: string; customer: string; payment_status: string }
 
 const PAY_TABS = [
@@ -711,7 +711,10 @@ export function PaymentDetailPage() {
           {x.receipt_no && <ReceiptButtons receiptNo={x.receipt_no} voided={!!x.voided_at} />}
         </Card>
         <Card>
-          {x.status === 'pending_confirmation' && can('collection.confirm') && (
+          {x.status === 'pending_confirmation' && x.cannot_confirm && (
+            <p className="mb-4 text-sm text-warning">Waiting for confirmation against the bank statement. {x.cannot_confirm}.</p>
+          )}
+          {x.status === 'pending_confirmation' && can('collection.confirm') && !x.cannot_confirm && (
             <div className="mb-4">
               <h2 className="mb-2 font-semibold">Confirm against the bank statement</h2>
               <Field label="Remarks"><Input value={remarks} onChange={(e) => setRemarks(e.target.value)} /></Field>

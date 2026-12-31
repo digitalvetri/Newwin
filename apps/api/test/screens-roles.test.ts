@@ -1,4 +1,5 @@
 /** The three roles on the screens (31 December fix list, A7). DUMMY data only. */
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -125,6 +126,38 @@ describe('rules 1 and 5: users, branches and temporary roles', () => {
     await m.reload();
     await m.getByText('Branch Manager', { exact: true }).first().waitFor();
     expect(await menu(m)).not.toContain('Disbursement');
+  });
+});
+
+describe('R-06: who confirms a UPI payment', () => {
+  it('offers Confirm to the one role that may, and tells the others who does', async () => {
+    const credit = await officeSession(h, 'credit');
+    // Money given eight days ago, so the first week is due and can be paid.
+    const due = (await activeIndividualLoan(h, s, { name: 'DUMMY Paying Borrower', amount: '10000.00', weeks: 10, disbursedAt: new Date(Date.now() - 8 * 86_400_000).toISOString(), prefix: 'SU' })).loan;
+    const post = (who: Session, path: string, body: object) => who.agent.post(`/api/v1${path}`).set({ 'X-CSRF-Token': who.csrf, 'Idempotency-Key': randomUUID() }).send(body);
+    const upi = async (who: Session, ref: string) => {
+      const r = await post(who, '/collections', { client_uuid: randomUUID(), loan_id: due.id, amount: '100.00', payment_mode: 'upi', transaction_reference: ref, collected_at: new Date().toISOString() });
+      expect(r.status, r.text).toBe(201);
+      return `/collection/payments/${r.body.data.payment_id}`;
+    };
+    const byCredit = await upi(credit, 'DUMMY-R06-CREDIT');
+    const byAgent = await upi(s.agentA, 'DUMMY-R06-AGENT');
+    const confirm = (p: Page) => p.getByRole('button', { name: 'Money received: post' });
+
+    const own = await ui.open(DEMO.credit.phone, byCredit);
+    await own.getByText('You recorded this payment, so another person must confirm it.').waitFor();
+    expect(await confirm(own).count()).toBe(0);
+    await shotBoth(own, 'R06-recorder');
+    const notMine = await ui.open(DEMO.admin.phone, byAgent);
+    await notMine.getByText('This payment is confirmed by the Branch Credit Manager.').waitFor();
+    expect(await confirm(notMine).count()).toBe(0);
+
+    for (const [who, path] of [[DEMO.admin.phone, byCredit], [DEMO.credit.phone, byAgent]] as const) {
+      const p = await ui.open(who, path);
+      await confirm(p).click();
+      await p.getByText('Confirmed', { exact: true }).waitFor();
+      await p.context().close();
+    }
   });
 });
 
