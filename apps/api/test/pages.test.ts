@@ -64,7 +64,7 @@ const CONTRAST = `(() => {
 })()`;
 
 describe.each(['admin', 'manager', 'credit', 'agentA'] as const)('%s', (who) => {
-  it('opens every page at 375, 768 and 1440 px', async () => {
+  it('opens every page at 375, 768, 1024 and 1440 px', async () => {
     const wrong: string[] = [];
     for (const path of PAGES()[who]) {
       const p = await ui.open(DEMO[who].phone, '/profile', 1440);
@@ -73,11 +73,14 @@ describe.each(['admin', 'manager', 'credit', 'agentA'] as const)('%s', (who) => 
       p.on('pageerror', (e) => wrong.push(`${path}: ${String(e).slice(0, 160)}`));
       await p.goto(path);
       await p.waitForLoadState('networkidle');
-      for (const width of [1440, 768, 375]) {
+      for (const width of [1440, 1024, 768, 375]) {
         await p.setViewportSize({ width, height: width < 500 ? 812 : 900 });
         await p.waitForTimeout(120);
         const over = await p.evaluate('document.documentElement.scrollWidth - document.documentElement.clientWidth');
         if ((over as number) > 1) wrong.push(`${path} at ${width}: ${over} px too wide`);
+        // A pinned status may never lie over the money beside it.
+        const hidden = await p.evaluate("[...document.querySelectorAll('table')].filter((t) => t.querySelector('[data-pinned]') && t.checkVisibility() && t.parentElement.scrollWidth > t.parentElement.clientWidth + 1).map((t) => t.parentElement.scrollWidth - t.parentElement.clientWidth)");
+        if ((hidden as number[]).length) wrong.push(`${path} at ${width}: a table is ${String(hidden)} px wider than its place`);
         for (const c of (await p.evaluate(CONTRAST)) as string[]) wrong.push(`${path} at ${width}: weak contrast ${c}`);
         await shot(p, `${who}${path.replace(/[0-9a-f-]{36}/g, 'id').replace(/\//g, '-')}-${width}`);
       }

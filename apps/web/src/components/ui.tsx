@@ -195,12 +195,12 @@ export function DataTable<T>({ rows, columns, rowKey, empty }: { rows: T[]; colu
   if (rows.length === 0) return <>{empty}</>;
   return (
     <>
-      <div className="hidden overflow-auto rounded-card border border-line bg-surface shadow-card md:block">
+      <div className="hidden overflow-auto rounded-card border border-line bg-surface shadow-card lg:block">
         <table className="w-full text-left text-sm">
           <thead className="sticky top-0 bg-surface text-xs uppercase tracking-wide text-muted">
             <tr className="border-b border-line">
               {columns.map((c) => (
-                <th key={c.key} scope="col" className={cx('px-4 py-3 font-medium', c.align === 'right' && 'text-right', isPinned(c) && PINNED)}>
+                <th key={c.key} scope="col" className={cx('px-2 py-3 font-medium first:pl-3 last:pr-3 xl:px-4', c.align === 'right' && 'text-right', isPinned(c) && PINNED)}>
                   {c.label}
                 </th>
               ))}
@@ -210,7 +210,7 @@ export function DataTable<T>({ rows, columns, rowKey, empty }: { rows: T[]; colu
             {rows.map((r) => (
               <tr key={rowKey(r)} className="border-b border-line last:border-0 hover:bg-primary-soft/40">
                 {columns.map((c) => (
-                  <td key={c.key} data-pinned={isPinned(c) || undefined} className={cx('px-4 py-3', c.align === 'right' && 'text-right tabular', isPinned(c) && PINNED)}>
+                  <td key={c.key} data-pinned={isPinned(c) || undefined} className={cx('px-2 py-3 first:pl-3 last:pr-3 xl:px-4', c.align === 'right' && 'text-right tabular', isPinned(c) && PINNED)}>
                     {c.render(r)}
                   </td>
                 ))}
@@ -219,7 +219,7 @@ export function DataTable<T>({ rows, columns, rowKey, empty }: { rows: T[]; colu
           </tbody>
         </table>
       </div>
-      <ul className="space-y-2 md:hidden">
+      <ul className="grid gap-2 md:grid-cols-2 lg:hidden">
         {rows.map((r) => (
           <li key={rowKey(r)} className="rounded-card border border-line bg-surface shadow-card p-4">
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">

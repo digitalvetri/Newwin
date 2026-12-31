@@ -164,7 +164,8 @@ describe('F-18: tables at medium width', () => {
         await shot(p, 'F-18-medium-collection');
         continue;
       }
-      const cell = p.locator('tbody tr').first().locator('[data-pinned]');
+      // Cards at this width: the status is on the card, in view, and nothing lies over an amount.
+      const cell = p.locator('main dl:visible').first().locator('dt', { hasText: /^Status$/ }).locator('xpath=following-sibling::dd[1]');
       await cell.waitFor();
       const box = (await cell.boundingBox())!;
       expect(box.x + box.width, path).toBeLessThanOrEqual(820);
