@@ -53,7 +53,7 @@ interface Workspace {
   id: string; application_no: string; loan_type: string; status: string; requested_total: string; tenure_weeks: number; purpose: string; version: number; waiting_days: number;
   product_name: string; agent_name: string | null; branch_name: string; group_name: string | null; group_code: string | null; decision: string | null; sanctioned_total: string | null; remarks: string | null; decided_by_name: string | null;
   members: Member[]; history: { action: string; from_status: string | null; to_status: string | null; reason: string | null; acted_at: string; actor: string }[];
-  warnings: { code: string; message: string }[]; approved_policies: Policy[]; tenure_options: number[]; obligation_ratio_limit_pct: number | null;
+  warnings: { code: string; message: string }[]; approved_policies: Policy[]; tenure_options: number[]; obligation_ratio_limit_pct: number | null; cannot_decide: string | null;
 }
 interface Preview { regular_instalment: string; interest_total: string; total_payable: string; processing_fee: string; amount_received: string; effective_annual_rate_pct: string; effective_rate_method_confirmed: boolean }
 type Decision = { approve: boolean; amount: string; reason: string };
@@ -76,12 +76,14 @@ export function ApprovalWorkspacePage() {
   if (ws.loading && !ws.data) return <Skeleton />;
   if (ws.error) return <ErrorState error={ws.error} onRetry={ws.reload} />;
   const w = ws.data!;
+  // The one that blocks has its own message below.
+  const warnings = w.warnings.filter((x) => x.code !== 'own_application');
   const dec = (m: Member): Decision => decisions[m.application_member_id] ?? { approve: true, amount: m.requested_amount, reason: '' };
   const setDec = (m: Member, d: Partial<Decision>) => setDecisions((s) => ({ ...s, [m.application_member_id]: { ...dec(m), ...d } }));
   const policy = w.approved_policies.find((p) => p.id === policyId);
   const tenure = weeks === '' ? w.tenure_weeks : weeks;
   const fe = fieldErrors(act.error);
-  const open = w.status === 'under_review' && can('approval.decide');
+  const open = w.status === 'under_review' && can('approval.decide') && !w.cannot_decide;
 
   const doPreview = () =>
     act.run(async () => {
@@ -108,10 +110,10 @@ export function ApprovalWorkspacePage() {
       <PageHeader title={`Application ${w.application_no}`} crumbs={['Loan Approval', w.application_no]}>
         <StatusBadge status={w.status} tone={w.status === 'approved' ? 'green' : w.status === 'rejected' ? 'red' : 'blue'} /> · {w.product_name} · {w.group_name ? `${w.group_name} (${w.group_code})` : 'Individual'} · {w.branch_name} · agent {w.agent_name ?? 'none'} · waiting {counted(w.waiting_days, 'day')}
       </PageHeader>
-      {w.warnings.length > 0 && (
+      {warnings.length > 0 && (
         <div role="status" className="mb-4 rounded-card border border-warning/40 bg-warning/5 p-3 text-sm">
           <p className="font-medium text-warning">Warnings (they inform; they do not block, §16.3)</p>
-          <ul className="list-disc pl-5">{w.warnings.map((x) => <li key={x.code + x.message}>{x.message}</li>)}</ul>
+          <ul className="list-disc pl-5">{warnings.map((x) => <li key={x.code + x.message}>{x.message}</li>)}</ul>
         </div>
       )}
       {result && (
@@ -210,7 +212,8 @@ export function ApprovalWorkspacePage() {
           </div>
         </Card>
       )}
-      {w.status === 'verification_completed' && can('approval.decide') && (
+      {w.cannot_decide && <Card className="mb-4"><p className="text-sm text-warning">{w.cannot_decide}.</p></Card>}
+      {w.status === 'verification_completed' && can('approval.decide') && !w.cannot_decide && (
         <Card className="mb-4">
           <p className="mb-2 text-sm">Checks are complete. Start the review to decide.</p>
           <FormError error={act.error} />

@@ -15,6 +15,13 @@ export async function loanPeople(db: Executor, applicationId: string): Promise<L
   return { creator: a.created_by, submitters: sent.map((x) => x.actor_id), approver: ap ? { id: ap.id, full_name: ap.full_name, at: ap.decided_at } : null };
 }
 
+/** A6 R-02: nobody approves or rejects a loan they created or submitted. */
+export function whyNotDecide(p: LoanPeople, userId: string): string | null {
+  if (p.creator === userId) return 'You created this application, so another person must decide it';
+  if (p.submitters.includes(userId)) return 'You submitted this application, so another person must decide it';
+  return null;
+}
+
 /** A7 rules 2 and 5: nobody pays a loan they applied for or approved. */
 export function whyNotPay(p: LoanPeople, userId: string): string | null {
   if (p.approver?.id === userId) return 'You approved this loan, so another person must give the money';

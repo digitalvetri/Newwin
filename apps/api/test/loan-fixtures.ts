@@ -10,7 +10,7 @@ import { expect } from 'vitest';
 import { VerificationsService } from '../src/modules/verifications/verifications.service';
 import { DEMO_PASSWORD, officeSession, ownerQuery, type Harness, type Session } from './harness';
 
-const csrf = (s: Session) => ({ 'X-CSRF-Token': s.csrf });
+export const csrf = (s: Session) => ({ 'X-CSRF-Token': s.csrf });
 let seq = 0;
 
 export async function cleanFile(h: Harness, uploader: string, classification: string, mime = 'image/png') {

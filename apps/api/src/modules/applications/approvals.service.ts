@@ -6,6 +6,7 @@ import type { z } from 'zod';
 import type { Principal, RequestContext } from '../../common/access';
 import { AuditService } from '../../common/audit.service';
 import { todayIst } from '../../common/dates';
+import { loanPeople, whyNotDecide } from '../loans/people';
 import { firstDueOn } from '../loans/terms';
 import { AppError, conflict, notFound } from '../../common/errors';
 import { nextYearlyNumber } from '../../common/numbers';
@@ -219,6 +220,7 @@ export class ApprovalsService {
       approved_policies: policies.map((p) => ({ ...p, usable: PoliciesService.usable({ status: p.status, effective_from: p.effective_from ? String(p.effective_from).slice(0, 10) : null }), is_dummy: p.code.startsWith('DUMMY') })),
       tenure_options: tenures.map((t) => Number(t.value)).sort((x, y) => x - y),
       obligation_ratio_limit_pct: ratioLimit,
+      cannot_decide: (REVIEWABLE as readonly string[]).includes(a.status) ? whyNotDecide(await loanPeople(this.db, id), principal.userId) : null,
     };
   }
 
@@ -273,8 +275,8 @@ export class ApprovalsService {
     for (const ids of byKey.values()) {
       if (ids.length > 1) out.push({ code: 'shared_address', message: `${ids.length} borrowers give the same address: ${members.filter((m) => ids.includes(m.customer_id)).map((m) => m.full_name).join(', ')}` });
     }
-    const creator = await db.selectFrom('audit_logs').select('actor_id').where('entity_type', '=', 'application').where('entity_id', '=', appId).where('action', '=', 'application.create').executeTakeFirst();
-    if (creator?.actor_id && creator.actor_id === principal.userId) out.push({ code: 'self_created', message: 'You created this application and are now reviewing it' });
+    const own = whyNotDecide(await loanPeople(db, appId), principal.userId);
+    if (own) out.push({ code: 'own_application', message: own });
     return out;
   }
 
@@ -291,6 +293,12 @@ export class ApprovalsService {
     return a;
   }
 
+  /** A6 R-02, checked with the application locked, so nobody can submit it again in between. */
+  private async mustBeAnother(trx: Executor, id: string, userId: string) {
+    const own = whyNotDecide(await loanPeople(trx, id), userId);
+    if (own) throw new AppError(403, 'same_person', { detail: own });
+  }
+
   async approve(ctx: RequestContext, id: string, b: z.infer<typeof approveRequest>) {
     const principal = ctx.principal!;
     const policy = await loadPolicy(this.db, b.interest_policy_id);
@@ -301,6 +309,7 @@ export class ApprovalsService {
 
     const result = await this.db.transaction().execute(async (trx) => {
       const a = await this.locked(trx, id);
+      await this.mustBeAnother(trx, id, principal.userId);
       if (a.version !== b.version) throw conflict('version_conflict');
       if (a.status !== 'under_review') throw new AppError(409, 'invalid_transition', { detail: `A ${a.status.replace(/_/g, ' ')} application cannot be approved; start the review first` });
       const live = await trx
@@ -426,6 +435,7 @@ export class ApprovalsService {
     if (AADHAAR_RE.test(b.reason)) throw new AppError(422, 'full_aadhaar_refused');
     return this.db.transaction().execute(async (trx) => {
       const a = await this.locked(trx, id);
+      await this.mustBeAnother(trx, id, ctx.principal!.userId);
       if (a.version !== b.version) throw conflict('version_conflict');
       if (a.status !== 'under_review') throw new AppError(409, 'invalid_transition', { detail: `A ${a.status.replace(/_/g, ' ')} application cannot be rejected; start the review first` });
       const now = new Date();
