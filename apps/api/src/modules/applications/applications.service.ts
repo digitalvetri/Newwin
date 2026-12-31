@@ -23,7 +23,8 @@ import { maskText } from '../../common/masking';
 import { decodeOffsetCursor, pageResult } from '../../common/pagination';
 import { ScopeService } from '../../common/scope.service';
 import { CONFIG, type AppConfig } from '../../config/config';
-import { policyIssue } from '../products/products.service';
+import { periodsOf } from '../loans/terms';
+import { productTerms } from '../products/products.service';
 import { DATABASE, type Database, type Executor } from '../../db/database';
 import { SettingsService } from '../settings/settings.service';
 import { DocumentsService } from '../documents/documents.service';
@@ -42,7 +43,7 @@ const TRANSITIONS: Record<ApplicationStatus, ApplicationStatus[]> = {
   rejected: [],
 };
 
-type AppRow = { id: string; status: string; version: number; loan_type: string; group_id: string | null; product_id: string; requested_total: string; created_at: Date | string };
+type AppRow = { id: string; status: string; version: number; loan_type: string; group_id: string | null; product_id: string; requested_total: string; created_at: Date | string; interest_policy_id: string | null };
 
 /**
  * Loan applications (§10, §11, §15, §27.16) and the two review steps brought forward from §27.18
@@ -68,7 +69,7 @@ export class ApplicationsService {
     if (!(await this.scope.applicationVisible(principal, id, trx))) throw notFound();
     return trx
       .selectFrom('loan_applications')
-      .select(['id', 'status', 'version', 'loan_type', 'group_id', 'product_id', 'requested_total', 'created_at'])
+      .select(['id', 'status', 'version', 'loan_type', 'group_id', 'product_id', 'requested_total', 'created_at', 'interest_policy_id'])
       .where('id', '=', id)
       .forUpdate()
       .executeTakeFirstOrThrow();
@@ -101,7 +102,7 @@ export class ApplicationsService {
   }
 
   private async options(trx: Executor, productId: string) {
-    const rows = await trx.selectFrom('loan_product_options').select(['option_type', 'value']).where('product_id', '=', productId).where('option_set', '=', 'crm_requested').where('is_active', '=', true).execute();
+    const rows = await trx.selectFrom('loan_product_options').select(['option_type', 'value']).where('product_id', '=', productId).where('option_set', '=', 'product').where('is_active', '=', true).execute();
     return {
       amounts: new Set(rows.filter((r) => r.option_type === 'amount').map((r) => new Decimal(r.value).toFixed(2))),
       tenures: new Set(rows.filter((r) => r.option_type === 'tenure_weeks').map((r) => Number(r.value))),
@@ -133,6 +134,7 @@ export class ApplicationsService {
         'a.loan_type',
         'a.requested_total',
         'a.tenure_weeks',
+        periodsOf.as('periods_per_year'),
         'a.status',
         'a.created_at',
         'a.updated_at',
@@ -161,7 +163,7 @@ export class ApplicationsService {
       .leftJoin('users as u', 'u.id', 'a.agent_id')
       .leftJoin('users as cr', 'cr.id', 'a.created_by')
       .selectAll('a')
-      .select(['p.name as product_name', 'p.code as product_code', 'p.allocation_must_match_total', 'b.name as branch_name', 'ct.name as center_name', 'g.name as group_name', 'g.group_code', 'u.full_name as agent_name', 'cr.full_name as created_by_name'])
+      .select(['p.name as product_name', 'p.code as product_code', 'b.name as branch_name', 'ct.name as center_name', 'g.name as group_name', 'g.group_code', 'u.full_name as agent_name', 'cr.full_name as created_by_name', periodsOf.as('periods_per_year')])
       .where('a.id', '=', id)
       .executeTakeFirstOrThrow();
     const ev = await evaluate(this.db, id, { groupSizeLimits: await this.groupSizeLimits(), minimumAge: await minimumAge(this.settings), refuseMock: refusesMock(this.config) });
@@ -183,8 +185,6 @@ export class ApplicationsService {
     return {
       ...a,
       members: ev.members,
-      allocated: ev.allocated,
-      difference: ev.difference,
       missing: ev.errors,
       warnings: ev.warnings,
       correction: { reason: lastReturn?.reason ?? null, requested_at: lastReturn?.acted_at ?? null, items },
@@ -225,12 +225,10 @@ export class ApplicationsService {
     return this.db.transaction().execute(async (trx) => {
       const product = await trx.selectFrom('loan_products').select(['id', 'loan_type', 'is_active', 'name', 'default_interest_policy_id']).where('id', '=', b.product_id).executeTakeFirst();
       if (!product) throw invalid('product_id', 'Choose a product');
-      if (product.loan_type === 'business') throw new AppError(422, 'option_not_allowed', { detail: 'Business loans are coming later (§12)' });
       if (!product.is_active) throw new AppError(422, 'product_inactive');
-      // F-06: a product can be on from before that rule, or its policy can be retired later. No loan starts without a rate.
-      if (await policyIssue(trx, this.config.env, product.default_interest_policy_id)) {
-        throw new AppError(422, 'product_inactive', { detail: `No approved interest rate is set for ${product.name}. An admin must choose one under Settings, Loan products.` });
-      }
+      // F-06: no loan starts without a rate. What goes wrong is said with where to put it right.
+      await productTerms(trx, this.config.env, product);
+      if ((product.loan_type === 'business') !== Boolean(b.business)) throw invalid('business', b.business ? 'Only a business loan has a business' : 'Enter the business name, kind and address');
       if (!b.requested_total || !b.tenure_weeks || !b.purpose) {
         throw new AppError(422, 'validation_failed', {
           errors: [
@@ -242,7 +240,7 @@ export class ApplicationsService {
       }
       const opts = await this.options(trx, product.id);
       const optionErrors: FieldError[] = [];
-      if (!opts.tenures.has(b.tenure_weeks)) optionErrors.push({ field: 'tenure_weeks', message: 'Choose one of the listed durations' });
+      if (!opts.tenures.has(b.tenure_weeks)) optionErrors.push({ field: 'tenure_weeks', message: 'Choose one of the listed numbers' });
       let branchId: string;
       let centerId: string | null;
       let groupId: string | null = null;
@@ -259,7 +257,7 @@ export class ApplicationsService {
         groupId = g.id;
         defaultAgent = (await this.scope.responsibleAgent({ groupId: g.id }, trx))?.id ?? null;
       } else {
-        if (b.group_id) throw invalid('group_id', 'An individual application has no group');
+        if (b.group_id) throw invalid('group_id', 'This loan is for one person and has no group');
         if (!b.customer_id) throw invalid('customer_id', 'Choose the borrower');
         if ((await this.scope.customerAccess(principal, b.customer_id, trx)) !== 'full') throw notFound();
         const c = await trx.selectFrom('customers').select(['id', 'branch_id', 'center_id', 'status']).where('id', '=', b.customer_id).executeTakeFirstOrThrow();
@@ -280,6 +278,16 @@ export class ApplicationsService {
         agentId = b.agent_id ?? defaultAgent;
         if (agentId) await this.scope.requireAgent(agentId, trx);
       }
+      let businessId: string | null = null;
+      if (b.business) {
+        const owner = await trx.selectFrom('customers').select('full_name').where('id', '=', customerId!).executeTakeFirstOrThrow();
+        const { business_type_other = null, ...rest } = b.business;
+        // The same shop for a second loan is the same record.
+        const known = await trx.selectFrom('businesses').select('id').where('customer_id', '=', customerId!).where('status', '=', 'active').where(sql<boolean>`lower(name) = lower(${rest.name})`).executeTakeFirst();
+        businessId = known
+          ? (await trx.updateTable('businesses').set({ ...rest, business_type_other, updated_at: new Date() }).where('id', '=', known.id).returning('id').executeTakeFirstOrThrow()).id
+          : (await trx.insertInto('businesses').values({ ...rest, business_type_other, customer_id: customerId!, owner_name: owner.full_name }).returning('id').executeTakeFirstOrThrow()).id;
+      }
       const applicationNo = await this.nextApplicationNo(trx);
       const row = await trx
         .insertInto('loan_applications')
@@ -290,6 +298,7 @@ export class ApplicationsService {
           branch_id: branchId,
           center_id: centerId,
           group_id: groupId,
+          business_id: businessId,
           agent_id: agentId,
           created_by: principal.userId,
           requested_total: b.requested_total,
@@ -336,8 +345,9 @@ export class ApplicationsService {
       const fields = Object.keys(changes);
       await this.assertEditable(trx, a, fields);
       const opts = await this.options(trx, a.product_id);
-      if (b.tenure_weeks !== undefined && !opts.tenures.has(b.tenure_weeks)) throw new AppError(422, 'option_not_allowed', { errors: [{ field: 'tenure_weeks', message: 'Choose one of the listed durations' }] });
-      if (b.requested_total !== undefined && a.loan_type !== 'group' && !opts.amounts.has(new Decimal(b.requested_total).toFixed(2))) {
+      if (b.tenure_weeks !== undefined && !opts.tenures.has(b.tenure_weeks)) throw new AppError(422, 'option_not_allowed', { errors: [{ field: 'tenure_weeks', message: 'Choose one of the listed numbers' }] });
+      if (b.requested_total !== undefined && a.loan_type === 'group') throw invalid('requested_total', 'The total is worked out from the members');
+      if (b.requested_total !== undefined && !opts.amounts.has(new Decimal(b.requested_total).toFixed(2))) {
         throw new AppError(422, 'option_not_allowed', { errors: [{ field: 'requested_total', message: 'Choose one of the listed amounts' }] });
       }
       const after = await trx
@@ -395,7 +405,7 @@ export class ApplicationsService {
       await this.assertEditable(trx, a, setChanged ? ['members'] : [], changed);
 
       const errors: FieldError[] = [];
-      if (a.loan_type !== 'group' && b.members.length !== 1) throw invalid('members', 'An individual application has exactly one borrower');
+      if (a.loan_type !== 'group' && b.members.length !== 1) throw invalid('members', 'This loan has exactly one borrower');
       const seen = new Set<string>();
       for (const [i, m] of b.members.entries()) {
         if (seen.has(m.customer_id)) errors.push({ field: `members[${i}].customer_id`, message: 'This customer is listed twice' });
@@ -426,12 +436,11 @@ export class ApplicationsService {
 
       const appNo = (await trx.selectFrom('loan_applications').select('application_no').where('id', '=', id).executeTakeFirstOrThrow()).application_no;
       await this.writeMembers(trx, id, appNo, b.members);
-      // An individual loan's amount is the borrower's amount.
-      if (a.loan_type !== 'group') await trx.updateTable('loan_applications').set({ requested_total: b.members[0]!.requested_amount }).where('id', '=', id).execute();
-      const v = await trx.updateTable('loan_applications').set({ version: sql<number>`version + 1`, updated_at: new Date() }).where('id', '=', id).returning(['version', 'requested_total']).executeTakeFirstOrThrow();
+      // C-21: the loan total is what the members add up to. Nobody types it.
+      const total = b.members.reduce((s, m) => s.plus(m.requested_amount), new Decimal(0)).toFixed(2);
+      const v = await trx.updateTable('loan_applications').set({ requested_total: total, version: sql<number>`version + 1`, updated_at: new Date() }).where('id', '=', id).returning(['version', 'requested_total']).executeTakeFirstOrThrow();
       await this.audit.write(ctx, { action: 'application.members', entityType: 'application', entityId: id, after: { members: b.members } }, trx);
-      const allocated = b.members.reduce((s, m) => s.plus(m.requested_amount), new Decimal(0));
-      return { allocated: allocated.toFixed(2), requested_total: v.requested_total, difference: new Decimal(v.requested_total).minus(allocated).toFixed(2), version: v.version };
+      return { requested_total: v.requested_total, version: v.version };
     });
   }
 
@@ -474,6 +483,8 @@ export class ApplicationsService {
       if (ev.errors.length) throw new AppError(422, 'submission_incomplete', { errors: ev.errors });
 
       const resubmit = a.status === 'correction_required';
+      // C-14: from here on the application keeps the terms the product has now. Sent back and sent again, it keeps them.
+      const terms = a.interest_policy_id ? null : await productTerms(trx, this.config.env, await trx.selectFrom('loan_products').select(['name', 'default_interest_policy_id']).where('id', '=', a.product_id).executeTakeFirstOrThrow());
       const to: ApplicationStatus = ev.verificationsDone ? 'verification_completed' : 'verification_pending';
       this.assertTransition(a.status, 'submitted');
       this.assertTransition('submitted', to);
@@ -499,7 +510,7 @@ export class ApplicationsService {
       await trx.updateTable('application_correction_items').set({ resolved_at: now, resolved_by: ctx.principal!.userId }).where('application_id', '=', id).where('resolved_at', 'is', null).execute();
       const after = await trx
         .updateTable('loan_applications')
-        .set({ status: to, submitted_at: now, version: a.version + 1, updated_at: now })
+        .set({ status: to, submitted_at: now, version: a.version + 1, updated_at: now, ...(terms ? { interest_policy_id: terms.id } : {}) })
         .where('id', '=', id)
         .returning(['id', 'status', 'version'])
         .executeTakeFirstOrThrow();

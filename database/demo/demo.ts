@@ -206,51 +206,25 @@ export async function loadDemo(client: pg.ClientBase, env: string, log: (m: stri
       [loan, agentA, adminId],
     );
 
-    // Sales (Slice 5). The real products stay inactive until the company confirms terms; these
-    // DUMMY copies are active so the wizards can run. The individual
-    // amount list is a DUMMY choice, labelled as such.
-    await client.query(
-      `UPDATE loan_products SET is_active = true, guarantor_required = false, required_verifications = '{}', name = 'DUMMY Individual Loan'
-        WHERE id = $1`,
-      [product],
-    );
+    // Loan products (C-14). The company's own products have no rate until it decides one; these DUMMY ones
+    // are on, so a loan can be made. The numbers are made up, and production refuses DUMMY terms (rule 6).
     const groupProduct = (await one<{ id: string }>(
-      `INSERT INTO loan_products (organization_id, code, name, loan_type, is_active, guarantor_required, required_verifications)
-       VALUES ($1,'DUMMY-GROUP','DUMMY Group Loan','group',true,false,'{}') RETURNING id`,
+      `INSERT INTO loan_products (organization_id, code, name, loan_type) VALUES ($1,'DUMMY-GROUP','DUMMY Group Loan','group') RETURNING id`,
       [org.id],
     )).id;
-    // Same §10.2 options as the seeded GROUP product.
-    await client.query(
-      `INSERT INTO loan_product_options (product_id, option_set, option_type, value)
-       SELECT $1, o.option_set, o.option_type, o.value FROM loan_product_options o
-         JOIN loan_products p ON p.id = o.product_id AND p.code = 'GROUP'`,
-      [groupProduct],
-    );
-    for (const v of ['10000', '15000', '20000', '25000', '30000', '40000', '50000']) {
-      await client.query(`INSERT INTO loan_product_options (product_id, option_set, option_type, value) VALUES ($1,'crm_requested','amount',$2)`, [product, v]);
-    }
-    for (const v of ['10', '15', '20', '25', '30', '35', '40', '50']) {
-      await client.query(`INSERT INTO loan_product_options (product_id, option_set, option_type, value) VALUES ($1,'crm_requested','tenure_weeks',$2)`, [product, v]);
-    }
-
-    // Slice 6: a DUMMY interest policy, left as a draft. It matches the §18.4 worked examples
-    // (12% a year, flat, 52 periods, instalments to the nearest ₹1) so screens can show familiar
-    // numbers. It is not company policy: an admin must approve it with a document, and production
-    // refuses to approve any policy whose code starts with DUMMY (rule 6).
-    await client.query(
-      `INSERT INTO interest_policies (code, version, method, annual_rate_pct, periods_per_year, processing_fee_type, allocation_order, rounding_unit, rounding_mode, holiday_rule, created_by)
-       VALUES ('DUMMY-FLAT',1,'flat',12.0000,52,'none','{penalty,fee,interest,principal}',1.00,'half_up','no_shift',$1)`,
-      [adminId],
-    );
-
-    // F-06: a product that is on has an approved policy, so the Loan step can show the weekly amount.
-    // Same DUMMY numbers, already approved; production refuses it like every DUMMY policy.
-    const demoPolicy = (await one<{ id: string }>(
-      `INSERT INTO interest_policies (code, version, method, annual_rate_pct, periods_per_year, processing_fee_type, allocation_order, rounding_unit, rounding_mode, holiday_rule, created_by, status, approved_by, effective_from)
-       VALUES ('DUMMY-PRODUCT',1,'flat',12.0000,52,'none','{penalty,fee,interest,principal}',1.00,'half_up','no_shift',$1,'approved',$1,'2026-01-01') RETURNING id`,
-      [adminId],
-    )).id;
-    await client.query('UPDATE loan_products SET default_interest_policy_id = $1 WHERE id = ANY($2)', [demoPolicy, [product, groupProduct]]);
+    const ready = async (id: string, code: string, name: string, amounts: string[]) => {
+      const terms = await one<{ id: string }>(
+        `INSERT INTO interest_policies (code, version, method, annual_rate_pct, periods_per_year, processing_fee_type, allocation_order, rounding_unit, rounding_mode, holiday_rule, created_by, status, approved_by, effective_from)
+         VALUES ($1,1,'flat',12.0000,52,'none','{penalty,fee,interest,principal}',1.00,'down','previous_working_day',$2,'approved',$2,'2026-01-01') RETURNING id`,
+        [code, adminId],
+      );
+      await client.query(`UPDATE loan_products SET is_active = true, name = $2, default_interest_policy_id = $3 WHERE id = $1`, [id, name, terms.id]);
+      for (const [type, values] of [['amount', amounts], ['tenure_weeks', ['10', '15', '20', '25', '30', '35', '40', '50']]] as const) {
+        for (const v of values) await client.query(`INSERT INTO loan_product_options (product_id, option_set, option_type, value) VALUES ($1,'product',$2,$3)`, [id, type, v]);
+      }
+    };
+    await ready(product, 'DUMMY-IND', 'DUMMY Individual Loan', ['10000', '15000', '20000', '25000', '30000', '40000', '50000']);
+    await ready(groupProduct, 'DUMMY-GROUP', 'DUMMY Group Loan', ['5000', '7000', '10000', '12000', '15000', '20000']);
 
     await client.query('COMMIT');
   log(password === DEMO_PASSWORD ? `DUMMY demo data loaded. Every demo user's password is ${DEMO_PASSWORD} (DUMMY, development only).` : "DUMMY demo data loaded. Every demo user's password is the one in DEMO_LOGIN_PASSWORD.");

@@ -224,8 +224,8 @@ export class ReportsService {
                         LEFT JOIN payment_reversals x ON x.payment_id = p.id AND x.status = 'approved'
                        WHERE p.loan_id = l.id AND a.component = 'interest' AND p.status IN ('posted','reversed')
                          AND CASE WHEN a.amount > 0 THEN ${istDate(sql`p.collected_at`)} <= ${r.to} ELSE ${istDate(sql`x.decided_at`)} <= ${r.to} END), 0)::text AS interest_paid,
-             (SELECT count(*) FROM repayment_instalments i JOIN repayment_schedules s ON s.id = i.schedule_id AND s.is_current WHERE i.loan_id = l.id AND i.due_date <= ${r.to})::int AS week,
-             (SELECT count(*) FROM repayment_instalments i JOIN repayment_schedules s ON s.id = i.schedule_id AND s.is_current WHERE i.loan_id = l.id)::int AS weeks,
+             (SELECT count(*) FROM repayment_instalments i JOIN repayment_schedules s ON s.id = i.schedule_id AND s.is_current WHERE i.loan_id = l.id AND i.due_date <= ${r.to})::int AS payment_no,
+             (SELECT count(*) FROM repayment_instalments i JOIN repayment_schedules s ON s.id = i.schedule_id AND s.is_current WHERE i.loan_id = l.id)::int AS payments,
              (SELECT min(i.due_date)::text FROM repayment_instalments i JOIN repayment_schedules s ON s.id = i.schedule_id AND s.is_current WHERE i.loan_id = l.id AND i.due_date > ${r.to}) AS next_due
         FROM loans l JOIN customers c ON c.id = l.customer_id LEFT JOIN groups g ON g.id = l.group_id
        WHERE l.status = ${status} ${loanWhere(this.scope, principal, f, { status: false })}
@@ -246,12 +246,12 @@ export class ReportsService {
         interest_paid: m(x.interest_paid),
         interest_outstanding: iOut.toFixed(2),
         interest_due_part: iDue.toFixed(2),
-        week: `${x.week} of ${x.weeks}`,
+        payment: `${x.payment_no} of ${x.payments}`,
         next_due: x.next_due,
       } as Row;
     });
     return {
-      columns: [col('loan_no', 'Loan'), col('borrower', 'Borrower'), col('group', 'Group'), col('loan_type', 'Type'), col('disbursed', 'Disbursed', 'money'), col('principal_paid', 'Principal paid', 'money'), col('principal_outstanding', 'Principal outstanding', 'money'), col('interest_paid', 'Interest paid', 'money'), col('interest_outstanding', 'Interest outstanding', 'money'), col('week', 'Week'), col('next_due', 'Next due', 'date')],
+      columns: [col('loan_no', 'Loan'), col('borrower', 'Borrower'), col('group', 'Group'), col('loan_type', 'Type'), col('disbursed', 'Disbursed', 'money'), col('principal_paid', 'Principal paid', 'money'), col('principal_outstanding', 'Principal outstanding', 'money'), col('interest_paid', 'Interest paid', 'money'), col('interest_outstanding', 'Interest outstanding', 'money'), col('payment', 'Payment'), col('next_due', 'Next due', 'date')],
       rows: out,
       totals: { loans: out.length, disbursed: sum(out, 'disbursed'), principal_paid: sum(out, 'principal_paid'), principal_outstanding: sum(out, 'principal_outstanding'), interest_outstanding: sum(out, 'interest_outstanding'), interest_due_part: sum(out, 'interest_due_part') },
       total_labels: { loans: 'Loans', disbursed: 'Disbursed', principal_paid: 'Principal paid', principal_outstanding: 'Principal outstanding', interest_outstanding: 'Interest outstanding (scheduled, unpaid)', interest_due_part: 'of which already due' },

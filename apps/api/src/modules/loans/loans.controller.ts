@@ -1,5 +1,5 @@
 import { Controller, Get, Param, Query } from '@nestjs/common';
-import { ledgerQuery, loanListQuery, scheduleQuery } from '@newwin/contracts';
+import { firstDueQuery, ledgerQuery, loanListQuery, scheduleQuery } from '@newwin/contracts';
 import type { z } from 'zod';
 import { Ctx, RequirePermission, type RequestContext } from '../../common/access';
 import { UuidParam, ZodPipe } from '../../common/zod.pipe';
@@ -32,6 +32,13 @@ export class LoansController {
   @RequirePermission('loan.read')
   async schedule(@Ctx() ctx: RequestContext, @Param('id', UuidParam) id: string, @Query(new ZodPipe(scheduleQuery)) q: z.infer<typeof scheduleQuery>) {
     return { data: await this.loans.schedule(ctx.principal!, id, q) };
+  }
+
+  /** The first payment date for money given on this day, so the borrower can be told before it is paid. */
+  @Get(':id/first-due')
+  @RequirePermission('loan.read')
+  async firstDue(@Ctx() ctx: RequestContext, @Param('id', UuidParam) id: string, @Query(new ZodPipe(firstDueQuery)) q: z.infer<typeof firstDueQuery>) {
+    return { data: await this.loans.firstDue(ctx.principal!, id, q.given_on) };
   }
 
   @Get(':id/closure-quote')

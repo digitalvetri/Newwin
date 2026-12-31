@@ -12,6 +12,7 @@ import type {
   housePinRequest,
   idCardRequest,
   identifierPutRequest,
+  tryLoanQuery,
 } from '@newwin/contracts';
 import Decimal from 'decimal.js';
 import { sql, type Insertable } from 'kysely';
@@ -213,6 +214,11 @@ export class CustomersService {
   }
 
   // ---------- Read ----------
+
+  async tryLoan(ctx: RequestContext, id: string, q: z.infer<typeof tryLoanQuery>) {
+    if ((await this.scope.customerAccess(ctx.principal!, id)) !== 'full') throw notFound();
+    return this.repayment.tryLoan({ kind: 'customer', id }, q);
+  }
 
   async get(ctx: RequestContext, id: string) {
     const principal = ctx.principal!;

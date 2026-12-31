@@ -98,7 +98,7 @@ beforeAll(async () => {
   const f = await activeGroupLoans(
     h,
     { admin, agentA },
-    { names: [1, 2, 3, 4, 5].map((n) => `DUMMY Gate8 Member 0${n}`), amount: '10000.00', weeks: 10, firstDueDate: first, disbursedAt: `${from}T10:00:00+05:30`, groupName: 'DUMMY Gate8 Group', prefix: 'T8' },
+    { names: [1, 2, 3, 4, 5].map((n) => `DUMMY Gate8 Member 0${n}`), amount: '10000.00', weeks: 10, disbursedAt: `${from}T10:00:00+05:30`, groupName: 'DUMMY Gate8 Group', prefix: 'T8' },
   );
   loans = f.loans;
   due = (await ownerQuery(h, 'SELECT due_date::text AS d FROM repayment_instalments WHERE loan_id = $1 ORDER BY instalment_no', [loans[0]!.id])).map((r) => r.d);

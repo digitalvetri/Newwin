@@ -207,6 +207,10 @@ describe('C-04 to C-08: from the Aadhaar to "Ready for loan"', () => {
   it('the customer page shows every value that was typed, and the house opens at the right place', async () => {
     const p = watch(await ui.open(DEMO.manager.phone, `/customers/${customerId}`, 1280));
     await p.getByRole('heading', { name: 'Can they repay?' }).waitFor();
+    await p.getByRole('combobox', { name: /^Product/ }).selectOption({ label: 'DUMMY Individual Loan' });
+    await p.getByRole('combobox', { name: /^Amount/ }).selectOption('10000.00');
+    await p.getByRole('combobox', { name: /^How many times/ }).selectOption('10');
+    await p.getByText('₹1,023 a week, about ₹4,433 a month').waitFor();
     await p.getByText(/Pinned .* within 9 m/).waitFor();
     const text = await words(p);
     for (const v of ['DUMMY Meena Kumari', '15 Jun 1989', 'Female', 'XXXX', 'DUMMY Selvam', 'Married', 'DUMMY tailor', '10th', '97700 12345', '97700 12346', '97700 12347', 'Same as Aadhaar address', '641009', '6 years', 'Rented', 'DUMMY mill', '₹14,000', '₹9,000', '₹23,000', 'DUMMY Finance', '₹20,000', '₹1,500', 'Pucca house, tile floor', '97700 12348', 'DUMMY gas bill', 'Voter ID', 'The co-borrower']) expect(text, v).toContain(v);

@@ -6,11 +6,11 @@
 export const CONSENT_FOR: Record<string, string> = { aadhaar: 'aadhaar_verification', pan: 'pan_verification', credit_bureau: 'credit_bureau', voter_id: 'loan_processing', bank_account: 'loan_processing', business_document: 'loan_processing' };
 export const CHECK_NAME: Record<string, string> = { aadhaar: 'Aadhaar', pan: 'PAN', credit_bureau: 'credit bureau', voter_id: 'voter ID', bank_account: 'bank account', business_document: 'business document' };
 
-interface ProductChecks { loan_type: string; is_active: boolean; required_verifications: string[] }
+interface ProductChecks { loan_type: string; is_active: boolean; pan_needed: boolean }
 
 /** Check types required by the active products (of one loan type, when given). Every loan needs the Aadhaar. */
 export function requiredChecks(products: ProductChecks[], loanType?: string): string[] {
-  return [...new Set(['aadhaar', ...products.filter((p) => p.is_active && (!loanType || p.loan_type === loanType)).flatMap((p) => p.required_verifications)])];
+  return [...new Set(['aadhaar', ...products.filter((p) => p.is_active && (!loanType || p.loan_type === loanType)).flatMap((p) => (p.pan_needed ? ['pan'] : []))])];
 }
 
 /** Consent purposes those checks need, beyond loan processing (asked for anyway), with the check each serves. */

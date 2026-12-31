@@ -45,8 +45,7 @@ describe('R-02: nobody approves a loan they created or submitted', () => {
     const [cover] = await ownerQuery(h, "INSERT INTO role_covers (user_id, role_id, from_date, to_date, reason, granted_by) SELECT $1, id, (now() AT TIME ZONE 'Asia/Kolkata')::date, (now() AT TIME ZONE 'Asia/Kolkata')::date, 'DUMMY leave', $2 FROM roles WHERE code = 'ADMIN' RETURNING id", [manager.userId, admin.userId]);
     const seen = (await manager.agent.get(`/api/v1/approvals/${id}`)).body.data;
     expect(seen.cannot_decide).toBe(why);
-    const policy = (await ownerQuery(h, "SELECT id FROM interest_policies WHERE status = 'approved' LIMIT 1"))[0]!.id;
-    const approve = await manager.agent.post(`/api/v1/applications/${id}/approve`).set(csrf(manager)).send({ interest_policy_id: policy, tenure_weeks: 10, members: [{ application_member_id: seen.members[0].application_member_id, decision: 'approved', sanctioned_amount: '10000' }], version: seen.version });
+    const approve = await manager.agent.post(`/api/v1/applications/${id}/approve`).set(csrf(manager)).send({ tenure_weeks: 10, members: [{ application_member_id: seen.members[0].application_member_id, decision: 'approved', sanctioned_amount: '10000' }], version: seen.version });
     const reject = await manager.agent.post(`/api/v1/applications/${id}/reject`).set(csrf(manager)).send({ reason: 'DUMMY', version: seen.version });
     await ownerQuery(h, 'UPDATE role_covers SET ended_at = now(), ended_by = $2 WHERE id = $1', [cover!.id, admin.userId]);
     for (const x of [approve, reject]) expect([x.status, x.body.code, x.body.detail]).toEqual([403, 'same_person', why]);

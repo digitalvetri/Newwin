@@ -55,11 +55,8 @@ beforeAll(async () => {
   credit = await officeSession(h, 'credit');
   agent = await agentSession(h, 'agentA');
   blank = await sharp({ create: { width: 800, height: 500, channels: 3, background: '#ffffff' } }).png().toBuffer();
-  // As in every loan test: DUMMY-FLAT is approved, and no signed paper is asked for.
+  // As in every loan test: no signed paper is asked for.
   await ownerQuery(h, "UPDATE settings SET value = '[]'::jsonb WHERE key = 'disbursement_required_signed_documents'");
-  const [policy] = await ownerQuery(h, "SELECT id FROM interest_policies WHERE code = 'DUMMY-FLAT' AND version = 1");
-  await reauth(admin);
-  await only(admin, [], 'post', `/policies/${policy.id}/approve`, { approval_document_file_id: await cleanFile(h, admin.userId, 'financial', 'application/pdf'), effective_from: '2026-01-01' });
 }, 120_000);
 afterAll(async () => h?.close());
 
@@ -113,9 +110,8 @@ describe('A7: every row of the table, on one loan from walk-in to closed', () =>
     await only(admin, [manager, credit], 'post', `/applications/${me.app}/start-review`, { version: await version('loan_applications', me.app) });
     for (const s of [manager, credit]) expect((await call(s, 'post', `/applications/${me.app}/reject`, { reason, version: await version('loan_applications', me.app) })).status).toBe(403);
     const [m] = await ownerQuery(h, 'SELECT id FROM application_members WHERE application_id = $1', [me.app]);
-    const [policy] = await ownerQuery(h, "SELECT id FROM interest_policies WHERE code = 'DUMMY-FLAT' AND version = 1");
     await reauth(admin);
-    await only(admin, [manager, credit], 'post', `/applications/${me.app}/approve`, { interest_policy_id: policy.id, tenure_weeks: 10, members: [{ application_member_id: m.id, decision: 'approved', sanctioned_amount: '10000.00' }], version: await version('loan_applications', me.app) });
+    await only(admin, [manager, credit], 'post', `/applications/${me.app}/approve`, { tenure_weeks: 10, members: [{ application_member_id: m.id, decision: 'approved', sanctioned_amount: '10000.00' }], version: await version('loan_applications', me.app) });
     me.loan = (await ownerQuery(h, 'SELECT id FROM loans WHERE application_id = $1', [me.app]))[0].id;
   });
 
@@ -200,11 +196,12 @@ describe('A7: every row of the table, on one loan from walk-in to closed', () =>
 
   it('Users, loan products, interest, settings, audit log: the Admin only', async () => {
     const [role] = await ownerQuery(h, "SELECT id FROM roles WHERE code = 'ADMIN'");
-    const [product] = await ownerQuery(h, "SELECT id, name FROM loan_products WHERE loan_type = 'individual'");
-    const [policy] = await ownerQuery(h, "SELECT id FROM interest_policies WHERE status = 'approved' LIMIT 1");
+    const [product] = await ownerQuery(h, "SELECT id, name FROM loan_products WHERE loan_type = 'individual' AND is_active");
     await only(admin, [manager, credit], 'post', '/users', { full_name: 'DUMMY Admin Three', phone: '9820000009', role_ids: [role.id] });
-    await only(admin, [manager, credit], 'patch', `/products/${product.id}`, { name: product.name });
-    await only(admin, [manager, credit], 'get', `/policies/${policy.id}`);
+    await only(admin, [manager, credit], 'patch', `/products/${product.id}`, { is_active: true });
+    const terms = { annual_rate_pct: '12', way: 'weekly', processing_charge: '0', document_charge: '0', amounts: ['10000'], times: [10] };
+    await only(admin, [manager, credit], 'put', `/products/${product.id}`, { name: product.name, loan_type: 'individual', ...terms });
+    await only(admin, [manager, credit], 'post', '/products', { name: 'DUMMY A7 Product', loan_type: 'business', ...terms });
     await only(admin, [manager, credit], 'put', '/settings/integration_aadhaar_qr_enabled', { value: true, is_confirmed: false, reason });
     // C-15: no other system value can be seen or changed through the API, not even by the Admin.
     expect((await call(admin, 'put', '/settings/expected_branch_count', { value: 3, is_confirmed: false, reason })).status).toBe(404);

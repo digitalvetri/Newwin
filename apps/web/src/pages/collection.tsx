@@ -302,9 +302,9 @@ export function TodayPage() {
 
 // ---------- Group sheet (§19.3) ----------
 
-interface SheetMember { primary_mobile: string; loan_id: string; loan_no: string; customer_code: string; name: string; week: number | null; due: string; principal_due: string; interest_due: string; arrears: string; paid: string; pending_confirmation: string; remaining: string; outstanding: string; status: string }
+interface SheetMember { primary_mobile: string; loan_id: string; loan_no: string; customer_code: string; name: string; payment_no: number | null; due: string; principal_due: string; interest_due: string; arrears: string; paid: string; pending_confirmation: string; remaining: string; outstanding: string; status: string }
 interface Sheet {
-  group_id: string; group_code: string; name: string; branch: string; center: string; leader: string | null; main_location: string; agent: string | null; date: string; week: number | null; duration_weeks: number | null;
+  group_id: string; group_code: string; name: string; branch: string; center: string; leader: string | null; main_location: string; agent: string | null; date: string; payment_no: number | null; payments: number | null;
   total_members: number; total_sanctioned: string; total_disbursed: string; principal_due: string; interest_due: string; total_due: string; collected: string; short: string; outstanding: string; paid_through_leader_allowed: boolean; members: SheetMember[];
 }
 interface Line { amount: string; mode: string; reference: string; reason: string; promised: string; leader: boolean }
@@ -362,7 +362,7 @@ export function GroupSheetPage() {
   return (
     <>
       <PageHeader title={x.name} crumbs={['Collection', 'Group sheet']}>
-        <span className="font-mono">{x.group_code}</span> · {x.center} · week {x.week ?? '—'}{x.duration_weeks ? ` of ${x.duration_weeks}` : ''} · {fmtDate(x.date)}
+        <span className="font-mono">{x.group_code}</span> · {x.center} · payment {x.payment_no ?? 0}{x.payments ? ` of ${x.payments}` : ''} · {fmtDate(x.date)}
       </PageHeader>
       <Card className="mb-3">
         <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-sm">
@@ -373,7 +373,7 @@ export function GroupSheetPage() {
           <dt className="text-muted">Principal · interest</dt><dd className="tabular">{rupees(x.principal_due)} · {rupees(x.interest_due)}</dd>
           <dt className="text-muted">Collected</dt><dd className="tabular">{rupees(x.collected)}</dd>
           <dt className="text-muted">Short</dt><dd className={cx('tabular', Number(x.short) > 0 && 'text-danger')}>{rupees(x.short)}</dd>
-          <dt className="text-muted">Left to pay, all weeks</dt><dd className="tabular">{rupees(x.outstanding)}</dd>
+          <dt className="text-muted">Left to pay, to the end</dt><dd className="tabular">{rupees(x.outstanding)}</dd>
         </dl>
       </Card>
       {result && (
@@ -474,7 +474,7 @@ function BalanceLines({ b }: { b: BalanceAfter }) {
         {Number(b.fees_and_penalties) !== 0 && (<><dt className="text-muted">Fees and penalties, unpaid</dt><dd className="text-right tabular">{rupees(b.fees_and_penalties)}</dd></>)}
         <dt className="font-semibold">Total balance after this payment</dt><dd className="text-right font-semibold tabular">{rupees(b.total)}</dd>
       </dl>
-      <p className="mt-1 text-xs text-muted">Interest of weeks that are not due yet is not in this total.</p>
+      <p className="mt-1 text-xs text-muted">Interest of payments that are not due yet is not in this total.</p>
     </section>
   );
 }

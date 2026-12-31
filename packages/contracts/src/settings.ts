@@ -314,7 +314,7 @@ export const SETTINGS = [
     type: 'json',
     value: null,
     questionRef: 'Q-27',
-    description: 'Weekly days off for due dates, 0 = Sunday to 6 = Saturday, as a list. Needed only by a policy whose holiday rule moves due dates; until it is set such a policy cannot build a schedule.',
+    description: 'Weekly days off for due dates, 0 = Sunday to 6 = Saturday, as a list. Used only by loans made before 31 December 2026 on a policy that moves a due date to the next working day. New loans use the holiday list alone (C-26 term 4).',
     requiredAtStartup: false,
   },
   {

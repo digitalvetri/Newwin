@@ -62,7 +62,7 @@ export const APPLICATION_STATUSES = ['draft', 'submitted', 'verification_pending
 export type ApplicationStatus = (typeof APPLICATION_STATUSES)[number];
 
 /** Items an admin can flag on a returned application (§15.4). Member items need member_id. */
-export const APPLICATION_FIELDS = ['requested_total', 'tenure_weeks', 'purpose', 'proposed_first_due_date', 'members'] as const;
+export const APPLICATION_FIELDS = ['requested_total', 'tenure_weeks', 'purpose', 'members'] as const;
 export const MEMBER_FIELDS = ['requested_amount', 'co_borrower', 'nominee', 'guarantor', 'income', 'address', 'documents', 'photo', 'personal'] as const;
 export const CORRECTION_FIELDS = [...APPLICATION_FIELDS, ...MEMBER_FIELDS] as const;
 export type CorrectionField = (typeof CORRECTION_FIELDS)[number];
@@ -78,6 +78,17 @@ export const applicationListQuery = z.strictObject({
   ...page,
 });
 
+export const BUSINESS_KINDS = { grocery_shop: 'Grocery shop', retail_shop: 'Other shop', tailoring: 'Tailoring', manufacturing: 'Making goods', food_business: 'Food business', service_business: 'Service', other: 'Other' } as const;
+export type BusinessKind = keyof typeof BUSINESS_KINDS;
+export const businessRequest = z
+  .strictObject({
+    name: text(120),
+    business_type: z.enum(Object.keys(BUSINESS_KINDS) as [BusinessKind, ...BusinessKind[]], 'Choose the kind of business'),
+    business_type_other: text(80).optional(),
+    address: text(300),
+  })
+  .refine((b) => (b.business_type === 'other') === Boolean(b.business_type_other), { path: ['business_type_other'], message: 'Write what kind of business it is' });
+
 export const applicationCreateRequest = z.strictObject({
   product_id: uuid,
   group_id: uuid.optional(),
@@ -86,6 +97,8 @@ export const applicationCreateRequest = z.strictObject({
   requested_total: moneyString.optional(),
   tenure_weeks: z.number().int().positive().optional(),
   purpose: text(300).optional(),
+  /** Business loans: what the business is (C-14). */
+  business: businessRequest.optional(),
   /** Admin only: the agent the application belongs to. */
   agent_id: uuid.optional(),
 });
@@ -100,7 +113,6 @@ export const applicationPatchRequest = z.strictObject({
   requested_total: moneyString.optional(),
   tenure_weeks: z.number().int().positive().optional(),
   purpose: text(300).optional(),
-  proposed_first_due_date: isoDate.nullable().optional(),
 });
 
 export const applicationMembersRequest = z.strictObject({

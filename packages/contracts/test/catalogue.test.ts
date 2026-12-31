@@ -4,7 +4,7 @@ import { codesOfTicks, PERMISSION_CODES, PERMISSIONS, TICK_KEYS, TICKS, permissi
 /** Rights with no tick: they stay with the Admin, whatever roles are made. */
 const ADMIN_ONLY = [
   'agent.manage', 'assignment.manage', 'audit.read', 'branch.manage', 'customer.merge', 'customer.sensitive', 'disbursement.authorise', 'expense.correct', 'grievance.manage', 'handover.accept',
-  'policy.manage', 'product.manage', 'schedule.revise', 'settings.manage', 'template.manage', 'user.manage', 'verification.review',
+  'product.manage', 'schedule.revise', 'settings.manage', 'template.manage', 'user.manage', 'verification.review',
 ];
 
 describe('permission catalogue (§4.2)', () => {

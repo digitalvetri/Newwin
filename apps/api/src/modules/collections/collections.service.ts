@@ -39,7 +39,7 @@ export interface PaymentResult {
   allocations: { instalment_no: number | null; component: string; amount: string }[];
   principal_outstanding: string;
   outstanding_after: string | null;
-  /** What outstanding_after is made of, right after this payment. Interest of weeks not yet due is not in it. */
+  /** What outstanding_after is made of, right after this payment. Interest of payments not yet due is not in it. */
   balance_after: { principal: string; interest_due: string; fees_and_penalties: string; total: string } | null;
   receipt_document: { id: string | null; status: string; reason?: string } | null;
   /** §18.7: 'closed' when this payment cleared everything; then the no-dues certificate. */
@@ -156,7 +156,7 @@ export class CollectionsService {
              coalesce(sum(i.interest_due - i.interest_paid) FILTER (WHERE i.due_date <= ${date}), 0)::text AS interest_to_date,
              coalesce(sum(i.total_due - i.principal_paid - i.interest_paid) FILTER (WHERE i.due_date < ${date}), 0)::text AS arrears,
              coalesce(sum(i.total_due - i.principal_paid - i.interest_paid), 0)::text AS outstanding,
-             max(i.instalment_no) FILTER (WHERE i.due_date <= ${date}) AS week,
+             max(i.instalment_no) FILTER (WHERE i.due_date <= ${date}) AS payment_no,
              (SELECT coalesce(sum(p.amount), 0)::text FROM payments p WHERE p.loan_id = l.id AND p.status = 'posted' AND (p.collected_at AT TIME ZONE 'Asia/Kolkata')::date = ${date}) AS posted_today,
              (SELECT coalesce(sum(p.amount), 0)::text FROM payments p WHERE p.loan_id = l.id AND p.status = 'pending_confirmation' AND (p.collected_at AT TIME ZONE 'Asia/Kolkata')::date = ${date}) AS pending_today
         FROM loans l
@@ -179,7 +179,7 @@ export class CollectionsService {
         customer_code: m.customer_code,
         name: m.name,
         primary_mobile: mobileFor(principal, String(m.primary_mobile)),
-        week: m.week,
+        payment_no: m.payment_no,
         due: due.toFixed(2),
         principal_due: money(m.principal_to_date),
         interest_due: money(m.interest_to_date),
@@ -206,8 +206,8 @@ export class CollectionsService {
       agent: agent.rows[0]?.full_name ?? null,
       has_photo: Boolean(g.photo_file_id),
       date,
-      week: rows.reduce<number | null>((w, r) => (r.week !== null && Number(r.week) > (w ?? 0) ? Number(r.week) : w), null),
-      duration_weeks: rows[0]?._instalments ?? null,
+      payment_no: rows.reduce<number | null>((n, r) => (r.payment_no !== null && Number(r.payment_no) > (n ?? 0) ? Number(r.payment_no) : n), null),
+      payments: rows.length ? Math.max(...rows.map((r) => Number(r._instalments))) : null,
       total_members: rows.length,
       total_sanctioned: sum((r) => r._sanctioned),
       total_disbursed: sum((r) => r._disbursed),

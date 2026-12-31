@@ -22,7 +22,7 @@ beforeAll(async () => {
   s = { admin: await adminSession(h), manager: await officeSession(h, 'manager'), credit: await officeSession(h, 'credit'), agentA: await agentSession(h, 'agentA') };
   // Paid 8 days ago: week 1 fell due yesterday.
   const paid = addDays(istToday(), -8);
-  const made = await activeIndividualLoan(h, s, { name: 'DUMMY Screens Borrower', amount: '10000.00', weeks: 10, firstDueDate: addDays(paid, 7), disbursedAt: `${paid}T10:00:00+05:30`, prefix: 'SM' });
+  const made = await activeIndividualLoan(h, s, { name: 'DUMMY Screens Borrower', amount: '10000.00', weeks: 10, disbursedAt: `${paid}T10:00:00+05:30`, prefix: 'SM' });
   loan = made.loan;
   customerId = made.customerId;
   ui = await startScreens(h);
@@ -133,18 +133,16 @@ describe('F-02: "Fix" on the income of a repeat loan', () => {
   });
 });
 
-describe('F-06: the weekly amount at the Loan step', () => {
+describe('F-06: what the loan costs, at the Loan step', () => {
   it('shows it after the amount and weeks are chosen; the product page flags a product that is on without a rate', async () => {
     const p = await ui.open(DEMO.agentA.phone, `/sales/new/individual?customer=${customerId}&step=loan`);
     await p.getByLabel(/Loan amount/).selectOption({ label: '₹10,000' });
     await p.getByLabel(/Duration/).selectOption('10');
-    await p.getByText('Weekly payment about').waitFor();
-    expect(await p.locator('body').innerText()).toContain('₹1,023');
+    await p.getByText('10 weekly payments of ₹1,023').waitFor();
     await shot(p, 'F-06-weekly-amount');
     await ownerQuery(h, "UPDATE loan_products SET default_interest_policy_id = NULL WHERE code = 'DUMMY-GROUP'");
     const a = await ui.open(DEMO.admin.phone, '/settings/products');
-    await a.getByText('On, but not ready').waitFor();
-    await a.getByText('No new loan can start until this is done').waitFor();
+    await a.getByText('Open and save it').first().waitFor();
     await shot(a, 'F-06-products');
   });
 });

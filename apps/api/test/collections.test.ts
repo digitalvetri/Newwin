@@ -82,7 +82,7 @@ beforeAll(async () => {
   const f = await activeGroupLoans(
     h,
     { admin, agentA },
-    { names: [1, 2, 3, 4, 5].map((n) => `DUMMY Gate7 Member 0${n}`), amount: '10000.00', weeks: 10, firstDueDate: first, disbursedAt: `${addDays(first, -7)}T10:00:00+05:30`, groupName: 'DUMMY Gate7 Group', prefix: 'T7' },
+    { names: [1, 2, 3, 4, 5].map((n) => `DUMMY Gate7 Member 0${n}`), amount: '10000.00', weeks: 10, disbursedAt: `${addDays(first, -7)}T10:00:00+05:30`, groupName: 'DUMMY Gate7 Group', prefix: 'T7' },
   );
   groupId = f.groupId;
   loans = f.loans;

@@ -228,7 +228,7 @@ export interface BusinessDocuments {
 }
 
 export interface Businesses {
-  activity: string;
+  activity: string | null;
   address: string;
   business_type: string;
   business_type_other: string | null;
@@ -239,7 +239,7 @@ export interface Businesses {
   longitude: Numeric | null;
   name: string;
   owner_name: string;
-  ownership_type: string;
+  ownership_type: string | null;
   pin_code: string | null;
   started_on: string | null;
   status: Generated<string>;
@@ -846,6 +846,7 @@ export interface InterestPolicies {
   code: string;
   created_at: Generated<Timestamp>;
   created_by: string;
+  document_charge: Generated<Numeric>;
   effective_from: string | null;
   holiday_rule: string;
   id: Generated<string>;
@@ -856,6 +857,10 @@ export interface InterestPolicies {
   processing_fee_collection: string | null;
   processing_fee_type: string;
   processing_fee_value: Generated<Numeric>;
+  /**
+   * Set only by migration 0021: the policy this one was made from.
+   */
+  replaces_policy_id: string | null;
   rounding_mode: string;
   rounding_unit: Numeric;
   status: Generated<string>;
@@ -876,6 +881,9 @@ export interface LoanApplications {
   decided_at: Timestamp | null;
   group_id: string | null;
   id: Generated<string>;
+  /**
+   * The product's terms as they were when the application was submitted. A later change of the product does not reach it.
+   */
   interest_policy_id: string | null;
   loan_type: string;
   product_id: string;
@@ -884,6 +892,9 @@ export interface LoanApplications {
   requested_total: Numeric;
   status: Generated<string>;
   submitted_at: Timestamp | null;
+  /**
+   * How many payments: weeks when weekly, months when monthly (the policy's periods_per_year says which).
+   */
   tenure_weeks: number;
   updated_at: Generated<Timestamp>;
   version: Generated<number>;
@@ -946,18 +957,15 @@ export interface LoanProductOptions {
 }
 
 export interface LoanProducts {
-  allocation_must_match_total: Generated<boolean>;
   code: string;
   created_at: Generated<Timestamp>;
   default_interest_policy_id: string | null;
-  guarantor_required: boolean | null;
   id: Generated<string>;
   is_active: Generated<boolean>;
   loan_type: string;
   name: string;
   organization_id: string;
   pan_needed: Generated<boolean>;
-  repayment_frequency: Generated<string>;
   required_verifications: Generated<string[]>;
   updated_at: Generated<Timestamp>;
 }
@@ -985,6 +993,7 @@ export interface Loans {
 export interface LoanTerms {
   allocation_order: string[];
   annual_rate_pct: Numeric;
+  document_charge: Generated<Numeric>;
   effective_annual_rate_pct: Numeric;
   frozen_at: Generated<Timestamp>;
   holiday_rule: string;
@@ -998,6 +1007,9 @@ export interface LoanTerms {
   processing_fee: Generated<Numeric>;
   rounding_mode: string;
   rounding_unit: Numeric;
+  /**
+   * How many payments: weeks when weekly, months when monthly (periods_per_year says which).
+   */
   tenure_weeks: number;
 }
 

@@ -235,11 +235,10 @@ describe('R-04: a MOCK result is "Not checked", and production refuses it', () =
     expect((await post(admin, `/applications/${app}/start-review`, { version: a.version })).status).toBe(200);
     [a] = await ownerQuery(h, 'SELECT version FROM loan_applications WHERE id = $1', [app]);
     const [m] = await ownerQuery(h, 'SELECT id FROM application_members WHERE application_id = $1', [app]);
-    const [policy] = await ownerQuery(h, "SELECT id FROM interest_policies WHERE status = 'approved' LIMIT 1");
     await reauth(admin);
     await inProduction(async () => {
       expect((await manager.agent.get(`/api/v1/applications/${app}`)).body.data.members[0].checks[1]).toEqual({ type: 'pan', status: 'not_submitted', shown: 'not_checked' });
-      const no = await post(admin, `/applications/${app}/approve`, { version: a.version, interest_policy_id: policy.id, tenure_weeks: 10, members: [{ application_member_id: m.id, decision: 'approved', sanctioned_amount: '10000' }] });
+      const no = await post(admin, `/applications/${app}/approve`, { version: a.version, tenure_weeks: 10, members: [{ application_member_id: m.id, decision: 'approved', sanctioned_amount: '10000' }] });
       expect([no.status, no.body.code, no.body.errors?.[0]?.message]).toEqual([422, 'submission_incomplete', 'DUMMY Mock Pan: the pan check was a MOCK and does not count']);
       // The MOCK itself does not run in production either: the check may start again, but only with a real provider.
       const [consent] = await ownerQuery(h, "SELECT id FROM consent_records WHERE customer_id = $1 AND purpose = 'pan_verification'", [customer]);

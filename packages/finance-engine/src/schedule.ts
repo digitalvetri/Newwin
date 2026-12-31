@@ -1,5 +1,5 @@
 import { D, type Dec, money, sum } from './decimal.js';
-import { fromDay, type IsoDate } from './dates.js';
+import { dueDay, fromDay, type IsoDate } from './dates.js';
 import { FinanceEngineError } from './errors.js';
 import { checkCalendar, shiftDueDates, type WorkingCalendar } from './holidays.js';
 import { roundTo } from './rounding.js';
@@ -21,7 +21,7 @@ export interface Schedule {
   readonly principal: string;
   readonly totalInterest: string;
   readonly totalPayable: string;
-  /** The rounded instalment of every week but the last; for a single instalment, the whole amount. */
+  /** The rounded instalment of every payment but the last; for a single instalment, the whole amount. */
   readonly regularInstalment: string;
   readonly instalments: readonly Instalment[];
 }
@@ -51,7 +51,7 @@ export function buildSchedule(termsValue: LoanTerms, calendarValue: WorkingCalen
     );
   }
 
-  const original = parts.map((_, k) => t.firstDueDay + 7 * k);
+  const original = parts.map((_, k) => (t.givenDay === null ? dueDay(t.firstDueDay, t.periodsPerYear, k) : dueDay(t.givenDay, t.periodsPerYear, k + 1)));
   const shifted = shiftDueDates(original, t.holidayRule, calendar);
   const instalments = parts.map((p, k) => ({
     number: k + 1,

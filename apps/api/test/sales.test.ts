@@ -116,18 +116,21 @@ beforeAll(async () => {
 afterAll(async () => h?.close());
 
 describe('products (§10.2, §12)', () => {
-  it('keeps the two amount option sets apart and refuses business loans and inactive products', async () => {
+  it('keeps one list of amounts per member, asks a business loan for its business, and refuses inactive products', async () => {
     const sets = await ownerQuery(
       h,
       `SELECT o.option_set, string_agg(o.value::text, ',' ORDER BY o.value) AS amounts FROM loan_product_options o JOIN loan_products p ON p.id = o.product_id
         WHERE p.code = 'GROUP' AND o.option_type = 'amount' GROUP BY o.option_set ORDER BY o.option_set`,
     );
     console.log('[gate] GROUP product amount option sets:', JSON.stringify(sets));
-    expect(sets.map((s) => s.option_set)).toEqual(['crm_requested', 'legacy_form']);
+    expect(sets.map((s) => s.option_set)).toEqual(['product']);
     const business = (await ownerQuery(h, "SELECT id FROM loan_products WHERE code = 'BUSINESS'"))[0].id;
     const b = await agentA.agent.post('/api/v1/applications').set(csrf(agentA)).send({ product_id: business, requested_total: '10000.00', tenure_weeks: 25, purpose: 'x' });
     expect(b.status).toBe(422);
-    expect(b.body.code).toBe('option_not_allowed');
+    expect(b.body.code).toBe('product_inactive');
+    // C-14: a business loan asks the business; any other loan has none.
+    const none = await agentA.agent.post('/api/v1/applications').set(csrf(agentA)).send({ product_id: indProduct, customer_id: h.ids.customers.direct, requested_total: '10000.00', tenure_weeks: 25, purpose: 'x', business: { name: 'DUMMY Shop', business_type: 'retail_shop', address: 'DUMMY Street' } });
+    expect([none.status, none.body.errors?.[0]?.field]).toEqual([422, 'business']);
     const inactive = (await ownerQuery(h, "SELECT id FROM loan_products WHERE code = 'GROUP'"))[0].id;
     const i = await agentA.agent.post('/api/v1/applications').set(csrf(agentA)).send({ product_id: inactive, requested_total: '10000.00', tenure_weeks: 25, purpose: 'x' });
     expect(i.status).toBe(422);
@@ -137,14 +140,14 @@ describe('products (§10.2, §12)', () => {
     const asAdmin = (await admin.agent.get('/api/v1/products')).body.data;
     expect(asAgent.every((p: { is_active: boolean }) => p.is_active)).toBe(true);
     const group = asAdmin.find((p: { code: string }) => p.code === 'GROUP');
-    expect(Object.keys(group.options).sort()).toEqual(['crm_requested', 'legacy_form']);
-    expect(group.options.legacy_form.amount).toEqual(['5000.00', '7000.00', '10000.00', '12000.00', '15000.00', '20000.00']);
+    expect(group).toMatchObject({ is_active: false, ready: false, annual_rate_pct: null });
+    expect(group.amounts).toEqual(['5000.00', '7000.00', '10000.00', '12000.00', '15000.00', '20000.00']);
   });
 });
 
 describe('gate 1: a group of five with different amounts is saved and submitted', () => {
   it('gives five member application numbers under one group reference', async () => {
-    const amounts = ['10000.00', '15000.00', '20000.00', '25000.00', '30000.00'];
+    const amounts = ['5000.00', '10000.00', '12000.00', '15000.00', '20000.00'];
     const g = await readyGroup('Gate1', amounts);
     expect((await agentA.agent.put(`/api/v1/groups/${g.groupId}/leader`).set(csrf(agentA)).send({ group_member_id: g.memberIds[0] })).status).toBe(200);
     const put = await agentA.agent
@@ -152,7 +155,7 @@ describe('gate 1: a group of five with different amounts is saved and submitted'
       .set(csrf(agentA))
       .send({ members: g.people.map((p, i) => ({ customer_id: p.id, requested_amount: amounts[i] })) });
     expect(put.status, JSON.stringify(put.body)).toBe(200);
-    expect(put.body.data).toMatchObject({ allocated: '100000.00', requested_total: '100000.00', difference: '0.00' });
+    expect(put.body.data).toMatchObject({ requested_total: '62000.00' });
 
     // Resume: everything saved is read back.
     const resumed = await getApp(agentA, g.appId);
@@ -177,26 +180,23 @@ describe('gate 1: a group of five with different amounts is saved and submitted'
   });
 });
 
-describe('gate 2: allocation mismatch and missing leader are refused; the database refuses two leaders', () => {
-  it('lists every problem with the difference in rupees', async () => {
-    const g = await readyGroup('Gate2', ['10000.00', '15000.00', '20000.00', '25000.00', '30000.00']);
-    // 100000 requested, members add to 95000: ₹5000 short. No leader chosen.
+describe('gate 2: the total is worked out from the members (C-21); a missing leader is refused; the database refuses two leaders', () => {
+  it('ignores the typed total, refuses to have it typed again, and lists what is missing', async () => {
+    const g = await readyGroup('Gate2', ['5000.00', '10000.00', '12000.00', '15000.00', '20000.00']);
+    // 62000 was typed, the members add up to 57000. No leader chosen.
     const put = await agentA.agent
       .put(`/api/v1/applications/${g.appId}/members`)
       .set(csrf(agentA))
-      .send({ members: g.people.map((p, i) => ({ customer_id: p.id, requested_amount: ['10000.00', '15000.00', '20000.00', '25000.00', '25000.00'][i] })) });
-    expect(put.body.data.difference).toBe('5000.00');
+      .send({ members: g.people.map((p, i) => ({ customer_id: p.id, requested_amount: ['5000.00', '10000.00', '12000.00', '15000.00', '15000.00'][i] })) });
+    expect(put.body.data.requested_total).toBe('57000.00');
     const v = (await getApp(agentA, g.appId)).version;
+    const typed = await agentA.agent.patch(`/api/v1/applications/${g.appId}`).set(csrf(agentA)).send({ version: v, requested_total: '62000.00' });
+    expect([typed.status, typed.body.errors?.[0]?.field]).toEqual([422, 'requested_total']);
     const sub = await agentA.agent.post(`/api/v1/applications/${g.appId}/submit`).set(csrf(agentA)).send({ version: v });
     console.log('[gate] submit refused:', JSON.stringify({ status: sub.status, code: sub.body.code, errors: sub.body.errors }));
     expect(sub.status).toBe(422);
     expect(sub.body.code).toBe('submission_incomplete');
-    expect(sub.body.errors).toEqual(
-      expect.arrayContaining([
-        { field: 'requested_total', message: 'Member amounts add up to ₹95000.00, the group total is ₹100000.00: ₹5000.00 short' },
-        { field: 'leader', message: 'Choose the group leader' },
-      ]),
-    );
+    expect(sub.body.errors).toEqual([{ field: 'leader', message: 'Choose the group leader' }]);
     expect((await ownerQuery(h, 'SELECT status FROM loan_applications WHERE id = $1', [g.appId]))[0].status).toBe('draft');
 
     // The database refuses a second current leader whatever the API does.
@@ -255,7 +255,7 @@ describe('gate 3: a check without consent is refused by the API', () => {
 
 describe('gate 4: a returned application opens only the flagged fields', () => {
   it('saves the flagged field, refuses the rest with 409 not_editable, and resubmits', async () => {
-    const amounts = ['10000.00', '15000.00', '20000.00', '25000.00', '30000.00'];
+    const amounts = ['5000.00', '10000.00', '12000.00', '15000.00', '20000.00'];
     const g = await readyGroup('Gate4', amounts);
     await agentA.agent.put(`/api/v1/groups/${g.groupId}/leader`).set(csrf(agentA)).send({ group_member_id: g.memberIds[0] });
     await agentA.agent.put(`/api/v1/applications/${g.appId}/members`).set(csrf(agentA)).send({ members: g.people.map((p, i) => ({ customer_id: p.id, requested_amount: amounts[i] })) });
@@ -295,16 +295,16 @@ describe('gate 4: a returned application opens only the flagged fields', () => {
     expect(otherAmount.status).toBe(409);
     expect(otherAmount.body.code).toBe('not_editable');
 
-    // Flagged: member 2's amount, and the total that depends on it.
+    // Flagged: member 2's amount.
     const fixed = await agentA.agent
       .put(`/api/v1/applications/${g.appId}/members`)
       .set(csrf(agentA))
-      .send({ members: g.people.map((p, i) => ({ customer_id: p.id, requested_amount: i === 1 ? '10000.00' : amounts[i] })) });
+      .send({ members: g.people.map((p, i) => ({ customer_id: p.id, requested_amount: i === 1 ? '7000.00' : amounts[i] })) });
     console.log('[gate] flagged member 2 amount:', fixed.status, JSON.stringify(fixed.body.data));
     expect(fixed.status).toBe(200);
-    const total = await agentA.agent.patch(`/api/v1/applications/${g.appId}`).set(csrf(agentA)).send({ version: fixed.body.data.version, requested_total: '95000.00' });
-    expect(total.status, JSON.stringify(total.body)).toBe(200);
-    const resub = await agentA.agent.post(`/api/v1/applications/${g.appId}/submit`).set(csrf(agentA)).send({ version: total.body.data.version });
+    // The total follows by itself.
+    expect(fixed.body.data.requested_total).toBe('59000.00');
+    const resub = await agentA.agent.post(`/api/v1/applications/${g.appId}/submit`).set(csrf(agentA)).send({ version: fixed.body.data.version });
     console.log('[gate] resubmitted:', resub.status, resub.body.data?.status);
     expect(resub.status, JSON.stringify(resub.body)).toBe(200);
     expect(resub.body.data.status).toBe('verification_completed');

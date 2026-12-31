@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
-import type { GeneratableTemplate, generatedDocumentListQuery, signedCopyRequest } from '@newwin/contracts';
+import { PAY_WAYS, payWay, type GeneratableTemplate, type generatedDocumentListQuery, type signedCopyRequest } from '@newwin/contracts';
 import { renderHtml, type FieldSchema, type PageSetup, type TemplateVersion } from '@newwin/documents';
 import Decimal from 'decimal.js';
 import { sql } from 'kysely';
@@ -15,7 +15,7 @@ import { CONFIG, type AppConfig } from '../../config/config';
 import { DATABASE, type Database, type Executor } from '../../db/database';
 import { FileStorage } from '../files/file-storage';
 import { FilesService } from '../files/files.service';
-import { build, feeAmount, loadPolicy, workingCalendar, type PolicyRow, termsMissing } from '../loans/terms';
+import { build, feeAmount, loadPolicy, type PolicyRow, termsMissing } from '../loans/terms';
 import { CompanyService } from '../organization/company.service';
 import { SettingsService } from '../settings/settings.service';
 import { PdfClient, PdfUnavailable } from '../templates/pdf.client';
@@ -393,9 +393,7 @@ export class DocumentsService implements OnModuleInit, OnModuleDestroy {
         'c.customer_code',
         'c.full_name',
         'a.application_no',
-        'a.proposed_first_due_date',
         'p.name as product_name',
-        'p.repayment_frequency',
         't.interest_policy_id',
         't.tenure_weeks',
         'g.name as group_name',
@@ -407,11 +405,11 @@ export class DocumentsService implements OnModuleInit, OnModuleDestroy {
     const amount = new Decimal(l.sanctioned_amount).toFixed(2);
     const current = await this.currentSchedule(trx, loanId);
     if (code === 'SANCTION_LETTER' || code === 'TERMS_STATEMENT') {
-      // Before money moves the schedule is a preview from the proposed first due date (Q-27).
-      const preview = current ? null : l.proposed_first_due_date ? build(policy, amount, l.tenure_weeks, String(l.proposed_first_due_date).slice(0, 10), await workingCalendar(trx, this.settings, l.branch_id, policy.holiday_rule)) : null;
-      const rows = current ?? preview?.schedule.instalments.map((i) => ({ instalment_no: i.number, due_date: i.dueDate, principal: i.principal, interest: i.interest, total: i.total, balance: i.principalLeft })) ?? [];
+      // The due dates follow from the day the money is given, so before that the amounts are final and the dates are not.
+      const planned = current ? null : build(policy, amount, l.tenure_weeks!, todayIst(l.sanctioned_at as Date), { holidays: [], weeklyOffDays: [] }).schedule.instalments;
+      const rows = current ?? planned!.map((i) => ({ instalment_no: i.number, due_date: null, principal: i.principal, interest: i.interest, total: i.total, balance: i.principalLeft }));
       const totalInterest = rows.reduce((s, r) => s.plus(r.interest), new Decimal(0));
-      const terms = await trx.selectFrom('loan_terms').select(['effective_annual_rate_pct', 'processing_fee']).where('loan_id', '=', loanId).executeTakeFirstOrThrow();
+      const terms = await trx.selectFrom('loan_terms').select(['effective_annual_rate_pct', 'processing_fee', 'document_charge']).where('loan_id', '=', loanId).executeTakeFirstOrThrow();
       const base = { document, lender: await this.lender(trx), customer, application: { application_no: l.application_no } };
       if (code === 'SANCTION_LETTER') {
         return {
@@ -423,7 +421,7 @@ export class DocumentsService implements OnModuleInit, OnModuleDestroy {
             interest_method: policy.method,
             interest_rate: this.rateLabel(policy, new Decimal(policy.annual_rate_pct).toFixed(2)),
             tenure: l.tenure_weeks,
-            frequency: l.repayment_frequency,
+            frequency: PAY_WAYS[payWay(policy.periods_per_year)].label,
             instalment_amount: rows[0]?.total ?? null,
             first_due_date: rows[0]?.due_date ?? null,
             processing_fee: feeAmount(policy, amount),
@@ -437,11 +435,11 @@ export class DocumentsService implements OnModuleInit, OnModuleDestroy {
           interest_method: policy.method,
           interest_rate: this.rateLabel(policy, new Decimal(policy.annual_rate_pct).toFixed(2)),
           effective_annual_rate: this.rateLabel(policy, new Decimal(terms.effective_annual_rate_pct).toFixed(2)),
-          total_fees: new Decimal(terms.processing_fee).toFixed(2),
-          total_interest: rows.length ? totalInterest.toFixed(2) : null,
-          total_payable: rows.length ? totalInterest.plus(amount).toFixed(2) : null,
+          total_fees: new Decimal(terms.processing_fee).plus(terms.document_charge).toFixed(2),
+          total_interest: totalInterest.toFixed(2),
+          total_payable: totalInterest.plus(amount).toFixed(2),
           tenure: l.tenure_weeks,
-          frequency: l.repayment_frequency,
+          frequency: PAY_WAYS[payWay(policy.periods_per_year)].label,
         },
         schedule: rows,
       };
@@ -691,7 +689,7 @@ export class DocumentsService implements OnModuleInit, OnModuleDestroy {
       .where('l.id', '=', loanId)
       .executeTakeFirst();
     const schedule = (await this.currentSchedule(this.db, loanId)) ?? [];
-    const terms = await this.db.selectFrom('loan_terms').select('processing_fee').where('loan_id', '=', loanId).executeTakeFirst();
+    const terms = await this.db.selectFrom('loan_terms').select(['processing_fee', 'document_charge', 'periods_per_year']).where('loan_id', '=', loanId).executeTakeFirst();
     const lender = await this.lender(this.db);
     const memberCount = loan.group_code
       ? Number((await this.db.selectFrom('group_members').select((eb) => eb.fn.countAll<string>().as('n')).where('group_id', 'in', (eb) => eb.selectFrom('groups').select('id').where('group_code', '=', loan.group_code!)).where('left_on', 'is', null).executeTakeFirstOrThrow()).n)
@@ -712,14 +710,13 @@ export class DocumentsService implements OnModuleInit, OnModuleDestroy {
         loan_no: loan.loan_no,
         amount: new Decimal(loan.disbursed_amount ?? loan.sanctioned_amount).toFixed(2),
         tenure_weeks: schedule.length,
-        emi_mode: 'Weekly',
+        emi_mode: PAY_WAYS[payWay(terms?.periods_per_year)].emi,
         // activated_at is a timestamp (a Date): String(date).slice(0, 10) gave 'Sat Oct 03', printed as 2001.
         disbursed_on: loan.activated_at ? todayIst(loan.activated_at as Date) : null,
         first_emi_date: firstEmi,
         end_emi_date: lastEmi,
         processing_charges: terms ? new Decimal(terms.processing_fee).toFixed(2) : null,
-        // No document charge exists in the CRM (no policy given); the box stays blank.
-        document_charges: null,
+        document_charges: terms ? new Decimal(terms.document_charge).toFixed(2) : null,
         payment_qr_label: loan.loan_no,
       },
       schedule: schedule.map((r, i) => ({

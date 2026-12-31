@@ -2,8 +2,8 @@
 
 The work order is [NEWWIN_FINAL.md](NEWWIN_FINAL.md). Branch `newwin-final`, started from `fix/new-win-dec31`.
 
-**Current phase:** 4 Loan rules
-**Next step:** C-14 products and schedule rules
+**Current phase:** 5 Sales
+**Next step:** C-18 to C-24 and the forms of C-26
 
 ## Items
 
@@ -22,7 +22,7 @@ The work order is [NEWWIN_FINAL.md](NEWWIN_FINAL.md). Branch `newwin-final`, sta
 | C-11 | "Field Executive" instead of "Agent" | done | all screens, messages, reports | `4e4173f` | `pages.test.ts` fails on the word agent on any page | [phase-2](proof/phase-2) |
 | C-12 | Settings: one "Users" page, and roles made by the Admin | done | users, roles, 0018 | `4e4173f` | `screens-base.test.ts`, `users-roles.test.ts`: own role with only Collection sees only Collection, API refuses the rest | [phase-2](proof/phase-2) C-12 |
 | C-13 | Staff code, attendance, check in and check out | done | attendance, check-in-bar, 0019 | `4e4173f` | `screens-base.test.ts`, `base.test.ts`, `attendance.test.ts` | [phase-2](proof/phase-2) C-13, C-31 |
-| C-14 | Settings: loan products, made simple | not started | | | | |
+| C-14 | Settings: loan products, made simple | done | 0021_products.sql, products module and page, terms.ts, finance-engine dates | `33c0eff` | products, screens-products, pay-ways, money-check | phase-4/C-14-* |
 | C-15 | Settings: what stays and what goes | part: page layout done, starting values with the items they belong to | settings | `4e4173f` | `pages.test.ts` |  |
 | C-16 | Profile: each person keeps their own details up to date | done | profile, photo-crop | `4e4173f` | `screens-base.test.ts`: photo with move and zoom, own details, reload | [phase-2](proof/phase-2) C-16 |
 | C-17 | The app's name | done | index.html, logo files | `4e4173f` | `pages.test.ts` | [phase-2](proof/phase-2) |
@@ -76,6 +76,7 @@ The work order is [NEWWIN_FINAL.md](NEWWIN_FINAL.md). Branch `newwin-final`, sta
 | 1 Faults | All 20 F items and R-01 to R-04, R-06 were finished before this run. K1 was run again: 120 figures the same, 18 wrong-role attempts refused. R-05 is replaced by C-15 |
 | 2, Base | All 34 API and screen suites, database 62, contracts 43 pass; type check, lint and build clean; 4 roles x every page x 3 widths without a console error |
 | 3 People | 42 suites, 595 tests passed; rehearsal of 0020 kept counts, payments, ledger, schedules and balances |
+| 4 Loan rules | 43 suites, 614 tests passed; finance engine coverage 100%; 0021 kept counts, payments, ledger, schedules and balances, and products keep their rate, amounts and counts |
 
 ## Choices I made
 
@@ -100,6 +101,12 @@ The work order is [NEWWIN_FINAL.md](NEWWIN_FINAL.md). Branch `newwin-final`, sta
 | Who may read a full credit report | Admin and Credit Manager; a Field Executive sees the result only |
 | Unsaved form text | Kept in the browser tab, cleared on save and on sign-out |
 | A photo of an Aadhaar without a readable QR | The Admin compares the card by hand; no last four digits asked from staff |
+| C-14 | Existing product IDs (such as GROUP) stay. New ones are LP-001, LP-002 |
+| C-14 | Saving a product asks no password again. It is written to the audit log with the old and new terms |
+| C-14 | A product on reducing interest, a percentage fee or a fee cut from the loan shows Open and save it, and cannot be used until the Admin saves it in the new form |
+| C-14, C-26 term 4 | Due dates move only for the holiday list. Weekly offs do not move them. Each date is counted from the payout, so one holiday never pushes the later ones |
+| C-14 | A sent application keeps its own terms, also when the product is changed or turned off afterwards |
+| C-05 | A loan can be tried out in Can they repay, before anybody applies. Nothing is saved |
 
 ## Needed from New Win
 
@@ -109,3 +116,4 @@ The work order is [NEWWIN_FINAL.md](NEWWIN_FINAL.md). Branch `newwin-final`, sta
 | Text messages | A messaging provider for login codes. Until then the Admin hands the code over |
 | Credit provider | Account, price and written confirmation; CRIF High Mark is prepared but cannot be switched on |
 | Map provider | Choice and key, if real streets are wanted on the customer map |
+| Extra days before the first payment (term 9 of the Tamil page) | The paper says extra interest is taken for extra days. The first payment is always 7, 14 or 30 days after the money, so the app charges nothing extra. New Win should confirm |

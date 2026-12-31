@@ -180,6 +180,12 @@ describe('C-05: the bank statement', () => {
     const w = (await get(manager, `/walk-ins/${id}`)).body.data;
     expect(w.statement).toMatchObject({ months_covered: 6, average_money_in: SAMPLE.figures.average_money_in, lowest_balance: SAMPLE.figures.lowest_balance, bounced: 1, loan_payments_monthly: SAMPLE.figures.loan_payments_monthly, name_match: true, problems: [] });
     expect(w.repayment.result).toBe('check'); // one payment came back
+    // A loan tried out before anybody asks for one: 10 weekly payments of 1,023 are 1,023 x 52 / 12 = 4,433 a month.
+    const [p] = await ownerQuery(h, "SELECT id FROM loan_products WHERE code = 'DUMMY-IND'");
+    const t = (await get(manager, `/walk-ins/${id}/try-loan?product_id=${p.id}&amount=10000&times=10`)).body.data;
+    expect([t.loan.each, t.repayment.this_loan]).toEqual(['1023.00', '4433.00']);
+    expect(t.repayment.ratio_pct).toBe(((Number(SAMPLE.figures.loan_payments_monthly) + 4433) / Number(SAMPLE.figures.average_money_in) * 100).toFixed(1));
+    expect((await get(manager, `/walk-ins/${id}`)).body.data.repayment.this_loan).toBeNull();
     const [f] = await ownerQuery(h, 'SELECT f.is_encrypted, f.classification FROM bank_statements b JOIN files f ON f.id = b.file_id WHERE b.walk_in_id = $1', [id]);
     expect(f).toEqual({ is_encrypted: true, classification: 'financial' });
   });

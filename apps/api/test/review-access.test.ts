@@ -7,7 +7,6 @@ import { cleanFile, completeCustomer, csrf, reauth } from './loan-fixtures';
 let h: Harness;
 let admin: Session;
 let manager: Session;
-let policyId: string;
 let productId: string;
 const today = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
 const post = (s: Session, path: string, body: object = {}) => s.agent.post(`/api/v1${path}`).set(csrf(s)).send(body);
@@ -34,9 +33,6 @@ beforeAll(async () => {
   h = await startHarness('api_review_access');
   [admin, manager] = [await adminSession(h), await officeSession(h, 'manager')];
   await reauth(admin);
-  policyId = (await ownerQuery(h, "SELECT id FROM interest_policies WHERE code = 'DUMMY-FLAT' AND version = 1"))[0]!.id as string;
-  const r = await post(admin, `/policies/${policyId}/approve`, { approval_document_file_id: await cleanFile(h, admin.userId, 'financial', 'application/pdf'), effective_from: '2026-01-01' });
-  expect(r.status, r.text).toBeLessThan(300);
   // Only the Aadhaar, which every loan needs, so the application reaches the Admin at once.
   await ownerQuery(h, "UPDATE loan_products SET required_verifications = '{}' WHERE loan_type = 'individual'");
   productId = (await ownerQuery(h, "SELECT id FROM loan_products WHERE loan_type = 'individual' AND is_active"))[0]!.id as string;
@@ -54,7 +50,7 @@ async function underReview(name: string, prefix: string) {
   expect(started.status, started.text).toBe(200);
   const [m] = await ownerQuery(h, 'SELECT id FROM application_members WHERE application_id = $1', [app]);
   const approve = async () => {
-    return post(admin, `/applications/${app}/approve`, { interest_policy_id: policyId, tenure_weeks: 10, members: [{ application_member_id: m!.id, decision: 'approved', sanctioned_amount: '10000' }], remarks: 'DUMMY', version: await version(app) });
+    return post(admin, `/applications/${app}/approve`, { tenure_weeks: 10, members: [{ application_member_id: m!.id, decision: 'approved', sanctioned_amount: '10000' }], remarks: 'DUMMY', version: await version(app) });
   };
   return { customerId: c.id as string, app, approve };
 }

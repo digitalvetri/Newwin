@@ -12,6 +12,7 @@ import {
   housePinRequest,
   idCardRequest,
   identifierPutRequest,
+  tryLoanQuery,
 } from '@newwin/contracts';
 import type { z } from 'zod';
 import { Ctx, RequirePermission, type AppRequest, type RequestContext } from '../../common/access';
@@ -35,6 +36,13 @@ export class CustomersController {
   @RequirePermission('customer.read')
   async map(@Ctx() ctx: RequestContext, @Query(new ZodPipe(customerMapQuery)) q: z.infer<typeof customerMapQuery>) {
     return { data: await this.customers.map(ctx, q) };
+  }
+
+  /** Can they repay this loan (C-05)? Nothing is saved. */
+  @Get(':id/try-loan')
+  @RequirePermission('verification.read')
+  async tryLoan(@Ctx() ctx: RequestContext, @Param('id', UuidParam) id: string, @Query(new ZodPipe(tryLoanQuery)) q: z.infer<typeof tryLoanQuery>) {
+    return { data: await this.customers.tryLoan(ctx, id, q) };
   }
 
   @Get(':id')

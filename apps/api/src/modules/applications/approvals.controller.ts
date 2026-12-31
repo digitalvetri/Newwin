@@ -1,5 +1,5 @@
 import { Body, Controller, Get, HttpCode, Param, Post, Query } from '@nestjs/common';
-import { approvalQueueQuery, approveRequest, rejectRequest, remarkRequest } from '@newwin/contracts';
+import { approvalQueueQuery, approvePreviewRequest, approveRequest, rejectRequest, remarkRequest } from '@newwin/contracts';
 import type { z } from 'zod';
 import { Ctx, RequirePermission, type RequestContext } from '../../common/access';
 import { UuidParam, ZodPipe } from '../../common/zod.pipe';
@@ -20,6 +20,14 @@ export class ApprovalsController {
   @RequirePermission('approval.read')
   async workspace(@Ctx() ctx: RequestContext, @Param('applicationId', UuidParam) id: string) {
     return { data: await this.approvals.workspace(ctx, id) };
+  }
+
+  /** What the borrowers would pay for these amounts. Saves nothing. */
+  @Post('approvals/:applicationId/preview')
+  @RequirePermission('approval.read')
+  @HttpCode(200)
+  async preview(@Ctx() ctx: RequestContext, @Param('applicationId', UuidParam) id: string, @Body(new ZodPipe(approvePreviewRequest)) b: z.infer<typeof approvePreviewRequest>) {
+    return { data: await this.approvals.preview(ctx, id, b) };
   }
 
   @Post('applications/:id/approve')

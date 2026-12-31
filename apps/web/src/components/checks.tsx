@@ -1,4 +1,4 @@
-import { counted, REPAYMENT_RESULTS, SECOND_ID_BOXES, SECOND_ID_NAMES, type RepaymentResult, type SecondIdType } from '@newwin/contracts';
+import { counted, payments, REPAYMENT_RESULTS, SECOND_ID_BOXES, SECOND_ID_NAMES, type LoanPreview, type Product, type RepaymentResult, type SecondIdType } from '@newwin/contracts';
 import { useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { api, ApiError, rawSend, uploadFile } from '../api';
@@ -321,7 +321,7 @@ const RESULT_TONE = { fine: 'border-success/50 bg-success/5', check: 'border-war
 const RESULT_TEXT = { fine: 'text-success', check: 'text-warning', high: 'text-danger' } as const;
 
 /** Advice only: it never stops anybody (C-05). */
-export function RepayResult({ r, compact }: { r: Repay; compact?: boolean }) {
+export function RepayResult({ r, compact, loan }: { r: Repay; compact?: boolean; loan?: LoanPreview }) {
   const line = (k: string, v: ReactNode) => <div className="flex justify-between gap-4 border-b border-line/70 py-1.5 last:border-0"><dt className="text-muted">{k}</dt><dd className="tabular text-right font-medium">{v}</dd></div>;
   return (
     <section aria-label="Can they repay?" className={cx('rounded-card border-2 text-sm', compact ? 'p-3' : 'p-4', r.result ? RESULT_TONE[r.result] : 'border-line')}>
@@ -329,12 +329,39 @@ export function RepayResult({ r, compact }: { r: Repay; compact?: boolean }) {
       <dl className="mt-1 max-w-xl">
         {line(r.income_from === 'profile' ? 'Household income (typed)' : 'Average money in', r.income ? `${rupees(r.income)} a month` : 'Not known')}
         {line('Other loan payments', `${rupees(r.other_loans)} a month`)}
-        {line('This loan', r.this_loan ? `about ${rupees(r.this_loan)} a month` : 'No loan asked for yet')}
+        {line('This loan', r.this_loan ? `${loan && loan.way !== 'monthly' ? `${rupees(loan.each)} ${loan.way === 'weekly' ? 'a week' : 'every 2 weeks'}, about ` : ''}${rupees(Math.round(Number(r.this_loan)))} a month` : 'No loan asked for yet')}
         {line('All loans take', r.ratio_pct ? `${r.ratio_pct}% of income` : 'Not known')}
       </dl>
       {r.reasons.length > 0 && <div className="mt-2"><p className="font-medium">Watch</p><ul className="list-disc pl-5">{r.reasons.map((x) => <li key={x}>{x}</li>)}</ul></div>}
       {!compact && <p className="mt-2 text-xs text-muted">Advice from fixed rules. The Admin decides.</p>}
     </section>
+  );
+}
+
+/** The result, with a loan that can be tried out before anybody applies for one. Nothing is saved. */
+export function TryLoan({ base, r }: { base: string; r: Repay }) {
+  const products = useLoad(() => api<{ data: Product[] }>('GET', '/products').then((x) => x.data.filter((p) => p.is_active && p.ready)), []);
+  const [f, setF] = useState({ id: '', amount: '', times: '' });
+  const p = products.data?.find((x) => x.id === f.id);
+  const ready = p && f.amount && f.times;
+  const got = useLoad(() => (ready ? api<{ data: { repayment: Repay; loan: LoanPreview } }>('GET', `${base}/try-loan?${new URLSearchParams({ product_id: f.id, amount: f.amount, times: f.times })}`).then((x) => x.data) : Promise.resolve(null)), [f.id, f.amount, f.times]);
+  const pick = (id: string) => { const n = products.data?.find((x) => x.id === id); setF({ id, amount: n?.amounts.length === 1 ? n.amounts[0]! : '', times: n?.times.length === 1 ? String(n.times[0]) : '' }); };
+  return (
+    <div className="space-y-3">
+      {products.error && <ErrorState error={products.error} onRetry={products.reload} />}
+      {products.data && products.data.length > 0 && (
+        <div>
+          <p className="mb-2 text-sm font-medium">Try a loan</p>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <Field label="Product"><Select value={f.id} onChange={(e) => pick(e.target.value)}><option value="">Choose</option>{products.data.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Select></Field>
+            <Field label="Amount"><Select value={f.amount} disabled={!p} onChange={(e) => setF({ ...f, amount: e.target.value })}><option value="">Choose</option>{p?.amounts.map((a) => <option key={a} value={a}>{rupees(a)}</option>)}</Select></Field>
+            <Field label="How many times"><Select value={f.times} disabled={!p} onChange={(e) => setF({ ...f, times: e.target.value })}><option value="">Choose</option>{p?.times.map((t) => <option key={t} value={t}>{payments(t, p.way ?? 'weekly')}</option>)}</Select></Field>
+          </div>
+        </div>
+      )}
+      {got.error && <ErrorState error={got.error} onRetry={got.reload} />}
+      <RepayResult r={(ready && got.data?.repayment) || r} loan={(ready && got.data?.loan) || undefined} />
+    </div>
   );
 }
 
@@ -348,7 +375,7 @@ export function RepayChecks({ base, checks, types, onChanged }: { base: string; 
       {part(1, 'ID card', <IdCards key={addPan} start={addPan ? 'pan' : null} base={base} cards={checks.id_cards} types={types} onChanged={onChanged} />)}
       {part(2, 'PAN and credit', <CreditCheck base={base} credit={checks.credit} hasPan={checks.id_cards.some((c) => c.id_type === 'pan')} onAddPan={types.includes('pan') ? () => { setAddPan((x) => x + 1); top.current?.scrollIntoView({ block: 'start' }); } : undefined} onChanged={onChanged} />)}
       {part(3, 'Bank statement', <BankStatement base={base} st={checks.statement} onChanged={onChanged} />)}
-      <RepayResult r={checks.repayment} />
+      <TryLoan base={base} r={checks.repayment} />
     </div>
   );
 }

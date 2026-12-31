@@ -1,8 +1,8 @@
-import { counted } from '@newwin/contracts';
+import { counted, payments, payWay } from '@newwin/contracts';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { afterScan, api, openFile, type List } from '../api';
-import { addDays, DummyLabel, FilePick, istToday, PhotoButton, rupees, Tabs, toApiError, useSensitive } from '../components/loan-ui';
+import { DummyLabel, FilePick, istToday, PhotoButton, rupees, Tabs, toApiError, useSensitive } from '../components/loan-ui';
 import { Button, Card, DataTable, EmptyState, ErrorState, Field, fieldErrors, fmtDate, fmtDateTime, FormError, Input, PageHeader, Select, Skeleton, StatusBadge, useLoad } from '../components/ui';
 import { useSession } from '../session';
 import { GuidedDisbursement } from './disbursement-steps';
@@ -200,8 +200,10 @@ export function RecordResult({ d, onDone, bare }: { d: DisbDetail; onDone: () =>
   const [evidence, setEvidence] = useState<string | undefined>();
   const [reason, setReason] = useState('');
   const [occurred, setOccurred] = useState<string | null>(null); // null: the moment the button is pressed
-  // F-09: the server sets this date; shown here so the borrower can be told.
-  const firstDue = addDays(occurred ? occurred.slice(0, 10) : istToday(), 7);
+  // The server works out this date (F-09, C-14); shown here so the borrower can be told.
+  const day = occurred ? occurred.slice(0, 10) : istToday();
+  const due = useLoad(() => api<{ data: { first_due_date: string; moved_for_holiday: boolean } }>('GET', `/loans/${d.loan_id}/first-due?given_on=${day}`).then((r) => r.data), [d.loan_id, day]);
+  const firstDue = <>First payment due <strong>{due.data ? fmtDate(due.data.first_due_date) : due.error ? 'not known' : '…'}</strong>{due.data?.moved_for_holiday && ', earlier because of a holiday'}</>;
   // One key and one time per form: a retry after a lost answer is recognised and never posts twice (§27.1).
   const [key, setKey] = useState(() => crypto.randomUUID());
   const pressed = useRef<string | null>(null);
@@ -246,10 +248,10 @@ export function RecordResult({ d, onDone, bare }: { d: DisbDetail; onDone: () =>
           {open ? (
             <div className="max-w-sm space-y-1">
               <Field label="Paid at (IST)" error={fe.occurred_at} hint="Empty means now"><Input type="datetime-local" max={istNow()} value={occurred ?? ''} onChange={(e) => setOccurred(e.target.value || null)} /></Field>
-              <p className="text-sm">First payment due <strong>{fmtDate(firstDue)}</strong>, 7 days after the money is given</p>
+              <p className="text-sm">{firstDue}</p>
             </div>
           ) : (
-            <p className="text-sm">First payment due <strong>{fmtDate(firstDue)}</strong>, 7 days after the money is given today · <button type="button" className="min-h-11 text-primary underline" onClick={() => setChange(true)}>Paid earlier?</button></p>
+            <p className="text-sm">{firstDue} when the money is given today · <button type="button" className="min-h-11 text-primary underline" onClick={() => setChange(true)}>Paid earlier?</button></p>
           )}
           {proof && (
             <>
@@ -342,7 +344,7 @@ export function LoansPage() {
 }
 
 /** The terms frozen when the loan was approved. A loan without them opens and says so (F-01). */
-interface Terms { policy_code: string; policy_version: number; method: string; annual_rate_pct: string; periods_per_year: number; tenure_weeks: number; processing_fee: string; effective_annual_rate_pct: string; rounding_unit: string; rounding_mode: string; holiday_rule: string; prepayment_rule: unknown }
+interface Terms { policy_code: string; policy_version: number; method: string; annual_rate_pct: string; periods_per_year: number; tenure_weeks: number; processing_fee: string; document_charge: string; effective_annual_rate_pct: string; rounding_unit: string; rounding_mode: string; holiday_rule: string; prepayment_rule: unknown }
 type LoanTerms = ({ terms_missing: false } & Terms) | ({ terms_missing: true } & { [K in keyof Terms]: null });
 
 export type LoanDetail = LoanTerms & {
@@ -386,21 +388,21 @@ export function LoanDetailPage() {
       {x.terms_missing ? (
         <Card className="mb-4 border-warning/40">
           <p role="alert" className="font-semibold text-warning">This loan has no approved terms</p>
-          <p className="mt-1 text-sm">The interest rate and number of weeks were never approved for it, so it cannot be paid and has no schedule. An admin must approve a new application for this customer.</p>
+          <p className="mt-1 text-sm">The interest rate and number of payments were never approved for it, so it cannot be paid and has no schedule. An admin must approve a new application for this customer.</p>
         </Card>
       ) : (
         <Card className="mb-4">
           <p className="text-sm">
-            Terms frozen at sanction: {x.policy_code} v{x.policy_version} {x.is_dummy_policy && <DummyLabel />} · {x.method} {Number(x.annual_rate_pct)}% a year · {x.periods_per_year} periods · {counted(x.tenure_weeks, 'week')} · fee {rupees(x.processing_fee)} · effective {Number(x.effective_annual_rate_pct).toFixed(2)}% a year · instalments rounded to {rupees(x.rounding_unit)} {x.rounding_mode.replace('_', ' ')} · {x.holiday_rule.replace(/_/g, ' ')}
+{Number(x.annual_rate_pct)}% a year, {x.method}. {payments(x.tenure_weeks, payWay(x.periods_per_year))}. Processing charge {rupees(x.processing_fee)}, document charge {rupees(x.document_charge)}. Yearly cost {Number(x.effective_annual_rate_pct).toFixed(2)}%. {x.is_dummy_policy && <DummyLabel />}
           </p>
-          {!x.prepayment_rule && <p className="mt-1 text-xs text-muted">Early closure: rule not set; no quote is given until it is.</p>}
+          <p className="mt-1 text-xs text-muted">These terms were fixed when the loan was approved ({x.policy_code} version {x.policy_version}). They never change.</p>
         </Card>
       )}
       <Tabs label="Loan sections" tabs={LOAN_TABS.filter((t) => t.key !== 'disbursement' || can('disbursement.read'))} value={tab} onChange={(t) => setParams({ tab: t })} />
       {tab === 'schedule' && <ScheduleTab loanId={x.id} />}
       {tab === 'ledger' && <LedgerTab loanId={x.id} />}
       {tab === 'documents' && <DocumentsTab loanId={x.id} />}
-      {tab === 'disbursement' && x.terms_missing && <EmptyState title="This loan cannot be paid">Its interest rate and number of weeks were never approved.</EmptyState>}
+      {tab === 'disbursement' && x.terms_missing && <EmptyState title="This loan cannot be paid">Its interest rate and number of payments were never approved.</EmptyState>}
       {tab === 'disbursement' && !x.terms_missing && <DisbursementTab loan={x} onChanged={l.reload} />}
     </>
   );
@@ -453,7 +455,7 @@ function ScheduleTab({ loanId }: { loanId: string }) {
         rowKey={(r) => r.id}
         empty={null}
         columns={[
-          { key: 'no', label: 'Week', align: 'right', render: (r) => r.instalment_no },
+          { key: 'no', label: 'Payment', align: 'right', render: (r) => r.instalment_no },
           { key: 'due', label: 'Due date', render: (r) => fmtDate(r.due_date) },
           { key: 'p', label: 'Principal', align: 'right', render: (r) => rupees(r.principal_due) },
           { key: 'i', label: 'Interest', align: 'right', render: (r) => rupees(r.interest_due) },

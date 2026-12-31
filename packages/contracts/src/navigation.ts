@@ -22,7 +22,7 @@ export const NAVIGATION: readonly NavItem[] = [
   { key: 'verification', label: 'Verification', short: 'Verify', path: '/verification', anyOf: ['verification.read'] },
   { key: 'customers', label: 'Customers', path: '/customers', anyOf: ['customer.read'] },
   { key: 'sales', label: 'Sales', path: '/sales', anyOf: ['application.read', 'application.write'], children: [{ label: 'Groups', path: '/sales/groups', anyOf: ['group.read'] }, { label: 'Centers', path: '/sales/centers', anyOf: ['application.read'] }] },
-  { key: 'approval', label: 'Loan Approval', short: 'Approve', path: '/approval', anyOf: ['approval.read', 'policy.manage'], pathAnyOf: ['approval.read'], children: [{ label: 'Interest policies', path: '/approval/policies', anyOf: ['policy.manage'] }] },
+  { key: 'approval', label: 'Loan Approval', short: 'Approve', path: '/approval', anyOf: ['approval.read'] },
   {
     key: 'disbursement', label: 'Disbursement', short: 'Pay out', path: '/disbursement', anyOf: ['disbursement.read'],
     children: [{ label: 'Loans', path: '/disbursement/loans', anyOf: ['disbursement.read'] }, { label: 'Reconciliation', path: '/disbursement/reconciliation', anyOf: ['disbursement.authorise'] }],

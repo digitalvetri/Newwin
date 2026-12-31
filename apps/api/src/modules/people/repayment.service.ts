@@ -1,7 +1,10 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { PAY_WAYS, type LoanPreview, type tryLoanQuery } from '@newwin/contracts';
 import Decimal from 'decimal.js';
 import { DATABASE, type Database, type Executor } from '../../db/database';
 import { crmLoans, monthlyTotal } from '../loans/obligations';
+import type { z } from 'zod';
+import { ProductsService } from '../products/products.service';
 import { SettingsService } from '../settings/settings.service';
 import { repayment, type Repayment, type RepaymentRules } from './repayment';
 import { columnOf, type Subject } from './subject';
@@ -12,7 +15,15 @@ export class RepaymentService {
   constructor(
     @Inject(DATABASE) private readonly db: Database,
     private readonly settings: SettingsService,
+    private readonly products: ProductsService,
   ) {}
+
+  /** The result with a loan nobody has asked for yet. Saves nothing. */
+  async tryLoan(s: Subject, q: z.infer<typeof tryLoanQuery>): Promise<{ repayment: Repayment; loan: LoanPreview }> {
+    const [loan] = await this.products.previewLoans({ product_id: q.product_id, loans: [{ amount: q.amount, times: q.times }] });
+    const monthly = new Decimal(loan!.each).mul(PAY_WAYS[loan!.way].periods).div(12).toFixed(2);
+    return { repayment: await this.of(s, { monthly }), loan: loan! };
+  }
 
   /** `loan`: the loan being asked for, a month, and its application member, whose own loan is not counted twice. */
   async of(s: Subject, loan: { monthly: string; memberId?: string } | null = null, db: Executor = this.db): Promise<Repayment> {

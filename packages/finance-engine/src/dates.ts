@@ -25,6 +25,27 @@ export function fromDay(day: number): IsoDate {
   return new Date(day * MS_PER_DAY).toISOString().slice(0, 10);
 }
 
+/** The same date some months later; a month without that date gives its last day (31 Jan, 28 Feb, 31 Mar). */
+export function addMonths(day: number, months: number): number {
+  const d = new Date(day * MS_PER_DAY);
+  const [y, m] = [d.getUTCFullYear(), d.getUTCMonth() + months];
+  const last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+  return Date.UTC(y, m, Math.min(d.getUTCDate(), last)) / MS_PER_DAY;
+}
+
+/**
+ * C-14: the date of payment number k, counted from the day the money is given. The number of periods
+ * a year says how the loan is paid: 26 is every 2 weeks, 12 is monthly, anything else is weekly.
+ * Every date is counted from the start, never from the date before it.
+ */
+export function dueDay(givenDay: number, periodsPerYear: number, k: number): number {
+  if (periodsPerYear === 12) return addMonths(givenDay, k);
+  return givenDay + (periodsPerYear === 26 ? 14 : 7) * k;
+}
+
+/** The first due date of a loan given on this day, before any holiday. */
+export const firstDueDate = (givenOn: IsoDate, periodsPerYear: number): IsoDate => fromDay(dueDay(toDay(givenOn, 'givenOn'), periodsPerYear, 1));
+
 /** 0 is Sunday, 6 is Saturday. */
 export function weekday(day: number): number {
   return new Date(day * MS_PER_DAY).getUTCDay();

@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { AadhaarPart, ConsentPurpose, creditPullRequest, idCardRequest, walkInConvertRequest, walkInCreateRequest, walkInListQuery, walkInReviewRequest } from '@newwin/contracts';
+import type { AadhaarPart, ConsentPurpose, creditPullRequest, idCardRequest, walkInConvertRequest, walkInCreateRequest, walkInListQuery, walkInReviewRequest, tryLoanQuery } from '@newwin/contracts';
 import { createHash, randomUUID } from 'node:crypto';
 import { sql } from 'kysely';
 import type { z } from 'zod';
@@ -217,6 +217,11 @@ export class WalkInsService {
       .groupBy('w.status')
       .execute();
     return { data: rows.map(({ reviewed_by, ...r }) => ({ ...r, primary_mobile: mobileFor(principal, r.primary_mobile), shown: shownAs({ status: r.status, reviewed_by, is_mock: r.is_mock }), aadhaar_masked: r.aadhaar_last4 ? maskedLast4(r.aadhaar_last4) : null })), counts: Object.fromEntries(counts.map((c) => [c.status, Number(c.n)])) };
+  }
+
+  async tryLoan(ctx: RequestContext, id: string, q: z.infer<typeof tryLoanQuery>) {
+    if (!(await this.scope.walkInVisible(ctx.principal!, id))) throw notFound();
+    return this.repayment.tryLoan({ kind: 'walk_in', id }, q);
   }
 
   async get(ctx: RequestContext, id: string) {

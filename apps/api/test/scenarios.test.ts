@@ -106,7 +106,7 @@ let e2: { applicationId: string; customerId: string; loan: ActiveLoan };
 describe('E2: individual first-cycle loan to closure', () => {
   it('closes the loan when the last payment clears it; balance zero; no-dues certificate', async () => {
     const first = weekdayOnOrBefore(addDays(istToday(), -70));
-    const f = await activeIndividualLoan(h, { admin, agentA }, { name: 'DUMMY E2 Borrower', amount: '10000.00', weeks: 10, firstDueDate: first, disbursedAt: `${addDays(first, -7)}T10:00:00+05:30`, prefix: 'E2' });
+    const f = await activeIndividualLoan(h, { admin, agentA }, { name: 'DUMMY E2 Borrower', amount: '10000.00', weeks: 10, disbursedAt: `${addDays(first, -7)}T10:00:00+05:30`, prefix: 'E2' });
     e2 = f;
     const [cyc] = await ownerQuery(h, 'SELECT cycle_no FROM loan_cycles WHERE loan_id = $1', [f.loan.id]);
     expect(cyc.cycle_no).toBe(1);
@@ -215,7 +215,7 @@ describe('E3: the same customer takes a repeat loan', () => {
     expect((await admin.agent.post(`/api/v1/applications/${appId}/start-review`).set(csrf(admin)).send({ version: app.version })).status).toBe(200);
     const { approveAndDisburse } = await import('./loan-fixtures');
     const first = addDays(istToday(), 7);
-    const [loan] = await approveAndDisburse(h, { admin }, appId, { amount: '15000.00', weeks: 10, firstDueDate: first, disbursedAt: new Date().toISOString(), prefix: 'E3' });
+    const [loan] = await approveAndDisburse(h, { admin }, appId, { amount: '15000.00', weeks: 10, disbursedAt: new Date().toISOString(), prefix: 'E3' });
     const cycles = await ownerQuery(h, 'SELECT c.cycle_no, l.loan_no, l.status, cu.customer_code FROM loan_cycles c JOIN loans l ON l.id = c.loan_id JOIN customers cu ON cu.id = c.customer_id WHERE c.customer_id = $1 ORDER BY c.cycle_no', [e2.customerId]);
     console.log('[gate] E3 cycles of', before.customer_code, JSON.stringify(cycles));
     expect(cycles.map((c) => [c.cycle_no, c.status, c.customer_code])).toEqual([
@@ -284,11 +284,13 @@ const AMOUNTS = ['10000.00', '15000.00', '20000.00', '25000.00', '30000.00'];
 
 describe('E1: group of five', () => {
   it('keeps every member’s amount separate: four approved, one rejected, three disbursed, one transfer failed, three weeks collected', async () => {
+    // This group product also offers 25,000 and 30,000 for one member.
+    await ownerQuery(h, "INSERT INTO loan_product_options (product_id, option_set, option_type, value) SELECT p.id, 'product', 'amount', v FROM loan_products p, unnest(ARRAY[25000, 30000]) v WHERE p.code = 'DUMMY-GROUP'");
     const first = weekdayOnOrBefore(addDays(istToday(), -21));
     group = await activeGroupLoans(
       h,
       { admin, agentA },
-      { names: [1, 2, 3, 4, 5].map((n) => `DUMMY E1 Member 0${n}`), amount: '10000.00', amounts: AMOUNTS, reject: [4], failTransfer: [3], weeks: 10, firstDueDate: first, disbursedAt: `${addDays(first, -7)}T10:00:00+05:30`, groupName: 'DUMMY E1 Group', prefix: 'E1' },
+      { names: [1, 2, 3, 4, 5].map((n) => `DUMMY E1 Member 0${n}`), amount: '10000.00', amounts: AMOUNTS, reject: [4], failTransfer: [3], weeks: 10, disbursedAt: `${addDays(first, -7)}T10:00:00+05:30`, groupName: 'DUMMY E1 Group', prefix: 'E1' },
     );
     const members = await ownerQuery(
       h,

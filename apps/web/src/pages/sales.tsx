@@ -1,4 +1,4 @@
-import { addMoney, counted, typedMoney } from '@newwin/contracts';
+import { addMoney, counted, howLong, payments, payWay, typedMoney, type LoanPreview, type Product } from '@newwin/contracts';
 import { CHECK_NAME, CONSENT_FOR, neededConsents, requiredChecks } from './loan-checks';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, NavLink, useNavigate, useParams, useSearchParams } from 'react-router';
@@ -14,15 +14,14 @@ import { CenterBox, CenterSelect, loadCenters, meets, type Center } from '../com
 import { loadOpenBranches } from './organization';
 
 // ---------- Types (§27.12, §27.15, §27.16) ----------
-interface Product { id: string; code: string; name: string; loan_type: 'group' | 'individual' | 'business'; is_active: boolean; required_verifications: string[]; default_interest_policy_id: string | null; options: Record<string, { amount: string[]; tenure_weeks: number[] }> }
 interface GroupRow { id: string; group_code: string; name: string; status: string; members: number; center_name?: string; photo_file_id: string | null }
 interface GroupMember { id: string; customer_id: string; customer_code: string; full_name: string; is_leader: boolean; active: boolean; joined_on: string }
 interface GroupDetail { id: string; group_code: string; name: string; status: string; version: number; center_name: string; branch_name: string; main_location: string; photo_file_id: string | null; members: GroupMember[]; leader: { group_member_id: string } | null; applications: { id: string; application_no: string; status: string }[] }
 interface MemberState { application_member_id: string; customer_id: string; customer_code: string; full_name: string; requested_amount: string; member_application_no: string; cycle_type: string; missing: string[]; checks: { type: string; status: string; shown: string }[] }
 interface AppDetail {
-  id: string; application_no: string; loan_type: 'group' | 'individual'; product_id: string; status: string; version: number; requested_total: string; tenure_weeks: number; purpose: string | null;
+  id: string; application_no: string; loan_type: 'group' | 'individual'; product_id: string; status: string; version: number; requested_total: string; tenure_weeks: number; periods_per_year: number | null; purpose: string | null;
   product_name: string; group_id: string | null; group_name: string | null; agent_name: string | null; submitted_at: string | null; created_at: string;
-  members: MemberState[]; allocated: string; difference: string; missing: (FieldError & { member_id?: string })[]; warnings: { code: string; message: string }[];
+  members: MemberState[]; missing: (FieldError & { member_id?: string })[]; warnings: { code: string; message: string }[];
   correction: { reason: string | null; requested_at: string | null; items: { id: string; field: string; application_member_id: string | null; resolved_at: string | null }[] };
   editable: { all: boolean; application: string[]; members: Record<string, string[]> };
   options: { amounts: string[]; tenure_weeks: number[] };
@@ -535,7 +534,8 @@ function LoanStep({ ctl, loanType, groupId, customerId, onCreated, onNext }: { c
   const app = ctl?.app ?? null;
   const products = useLoad(loadProducts);
   const product = products.data?.find((p) => p.loan_type === loanType && p.is_active);
-  const opts = app?.options ?? { amounts: product?.options.crm_requested?.amount ?? [], tenure_weeks: product?.options.crm_requested?.tenure_weeks ?? [] };
+  const opts = app?.options ?? { amounts: product?.amounts ?? [], tenure_weeks: product?.times ?? [] };
+  const way = app ? payWay(app.periods_per_year) : (product?.way ?? 'weekly');
   const [f, setF] = useState({ requested_total: app?.requested_total ?? '', tenure_weeks: app ? String(app.tenure_weeks) : '', purpose: app?.purpose ?? '' });
   // Decision 0009 and A7: the Branch Manager may name the field agent who looks after the loan, filled in when one answers for the borrower. A borrower without an agent is served by the office.
   const { session } = useSession();
@@ -606,7 +606,7 @@ function LoanStep({ ctl, loanType, groupId, customerId, onCreated, onNext }: { c
       <Locked app={app} field="requested_total">
         <Field label={loanType === 'group' ? 'Group total amount' : 'Loan amount'} required error={fe.requested_total}>
           {loanType === 'group' ? (
-            <Input inputMode="decimal" value={f.requested_total} disabled={!canEdit(app, 'requested_total')} onChange={(e) => setF({ ...f, requested_total: e.target.value })} onBlur={(e) => autosave('requested_total', e.target.value)} />
+            <Input inputMode="decimal" value={app ? app.requested_total : f.requested_total} disabled={Boolean(app)} onChange={(e) => setF({ ...f, requested_total: e.target.value })} />
           ) : (
             <Select value={f.requested_total} disabled={!canEdit(app, 'requested_total')} onChange={(e) => { setF({ ...f, requested_total: e.target.value }); autosave('requested_total', e.target.value); }}>
               <option value="">Choose…</option>
@@ -619,11 +619,11 @@ function LoanStep({ ctl, loanType, groupId, customerId, onCreated, onNext }: { c
         <Field label="Duration" required error={fe.tenure_weeks}>
           <Select value={f.tenure_weeks} disabled={!canEdit(app, 'tenure_weeks')} onChange={(e) => { setF({ ...f, tenure_weeks: e.target.value }); autosave('tenure_weeks', e.target.value); }}>
             <option value="">Choose…</option>
-            {opts.tenure_weeks.map((t) => <option key={t} value={t}>{counted(Number(t), 'week')}</option>)}
+            {opts.tenure_weeks.map((t) => <option key={t} value={t}>{payments(Number(t), way)}</option>)}
           </Select>
         </Field>
       </Locked>
-      {loanType === 'individual' && <WeeklyEstimate policyId={(app ? products.data?.find((x) => x.id === app.product_id) : product)?.default_interest_policy_id ?? null} amount={f.requested_total} weeks={f.tenure_weeks} />}
+      {loanType === 'individual' && <Estimate productId={(app ? app.product_id : product?.id) ?? null} amount={f.requested_total} times={f.tenure_weeks} />}
       <Locked app={app} field="purpose">
         <Field label="Purpose" required error={fe.purpose}>
           <Input value={f.purpose} disabled={!canEdit(app, 'purpose')} onChange={(e) => setF({ ...f, purpose: e.target.value })} onBlur={(e) => autosave('purpose', e.target.value)} />
@@ -664,13 +664,11 @@ function MembersStep({ ctl, onNext }: { ctl: Ctl; onNext: () => void }) {
   if (group.error) return <ErrorState error={group.error} onRetry={group.reload} />;
   const active = group.data!.members.filter((m) => m.active);
   const allocated = addMoney([...included].map((c) => amounts[c] ?? '0'));
-  const diff = Number(app.requested_total) - Number(allocated);
   const membership = canEdit(app, 'members');
   return (
     <div className="space-y-3">
-      <div className={cx('sticky top-0 z-10 rounded-card border p-3 text-sm', diff === 0 ? 'border-success bg-success/10' : 'border-warning bg-warning/10')} aria-live="polite">
-        <p>Allocated <strong className="tabular">{rupees(allocated)}</strong> of <strong className="tabular">{rupees(app.requested_total)}</strong></p>
-        <p className="font-medium">{diff === 0 ? 'Amounts match the group total' : `${rupees(Math.abs(diff))} ${diff > 0 ? 'short' : 'over'}`}</p>
+      <div className={cx('sticky top-0 z-10 rounded-card border border-line bg-surface p-3 text-sm')} aria-live="polite">
+        <p>Group total <strong className="tabular">{rupees(allocated)}</strong></p>
       </div>
       <ul className="space-y-2">
         {active.map((m) => {
@@ -815,7 +813,7 @@ function SubmitStep({ ctl, onGo }: { ctl: Ctl; onGo: (s: string) => void }) {
       <h2 className="text-lg font-semibold">{app.status === 'correction_required' ? 'Resubmit' : 'Submit'} {app.application_no}</h2>
       <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
         <dt className="text-muted">Amount</dt><dd className="tabular">{rupees(app.requested_total)}</dd>
-        <dt className="text-muted">Duration</dt><dd>{counted(app.tenure_weeks, 'week')}</dd>
+        <dt className="text-muted">Duration</dt><dd>{howLong(app.tenure_weeks, payWay(app.periods_per_year))}</dd>
         <dt className="text-muted">Purpose</dt><dd>{app.purpose}</dd>
       </dl>
       <table className="w-full text-left text-sm">
@@ -937,29 +935,24 @@ function BorrowerReadiness({ customerId, onNext }: { customerId: string; onNext:
   );
 }
 
-interface Preview { policy: { code: string; is_dummy: boolean }; regular_instalment: string; total_payable: string; interest_total: string; processing_fee: string }
-
-/** The weekly amount from the approved rate, worked out by the server's finance engine. Nothing is saved. */
-function WeeklyEstimate({ policyId, amount, weeks }: { policyId: string | null; amount: string; weeks: string }) {
-  const firstDue = new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10);
-  const ready = Boolean(policyId && amount && weeks);
+/** What the loan costs, worked out by the server's finance engine. Nothing is saved. */
+function Estimate({ productId, amount, times }: { productId: string | null; amount: string; times: string }) {
+  const ready = Boolean(productId && amount && times);
   const est = useLoad(
-    () => (ready ? api<{ data: Preview }>('POST', '/policies/preview', { policy_id: policyId, principal: typedMoney(amount), tenure_weeks: Number(weeks), first_due_date: firstDue }).then((r) => r.data) : Promise.resolve(null)),
-    [policyId, amount, weeks],
+    () => (ready ? api<{ data: LoanPreview[] }>('POST', '/products/preview', { product_id: productId, loans: [{ amount: typedMoney(amount), times: Number(times) }] }).then((r) => r.data[0]!) : Promise.resolve(null)),
+    [productId, amount, times],
   );
-  if (!policyId) return <p className="rounded-card bg-warning/10 p-2 text-sm text-warning">No approved interest rate is set for this product, so the weekly amount cannot be shown.</p>;
   if (!ready) return null;
-  const working = <p className="text-sm text-muted">Working out the weekly amount…</p>;
-  if (est.loading) return working;
-  if (est.error) return <p role="alert" className="rounded-card bg-warning/10 p-2 text-sm text-warning">Weekly amount not available: {est.error.problem.status === 404 ? 'the interest rate is not approved yet.' : est.error.message}</p>;
-  // Right after the amount or duration changes, the earlier (empty) result is still held until the new one arrives.
-  if (!est.data) return working;
+  if (est.error) return <p role="alert" className="rounded-card bg-warning/10 p-2 text-sm text-warning">What this loan costs cannot be shown: {est.error.problem.detail ?? est.error.message}</p>;
+  // Right after a change, the earlier (empty) result is still held until the new one arrives.
+  if (est.loading || !est.data) return <p className="text-sm text-muted">Working out the payments…</p>;
   const e = est.data;
+  const extra = addMoney([e.processing_charge, e.document_charge]);
   return (
     <div className="rounded-card border border-primary/30 bg-primary-soft p-3 text-sm" aria-live="polite">
-      <p>Weekly payment about <strong className="tabular text-base">{rupees(e.regular_instalment)}</strong> for {counted(Number(weeks), 'week')}</p>
-      <p className="text-muted">Total to repay {rupees(e.total_payable)} (interest {rupees(e.interest_total)}) · processing fee {rupees(e.processing_fee)}</p>
-      <p className="text-xs text-muted">From the approved rate {e.policy.code}{e.policy.is_dummy ? ' (DUMMY, for testing only)' : ''}. The exact schedule is fixed when the money goes out.</p>
+      <p><strong className="tabular text-base">{payments(e.times, e.way)} of {rupees(e.each)}</strong>{e.last !== e.each ? ` (the last ${rupees(e.last)})` : ''}</p>
+      <p className="text-muted">Total to pay {rupees(e.total)}, with {rupees(e.interest)} interest at {e.annual_rate_pct}% a year, flat.{Number(extra) > 0 ? ` Processing charge ${rupees(e.processing_charge)} and document charge ${rupees(e.document_charge)} are paid apart.` : ''}</p>
+      <p className="text-xs text-muted">{e.is_dummy ? 'DUMMY rate, for testing only. ' : ''}The due dates are fixed on the day the money is given.</p>
     </div>
   );
 }
@@ -987,7 +980,7 @@ function ReviewStep({ ctl, onGo }: { ctl: Ctl; onGo: (s: string) => void }) {
 
 // ---------- Summary, history and the admin review actions (§15.4, decision 0003) ----------
 const ITEM_LABEL: Record<string, string> = {
-  requested_total: 'Total amount', tenure_weeks: 'Duration', purpose: 'Purpose', proposed_first_due_date: 'First due date', members: 'Member list',
+  requested_total: 'Total amount', tenure_weeks: 'Duration', purpose: 'Purpose', members: 'Member list',
   requested_amount: 'Amount', nominee: 'Nominee', guarantor: 'Guarantor', income: 'Income', address: 'Address', documents: 'Documents', photo: 'Photo', personal: 'Personal details', co_borrower: 'Co-borrower',
 };
 
@@ -1005,7 +998,7 @@ function ApplicationView({ app, onChanged }: { app: AppDetail; onChanged: () => 
         <Card>
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
             <dt className="text-muted">Amount</dt><dd className="tabular">{rupees(app.requested_total)}</dd>
-            <dt className="text-muted">Duration</dt><dd>{counted(app.tenure_weeks, 'week')}</dd>
+            <dt className="text-muted">Duration</dt><dd>{howLong(app.tenure_weeks, payWay(app.periods_per_year))}</dd>
             <dt className="text-muted">Purpose</dt><dd>{app.purpose}</dd>
             <dt className="text-muted">Field Executive</dt><dd>{app.agent_name ?? 'None'}</dd>
             <dt className="text-muted">Submitted</dt><dd>{fmtDateTime(app.submitted_at)}</dd>

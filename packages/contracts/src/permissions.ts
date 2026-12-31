@@ -37,7 +37,6 @@ export const PERMISSIONS = [
   p('business.write', 'Create and edit business profiles'),
   p('product.read', 'View products and options'),
   p('product.manage', 'Manage loan products'),
-  p('policy.manage', 'Interest rules behind the products', true),
   p('application.read', 'View applications'),
   p('application.write', 'Create, edit drafts and submit'),
   p('verification.read', 'View verification status'),

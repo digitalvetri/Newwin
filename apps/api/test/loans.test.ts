@@ -1,7 +1,7 @@
 /**
- * Slice 6 gate (Appendix C), API side, on the Slice 5 five-member group with DUMMY policy
- * DUMMY-FLAT v1 (flat, 12%, 52 periods, instalments to ₹1, §18.4):
- *   1. approval is refused while the policy is not approved;
+ * Slice 6 gate (Appendix C), API side, on the Slice 5 five-member group on the DUMMY-GROUP
+ * product (flat, 12%, weekly, instalments to ₹1, §18.4):
+ *   1. approval is refused while the application has no terms that can be used, and terms never change;
  *   2. five borrowers, one rejected: four sanctioned loans, no ledger rows, principal ₹0.00;
  *   3. success without evidence is refused; a failed then successful transfer shows attempts 1 and 2,
  *      the principal is posted once (a repeated request is answered from the stored response) and
@@ -138,7 +138,7 @@ beforeAll(async () => {
     const r = await admin.agent.post(`/api/v1/templates/${t.id}/activate`).set(csrf(admin)).send({});
     expect(r.status, `${code} ${JSON.stringify(r.body)}`).toBe(200);
   }
-  state.policyId = (await ownerQuery(h, "SELECT id FROM interest_policies WHERE code = 'DUMMY-FLAT' AND version = 1"))[0].id;
+  state.policyId = (await ownerQuery(h, "SELECT id FROM interest_policies WHERE code = 'DUMMY-GROUP' AND version = 1"))[0].id;
   const g = await groupUnderReview(['10000.00', '10000.00', '10000.00', '10000.00', '10000.00'], 10);
   state.appId = g.appId;
   state.members = g.members;
@@ -150,33 +150,31 @@ afterAll(async () => {
 });
 
 const approveBody = async () => ({
-  interest_policy_id: state.policyId,
   tenure_weeks: 10,
   members: state.members!.map((id, i) => (i === 4 ? { application_member_id: id, decision: 'rejected', reason: 'DUMMY: income proof unclear' } : { application_member_id: id, decision: 'approved', sanctioned_amount: '10000.00' })),
   remarks: 'DUMMY gate approval',
   version: await version(state.appId!),
 });
 
-describe('gate 1: approval is refused while the policy is not approved', () => {
-  it('answers 409 policy_not_approved for the DUMMY draft, then approves the policy with a re-check', async () => {
+describe('gate 1: approval uses the terms the application was sent with', () => {
+  it('answers 409 policy_not_approved when it has none, and the terms it has can never be edited', async () => {
+    const [mine] = await ownerQuery(h, 'SELECT interest_policy_id AS terms, product_id FROM loan_applications WHERE id = $1', [state.appId]);
+    expect(mine.terms).toBe(state.policyId);
+    await ownerQuery(h, 'UPDATE loan_applications SET interest_policy_id = NULL WHERE id = $1', [state.appId]);
+    await ownerQuery(h, 'UPDATE loan_products SET default_interest_policy_id = NULL WHERE id = $1', [mine.product_id]);
+    await reauth(admin);
     const r = await admin.agent.post(`/api/v1/applications/${state.appId}/approve`).set(csrf(admin)).send(await approveBody());
-    console.log('[gate] approve with draft policy:', r.status, r.body.code, r.body.detail);
+    console.log('[gate] approve without terms:', r.status, r.body.code, r.body.detail);
     expect([r.status, r.body.code]).toEqual([409, 'policy_not_approved']);
     expect((await ownerQuery(h, 'SELECT count(*)::int AS n FROM loans WHERE application_id = $1', [state.appId]))[0].n).toBe(0);
-
-    const doc = await cleanFile(admin.userId, 'financial', 'application/pdf');
-    const noCheck = await admin.agent.post(`/api/v1/policies/${state.policyId}/approve`).set(csrf(admin)).send({ approval_document_file_id: doc, effective_from: '2026-01-01' });
-    console.log('[gate] approve policy without re-check:', noCheck.status, noCheck.body.code);
-    expect([noCheck.status, noCheck.body.code]).toEqual([403, 'reauth_required']);
-    await reauth(admin);
-    // Decision 0016: the signed document is optional; the password re-check is not.
-    const ok = await admin.agent.post(`/api/v1/policies/${state.policyId}/approve`).set(csrf(admin)).send({ effective_from: '2026-01-01' });
-    console.log('[gate] approve policy after re-check:', ok.status, JSON.stringify(ok.body.data));
-    expect(ok.status, JSON.stringify(ok.body)).toBe(200);
-
-    // An approved policy is frozen in the database (migration 0005).
-    const err = await ownerQuery(h, "UPDATE interest_policies SET annual_rate_pct = 13 WHERE id = $1", [state.policyId]).catch((e: Error) => e.message);
-    console.log('[gate] database, editing the approved policy:', err);
+    await ownerQuery(h, 'UPDATE loan_applications SET interest_policy_id = $2 WHERE id = $1', [state.appId, state.policyId]);
+    await ownerQuery(h, 'UPDATE loan_products SET default_interest_policy_id = $2 WHERE id = $1', [mine.product_id, state.policyId]);
+    // The approver cannot send other terms.
+    const own = await admin.agent.post(`/api/v1/applications/${state.appId}/approve`).set(csrf(admin)).send({ ...(await approveBody()), interest_policy_id: state.policyId });
+    expect(own.status).toBe(422);
+    // Terms in use are frozen in the database (migration 0005).
+    const err = await ownerQuery(h, 'UPDATE interest_policies SET annual_rate_pct = 13 WHERE id = $1', [state.policyId]).catch((e: Error) => e.message);
+    console.log('[gate] database, editing the approved terms:', err);
     expect(String(err)).toMatch(/draft a new version instead/);
   });
 });
@@ -211,7 +209,7 @@ describe('gate 2: five borrowers, one rejected → four sanctioned loans and no 
     const hist = await ownerQuery(h, 'SELECT action FROM approval_history WHERE application_id = $1 ORDER BY id', [state.appId]);
     expect(hist.map((x) => x.action)).toEqual(['submitted', 'review_started', 'member_approved', 'member_approved', 'member_approved', 'member_approved', 'member_rejected', 'approved']);
     const loan = await admin.agent.get(`/api/v1/loans/${state.loans![0]!.id}`);
-    expect(loan.body.data).toMatchObject({ status: 'sanctioned', policy_code: 'DUMMY-FLAT', is_dummy_policy: true, balances: { principal_outstanding: '0.00' } });
+    expect(loan.body.data).toMatchObject({ status: 'sanctioned', policy_code: 'DUMMY-GROUP', is_dummy_policy: true, balances: { principal_outstanding: '0.00' } });
     await drainDocs();
     const letters = await ownerQuery(h, "SELECT g.status, count(*)::int AS n FROM generated_documents g JOIN document_templates t ON t.id = g.template_id WHERE t.code = 'SANCTION_LETTER' GROUP BY g.status");
     console.log('[gate] sanction letters:', JSON.stringify(letters));

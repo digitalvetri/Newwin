@@ -73,10 +73,9 @@ export async function evaluate(
       'a.group_id',
       'a.requested_total',
       'a.tenure_weeks',
+      'a.interest_policy_id',
       'a.created_at',
       'p.is_active',
-      'p.guarantor_required',
-      'p.allocation_must_match_total',
       'p.required_verifications',
       'p.pan_needed',
       'p.id as product_id',
@@ -87,12 +86,13 @@ export async function evaluate(
   const warnings: { code: string; message: string }[] = [];
   const err = (field: string, message: string, member_id?: string) => errors.push(member_id ? { field, message, member_id } : { field, message });
 
-  // 1. Product active, amount and duration are options.
-  if (!app.is_active) err('product_id', 'This product is not active yet');
-  const options = await db.selectFrom('loan_product_options').select(['option_type', 'value']).where('product_id', '=', app.product_id).where('is_active', '=', true).where('option_set', '=', 'crm_requested').execute();
+  // 1. Product active, amount and count are options. One already sent keeps its own terms, whatever the product became (C-14).
+  const sent = app.interest_policy_id !== null;
+  if (!app.is_active && !sent) err('product_id', 'This product is turned off');
+  const options = await db.selectFrom('loan_product_options').select(['option_type', 'value']).where('product_id', '=', app.product_id).where('is_active', '=', true).where('option_set', '=', 'product').execute();
   const amounts = new Set(options.filter((o) => o.option_type === 'amount').map((o) => new Decimal(o.value).toFixed(2)));
   const tenures = new Set(options.filter((o) => o.option_type === 'tenure_weeks').map((o) => Number(o.value)));
-  if (!tenures.has(Number(app.tenure_weeks))) err('tenure_weeks', `${counted(Number(app.tenure_weeks), 'week')} is not one of this product's durations`);
+  if (!sent && !tenures.has(Number(app.tenure_weeks))) err('tenure_weeks', `${Number(app.tenure_weeks)} is not one of this product's numbers of payments`);
 
   const rows = await db
     .selectFrom('application_members as m')
@@ -107,7 +107,7 @@ export async function evaluate(
   const none = ['00000000-0000-0000-0000-000000000000'];
   const q = ids.length ? ids : none;
 
-  const [ready, pans, unsafe, guarantors, incomes] = await Promise.all([
+  const [ready, pans, unsafe, incomes] = await Promise.all([
     db.selectFrom('v_customer_ready').select(['customer_id', 'missing']).where('customer_id', 'in', q).execute(),
     db.selectFrom('customer_identifiers').select('customer_id').where('customer_id', 'in', q).where('id_type', '=', 'pan').where('superseded_at', 'is', null).execute(),
     // Files the loan rests on that the virus scan has not passed.
@@ -119,7 +119,6 @@ export async function evaluate(
       .where('d.is_current', '=', true)
       .where('f.scan_status', '!=', 'clean')
       .execute(),
-    db.selectFrom('guarantors').select(['id', 'customer_id']).where('customer_id', 'in', q).where('is_current', '=', true).execute(),
     db.selectFrom('income_assessments').select(['customer_id', 'assessed_at']).where('customer_id', 'in', q).execute(),
   ]);
   // §15.2: the checks the product requires (Q-55), each member's latest of each type. Walk-in
@@ -147,7 +146,7 @@ export async function evaluate(
     };
     const name = r.full_name;
     allocated = allocated.plus(r.requested_amount);
-    if (!amounts.has(new Decimal(r.requested_amount).toFixed(2))) {
+    if (!sent && !amounts.has(new Decimal(r.requested_amount).toFixed(2))) {
       miss('requested_amount', amounts.size ? `${name}: ${rupees(new Decimal(r.requested_amount))} is not one of this product's amounts` : `${name}: this product has no amounts yet`);
     }
     if (r.status !== 'active') miss('personal', `${name}: the customer record is not active`);
@@ -170,9 +169,6 @@ export async function evaluate(
     // 6. Repeat borrowers confirm their income again (§11.3, §11.4).
     const inc = incomes.filter((i) => i.customer_id === r.customer_id);
     if (inc.length && r.cycle_type === 'repeat' && !inc.some((i) => new Date(i.assessed_at) >= new Date(app.created_at))) miss('income', `${name}: confirm income again for this repeat loan`);
-    // 7. Guarantor when the product needs one. Unset (Q-30) is reported, not enforced.
-    if (app.guarantor_required === true && !guarantors.some((g) => g.customer_id === r.customer_id)) miss('guarantor', `${name}: guarantor missing`);
-
     const checks = required.map((t) => {
       const v = verifications.find((x) => x.customer_id === r.customer_id && x.verification_type === t) ?? { status: 'not_submitted', reviewed_by: null, is_mock: false };
       const status = opts.refuseMock && v.is_mock && v.status === 'verified' ? 'not_submitted' : (v.status as string);
@@ -193,8 +189,6 @@ export async function evaluate(
       checks,
     });
   }
-  if (app.guarantor_required === null) warnings.push({ code: 'guarantor_rule_unconfirmed', message: 'Whether this product needs a guarantor is not confirmed.' });
-
   // Individual loans: the amount is the borrower's amount.
   const total = new Decimal(app.requested_total);
   const difference = total.minus(allocated);
@@ -215,9 +209,6 @@ export async function evaluate(
     } else {
       warnings.push({ code: 'group_size_unconfirmed', message: 'Group size limits are not confirmed; no limit was applied.' });
     }
-    if (app.allocation_must_match_total && rows.length && !difference.isZero()) {
-      err('requested_total', `Member amounts add up to ${rupees(allocated)}, the group total is ${rupees(total)}: ${rupees(difference)} ${difference.isPositive() ? 'short' : 'over'}`);
-    }
     // 9. Exactly one leader, who borrows on this application. The database allows only one.
     const leader = await db
       .selectFrom('group_leaders as l')
@@ -228,9 +219,9 @@ export async function evaluate(
       .executeTakeFirst();
     if (!leader) err('leader', 'Choose the group leader');
     else if (!rows.some((r) => r.customer_id === leader.customer_id)) err('leader', 'The leader must be one of the members on this application');
-  } else if (rows.length && !difference.isZero()) {
-    err('requested_total', 'The amount and the borrower\'s amount differ');
   }
+  // Written together, so a difference is a fault, and the loan must not go on with it.
+  if (rows.length && !difference.isZero()) err('requested_total', `The members' amounts add up to ${rupees(allocated)}, the loan total is ${rupees(total)}`);
   // 11. Strong duplicates (same PAN, Voter ID or bank account) are refused when entered
   // (customers.service, 409 duplicate_strong), so none can be unresolved here.
 

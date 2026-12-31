@@ -5,7 +5,7 @@ import { api, ApiError, type List } from '../api';
 import { addressLine, FromAadhaar, StoredPhoto } from '../components/aadhaar-card';
 import { loadCenters } from '../components/center-box';
 import { CheckStatus } from '../components/check-status';
-import { BankStatement, CreditCheck, IdCards, RepayResult } from '../components/checks';
+import { BankStatement, CreditCheck, IdCards, TryLoan } from '../components/checks';
 import { CustomerForms } from '../components/customer-forms';
 import {
   aadhaarAddressOf, AddressPart, CoBorrowerPart, DocumentRows, DocumentsPart, Facts, FamilyPart, GENDER, HOUSING, HousePin, loadProfile, MARITAL, missingNames, OWNERSHIP, PARTS, PersonalPart, Photos, presentOf,
@@ -271,7 +271,7 @@ export function CustomerProfilePage() {
         {p.checks && (
           <Card>
             <h2 className="mb-4 font-semibold">Can they repay?</h2>
-            <RepayResult r={p.checks.repayment} compact />
+            <TryLoan base={`/customers/${p.id}`} r={p.checks.repayment} />
             <div className="mt-5 grid gap-6 xl:grid-cols-3 [&_h3]:mb-2 [&_h3]:text-sm [&_h3]:font-semibold">
               <div id="second-id"><h3>ID card</h3><IdCards key={params(p)} start={null} base={`/customers/${p.id}`} cards={p.checks.id_cards} types={p.id_types} onChanged={load.reload} /></div>
               <div><h3>PAN and credit</h3><CreditCheck base={`/customers/${p.id}`} credit={p.checks.credit} hasPan={Boolean(masked('pan'))} onAddPan={() => document.getElementById('second-id')?.scrollIntoView({ block: 'center' })} onChanged={load.reload} /></div>

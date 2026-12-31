@@ -13,6 +13,7 @@ let admin: Session;
 let manager: Session;
 let credit: Session;
 const get = (s: Session, path: string) => s.agent.get(`/api/v1${path}`);
+const put = (s: Session, path: string, body: object) => s.agent.put(`/api/v1${path}`).set('X-CSRF-Token', s.csrf).send(body);
 const post = (s: Session, path: string, body: object = {}) => s.agent.post(`/api/v1${path}`).set('X-CSRF-Token', s.csrf).send(body);
 
 beforeAll(async () => {
@@ -46,7 +47,7 @@ describe('F-01: a loan with no approved terms', () => {
       expect(r.status, JSON.stringify(r.body)).toBe(409);
       expect(r.body.code).toBe('terms_missing');
       expect(r.body.title).toBe('This loan has no approved terms');
-      expect(r.body.detail).toContain('interest rate and number of weeks were never approved');
+      expect(r.body.detail).toContain('interest rate and number of payments were never approved');
     }
   });
 
@@ -61,7 +62,7 @@ describe('F-03: the balance on a receipt says what it includes', () => {
     const paidOn = new Date(Date.now() + 330 * 60_000 - 15 * 86_400_000).toISOString().slice(0, 10);
     const first = new Date(Date.parse(`${paidOn}T00:00:00Z`) + 7 * 86_400_000).toISOString().slice(0, 10);
     const s = { admin, agentA: await agentSession(h, 'agentA') };
-    const { loan } = await activeIndividualLoan(h, s, { name: 'DUMMY Receipt Borrower', amount: '10000.00', weeks: 10, firstDueDate: first, disbursedAt: `${paidOn}T10:00:00+05:30`, prefix: 'F3' });
+    const { loan } = await activeIndividualLoan(h, s, { name: 'DUMMY Receipt Borrower', amount: '10000.00', weeks: 10, disbursedAt: `${paidOn}T10:00:00+05:30`, prefix: 'F3' });
     const pay = (amount: string) =>
       credit.agent.post('/api/v1/collections').set('X-CSRF-Token', credit.csrf).set('Idempotency-Key', randomUUID()).send({ client_uuid: randomUUID(), loan_id: loan.id, amount, payment_mode: 'cash', collected_at: new Date().toISOString() });
     // Weeks 1 and 2 are due. Paying week 1 in full leaves week 2's interest unpaid, as in the fault report.
@@ -83,26 +84,24 @@ describe('F-03: the balance on a receipt says what it includes', () => {
 
 describe('F-06: a product that is on has an approved interest policy', () => {
   it('no demo product is on without one, and a loan cannot start on a product that lost its policy', async () => {
-    const products = (await get(admin, '/products')).body.data as { id: string; code: string; loan_type: string; is_active: boolean; missing: unknown[] }[];
-    for (const p of products.filter((x) => x.is_active)) expect(p.missing, p.code).toEqual([]);
+    const products = (await get(admin, '/products')).body.data as { id: string; code: string; loan_type: string; is_active: boolean; ready: boolean }[];
+    for (const p of products.filter((x) => x.is_active)) expect(p.ready, p.code).toBe(true);
     const ind = products.find((p) => p.loan_type === 'individual' && p.is_active)!;
     const [kept] = await ownerQuery(h, 'SELECT default_interest_policy_id AS id FROM loan_products WHERE id = $1', [ind.id]);
     await ownerQuery(h, 'UPDATE loan_products SET default_interest_policy_id = NULL WHERE id = $1', [ind.id]);
     const r = await post(manager, '/applications', { product_id: ind.id, customer_id: h.ids.customers.direct, agent_id: h.ids.agentA, requested_total: '10000', tenure_weeks: 10, purpose: 'DUMMY' });
     expect(r.status, r.text).toBe(422);
-    expect(r.body).toMatchObject({ code: 'product_inactive', detail: expect.stringContaining('No approved interest rate') });
+    expect(r.body).toMatchObject({ code: 'product_inactive', detail: expect.stringContaining('An Admin must do this under Settings, Loan products') });
     await ownerQuery(h, 'UPDATE loan_products SET default_interest_policy_id = $2 WHERE id = $1', [ind.id, kept!.id]);
   });
 
-  it('approving a new version of a policy moves the products that used the old one', async () => {
-    const [old] = await ownerQuery(h, "SELECT p.id FROM interest_policies p JOIN loan_products l ON l.default_interest_policy_id = p.id WHERE l.code = 'DUMMY-GROUP'");
-    const made = await post(admin, '/policies', { code: 'DUMMY-PRODUCT', method: 'flat', annual_rate_pct: '12', periods_per_year: 52, processing_fee_type: 'none', processing_fee_value: null, processing_fee_collection: null, allocation_order: ['penalty', 'fee', 'interest', 'principal'], rounding_unit: '1', rounding_mode: 'half_up', holiday_rule: 'no_shift' });
-    expect(made.status, made.text).toBe(201);
-    await reauth(admin);
-    expect((await post(admin, `/policies/${made.body.data.id}/approve`, { effective_from: '2026-01-01' })).status).toBe(200);
-    const [now] = await ownerQuery(h, "SELECT default_interest_policy_id AS id FROM loan_products WHERE code = 'DUMMY-GROUP'");
-    expect(now!.id).toBe(made.body.data.id);
-    expect(now!.id).not.toBe(old!.id);
+  it('saving the product again with another rate gives it new terms; the old ones stay as they were', async () => {
+    const terms = () => ownerQuery(h, "SELECT p.id, p.code, p.version, p.status, p.annual_rate_pct FROM interest_policies p WHERE p.code = 'DUMMY-GROUP' ORDER BY p.version");
+    const [old] = await terms();
+    const group = ((await get(admin, '/products')).body.data as { id: string; code: string; name: string; amounts: string[]; times: number[] }[]).find((p) => p.code === 'DUMMY-GROUP')!;
+    const r = await put(admin, `/products/${group.id}`, { name: group.name, loan_type: 'group', amounts: group.amounts, times: group.times, annual_rate_pct: '13', way: 'weekly', processing_charge: '0', document_charge: '0' });
+    expect(r.status, r.text).toBe(200);
+    expect(await terms()).toEqual([{ ...old, status: 'retired' }, expect.objectContaining({ version: 2, status: 'approved', annual_rate_pct: '13.0000' })]);
   });
 });
 
@@ -116,7 +115,7 @@ describe('F-08: every instalment of a new loan is a whole rupee; an old schedule
     const rowsOf = (loanId: string) => ownerQuery(h, 'SELECT i.id, i.schedule_id, i.instalment_no, i.due_date, i.principal_due, i.interest_due, i.total_due, s.version_no, s.engine_version, s.interest_total, s.principal_total, s.is_current FROM repayment_instalments i JOIN repayment_schedules s ON s.id = i.schedule_id WHERE i.loan_id = $1 ORDER BY i.instalment_no', [loanId]);
     const before = JSON.stringify(await rowsOf(old));
 
-    const { loan } = await activeIndividualLoan(h, s, { name: 'DUMMY Whole Rupee', amount: '10000.00', weeks: 10, firstDueDate: new Date(Date.parse(`${paidOn}T00:00:00Z`) + 7 * 86_400_000).toISOString().slice(0, 10), disbursedAt: new Date().toISOString(), prefix: 'F8' });
+    const { loan } = await activeIndividualLoan(h, s, { name: 'DUMMY Whole Rupee', amount: '10000.00', weeks: 10, disbursedAt: new Date().toISOString(), prefix: 'F8' });
     const sched = (await get(admin, `/loans/${loan.id}/schedule`)).body.data;
     expect(sched.instalments.map((i: { total_due: string }) => i.total_due)).toEqual(Array(10).fill('1023.00'));
     expect(sched.schedule.interest_total).toBe('230.00');
@@ -133,7 +132,7 @@ describe('F-08: every instalment of a new loan is a whole rupee; an old schedule
 });
 
 describe('F-09: the first instalment is due 7 days after the money is given, then every 7 days', () => {
-  it('the CRM works out the dates; another first date is refused and nothing is saved', async () => {
+  it('the CRM works out the dates; a first date sent in is refused and nothing is saved', async () => {
     const s = { admin, agentA: await agentSession(h, 'agentA') };
     // Given at 01:30 IST on 15 Dec 2026, which is still 14 Dec in UTC. By hand: 22 Dec, 29 Dec, 5 Jan, ... 23 Feb.
     const { loan } = await activeIndividualLoan(h, s, { name: 'DUMMY First Due', amount: '10000.00', weeks: 10, disbursedAt: '2026-12-15T01:30:00+05:30', prefix: 'F9' });
@@ -147,7 +146,7 @@ describe('F-09: the first instalment is due 7 days after the money is given, the
     expect((await post(credit, `/disbursements/${d!.id}/retry`, { reason: 'DUMMY: again' })).status).toBeLessThan(300);
     const send = (body: object) => credit.agent.post(`/api/v1/disbursements/${d!.id}/result`).set('X-CSRF-Token', credit.csrf).set('Idempotency-Key', randomUUID()).send({ result: 'successful', without_proof: true, occurred_at: '2026-12-15T10:00:00+05:30', ...body });
     const wrong = await send({ first_due_date: '2026-12-15' });
-    expect([wrong.status, wrong.body.errors?.[0]?.message]).toEqual([422, 'The first instalment is due 7 days after the money is given: 22-12-2026']);
+    expect(wrong.status, wrong.text).toBe(422);
     expect(await ownerQuery(h, 'SELECT id FROM repayment_instalments WHERE loan_id = $1', [other.loan.id])).toEqual([]);
     // Paid with no bank reference: the ledger line names the payment's own number, not "undefined".
     expect((await send({})).status).toBe(200);
@@ -162,7 +161,7 @@ async function oldRuleLoan(h: Harness, preparer: string, authoriser: string): Pr
   const id = h.ids.loanViaCollection;
   await ownerQuery(h, "UPDATE loans SET status = 'active', disbursed_amount = 10000.00, activated_at = now() - interval '7 days' WHERE id = $1", [id]);
   await ownerQuery(h, `INSERT INTO loan_terms (loan_id, interest_policy_id, method, annual_rate_pct, periods_per_year, tenure_weeks, processing_fee, effective_annual_rate_pct, allocation_order, rounding_unit, rounding_mode, holiday_rule, policy_snapshot)
-    SELECT $1, id, method, annual_rate_pct, periods_per_year, 10, 0, 21.6000, allocation_order, rounding_unit, rounding_mode, holiday_rule, '{}'::jsonb FROM interest_policies WHERE code = 'DUMMY-FLAT'`, [id]);
+    SELECT $1, id, method, annual_rate_pct, periods_per_year, 10, 0, 21.6000, allocation_order, rounding_unit, rounding_mode, holiday_rule, '{}'::jsonb FROM interest_policies WHERE code = 'DUMMY-IND' AND version = 1`, [id]);
   const evidence = await cleanFile(h, preparer, 'financial', 'application/pdf');
   await ownerQuery(h, `WITH d AS (INSERT INTO disbursements (disbursement_no, loan_id, approved_amount, net_amount, payment_method, beneficiary_name, status, prepared_by, authorised_by, disbursed_on) VALUES ('D-OLD-1',$1,10000.00,10000.00,'cash','DUMMY','successful',$2,$3,$4) RETURNING id),
     t AS (INSERT INTO disbursement_transactions (disbursement_id, attempt_no, amount, result, transaction_reference, evidence_file_id, occurred_at, recorded_by) SELECT id,1,10000.00,'successful','DUMMY-UTR-OLD',$5,now(),$2 FROM d)

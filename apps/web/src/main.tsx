@@ -17,7 +17,7 @@ import { IntegrationsPage } from './pages/integrations';
 import { ExpensesPage } from './pages/expenses';
 import { ProductsPage } from './pages/products';
 import { ApplicationPage, GroupPage, GroupsPage, CentersPage, GroupWizard, IndividualWizard, SalesPage } from './pages/sales';
-import { ApprovalQueuePage, ApprovalWorkspacePage, PoliciesPage } from './pages/approval';
+import { ApprovalQueuePage, ApprovalWorkspacePage } from './pages/approval';
 import { DisbursementDetailPage, DisbursementsPage, LoanDetailPage, LoansPage, ReconciliationPage } from './pages/disbursement';
 import { AuditLogPage } from './pages/audit-log';
 import { LoginPage, ResetPasswordPage } from './pages/auth';
@@ -70,7 +70,6 @@ function App() {
       <Route path="/sales/groups" element={p(<GroupsPage />, ['group.read'])} />
       <Route path="/sales/groups/:id" element={p(<GroupPage />, ['group.read'])} />
       <Route path="/approval" element={p(<ApprovalQueuePage />, ['approval.read'])} />
-      <Route path="/approval/policies" element={p(<PoliciesPage />, ['policy.manage'])} />
       <Route path="/approval/:id" element={p(<ApprovalWorkspacePage />, ['approval.read'])} />
       <Route path="/disbursement" element={p(<DisbursementsPage />, ['disbursement.prepare', 'disbursement.authorise', 'loan.read'])} />
       <Route path="/disbursement/loans" element={p(<LoansPage />, ['loan.read'])} />
@@ -101,6 +100,7 @@ function App() {
       <Route path="/agents" element={<Navigate to="/settings/users" replace />} />
       <Route path="/agents/assignments" element={<Navigate to="/settings/company" replace />} />
       <Route path="/settings/organization" element={<Navigate to="/settings/company" replace />} />
+      <Route path="/approval/policies" element={<Navigate to="/settings/products" replace />} />
       <Route path="/settings/system" element={<Navigate to="/settings/company" replace />} />
       <Route path="/more" element={<Navigate to="/profile" replace />} />
       <Route path="/settings/integrations" element={p(<IntegrationsPage />, ['settings.manage'])} />

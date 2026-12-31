@@ -53,8 +53,6 @@ import { DocumentsController } from './modules/documents/documents.controller';
 import { DocumentsService } from './modules/documents/documents.service';
 import { LoansController } from './modules/loans/loans.controller';
 import { LoansService } from './modules/loans/loans.service';
-import { PoliciesController } from './modules/policies/policies.controller';
-import { PoliciesService } from './modules/policies/policies.service';
 import { ReconciliationController } from './modules/reconciliation/reconciliation.controller';
 import { IdempotencyService } from './common/idempotency.service';
 import { CollectionsController, OverdueController, ReceiptsController, ReversalsController } from './modules/collections/collections.controller';
@@ -91,8 +89,11 @@ class UsersModule {}
 @Module({ providers: [CreditBureauService], exports: [CreditBureauService] })
 class CreditModule {}
 
+@Module({ controllers: [ProductsController], providers: [ProductsService], exports: [ProductsService] })
+class ProductsModule {}
+
 /** Second ID, bank statement and the repayment result (C-05), for walk-ins, customers and approvals. */
-@Module({ imports: [FilesModule, CreditModule], controllers: [PeopleController], providers: [IdCardsService, StatementsService, RepaymentService, DuplicatesService], exports: [IdCardsService, StatementsService, RepaymentService, DuplicatesService] })
+@Module({ imports: [FilesModule, CreditModule, ProductsModule], controllers: [PeopleController], providers: [IdCardsService, StatementsService, RepaymentService, DuplicatesService], exports: [IdCardsService, StatementsService, RepaymentService, DuplicatesService] })
 class PeopleModule {}
 
 @Module({ imports: [FilesModule, CreditModule, PeopleModule], controllers: [CustomersController], providers: [CustomersService], exports: [CustomersService] })
@@ -111,16 +112,10 @@ class ConsentsModule {}
 @Module({ imports: [FilesModule], controllers: [TemplatesController], providers: [TemplatesService, PdfClient] })
 class TemplatesModule {}
 
-@Module({ controllers: [ProductsController], providers: [ProductsService] })
-class ProductsModule {}
-
 @Module({ imports: [FilesModule], controllers: [GroupsController], providers: [GroupsService] })
 class GroupsModule {}
 
-/** Modular monolith (§26.1, §26.3). Slice 1: auth, users, organization, agents, settings, audit. Slice 3: files, customers, consents. Slice 4: templates. Slice 5: groups, applications, verifications. Slice 6: policies, approvals, loans, disbursements, documents, reconciliation. */
-@Module({ imports: [FilesModule], controllers: [PoliciesController], providers: [PoliciesService] })
-class PoliciesModule {}
-
+/** Modular monolith (§26.1, §26.3). Slice 1: auth, users, organization, agents, settings, audit. Slice 3: files, customers, consents. Slice 4: templates. Slice 5: groups, applications, verifications. Slice 6: approvals, loans, disbursements, documents, reconciliation. */
 @Module({ imports: [FilesModule, OrganizationModule], controllers: [DocumentsController], providers: [DocumentsService, PdfClient], exports: [DocumentsService] })
 class DocumentsModule {}
 
@@ -153,7 +148,7 @@ export class AppModule {
   static forRoot(config: AppConfig, db: Database): DynamicModule {
     return {
       module: AppModule,
-      imports: [CoreModule.forRoot(config, db), DiscoveryModule, AuthModule, UsersModule, OrganizationModule, AgentsModule, AttendanceModule, SettingsModule, FilesModule, PeopleModule, CustomersModule, WalkInsModule, ConsentsModule, TemplatesModule, ProductsModule, GroupsModule, ApplicationsModule, VerificationsModule, PoliciesModule, DocumentsModule, ApprovalsModule, LoansModule, DisbursementsModule, CollectionsModule, ReportsModule, ExpensesModule],
+      imports: [CoreModule.forRoot(config, db), DiscoveryModule, AuthModule, UsersModule, OrganizationModule, AgentsModule, AttendanceModule, SettingsModule, FilesModule, PeopleModule, CustomersModule, WalkInsModule, ConsentsModule, TemplatesModule, ProductsModule, GroupsModule, ApplicationsModule, VerificationsModule, DocumentsModule, ApprovalsModule, LoansModule, DisbursementsModule, CollectionsModule, ReportsModule, ExpensesModule],
       providers: [
         { provide: APP_GUARD, useClass: AccessGuard },
         { provide: APP_FILTER, useClass: ProblemFilter },

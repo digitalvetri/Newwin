@@ -1,5 +1,5 @@
 import { Body, Controller, Get, HttpCode, Param, Post, Put, Query, Req } from '@nestjs/common';
-import { aadhaarReadQuery, aadhaarScanRequest, aadhaarUploadQuery, creditPullRequest, idCardRequest, mobileMatchRequest, walkInConvertRequest, walkInCreateRequest, walkInListQuery, walkInReviewRequest, walkInSubmitRequest } from '@newwin/contracts';
+import { aadhaarReadQuery, aadhaarScanRequest, aadhaarUploadQuery, creditPullRequest, idCardRequest, mobileMatchRequest, walkInConvertRequest, walkInCreateRequest, walkInListQuery, walkInReviewRequest, walkInSubmitRequest, tryLoanQuery } from '@newwin/contracts';
 import type { z } from 'zod';
 import { Ctx, CurrentPrincipal, RequirePermission, type AppRequest, type Principal, type RequestContext } from '../../common/access';
 import { UuidParam, ZodPipe } from '../../common/zod.pipe';
@@ -50,6 +50,13 @@ export class WalkInsController {
   @RequirePermission('verification.initiate')
   mobileMatch(@Body(new ZodPipe(mobileMatchRequest)) b: z.infer<typeof mobileMatchRequest>) {
     return { data: this.walkIns.mobileMatch(b) };
+  }
+
+  /** Can they repay this loan (C-05)? Nothing is saved. */
+  @Get(':id/try-loan')
+  @RequirePermission('verification.read')
+  async tryLoan(@Ctx() ctx: RequestContext, @Param('id', UuidParam) id: string, @Query(new ZodPipe(tryLoanQuery)) q: z.infer<typeof tryLoanQuery>) {
+    return { data: await this.walkIns.tryLoan(ctx, id, q) };
   }
 
   @Get(':id')

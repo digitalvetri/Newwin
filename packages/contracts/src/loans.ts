@@ -3,7 +3,7 @@ import { isoDate } from './customers.js';
 import { isMoneyAboveZero, moneyString } from './money.js';
 
 /**
- * Slice 6 request schemas: interest policies (§18.2, §27.15), approval (§16, §27.18), loans and
+ * Slice 6 request schemas: approval (§16, §27.18), loans and
  * schedules (§27.19, §27.21), disbursement (§17, §27.20), generated and signed documents, and the
  * fresh password check that sensitive actions need. Every object is strict (§29.2 "Input").
  */
@@ -18,60 +18,8 @@ const version = z.number().int().positive();
 export const REAUTH_WINDOW_SECONDS = 300;
 export const reauthRequest = z.strictObject({ password: z.string().min(1).max(200) });
 
-// ---------- Interest policies ----------
-export const POLICY_METHODS = ['flat', 'reducing'] as const;
-export const POLICY_STATUSES = ['draft', 'approved', 'retired'] as const;
-export const FEE_TYPES = ['none', 'fixed', 'percent'] as const;
-export const FEE_COLLECTION_MODES = ['deducted', 'paid_separately'] as const;
+/** What a payment is set against, in the order the loan's terms say. */
 export const ALLOCATION_COMPONENTS = ['penalty', 'fee', 'interest', 'principal'] as const;
-export const POLICY_ROUNDING_MODES = ['half_up', 'up', 'down'] as const;
-export const POLICY_HOLIDAY_RULES = ['no_shift', 'next_working_day', 'previous_working_day'] as const;
-
-/** Percent a year with up to four decimals, as a string: "12.0000" (NUMERIC(7,4)). */
-export const ratePercent = z.string().regex(/^(0|[1-9]\d{0,2})(\.\d{1,4})?$/, 'Enter a rate such as 12.0000');
-
-export const policyListQuery = z.strictObject({ status: z.enum(POLICY_STATUSES).optional(), code: z.string().trim().max(40).optional(), ...page });
-
-/**
- * §27.15 "No default values: every field must be sent". A fee value and how it is collected are
- * required unless the fee type is none. Penalty and early-repayment rules stay unset until the
- * company answers Q-41 and Q-35.
- */
-export const policyCreateRequest = z
-  .strictObject({
-    code: z.string().trim().regex(/^[A-Z][A-Z0-9_-]{1,39}$/, 'Use capital letters, digits, - or _'),
-    method: z.enum(POLICY_METHODS),
-    annual_rate_pct: ratePercent,
-    periods_per_year: z.number().int().min(1).max(366),
-    processing_fee_type: z.enum(FEE_TYPES),
-    processing_fee_value: z.string().regex(/^(0|[1-9]\d{0,7})(\.\d{1,4})?$/).nullable(),
-    processing_fee_collection: z.enum(FEE_COLLECTION_MODES).nullable(),
-    allocation_order: z.array(z.enum(ALLOCATION_COMPONENTS)).length(4).refine((a) => new Set(a).size === 4, 'List each component once'),
-    rounding_unit: moneyString.refine(isMoneyAboveZero, 'Must be above zero'),
-    rounding_mode: z.enum(POLICY_ROUNDING_MODES),
-    holiday_rule: z.enum(POLICY_HOLIDAY_RULES),
-  })
-  .superRefine((v, ctx) => {
-    // F-08: every instalment of a flat loan is a whole rupee.
-    if (v.method === 'flat' && !/^\d+(\.0{1,2})?$/.test(v.rounding_unit)) ctx.addIssue({ code: 'custom', path: ['rounding_unit'], message: 'Use whole rupees, such as 1.00' });
-    if (v.processing_fee_type === 'none') {
-      if (v.processing_fee_value !== null) ctx.addIssue({ code: 'custom', path: ['processing_fee_value'], message: 'Leave empty when there is no fee' });
-      if (v.processing_fee_collection !== null) ctx.addIssue({ code: 'custom', path: ['processing_fee_collection'], message: 'Leave empty when there is no fee' });
-    } else {
-      if (v.processing_fee_value === null || Number(v.processing_fee_value) <= 0) ctx.addIssue({ code: 'custom', path: ['processing_fee_value'], message: 'Enter the fee' });
-      if (v.processing_fee_collection === null) ctx.addIssue({ code: 'custom', path: ['processing_fee_collection'], message: 'Choose how the fee is collected' });
-    }
-  });
-
-/** Decision 0016: the signed company document is optional; the password check stays. */
-export const policyApproveRequest = z.strictObject({ approval_document_file_id: uuid.optional(), effective_from: isoDate });
-
-export const policyPreviewRequest = z.strictObject({
-  policy_id: uuid,
-  principal: moneyString,
-  tenure_weeks: z.number().int().min(1).max(520),
-  first_due_date: isoDate,
-});
 
 // ---------- Approval ----------
 export const approvalQueueQuery = z.strictObject({
@@ -82,7 +30,6 @@ export const approvalQueueQuery = z.strictObject({
 });
 
 export const approveRequest = z.strictObject({
-  interest_policy_id: uuid,
   tenure_weeks: z.number().int().min(1).max(520),
   members: z
     .array(
@@ -97,10 +44,17 @@ export const approveRequest = z.strictObject({
   version,
 });
 
+/** The amounts and number of payments the approver is about to allow; the answer says what each borrower would pay. */
+export const approvePreviewRequest = z.strictObject({
+  tenure_weeks: z.number().int().min(1).max(520),
+  members: z.array(z.strictObject({ application_member_id: uuid, amount: moneyString.refine(isMoneyAboveZero, 'Enter an amount above zero') })).min(1).max(100),
+});
+
 export const rejectRequest = z.strictObject({ reason: z.string().trim().max(500), version });
 export const remarkRequest = z.strictObject({ text: text(2000) });
 
 // ---------- Loans ----------
+export const firstDueQuery = z.strictObject({ given_on: isoDate });
 export const LOAN_STATUSES = ['sanctioned', 'active', 'closed', 'written_off', 'cancelled'] as const;
 export const loanListQuery = z.strictObject({
   status: z.enum(LOAN_STATUSES).optional(),
@@ -156,7 +110,6 @@ export const disbursementResultRequest = z.discriminatedUnion('result', [
     without_proof: z.boolean().optional(),
     occurred_at: z.iso.datetime({ offset: true }),
     /** Not needed: it is always 7 days after the money is given (F-09). If sent, it must be that date. */
-    first_due_date: isoDate.optional(),
   }),
   z.strictObject({
     result: z.literal('failed'),
