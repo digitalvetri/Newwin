@@ -91,7 +91,7 @@ export class DashboardService {
          WHERE g.component = 'principal' AND g.entry_type IN ('disbursement','disbursement_reversal') AND g.value_date BETWEEN ${r.from} AND ${r.to} ${lw}`),
       collection_target_today: await money(sql`
         SELECT coalesce(sum(i.total_due), 0) AS v FROM repayment_instalments i JOIN repayment_schedules sc ON sc.id = i.schedule_id AND sc.is_current
-          JOIN loans l ON l.id = i.loan_id WHERE i.due_date = ${r.today} AND l.status = 'active' ${lwAny}`),
+          JOIN loans l ON l.id = i.loan_id WHERE i.due_date = ${r.today} AND l.status IN ('active','closed') ${lwAny}`),
       collected_today: await money(sql`
         SELECT coalesce(sum(g.credit) FILTER (WHERE g.entry_type = 'payment'), 0) - coalesce(sum(g.debit) FILTER (WHERE g.entry_type = 'payment_reversal'), 0) AS v
           FROM loan_ledger g JOIN loans l ON l.id = g.loan_id
@@ -165,7 +165,7 @@ export class DashboardService {
         SELECT l.id AS loan_id, l.loan_no, c.full_name AS borrower, g.name AS "group", sum(i.total_due)::text AS due, sum(i.principal_paid + i.interest_paid)::text AS paid
           FROM repayment_instalments i JOIN repayment_schedules sc ON sc.id = i.schedule_id AND sc.is_current JOIN loans l ON l.id = i.loan_id
           JOIN customers c ON c.id = l.customer_id LEFT JOIN groups g ON g.id = l.group_id
-         WHERE i.due_date = ${r.today} AND l.status = 'active' ${lwAny}
+         WHERE i.due_date = ${r.today} AND l.status IN ('active','closed') ${lwAny}
          GROUP BY l.id, c.id, g.id ORDER BY sum(i.total_due - i.principal_paid - i.interest_paid) DESC, l.loan_no LIMIT ${WIDGET_ROWS}`),
       collected_today: await rows(sql`
         SELECT p.id, p.payment_no, l.loan_no, c.full_name AS borrower, p.amount::text AS amount, p.payment_mode AS mode, u.full_name AS agent, p.status
@@ -250,12 +250,12 @@ export class DashboardService {
              coalesce(sum(greatest(i.total_due - i.principal_paid - i.interest_paid, 0)), 0)::text AS remaining,
              count(DISTINCT l.customer_id) FILTER (WHERE i.total_due > i.principal_paid + i.interest_paid)::int AS people
         FROM repayment_instalments i JOIN repayment_schedules sc ON sc.id = i.schedule_id AND sc.is_current JOIN loans l ON l.id = i.loan_id
-       WHERE i.due_date = ${today} AND l.status = 'active' AND ${myLoans}`);
+       WHERE i.due_date = ${today} AND l.status IN ('active','closed') AND ${myLoans}`);
     const collected = await one(sql<{ v: string }>`
       SELECT coalesce(sum(p.amount), 0)::text AS v FROM payments p WHERE p.collected_by = ${me} AND p.status = 'posted' AND ${istDate(sql`p.collected_at`)} = ${today}`);
     const monthDue = await one(sql<{ v: string }>`
       SELECT coalesce(sum(i.total_due), 0)::text AS v FROM repayment_instalments i JOIN repayment_schedules sc ON sc.id = i.schedule_id AND sc.is_current JOIN loans l ON l.id = i.loan_id
-       WHERE i.due_date BETWEEN ${monthStart} AND ${today} AND l.status = 'active' AND ${myLoans}`);
+       WHERE i.due_date BETWEEN ${monthStart} AND ${today} AND l.status IN ('active','closed') AND ${myLoans}`);
     const monthCollected = await one(sql<{ v: string }>`
       SELECT coalesce(sum(p.amount), 0)::text AS v FROM payments p WHERE p.collected_by = ${me} AND p.status = 'posted' AND ${istDate(sql`p.collected_at`)} BETWEEN ${monthStart} AND ${today}`);
     const overdue = await one(sql<{ n: number; v: string }>`

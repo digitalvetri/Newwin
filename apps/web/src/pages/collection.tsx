@@ -46,10 +46,13 @@ export function CollectionPage() {
   return <OfficeCollectionHome />;
 }
 
+/** The totals add up the rows on the page, so a longer list must say so. */
+const MoreThanShown = () => <p role="status" className="mb-3 rounded-card border border-warning/40 bg-warning/10 p-3 text-sm">Only the first rows are listed and added up here. The dashboard shows the full totals.</p>;
+
 function AgentCollectionHome() {
   const [date, setDate] = useState(istToday());
   const due = useLoad(() => api<List<DueRow>>('GET', `/collections/due?date=${date}&limit=100`), [date]);
-  const mine = useLoad(() => api<List<PaymentRow>>('GET', `/collections?limit=15&from=${date}`), [date]);
+  const mine = useLoad(() => api<List<PaymentRow>>('GET', `/collections?limit=100&from=${date}`), [date]);
   const rows = due.data?.data ?? [];
   const groups = new Map<string, { id: string; name: string; rows: DueRow[] }>();
   for (const r of rows.filter((x) => x.group_id)) {
@@ -77,6 +80,7 @@ function AgentCollectionHome() {
       </Card>
 
       <h2 className="mb-2 text-base font-semibold">Due today</h2>
+      {(due.data?.meta.next_cursor || mine.data?.meta.next_cursor) && <MoreThanShown />}
       {due.loading && !due.data ? <Skeleton rows={3} /> : due.error ? <ErrorState error={due.error} onRetry={due.reload} /> : rows.length === 0 ? (
         <EmptyState title="Nothing due">No assigned loan has an instalment due on or before this date.</EmptyState>
       ) : (
@@ -119,7 +123,7 @@ function AgentCollectionHome() {
       <h2 className="mb-2 text-base font-semibold">My recent payments</h2>
       {mine.loading && !mine.data ? <Skeleton rows={3} /> : mine.error ? <ErrorState error={mine.error} onRetry={mine.reload} /> : (
         <DataTable
-          rows={mine.data?.data ?? []}
+          rows={(mine.data?.data ?? []).slice(0, 15)}
           rowKey={(r) => r.id}
           empty={<EmptyState title="No payments yet today">Payments you record appear here.</EmptyState>}
           columns={[
@@ -158,6 +162,7 @@ function OfficeCollectionHome() {
           <div><p className="text-muted">Reversal requests</p><p className={cx('text-xl font-semibold tabular', nReversals > 0 && 'text-warning')}>{nReversals}</p></div>
         </div>
       </Card>
+      {(payments.data?.meta.next_cursor || pending.data?.meta.next_cursor) && <MoreThanShown />}
 
       {nPending > 0 && (
         <>
@@ -251,6 +256,7 @@ export function TodayPage() {
           {counted(rows.length, 'loan')} · <span className="tabular font-semibold text-ink">{rupees(total)}</span> due
         </p>
       </div>
+      {l.data?.meta.next_cursor && <MoreThanShown />}
       {l.loading && !l.data ? <Skeleton /> : l.error ? <ErrorState error={l.error} onRetry={l.reload} /> : rows.length === 0 ? (
         <EmptyState title="Nothing due">No assigned loan has an instalment due on or before this date.</EmptyState>
       ) : (

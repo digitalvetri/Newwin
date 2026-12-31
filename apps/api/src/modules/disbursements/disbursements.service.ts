@@ -17,6 +17,7 @@ import { DATABASE, type Database, type Executor } from '../../db/database';
 import { DocumentsService } from '../documents/documents.service';
 import { FilesService } from '../files/files.service';
 import { firstDueOn, build, ENGINE_VERSION, feeAmount, loadPolicy, workingCalendar, termsMissing } from '../loans/terms';
+import { postInterestDemands } from '../loans/interest-demand';
 import { loanPeople, whyNotPay } from '../loans/people';
 import { SettingsService } from '../settings/settings.service';
 
@@ -169,6 +170,14 @@ export class DisbursementsService {
     return { policy, approved, fee };
   }
 
+  /** The schedule must be possible before any money is handed over, not found out when recording it. */
+  private async schedulable(trx: Executor, loanId: string, branchId: string, approved: string) {
+    const t = await trx.selectFrom('loan_terms').select(['interest_policy_id', 'tenure_weeks']).where('loan_id', '=', loanId).executeTakeFirst();
+    if (!t) throw termsMissing();
+    const policy = (await loadPolicy(trx, t.interest_policy_id))!;
+    build(policy, approved, t.tenure_weeks, firstDueOn(todayIst()), await workingCalendar(trx, this.settings, branchId, policy.holiday_rule));
+  }
+
   /** Decision 0018: what the guided screen shows before and while a loan is paid. Reads only. */
   async readiness(principal: Principal, loanId: string) {
     if (this.isAgent(principal)) throw new AppError(403, 'forbidden');
@@ -208,11 +217,12 @@ export class DisbursementsService {
     const required = await this.settings.get<string[]>('disbursement_required_signed_documents');
     try {
       return await this.db.transaction().execute(async (trx) => {
-        const loan = await trx.selectFrom('loans').select(['id', 'loan_no', 'status', 'sanctioned_amount', 'customer_id', 'application_id']).where('id', '=', b.loan_id).forUpdate().executeTakeFirst();
+        const loan = await trx.selectFrom('loans').select(['id', 'loan_no', 'status', 'sanctioned_amount', 'customer_id', 'application_id', 'branch_id']).where('id', '=', b.loan_id).forUpdate().executeTakeFirst();
         if (!loan) throw notFound();
         const { policy, approved, fee } = await this.split(trx, b.loan_id, loan.sanctioned_amount);
         const approver = await this.mayPay(trx, ctx, loan.application_id);
         if (loan.status !== 'sanctioned') throw new AppError(409, 'invalid_transition', { detail: `A ${loan.status} loan cannot be disbursed` });
+        await this.schedulable(trx, b.loan_id, loan.branch_id, approved.toFixed(2));
         const live = await trx.selectFrom('disbursements').select(['disbursement_no', 'status']).where('loan_id', '=', b.loan_id).where('status', 'in', ['pending', 'processing', 'successful']).executeTakeFirst();
         if (live) throw new AppError(409, 'live_disbursement_exists', { detail: `${live.disbursement_no} is ${live.status}` });
         const missing = await this.documents.unsigned(trx, b.loan_id, required);
@@ -351,6 +361,8 @@ export class DisbursementsService {
           .insertInto('repayment_instalments')
           .values(built.schedule.instalments.map((i) => ({ schedule_id: s.id, loan_id: d.loan_id, instalment_no: i.number, due_date: i.dueDate, principal_due: i.principal, interest_due: i.interest })))
           .execute();
+        // Money entered late: interest already due is posted now, not at the next nightly job, so every page agrees.
+        await postInterestDemands(trx, d.loan_id, todayIst(), `posted with disbursement ${d.disbursement_no}`, me);
         await this.audit.write(
           ctx,
           { action: 'disbursement.successful', entityType: 'disbursement', entityId: id, after: { attempt_no: attemptNo, reference, without_proof: withoutProof, loan: d.loan_no, principal: approved, fee: fee.toFixed(2), first_due_date: firstDue, instalments: built.schedule.instalments.length } },
@@ -377,6 +389,7 @@ export class DisbursementsService {
         if (d.status !== 'failed') throw new AppError(409, 'invalid_transition', { detail: `Only a failed disbursement is retried; this one is ${d.status}` });
         if (d.loan_status !== 'sanctioned') throw new AppError(409, 'invalid_transition', { detail: `The loan is ${d.loan_status}` });
         const approver = await this.mayPay(trx, ctx, d.application_id);
+        await this.schedulable(trx, d.loan_id, d.branch_id, money(d.approved_amount));
         const row = await trx.updateTable('disbursements').set({ status: 'processing', authorised_by: approver, updated_at: new Date() }).where('id', '=', id).returning(['id', 'status']).executeTakeFirstOrThrow();
         await this.audit.write(ctx, { action: 'disbursement.retry', entityType: 'disbursement', entityId: id, before: { status: 'failed' }, after: { status: 'processing' }, reason: b.reason }, trx);
         return row;

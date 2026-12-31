@@ -17,6 +17,7 @@ import { ScopeService } from '../../common/scope.service';
 import { DATABASE, type Database, type Executor } from '../../db/database';
 import { DocumentsService, type QueuedDocument, type QueuedReceipt } from '../documents/documents.service';
 import { FilesService } from '../files/files.service';
+import { postInterestDemands } from '../loans/interest-demand';
 import { SettingsService } from '../settings/settings.service';
 import { confirmerOf, whyNotConfirm } from './confirmer';
 
@@ -160,7 +161,8 @@ export class CollectionsService {
         JOIN customers c ON c.id = l.customer_id
         JOIN repayment_schedules s ON s.loan_id = l.id AND s.is_current
         JOIN repayment_instalments i ON i.schedule_id = s.id
-       WHERE l.group_id = ${groupId} AND l.status = 'active' ${this.loanScope(principal)}
+       WHERE l.group_id = ${groupId} AND (l.status = 'active' OR (l.status = 'closed' AND EXISTS (
+               SELECT 1 FROM payments p WHERE p.loan_id = l.id AND p.status = 'posted' AND (p.collected_at AT TIME ZONE 'Asia/Kolkata')::date = ${date}))) ${this.loanScope(principal)}
        GROUP BY l.id, c.id, s.id
        ORDER BY c.full_name, l.loan_no`.execute(this.db);
     const rows = members.rows.map((m) => {
@@ -345,15 +347,7 @@ export class CollectionsService {
   private async post(trx: Executor, ctx: RequestContext, paymentId: string, loan: { id: string; branch_id: string }, valueDate: string): Promise<Posted> {
     const me = ctx.principal!.userId;
     const pay = await trx.selectFrom('payments').select(['amount', 'payment_no']).where('id', '=', paymentId).executeTakeFirstOrThrow();
-    // The nightly job posts these too; ON CONFLICT makes either order safe (T-15).
-    await sql`
-      INSERT INTO loan_ledger (loan_id, posting_id, entry_type, component, debit, value_date, instalment_id, narration, posted_by)
-      SELECT i.loan_id, gen_random_uuid(), 'interest_demand', 'interest', i.interest_due, i.due_date, i.id,
-             'Interest due, instalment ' || i.instalment_no || ' (posted with payment ' || ${pay.payment_no} || ')', ${me}
-        FROM repayment_instalments i JOIN repayment_schedules s ON s.id = i.schedule_id AND s.is_current
-       WHERE i.loan_id = ${loan.id} AND i.due_date <= ${valueDate} AND i.interest_due > 0
-       ORDER BY i.instalment_no
-      ON CONFLICT (instalment_id) WHERE entry_type = 'interest_demand' DO NOTHING`.execute(trx);
+    await postInterestDemands(trx, loan.id, valueDate, `posted with payment ${pay.payment_no}`, me);
 
     const terms = await trx.selectFrom('loan_terms').select('allocation_order').where('loan_id', '=', loan.id).executeTakeFirstOrThrow();
     // Penalties and fees per instalment do not exist yet (later slices); interest and principal follow the frozen order.

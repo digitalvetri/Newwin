@@ -177,7 +177,7 @@ export class ReportsService {
     const due = await sql<{ v: string }>`
       SELECT coalesce(sum(i.total_due), 0)::text AS v FROM repayment_instalments i JOIN repayment_schedules s ON s.id = i.schedule_id AND s.is_current
         JOIN loans l ON l.id = i.loan_id
-       WHERE i.due_date = ${r.to} AND l.status = 'active' ${loanWhere(this.scope, principal, f, { status: false })}`.execute(this.db);
+       WHERE i.due_date = ${r.to} AND l.status IN ('active','closed') ${loanWhere(this.scope, principal, f, { status: false })}`.execute(this.db);
     const rows = [...payments.rows, ...reversals.rows].map((x): Row => ({ ...x, principal: m(x.principal), interest: m(x.interest), amount: m(x.amount) }));
     const counted = rows.filter((x) => x.kind === 'reversal' || x.status === 'posted' || x.status === 'reversed');
     const pending = rows.filter((x) => x.status === 'pending_confirmation');
