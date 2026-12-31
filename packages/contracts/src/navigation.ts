@@ -31,6 +31,7 @@ export const NAVIGATION: readonly NavItem[] = [
   { key: 'expenses', label: 'Expenses', path: '/expenses', anyOf: ['expense.read'] },
   { key: 'reports', label: 'Reports', path: '/reports', anyOf: ['report.run'] },
   { key: 'attendance', label: 'Attendance', short: 'Days', path: '/attendance', anyOf: ['attendance.read'] },
+  { key: 'salary', label: 'Salary', path: '/salary', anyOf: ['salary.manage'] },
   {
     key: 'settings', label: 'Settings', path: '/settings', anyOf: ['settings.manage'],
     children: [

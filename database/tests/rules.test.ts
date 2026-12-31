@@ -280,10 +280,10 @@ describe('limited application user (migration 0002, §34.3)', () => {
 });
 
 describe('schema shape', () => {
-  it('has the 71 tables of §24.3, plus application_correction_items (0004), the two reconciliation tables (0005) and payment_confirmations (0006), the two report export tables (0007), walk_ins and walk_in_documents (0010), expense_categories and expenses (0012), attendance_days and attendance_rules (0019), the ID cards, statements, paid checks, house pins, co-borrowers and branch moves (0020), center leaders, the two GRT tables and the unfinished sales forms (0022), and the views', async () => {
+  it('has the 71 tables of §24.3, plus application_correction_items (0004), the two reconciliation tables (0005) and payment_confirmations (0006), the two report export tables (0007), walk_ins and walk_in_documents (0010), expense_categories and expenses (0012), attendance_days and attendance_rules (0019), the ID cards, statements, paid checks, house pins, co-borrowers and branch moves (0020), center leaders, the two GRT tables and the unfinished sales forms (0022), the five salary tables (0024), and the views', async () => {
     const t = await c.query(`SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'`);
     const v = await c.query(`SELECT count(*)::int AS n FROM information_schema.views WHERE table_schema='public'`);
-    expect(t.rows[0].n).toBe(94);
+    expect(t.rows[0].n).toBe(99);
     expect(v.rows[0].n).toBe(8);
     const added = await c.query(`SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='application_correction_items'`);
     expect(added.rowCount).toBe(1);
@@ -570,6 +570,26 @@ describe('Walk-in rules (migration 0010): the database refuses each attempt', ()
     const w = await walkIn();
     const f = await one(`INSERT INTO files (storage_key, original_name, mime_type, size_bytes, sha256, classification, uploaded_by) VALUES ('t/w5','x.jpg','image/jpeg',1,repeat('a',64),'identity',$1) RETURNING id`, [ids.agent]);
     await blocked(() => c.query(`INSERT INTO walk_in_documents (walk_in_id, document_type, file_id, is_masked, uploaded_by) VALUES ($1,'aadhaar_front',$2,false,$3)`, [w, f, ids.agent]), /walk_in_documents_is_masked_check/);
+  });
+});
+
+describe('C-31 salary rules (migration 0024): the database refuses each attempt', () => {
+  const by = () => ids.admin ?? ids.agent;
+  const pay = (over: Record<string, unknown> = {}) => {
+    const v = { month: '2026-11-01', user_id: by(), staff_code: 'DUMMY', full_name: 'DUMMY', role_name: 'DUMMY', days_in_month: 30, paid_days: 28.5, leave_days: 0, absent_days: 1.5, monthly_salary: '18250', salary: '17338', allowances: '1000', correction: '0', advance: '2000', deductions: '250', pf: '0', esi: '0', professional_tax: '0', net_pay: '16088', ...over };
+    return one(`INSERT INTO salary_lines (${Object.keys(v).join(',')}) VALUES (${Object.keys(v).map((_k, i) => `$${i + 1}`).join(',')}) RETURNING id`, Object.values(v));
+  };
+  it('a pay slip that does not add up, a month paid twice, and any later edit', async () => {
+    await blocked(() => pay(), /salary_lines_month_fkey/);
+    await c.query(`INSERT INTO salary_months (month, paid_on, mode, branch_id, company_name, paid_by) VALUES ('2026-11-01','2026-12-01','bank',$1,'DUMMY',$2)`, [ids.branch, by()]);
+    await blocked(() => pay({ salary: '17337', net_pay: '16087' }), /salary_for_paid_days/);
+    await blocked(() => pay({ net_pay: '16089' }), /net_pay_adds_up/);
+    await blocked(() => pay({ advance: '20000', net_pay: '-1912' }), /net_pay_check/);
+    const id = await pay();
+    await blocked(() => pay(), /salary_lines_month_user_id_key/);
+    await blocked(() => c.query(`INSERT INTO salary_months (month, paid_on, mode, branch_id, company_name, paid_by) VALUES ('2026-11-01','2026-12-01','bank',$1,'DUMMY',$2)`, [ids.branch, by()]), /salary_months_pkey/);
+    await blocked(() => c.query('UPDATE salary_lines SET net_pay = 1 WHERE id = $1', [id]), /salary_lines is append-only/);
+    await blocked(() => c.query('DELETE FROM salary_months'), /salary_months is append-only/);
   });
 });
 

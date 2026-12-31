@@ -20,6 +20,7 @@ const P: Record<string, string> = {
   check: 'M5 12l4 4L19 6',
   chevron: 'M9 6l6 6-6 6',
   attendance: 'M7 3v3M17 3v3M4 9h16M5 5h14a1 1 0 011 1v13a1 1 0 01-1 1H5a1 1 0 01-1-1V6a1 1 0 011-1M9 14l2 2 4-4',
+  salary: 'M3 7h18v11H3zM12 15a2.5 2.5 0 100-5 2.5 2.5 0 000 5M6.5 10v5M17.5 10v5',
   camera: 'M4 8h3l2-3h6l2 3h3v11H4zM12 16.5a3.5 3.5 0 100-7 3.5 3.5 0 000 7',
   pin: 'M12 21s7-6 7-11.5a7 7 0 10-14 0C5 15 12 21 12 21M12 12a2.5 2.5 0 100-5 2.5 2.5 0 000 5',
   expenses: 'M6 4h12M6 9h12M9 4c4 0 6 2 6 5s-2 5-6 5H6l8 7',

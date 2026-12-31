@@ -15,6 +15,8 @@ interface Entry {
   receipt_file_id: string | null;
   reverses_expense_id: string | null;
   is_reversed: boolean;
+  /** From a paid salary: corrected in the next month's salary, not here. */
+  is_salary: boolean;
   category: string;
   branch: string;
   entered_by: string;
@@ -185,7 +187,7 @@ function MonthView({ m, correct, onChanged }: { m: Month; correct: boolean; onCh
             render: (r) => (
               <span className="flex gap-2">
                 {r.receipt_file_id && <Button variant="ghost" onClick={() => void view(r.receipt_file_id!)}>Receipt</Button>}
-                {correct && !r.reverses_expense_id && !r.is_reversed && <Button variant="ghost" onClick={() => setReversing(r)}>Correct</Button>}
+                {correct && !r.reverses_expense_id && !r.is_reversed && !r.is_salary && <Button variant="ghost" onClick={() => setReversing(r)}>Correct</Button>}
               </span>
             ),
           },

@@ -12,6 +12,7 @@ export * from './collections.js';
 export * from './reports.js';
 export * from './company.js';
 export * from './attendance.js';
+export * from './salary.js';
 export * from './walk-ins.js';
 export * from './expenses.js';
 export * from './products.js';

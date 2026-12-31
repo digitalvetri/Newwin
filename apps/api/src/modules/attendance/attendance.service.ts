@@ -8,6 +8,7 @@ import { AuditService } from '../../common/audit.service';
 import { addDays, todayIst } from '../../common/dates';
 import { AppError, conflict, invalid, isUniqueViolation, notFound } from '../../common/errors';
 import { DATABASE, type Database, type Executor } from '../../db/database';
+import { refusePaidDay } from '../salary/salary.rules';
 
 type Check = z.infer<typeof checkRequest>;
 interface Person { id: string; staff_code: string; full_name: string; role_name: string; has_photo: boolean; joined: string }
@@ -170,6 +171,7 @@ export class AttendanceService {
     return this.db.transaction().execute(async (trx) => {
       const user = await trx.selectFrom('users as u').innerJoin('user_roles as ur', 'ur.user_id', 'u.id').innerJoin('roles as r', 'r.id', 'ur.role_id').select('r.base_role').where('u.id', '=', userId).executeTakeFirst();
       if (!user || user.base_role === 'ADMIN') throw notFound();
+      await refusePaidDay(trx, userId, day);
       const before = await trx.selectFrom('attendance_days').select(['id', 'check_in_at', 'check_out_at', 'marked_as']).where('user_id', '=', userId).where('work_date', '=', day).forUpdate().executeTakeFirst();
       // A time that reads the same keeps its seconds.
       const time = (old: Date | null | undefined, t: string | null) => (t === null ? null : istTime(old ?? null) === t ? old! : atIst(day, t));

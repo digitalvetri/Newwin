@@ -13,6 +13,7 @@ import { BranchesPage, BranchPage, CompanyPage } from './pages/organization';
 import { RolesPage, UserDetailPage, UsersPage } from './pages/users';
 import { ProfilePage } from './pages/profile';
 import { AttendancePage } from './pages/attendance';
+import { SalaryPage } from './pages/salary';
 import { IntegrationsPage } from './pages/integrations';
 import { ExpensesPage } from './pages/expenses';
 import { ProductsPage } from './pages/products';
@@ -89,6 +90,7 @@ function App() {
       <Route path="/reports/:code" element={p(<ReportsPage />, ['report.run'])} />
       <Route path="/expenses" element={p(<ExpensesPage />, ['expense.read'])} />
       <Route path="/attendance" element={p(<AttendancePage />, ['attendance.read'])} />
+      <Route path="/salary" element={p(<SalaryPage />, ['salary.manage'])} />
       <Route path="/settings" element={<Navigate to="/settings/company" replace />} />
       <Route path="/settings/company" element={p(<CompanyPage />, ['settings.manage'])} />
       <Route path="/settings/branches" element={p(<BranchesPage />, ['branch.manage'])} />

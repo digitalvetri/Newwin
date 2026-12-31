@@ -74,6 +74,7 @@ export const PERMISSIONS = [
   p('attendance.read', 'See own attendance'),
   p('attendance.all', 'See the attendance of everybody'),
   p('attendance.correct', 'Correct attendance and set office times', true),
+  p('salary.manage', 'Salaries, advances and pay slips of everybody', true),
   p('template.manage', 'Draft and activate templates', true),
   p('generated_document.create', 'Generate and print documents'),
   p('notification.read', 'Personal notifications'),

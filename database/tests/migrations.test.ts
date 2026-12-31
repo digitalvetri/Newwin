@@ -54,10 +54,10 @@ describe('migration runner (§24.10)', () => {
 });
 
 describe('seeds', () => {
-  it('seeds 67 permissions, 4 system roles and unconfirmed settings, idempotently', async () => {
+  it('seeds 68 permissions, 4 system roles and unconfirmed settings, idempotently', async () => {
     await seed(c, () => undefined);
     const n = async (sql: string) => (await c.query(sql)).rows[0].n as number;
-    expect(await n('SELECT count(*)::int n FROM permissions')).toBe(67);
+    expect(await n('SELECT count(*)::int n FROM permissions')).toBe(68);
     expect(await n('SELECT count(*)::int n FROM roles WHERE is_system')).toBe(4);
     expect(await n('SELECT count(*)::int n FROM settings WHERE is_confirmed')).toBe(0);
     expect(await n(`SELECT count(*)::int n FROM role_permissions rp JOIN roles r ON r.id = rp.role_id WHERE r.code = 'FIELD_AGENT' AND rp.permission_code = 'disbursement.authorise'`)).toBe(0);

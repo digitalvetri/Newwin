@@ -100,6 +100,7 @@ export class ExpensesService {
       const orig = await trx.selectFrom('expenses').selectAll().where('id', '=', id).executeTakeFirst();
       if (!orig) throw new AppError(404, 'not_found');
       if (orig.reverses_expense_id) throw new AppError(409, 'already_reversed', { detail: 'A correction cannot itself be corrected' });
+      if (await trx.selectFrom('salary_lines').select('id').where('expense_id', '=', id).executeTakeFirst()) throw new AppError(409, 'salary_paid');
       const done = await trx.selectFrom('expenses').select('id').where('reverses_expense_id', '=', id).executeTakeFirst();
       if (done) throw new AppError(409, 'already_reversed');
       const row = await trx
@@ -129,10 +130,12 @@ export class ExpensesService {
       .innerJoin('branches as b', 'b.id', 'e.branch_id')
       .innerJoin('users as u', 'u.id', 'e.created_by')
       .leftJoin('expenses as r', 'r.reverses_expense_id', 'e.id')
+      .leftJoin('salary_lines as s', 's.expense_id', 'e.id')
       .select([
         'e.id', 'e.expense_date', 'e.amount', 'e.note', 'e.receipt_file_id', 'e.reverses_expense_id', 'e.created_at',
         'c.name as category', 'b.name as branch', 'u.full_name as entered_by',
         sql<boolean>`r.id IS NOT NULL`.as('is_reversed'),
+        sql<boolean>`s.id IS NOT NULL`.as('is_salary'),
       ])
       .where(sql<boolean>`e.expense_date >= ${from}::date AND e.expense_date < (${from}::date + interval '1 month')`)
       .$if(Boolean(branch), (qb) => qb.where('e.branch_id', '=', branch!))
@@ -166,12 +169,19 @@ export class ExpensesService {
     const expenseTotal = rows.reduce((a, r) => a.plus(r.amount), new Decimal(0));
     const byCategory = new Map<string, Decimal>();
     for (const r of rows) byCategory.set(r.category, (byCategory.get(r.category) ?? new Decimal(0)).plus(r.amount));
+    // Only the Admin sees what one person earns (C-31). Everybody else sees one sum a day and branch.
+    const entries: typeof rows = [];
+    for (const r of rows) {
+      const same = r.is_salary && !principal.permissions.has('salary.manage') && entries.find((x) => x.is_salary && String(x.expense_date) === String(r.expense_date) && x.branch === r.branch);
+      if (same) same.amount = new Decimal(same.amount).plus(r.amount).toFixed(2);
+      else entries.push(r.is_salary && !principal.permissions.has('salary.manage') ? { ...r, note: 'Salaries of the month, all together' } : r);
+    }
     return {
       month: q.month,
       income: { total: incomeTotal.toFixed(2), interest: parts.interest!.toFixed(2), fees: parts.fee!.toFixed(2), penalties: parts.penalty!.toFixed(2), processing_fees: parts.processing_fee!.toFixed(2) },
       expenses: { total: expenseTotal.toFixed(2), by_category: [...byCategory].map(([category, v]) => ({ category, total: v.toFixed(2) })).sort((a, b) => a.category.localeCompare(b.category)) },
       profit: incomeTotal.minus(expenseTotal).toFixed(2),
-      entries: rows.map((r) => ({ ...r, expense_date: String(r.expense_date).slice(0, 10), amount: new Decimal(r.amount).toFixed(2) })),
+      entries: entries.map((r) => ({ ...r, expense_date: String(r.expense_date).slice(0, 10), amount: new Decimal(r.amount).toFixed(2) })),
     };
   }
 }
