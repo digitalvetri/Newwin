@@ -5,6 +5,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { api, ApiError, uploadFile, type FieldError, type List } from '../api';
 import { Button, Card, cx, DataTable, EmptyState, ErrorState, Field, fieldErrors, fmtDateTime, FormError, Input, PageHeader, Select, Skeleton, StatusBadge, useLoad } from '../components/ui';
 import { useSession } from '../session';
+import { CustomerForms } from '../components/customer-forms';
 import { EvidenceLink } from './disbursement';
 import type { Center } from './organization';
 
@@ -773,7 +774,7 @@ function SubmitStep({ ctl, onGo }: { ctl: Ctl; onGo: (s: string) => void }) {
           ))}
         </tbody>
       </table>
-      <p className="rounded-card bg-info/10 p-2 text-sm text-info">Loan documents are prepared from the approved templates after approval. None is generated at submission.</p>
+      <p className="rounded-card bg-info/10 p-2 text-sm text-info">The application form is saved for each borrower when you submit, if the form is switched on. You can download it from this application and from the customer’s page at any time. The loan card comes after payment.</p>
       {app.missing.length > 0 && <p className="text-sm text-danger">{app.missing.length} problem(s) remain. <button className="underline" onClick={() => { onGo(app.loan_type === 'individual' ? 'review' : 'check'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>See the list</button></p>}
       <FormError error={error} />
       <Button variant="primary" busy={busy} className="w-full md:w-auto" onClick={() => void submit()}>{app.status === 'correction_required' ? 'Resubmit application' : 'Submit application'}</Button>
@@ -1017,12 +1018,20 @@ function ApplicationForms({ app, corrections }: { app: AppDetail; corrections: s
   });
   return (
     <Card className="mt-4">
-      <h2 className="mb-2 font-semibold">Application forms (PDF)</h2>
+      <h2 className="font-semibold">Forms to download</h2>
+      <p className="mb-2 text-sm text-muted">The same forms are on the customer’s own page.</p>
+      {app.members.map((m) => (
+        <section key={m.application_member_id} aria-label={m.full_name} className="border-t border-line py-2">
+          {app.members.length > 1 && <h3 className="text-sm font-semibold">{m.full_name}</h3>}
+          <CustomerForms customerId={m.customer_id} customerCode={m.customer_code} registered applicationId={app.id} />
+        </section>
+      ))}
+      <h3 className="mb-2 mt-4 text-sm font-semibold">Copies saved at submission</h3>
       {docs.loading ? <Skeleton rows={2} /> : docs.error ? <ErrorState error={docs.error} onRetry={docs.reload} /> : (
         <DataTable
           rows={rows}
           rowKey={(r) => r.id}
-          empty={<EmptyState title="No forms yet">A form is made for each borrower when the application is submitted. If the template is a draft, an admin activates it under Templates.</EmptyState>}
+          empty={<EmptyState title="No copy was saved">A copy is saved for each borrower at submission when the application form is switched on. It was not switched on then. The download above still works.</EmptyState>}
           columns={[
             { key: 'm', label: 'Borrower', render: (r) => <>{r.member.full_name} <span className="font-mono text-xs text-muted">{r.member.member_application_no}</span></> },
             { key: 'v', label: 'Version', render: (r) => <>v{r.version}{r.returned && <span className="block text-xs text-muted">Returned for correction {fmtDateTime(r.returned)}</span>}</> },

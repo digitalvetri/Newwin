@@ -4,7 +4,7 @@ import { rupees, useSensitive } from './loan-ui';
 import { Button, ErrorState, FormError, Skeleton, StatusBadge, useLoad } from './ui';
 
 interface SavedForm { id: string; template_code: string; status: string; file_id: string | null; error_message: string | null; voided_at: string | null }
-interface LoanRow { id: string; loan_no: string; status: string; sanctioned_amount: string }
+interface LoanRow { id: string; loan_no: string; status: string; sanctioned_amount: string; application_id: string }
 
 /** The newest ready copy of a loan's form, made now if there is none. Returns its file id. */
 export async function readyForm(loanId: string, code: string): Promise<string> {
@@ -58,12 +58,15 @@ const APPLICATION = 'Income generation application';
 /** Paid out, so a schedule exists for the loan card to print. */
 const PAID = ['active', 'closed', 'written_off'];
 
-/** Decision 0021: the company's two documents, on the customer's own page, for every loan. */
-export function CustomerForms({ customerId, customerCode, registered }: { customerId: string; customerCode: string; registered: boolean }) {
+/**
+ * Decision 0021: the company's two documents, on the customer's own page, for every loan. The
+ * application page shows the same downloads (F-07), for the loan of that application only.
+ */
+export function CustomerForms({ customerId, customerCode, registered, applicationId }: { customerId: string; customerCode: string; registered: boolean; applicationId?: string }) {
   const h = useLoad(() => api<{ data: { loans: LoanRow[] } }>('GET', `/customers/${customerId}/history`).then((r) => r.data.loans), [customerId]);
   if (h.loading) return <Skeleton rows={2} />;
   if (h.error) return <ErrorState error={h.error} onRetry={h.reload} />;
-  const loans = h.data!;
+  const loans = applicationId ? h.data!.filter((l) => l.application_id === applicationId) : h.data!;
   if (!loans.length) {
     return (
       <FormRow

@@ -31,6 +31,30 @@ afterAll(async () => {
   await h?.close();
 });
 
+describe('F-07: the application page offers the same form as the customer page', () => {
+  it('has a download for the borrower, and names no menu that does not exist', async () => {
+    for (const [name, width] of sizes) {
+      const p = await ui.open(DEMO.admin.phone, `/sales/applications/${applicationId}`, width);
+      const download = p.getByRole('button', { name: `Download the income generation application for ${loan.loan_no}` });
+      await download.waitFor();
+      expect(await words(p)).not.toContain('under Templates');
+      await shot(p, `F-07-application-${name}`);
+      await p.goto(`/customers/${customerId}`);
+      await download.waitFor();
+    }
+  });
+  it('before submitting, the page says when the form is made', async () => {
+    const c = await completeCustomer(h, 'DUMMY Form Text', 'SF');
+    const product = (await ownerQuery(h, "SELECT id FROM loan_products WHERE code = 'DUMMY-IND'"))[0]!.id;
+    const made = await s.agentA.agent.post('/api/v1/applications').set('X-CSRF-Token', s.agentA.csrf).send({ product_id: product, customer_id: c.id, requested_total: '10000', tenure_weeks: 10, purpose: 'DUMMY text check' });
+    expect(made.status, made.text).toBe(201);
+    const p = await ui.open(DEMO.agentA.phone, `/sales/applications/${made.body.data.id}?step=review`);
+    await p.getByText(/The application form is saved for each borrower when you submit/).waitFor();
+    expect(await words(p)).not.toContain('None is generated at submission');
+    await shot(p, 'F-07-before-submitting');
+  });
+});
+
 describe('F-12: the individual loan card', () => {
   it('names the three steps there are', async () => {
     for (const [name, width] of sizes) {
