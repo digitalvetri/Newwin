@@ -1,4 +1,4 @@
-import { addMoney, typedMoney } from '@newwin/contracts';
+import { addMoney, counted, typedMoney } from '@newwin/contracts';
 import { rupees } from '../components/loan-ui';
 import { CHECK_NAME, neededConsents, requiredChecks } from './loan-checks';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
@@ -214,7 +214,7 @@ function sectionSummary(key: Exclude<Step, 'basics'>, p: Profile): string {
     case 'identity': return [p.photo_file_id ? 'Photo saved' : 'No photo', aadhaar ? `Aadhaar ${aadhaar}` : null].filter(Boolean).join(' · ');
     case 'personal': return [p.gender, p.marital_status, p.occupation].filter(Boolean).join(' · ');
     case 'consent': return p.consents.filter((c) => !c.withdrawn_at).map((c) => c.purpose.replace(/_/g, ' ')).join(', ');
-    case 'address': return addr ? [addr.city, addr.pin_code, addr.residence_years ? `${addr.residence_years} years` : null, addr.ownership_status ? OWNERSHIP[addr.ownership_status] ?? addr.ownership_status : null].filter(Boolean).join(' · ') : '';
+    case 'address': return addr ? [addr.city, addr.pin_code, addr.residence_years ? counted(Number(addr.residence_years), 'year') : null, addr.ownership_status ? OWNERSHIP[addr.ownership_status] ?? addr.ownership_status : null].filter(Boolean).join(' · ') : '';
     case 'household': return income ? `Household income ₹${Number(income.household_annual_income).toLocaleString('en-IN', { minimumFractionDigits: 2 })} a year` : '';
     case 'nominee': return nominee ? `${nominee.full_name} (${nominee.relationship})` : '';
   }
@@ -880,7 +880,7 @@ export function CustomerProfilePage() {
   return (
     <>
       <PageHeader title={p.full_name} crumbs={['Customers', p.customer_code]} actions={incomplete && can('customer.write') ? <Link to={`/customers/${p.id}/complete`}><Button variant="primary">Complete registration</Button></Link> : undefined}>
-        <span className="font-mono">{p.customer_code}</span> · {p.age} years · {p.center_name ?? '—'}
+        <span className="font-mono">{p.customer_code}</span> · {counted(p.age, 'year')} · {p.center_name ?? '—'}
       </PageHeader>
 
       <div className="space-y-4">

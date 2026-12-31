@@ -1,3 +1,4 @@
+import { counted } from '@newwin/contracts';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { api, ApiError, openFile, rawPut, rawSend, uploadFile, type List } from '../api';
@@ -351,7 +352,7 @@ export function WalkInNewPage() {
           )}
           {read && !qr && (
             <div className={cx('rounded-card border p-3 text-sm', missing.length ? 'border-warning/40 bg-warning/10' : 'border-success/40 bg-success/10')} role="status">
-              {read.length ? `Read from the Aadhaar: ${read.length} fields. Check each one.` : 'Nothing could be read from the Aadhaar. Type the details.'}
+              {read.length ? `Read from the Aadhaar: ${counted(read.length, 'field')}. Check each one.` : 'Nothing could be read from the Aadhaar. Type the details.'}
               {missing.length > 0 && <> Not read, please type: {missing.map((k) => READ_LABEL[k] ?? k).join(', ')}.</>}
             </div>
           )}

@@ -1,4 +1,4 @@
-import { AGENT_REPORTS, REPORT_CODES, REPORT_TITLES, RECONCILED_REPORTS, type ReportCode } from '@newwin/contracts';
+import { counted, AGENT_REPORTS, REPORT_CODES, REPORT_TITLES, RECONCILED_REPORTS, type ReportCode } from '@newwin/contracts';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { api, ApiError, openDownload } from '../api';
@@ -137,7 +137,7 @@ function ReportBody({ report, filters }: { report: Report; filters: Record<strin
           <b>Does not reconcile.</b> The principal rebuilt from disbursements and payments differs from the ledger by <b className="tabular">₹{rc.difference}</b>. A final export is refused until the records are corrected; a draft export is marked DRAFT.
         </div>
       )}
-      <p className="mb-2 text-sm text-muted">{report.range.from} to {report.range.to} · {report.row_count} rows{report.rows.length < report.row_count ? `, the first ${report.rows.length} shown; exports hold every row` : ''}</p>
+      <p className="mb-2 text-sm text-muted">{report.range.from} to {report.range.to} · {counted(report.row_count, 'row')}{report.rows.length < report.row_count ? `, the first ${report.rows.length} shown; exports hold every row` : ''}</p>
       <div className="mb-3 grid gap-3 lg:grid-cols-[1fr_20rem]">
         <Card className="p-3">
           <h2 className="mb-2 font-semibold">Totals</h2>

@@ -1,4 +1,4 @@
-import { addMoney, typedMoney } from '@newwin/contracts';
+import { addMoney, counted, typedMoney } from '@newwin/contracts';
 import { CHECK_NAME, CONSENT_FOR, neededConsents, requiredChecks } from './loan-checks';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
@@ -310,7 +310,7 @@ function GroupStep({ groupId, app, onChosen, onNext }: { groupId: string | null;
               <li key={g.id}>
                 <button type="button" onClick={() => onChosen(g.id)} className="flex min-h-11 w-full items-center justify-between rounded-card border border-line px-3 py-2 text-left hover:border-primary">
                   <span><span className="font-medium">{g.name}</span> <span className="font-mono text-xs text-muted">{g.group_code}</span></span>
-                  <span className="text-sm text-muted">{g.members} members</span>
+                  <span className="text-sm text-muted">{counted(g.members, 'member')}</span>
                 </button>
               </li>
             ))}
@@ -563,7 +563,7 @@ function LoanStep({ ctl, loanType, groupId, customerId, onCreated, onNext }: { c
         <Field label="Duration" required error={fe.tenure_weeks}>
           <Select value={f.tenure_weeks} disabled={!canEdit(app, 'tenure_weeks')} onChange={(e) => { setF({ ...f, tenure_weeks: e.target.value }); autosave('tenure_weeks', e.target.value); }}>
             <option value="">Choose…</option>
-            {opts.tenure_weeks.map((t) => <option key={t} value={t}>{t} weeks</option>)}
+            {opts.tenure_weeks.map((t) => <option key={t} value={t}>{counted(Number(t), 'week')}</option>)}
           </Select>
         </Field>
       </Locked>
@@ -759,7 +759,7 @@ function SubmitStep({ ctl, onGo }: { ctl: Ctl; onGo: (s: string) => void }) {
       <h2 className="text-lg font-semibold">{app.status === 'correction_required' ? 'Resubmit' : 'Submit'} {app.application_no}</h2>
       <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
         <dt className="text-muted">Amount</dt><dd className="tabular">{rupees(app.requested_total)}</dd>
-        <dt className="text-muted">Duration</dt><dd>{app.tenure_weeks} weeks</dd>
+        <dt className="text-muted">Duration</dt><dd>{counted(app.tenure_weeks, 'week')}</dd>
         <dt className="text-muted">Purpose</dt><dd>{app.purpose}</dd>
       </dl>
       <table className="w-full text-left text-sm">
@@ -775,7 +775,7 @@ function SubmitStep({ ctl, onGo }: { ctl: Ctl; onGo: (s: string) => void }) {
         </tbody>
       </table>
       <p className="rounded-card bg-info/10 p-2 text-sm text-info">The application form is saved for each borrower when you submit, if the form is switched on. You can download it from this application and from the customer’s page at any time. The loan card comes after payment.</p>
-      {app.missing.length > 0 && <p className="text-sm text-danger">{app.missing.length} problem(s) remain. <button className="underline" onClick={() => { onGo(app.loan_type === 'individual' ? 'review' : 'check'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>See the list</button></p>}
+      {app.missing.length > 0 && <p className="text-sm text-danger">{counted(app.missing.length, 'problem')} {app.missing.length === 1 ? 'remains' : 'remain'}. <button className="underline" onClick={() => { onGo(app.loan_type === 'individual' ? 'review' : 'check'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>See the list</button></p>}
       <FormError error={error} />
       <Button variant="primary" busy={busy} className="w-full md:w-auto" onClick={() => void submit()}>{app.status === 'correction_required' ? 'Resubmit application' : 'Submit application'}</Button>
     </div>
@@ -873,7 +873,7 @@ function BorrowerReadiness({ customerId, onNext }: { customerId: string; onNext:
       <p className="font-semibold">{d.full_name} <span className="font-mono text-xs text-muted">{d.customer_code}</span></p>
       {missing.length ? (
         <>
-          <p className="mt-1 text-sm">⚠ {missing.length} thing{missing.length > 1 ? 's' : ''} to finish before the loan can be submitted:</p>
+          <p className="mt-1 text-sm">⚠ {counted(missing.length, 'thing')} to finish before the loan can be submitted:</p>
           <ul className="mt-1 list-disc pl-5 text-sm">{missing.map((m) => <li key={m}>{m}</li>)}</ul>
           <div className="mt-3 flex flex-col gap-2 md:flex-row">
             <Link to={completeLink(customerId)}><Button variant="primary" className="w-full md:w-auto">Finish profile</Button></Link>
@@ -910,7 +910,7 @@ function WeeklyEstimate({ policyId, amount, weeks }: { policyId: string | null; 
   const e = est.data;
   return (
     <div className="rounded-card border border-primary/30 bg-primary-soft p-3 text-sm" aria-live="polite">
-      <p>Weekly payment about <strong className="tabular text-base">{rupees(e.regular_instalment)}</strong> for {weeks} weeks</p>
+      <p>Weekly payment about <strong className="tabular text-base">{rupees(e.regular_instalment)}</strong> for {counted(Number(weeks), 'week')}</p>
       <p className="text-muted">Total to repay {rupees(e.total_payable)} (interest {rupees(e.interest_total)}) · processing fee {rupees(e.processing_fee)}</p>
       <p className="text-xs text-muted">From the approved rate {e.policy.code}{e.policy.is_dummy ? ' (DUMMY, for testing only)' : ''}. The exact schedule is fixed when the money goes out.</p>
     </div>
@@ -958,7 +958,7 @@ function ApplicationView({ app, onChanged }: { app: AppDetail; onChanged: () => 
         <Card>
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
             <dt className="text-muted">Amount</dt><dd className="tabular">{rupees(app.requested_total)}</dd>
-            <dt className="text-muted">Duration</dt><dd>{app.tenure_weeks} weeks</dd>
+            <dt className="text-muted">Duration</dt><dd>{counted(app.tenure_weeks, 'week')}</dd>
             <dt className="text-muted">Purpose</dt><dd>{app.purpose}</dd>
             <dt className="text-muted">Agent</dt><dd>{app.agent_name}</dd>
             <dt className="text-muted">Submitted</dt><dd>{fmtDateTime(app.submitted_at)}</dd>

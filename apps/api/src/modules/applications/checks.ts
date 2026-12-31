@@ -1,4 +1,4 @@
-import { VERIFICATION_TYPES, type CorrectionField, type FieldError, type VerificationType } from '@newwin/contracts';
+import { VERIFICATION_TYPES, counted, type CorrectionField, type FieldError, type VerificationType } from '@newwin/contracts';
 import Decimal from 'decimal.js';
 import type { Executor } from '../../db/database';
 
@@ -84,7 +84,7 @@ export async function evaluate(
   const options = await db.selectFrom('loan_product_options').select(['option_type', 'value']).where('product_id', '=', app.product_id).where('is_active', '=', true).where('option_set', '=', 'crm_requested').execute();
   const amounts = new Set(options.filter((o) => o.option_type === 'amount').map((o) => new Decimal(o.value).toFixed(2)));
   const tenures = new Set(options.filter((o) => o.option_type === 'tenure_weeks').map((o) => Number(o.value)));
-  if (!tenures.has(Number(app.tenure_weeks))) err('tenure_weeks', `${app.tenure_weeks} weeks is not one of this product's durations`);
+  if (!tenures.has(Number(app.tenure_weeks))) err('tenure_weeks', `${counted(Number(app.tenure_weeks), 'week')} is not one of this product's durations`);
 
   const rows = await db
     .selectFrom('application_members as m')
@@ -196,7 +196,7 @@ export async function evaluate(
     for (const r of rows) {
       if (!active.some((a) => a.customer_id === r.customer_id)) err('members', `${r.full_name} is no longer an active member of the group`, r.id);
     }
-    if (active.length !== rows.length) err('members', `The group has ${active.length} active members but ${rows.length} are on this application`);
+    if (active.length !== rows.length) err('members', `The group has ${counted(active.length, 'active member')} but ${rows.length} ${rows.length === 1 ? 'is' : 'are'} on this application`);
     if (opts.groupSizeLimits) {
       const { min, max } = opts.groupSizeLimits;
       if (rows.length < min || rows.length > max) err('members', `A group needs ${min} to ${max} members; this one has ${rows.length}`);

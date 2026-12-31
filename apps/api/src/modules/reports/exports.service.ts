@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
-import { REPORT_TITLES, type ReportCode, type ReportFilters, type reportExportRequest } from '@newwin/contracts';
+import { REPORT_TITLES, counted, type ReportCode, type ReportFilters, type reportExportRequest } from '@newwin/contracts';
 import ExcelJS from 'exceljs';
 import { createHash, randomUUID } from 'node:crypto';
 import type { z } from 'zod';
@@ -226,7 +226,7 @@ ${rc && !rc.matches ? `<div class="box bad"><b>Does not reconcile.</b> Differenc
 <table><thead><tr>${report.columns.map((c) => `<th class="${money.has(c.key) || c.type === 'int' ? 'n' : ''}">${esc(c.label)}</th>`).join('')}</tr></thead><tbody>
 ${report.rows.map((r) => `<tr>${report.columns.map((c) => (money.has(c.key) ? `<td class="n">${esc(inr(r[c.key]))}</td>` : `<td class="${c.type === 'int' ? 'n' : ''}">${esc(r[c.key])}</td>`)).join('')}</tr>`).join('')}
 </tbody></table>
-<div class="box"><b>Totals</b> (${report.row_count} rows)<table>${Object.entries(report.total_labels).map(([k, label]) => `<tr><td>${esc(label)}</td><td class="n">${typeof report.totals[k] === 'number' ? esc(report.totals[k]) : `₹${esc(inr(report.totals[k]))}`}</td></tr>`).join('')}</table></div>
+<div class="box"><b>Totals</b> (${counted(report.row_count, 'row')})<table>${Object.entries(report.total_labels).map(([k, label]) => `<tr><td>${esc(label)}</td><td class="n">${typeof report.totals[k] === 'number' ? esc(report.totals[k]) : `₹${esc(inr(report.totals[k]))}`}</td></tr>`).join('')}</table></div>
 ${rc ? `<div class="box ${rc.matches ? '' : 'bad'}"><b>Principal check (§22.3)</b><table>
 <tr><td>Opening principal</td><td class="n">${esc(inr(rc.opening_principal))}</td></tr>
 <tr><td>+ Disbursed</td><td class="n">${esc(inr(rc.disbursed))}</td></tr>

@@ -1,3 +1,4 @@
+import { counted } from '@newwin/contracts';
 import { useSearchParams } from 'react-router';
 import { Link } from 'react-router';
 import type { ReactNode } from 'react';
@@ -308,7 +309,7 @@ function AdminDashboard() {
             <section className="nw-card-dark p-5">
               <h2 className="text-sm font-medium text-white/70">Operations</h2>
               <p className="mt-1 text-4xl font-bold tabular tracking-tight">{s.total_active_loans}</p>
-              <p className="text-xs text-white/60">Active loans · {s.total_active_agents} agents in the field</p>
+              <p className="text-xs text-white/60">Active loans · {counted(s.total_active_agents, 'agent')} in the field</p>
               <div className="mt-4 grid gap-2 text-xs text-white/80">
                 <div className="flex justify-between"><span>Pending approvals</span><span className="font-semibold">{s.pending_approvals}</span></div>
                 <div className="flex justify-between"><span>Customers with a loan</span><span className="font-semibold">{s.total_active_customers}</span></div>
@@ -404,7 +405,7 @@ function AgentDashboard() {
         <div className="my-3 h-2.5 rounded-full bg-primary-soft" role="progressbar" aria-label="Collected against today's target" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100}>
           <div className="h-2.5 rounded-full bg-primary" style={{ width: `${pct}%` }} />
         </div>
-        <p className="text-sm">Remaining <b className="tabular">{rupees(a.remaining_target)}</b> from {a.remaining_people} {a.remaining_people === 1 ? 'person' : 'people'}</p>
+        <p className="text-sm">Remaining <b className="tabular">{rupees(a.remaining_target)}</b> from {counted(a.remaining_people, 'person', 'people')}</p>
         {Number(a.collection_target_today) === 0 && <p className="text-xs text-muted">Nothing is due today on loans you collect.</p>}
       </Card>
       <div className="grid grid-cols-2 gap-3">
@@ -424,7 +425,7 @@ function AgentDashboard() {
             {[...groups.values()].map((g) => (
               <li key={g.id ?? g.loanId}>
                 <Link className="flex min-h-11 items-center justify-between py-2" to={g.id ? `/collection/groups/${g.id}` : `/collection/loans/${g.loanId}`}>
-                  <span>{g.name}<span className="block text-xs text-muted">{g.id ? `${g.n} members` : 'Individual'}{g.arrears > 0 && ` · arrears ${rupees(g.arrears)}`}</span></span>
+                  <span>{g.name}<span className="block text-xs text-muted">{g.id ? counted(g.n, 'member') : 'Individual'}{g.arrears > 0 && ` · arrears ${rupees(g.arrears)}`}</span></span>
                   <span className="tabular">{rupees(g.amount)} ›</span>
                 </Link>
               </li>

@@ -134,3 +134,17 @@ describe('F-16: the overdue list', () => {
   });
 });
 
+describe('F-17: one and many', () => {
+  it('the overdue list, the due list and the submission say "1 instalment", "1 loan", "1 problem"', async () => {
+    const read = async (path: string, wait: RegExp, name: string) => {
+      const p = await ui.open(DEMO.admin.phone, path);
+      await p.getByText(wait).first().waitFor();
+      expect(await words(p)).not.toMatch(/\b1 (instalments|loans|members|days|weeks|payments|rows|problems|agents|fields|years)\b|\(s\)/);
+      await shot(p, `F-17-${name}`);
+    };
+    await read('/overdue', /1 instalment\b/, 'overdue');
+    await read('/collection/today', /1 loan\b/, 'due');
+    await read('/reports/overdue', /1 row\b/, 'report');
+  });
+});
+

@@ -31,3 +31,6 @@ export const moneyString = z.preprocess(
   (v) => (typeof v === 'string' ? (parseMoney(v) ?? v) : v),
   z.string().regex(/^(0|[1-9]\d{0,11})\.\d{2}$/, 'Enter an amount such as 1500 or 1,500.00'),
 );
+
+/** "1 loan", "2 loans", "1 person", "3 people" (F-17). `many` only when it is not one + s. */
+export const counted = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;

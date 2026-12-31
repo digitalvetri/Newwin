@@ -1,4 +1,4 @@
-import { addMoney, isMoneyAboveZero, parseMoney, typedMoney } from '@newwin/contracts';
+import { addMoney, counted, isMoneyAboveZero, parseMoney, typedMoney } from '@newwin/contracts';
 import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { api, ApiError, openReceipt, type List } from '../api';
@@ -88,7 +88,7 @@ function AgentCollectionHome() {
                 <div className="flex items-center justify-between gap-2">
                   <div>
                     <p className="font-semibold">{g.name}</p>
-                    <p className="text-sm text-muted">{g.rows.length} members · <span className="tabular">{rupees(gdue)}</span></p>
+                    <p className="text-sm text-muted">{counted(g.rows.length, 'member')} · <span className="tabular">{rupees(gdue)}</span></p>
                   </div>
                   <Link className="inline-flex min-h-11 items-center rounded-[8px] bg-primary px-4 text-sm font-medium text-white" to={`/collection/groups/${g.id}?date=${date}`}>
                     Open sheet
@@ -247,7 +247,7 @@ export function TodayPage() {
           <Input type="date" value={date} onChange={(e) => setDate(e.target.value || istToday())} />
         </Field>
         <p className="pb-3 text-sm text-muted">
-          {rows.length} loans · <span className="tabular font-semibold text-ink">{rupees(total)}</span> due
+          {counted(rows.length, 'loan')} · <span className="tabular font-semibold text-ink">{rupees(total)}</span> due
         </p>
       </div>
       {l.loading && !l.data ? <Skeleton /> : l.error ? <ErrorState error={l.error} onRetry={l.reload} /> : rows.length === 0 ? (
@@ -261,7 +261,7 @@ export function TodayPage() {
                 <div className="flex items-center justify-between gap-2">
                   <div>
                     <p className="font-semibold">{g.name}</p>
-                    <p className="text-sm text-muted">{g.rows.length} members · <span className="tabular">{rupees(due)}</span></p>
+                    <p className="text-sm text-muted">{counted(g.rows.length, 'member')} · <span className="tabular">{rupees(due)}</span></p>
                   </div>
                   <Link className="inline-flex min-h-11 items-center rounded-card bg-primary px-4 text-sm font-medium text-white" to={`/collection/groups/${g.id}?date=${date}`}>
                     Open sheet
@@ -635,7 +635,7 @@ function PaymentList({ status }: { status?: string }) {
             { key: 'no', label: 'Payment', render: (r) => <Link className="font-mono text-primary underline" to={`/collection/payments/${r.id}`}>{r.payment_no}</Link> },
             { key: 'who', label: 'Borrower', render: (r) => <>{r.customer} <span className="block font-mono text-xs text-muted">{r.loan_no}</span></> },
             { key: 'amt', label: 'Amount', align: 'right', render: (r) => rupees(r.amount) },
-            { key: 'mode', label: 'Mode', render: (r) => <>{r.payment_mode.replace('_', ' ')}{r.transaction_reference && <span className="block font-mono text-xs text-muted">{r.transaction_reference}{r.same_reference && r.same_reference.count > 1 ? ` · ${r.same_reference.count} payments, ${rupees(r.same_reference.total)}` : ''}</span>}</> },
+            { key: 'mode', label: 'Mode', render: (r) => <>{r.payment_mode.replace('_', ' ')}{r.transaction_reference && <span className="block font-mono text-xs text-muted">{r.transaction_reference}{r.same_reference && r.same_reference.count > 1 ? ` · ${counted(r.same_reference.count, 'payment')}, ${rupees(r.same_reference.total)}` : ''}</span>}</> },
             { key: 'date', label: 'Business date', render: (r) => r.value_date },
             { key: 'by', label: 'Collected by', render: (r) => r.collected_by_name },
             { key: 'receipt', label: 'Receipt', render: (r) => (r.receipt_no ? <Link className="font-mono text-xs text-primary underline" to={`/collection/receipts/${r.receipt_no}`}>{r.receipt_no}</Link> : '—') },
@@ -698,7 +698,7 @@ export function PaymentDetailPage() {
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
             <dt className="text-muted">Amount</dt><dd className="tabular font-semibold">{rupees(x.amount)}</dd>
             <dt className="text-muted">Mode</dt><dd>{x.payment_mode.replace('_', ' ')}{x.transaction_reference && <> · <span className="font-mono">{x.transaction_reference}</span></>}</dd>
-            {x.same_reference && x.same_reference.count > 1 && (<><dt className="text-muted">Same reference</dt><dd className="text-warning">{x.same_reference.count} payments share it, total {rupees(x.same_reference.total)}. Check the statement shows that total.</dd></>)}
+            {x.same_reference && x.same_reference.count > 1 && (<><dt className="text-muted">Same reference</dt><dd className="text-warning">{counted(x.same_reference.count, 'payment')} share it, total {rupees(x.same_reference.total)}. Check the statement shows that total.</dd></>)}
             <dt className="text-muted">Collected</dt><dd>{fmtDateTime(x.collected_at)} by {x.collected_by_name}</dd>
             <dt className="text-muted">Business date</dt><dd>{x.value_date}</dd>
             <dt className="text-muted">Principal outstanding now</dt><dd className="tabular">{rupees(x.principal_outstanding)}</dd>

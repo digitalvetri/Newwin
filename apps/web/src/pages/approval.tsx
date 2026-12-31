@@ -1,4 +1,4 @@
-import { typedMoney } from '@newwin/contracts';
+import { counted, typedMoney } from '@newwin/contracts';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { afterScan, api, type List } from '../api';
@@ -106,7 +106,7 @@ export function ApprovalWorkspacePage() {
   return (
     <>
       <PageHeader title={`Application ${w.application_no}`} crumbs={['Loan Approval', w.application_no]}>
-        <StatusBadge status={w.status} tone={w.status === 'approved' ? 'green' : w.status === 'rejected' ? 'red' : 'blue'} /> · {w.product_name} · {w.group_name ? `${w.group_name} (${w.group_code})` : 'Individual'} · {w.branch_name} · agent {w.agent_name} · waiting {w.waiting_days} days
+        <StatusBadge status={w.status} tone={w.status === 'approved' ? 'green' : w.status === 'rejected' ? 'red' : 'blue'} /> · {w.product_name} · {w.group_name ? `${w.group_name} (${w.group_code})` : 'Individual'} · {w.branch_name} · agent {w.agent_name} · waiting {counted(w.waiting_days, 'day')}
       </PageHeader>
       {w.warnings.length > 0 && (
         <div role="status" className="mb-4 rounded-card border border-warning/40 bg-warning/5 p-3 text-sm">

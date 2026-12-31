@@ -1,4 +1,4 @@
-import { typedMoney } from '@newwin/contracts';
+import { counted, typedMoney } from '@newwin/contracts';
 import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { api, ApiError, type List } from '../api';
@@ -108,7 +108,7 @@ export function OverduePage() {
             { key: 'who', label: 'Borrower', render: (r) => <Link className="text-primary underline" to={`/overdue/loans/${r.loan_id}`}>{r.customer}<span className="block font-mono text-xs text-muted">{r.loan_no}</span></Link> },
             { key: 'where', label: 'Group / place', render: (r) => <>{r.group ?? '—'}<span className="block text-xs text-muted">{[r.place, r.pin_code].filter(Boolean).join(' ')}</span></> },
             { key: 'days', label: 'Days', align: 'right', render: (r) => <><span className="tabular font-semibold">{r.days_overdue}</span><span className="block text-xs text-muted">since {r.due_date}</span></> },
-            { key: 'amt', label: 'Overdue', align: 'right', render: (r) => <><span className="tabular">{rupees(r.overdue_amount)}</span><span className="block text-xs text-muted">{r.unpaid_instalments} instalments</span></> },
+            { key: 'amt', label: 'Overdue', align: 'right', render: (r) => <><span className="tabular">{rupees(r.overdue_amount)}</span><span className="block text-xs text-muted">{counted(r.unpaid_instalments, 'instalment')}</span></> },
             { key: 'out', label: 'Left to pay, all weeks', align: 'right', render: (r) => rupees(r.outstanding) },
             ...(isAgent ? [] : [{ key: 'agent', label: 'Agent', render: (r: OverdueRow) => r.agent ?? '—' }]),
             { key: 'last', label: 'Last follow-up', render: (r) => (r.last_outcome ? <>{label(OUTCOMES, r.last_outcome)}{r.promised_date && ` (${r.promised_date})`}<span className="block text-xs text-muted">{fmtDateTime(r.last_contacted_at)}</span></> : <span className="text-muted">None</span>) },
