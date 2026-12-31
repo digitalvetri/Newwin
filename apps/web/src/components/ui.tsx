@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react';
 import { createPortal } from 'react-dom';
-import { ApiError, type FieldError } from '../api';
+import { ApiError, type FieldError, uuid } from '../api';
 
 export function cx(...c: (string | false | null | undefined)[]) {
   return c.filter(Boolean).join(' ');
@@ -264,8 +264,24 @@ export function Avatar({ id, name, photo, size = 40, onCherry }: { id: string; n
   return <span aria-hidden style={style} className={cx('grid shrink-0 place-items-center rounded-full font-semibold', onCherry ? 'bg-gold text-cherry' : 'bg-primary-soft text-primary')}>{initials(name)}</span>;
 }
 
-/** Runs a form's save once at a time and keeps its error for the form. */
-export function useSubmit(send: () => Promise<unknown>, onDone: () => void) {
+/** One key for one entry. Pressing Save again after the answer got lost sends the same key, so the server saves the entry once. */
+export function useKey() {
+  const sent = useRef({ text: '', key: '' });
+  const of = (body: unknown) => {
+    const text = JSON.stringify(body);
+    if (sent.current.text !== text) sent.current = { text, key: uuid() };
+    return { 'Idempotency-Key': sent.current.key };
+  };
+  /** Saved: in a form that stays open, the same words typed again are a new entry. */
+  const done = () => { sent.current = { text: '', key: '' }; };
+  return { of, done };
+}
+
+/**
+ * Runs a form's save once at a time and keeps its error for the form. `onStale` loads the page again when the
+ * server says that somebody did this already, so the buttons show what is true now.
+ */
+export function useSubmit(send: () => Promise<unknown>, onDone: () => void, onStale?: (e: ApiError) => void) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
   const submit = async (e: { preventDefault: () => void }) => {
@@ -278,6 +294,7 @@ export function useSubmit(send: () => Promise<unknown>, onDone: () => void) {
       onDone();
     } catch (err) {
       setError(err instanceof ApiError ? err : new ApiError({ code: 'client', title: (err as Error).message, status: 0 }));
+      if (err instanceof ApiError && err.status === 409) onStale?.(err);
     } finally {
       setBusy(false);
     }

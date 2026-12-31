@@ -34,8 +34,8 @@ export function ReturnStep({ r, onDone }: { r: Pick<Return, 'id' | 'status' | 'l
   const { can, session } = useSession();
   const [open, setOpen] = useState<'pay' | 'no' | null>(null);
   const office = can('disbursement.prepare') && session?.base_role !== 'ADMIN';
-  const ask = useSubmit(() => api('POST', '/savings/returns', { loan_id: r.loan_id }), () => void onDone());
-  const yes = useSubmit(() => api('POST', `/savings/returns/${r.id}/decide`, { decision: 'approved' }), () => void onDone());
+  const ask = useSubmit(() => api('POST', '/savings/returns', { loan_id: r.loan_id }), () => void onDone(), () => void onDone());
+  const yes = useSubmit(() => api('POST', `/savings/returns/${r.id}/decide`, { decision: 'approved' }), () => void onDone(), () => void onDone());
   const done = async () => { setOpen(null); await onDone(); };
   return (
     <span className="flex flex-wrap items-center gap-2">

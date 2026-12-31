@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Headers, HttpCode, Param, Patch, Post, Query } from '@nestjs/common';
 import {
   expenseCategoryCreateRequest, expenseCategoryPatchRequest, expenseCreateRequest, expenseDecideRequest, expenseIncomeQuery, expenseListQuery, expenseRepeatConfirmRequest,
   expenseRepeatCreateRequest, expenseRepeatPatchRequest, expenseRepeatSkipRequest, expenseReverseRequest, expenseYearQuery,
@@ -66,8 +66,8 @@ export class ExpensesController {
 
   @Post('expenses')
   @RequirePermission('expense.write')
-  async create(@Ctx() ctx: RequestContext, @Body(new ZodPipe(expenseCreateRequest)) b: z.infer<typeof expenseCreateRequest>) {
-    return { data: await this.expenses.create(ctx, b) };
+  async create(@Ctx() ctx: RequestContext, @Headers('idempotency-key') key: string | undefined, @Body(new ZodPipe(expenseCreateRequest)) b: z.infer<typeof expenseCreateRequest>) {
+    return { data: await this.expenses.create(ctx, key, b) };
   }
 
   @Post('expenses/:id/decide')
@@ -92,8 +92,8 @@ export class ExpensesController {
 
   @Post('expense-repeats')
   @RequirePermission('expense.correct')
-  async addRepeat(@Ctx() ctx: RequestContext, @Body(new ZodPipe(expenseRepeatCreateRequest)) b: z.infer<typeof expenseRepeatCreateRequest>) {
-    return { data: await this.expenses.createRepeat(ctx, b) };
+  async addRepeat(@Ctx() ctx: RequestContext, @Headers('idempotency-key') key: string | undefined, @Body(new ZodPipe(expenseRepeatCreateRequest)) b: z.infer<typeof expenseRepeatCreateRequest>) {
+    return { data: await this.expenses.createRepeat(ctx, key, b) };
   }
 
   @Patch('expense-repeats/:id')

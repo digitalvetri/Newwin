@@ -20,13 +20,15 @@ export async function api<T = unknown>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' 
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (method !== 'GET' && csrfToken) headers['X-CSRF-Token'] = csrfToken;
   let res: Response;
+  let text: string;
   try {
     res = await fetch(`/api/v1${path}`, { method, headers, credentials: 'same-origin', body: body === undefined ? undefined : JSON.stringify(body) });
+    // The line can also drop in the middle of the answer.
+    text = await res.text();
   } catch {
     throw new ApiError({ code: 'network', title: 'Cannot reach the server. Check the connection and try again.', status: 0 });
   }
   if (res.status === 204) return undefined as T;
-  const text = await res.text();
   let json: unknown = null;
   try {
     json = text ? JSON.parse(text) : null;

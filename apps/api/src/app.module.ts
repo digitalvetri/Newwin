@@ -88,7 +88,7 @@ class OrganizationModule {}
 class AttendanceModule {}
 
 /** C-31: salaries and pay slips. */
-@Module({ imports: [AttendanceModule, OrganizationModule], controllers: [SalaryController], providers: [SalaryService, PdfClient], exports: [SalaryService] })
+@Module({ imports: [AttendanceModule, OrganizationModule], controllers: [SalaryController], providers: [SalaryService, PdfClient, IdempotencyService], exports: [SalaryService] })
 class SalaryModule {}
 
 @Module({ controllers: [SettingsController] })
@@ -117,7 +117,7 @@ class CustomersModule {}
 class WalkInsModule {}
 
 /** Decision 0014: expenses and the monthly profit and loss. */
-@Module({ imports: [FilesModule], controllers: [ExpensesController], providers: [ExpensesService] })
+@Module({ imports: [FilesModule], controllers: [ExpensesController], providers: [ExpensesService, IdempotencyService] })
 class ExpensesModule {}
 
 @Module({ imports: [FilesModule], controllers: [ConsentsController], providers: [ConsentsService] })

@@ -42,6 +42,8 @@ export const paymentRequest = z.strictObject({
   remarks: text(500).optional(),
   /** "Next week too": how many coming payments this money also pays (C-28). */
   next_payments: z.number().int().min(0).max(520).optional(),
+  /** How many payments the loan had when the box was opened. Another number now means that somebody else entered one. */
+  payments_before: z.number().int().min(0).optional(),
 });
 
 /** What the Collect box shows while the amount is typed. */

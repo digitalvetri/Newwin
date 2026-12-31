@@ -48,6 +48,8 @@ export interface PaymentResult {
   closure_document: { id: string | null; status: string; reason?: string } | null;
 }
 
+interface FollowupInput { loan_id: string; channel: string; contacted_at: string; outcome: string; promised_amount?: string; promised_date?: string; next_followup_at?: string; notes?: string; outside_hours_reason?: string }
+
 interface Posted {
   receipt: QueuedReceipt;
   closure: QueuedDocument | null;
@@ -304,6 +306,7 @@ export class CollectionsService {
       if (loan.loan_type !== 'group') throw invalid('paid_through_leader', 'Only for group loans');
       if (!(await this.settings.get<boolean>('paid_through_leader_allowed', trx))) throw invalid('paid_through_leader', 'Payment through the group leader is not allowed (Q-38)');
     }
+    if (b.payments_before !== undefined) await this.nothingNew(trx, loan.id, b.payments_before);
     const valueDate = todayIst(new Date(b.collected_at));
     await this.checkAmount(trx, loan.id, new Decimal(b.amount), valueDate, b.next_payments ?? 0);
     const paymentNo = await nextYearlyNumber(trx, 'payment', 'NWP');
@@ -339,6 +342,25 @@ export class CollectionsService {
       receipt_document: doc && { id: doc.id, status: doc.status, ...(doc.reason ? { reason: doc.reason } : {}) },
       ...(closure ? { closure_document: { id: closure.id, status: closure.status, ...(closure.reason ? { reason: closure.reason } : {}) } } : {}),
     };
+  }
+
+  /** Two people with the same loan open: the second is told of the first payment before anything more is taken. */
+  private async nothingNew(trx: Executor, loanId: string, before: number) {
+    if ((await this.countPayments(trx, loanId)) === before) return;
+    const p = await this.latestPayment(trx, loanId);
+    throw new AppError(409, 'loan_changed', { detail: `${rupees(p!.amount)} was entered by ${p!.by} at ${p!.at} on ${dateWords(p!.on)}. Look at what is due now. Save again only if more money was paid` });
+  }
+
+  private async countPayments(db: Executor, loanId: string) {
+    return Number((await db.selectFrom('payments').select((eb) => eb.fn.countAll<string>().as('n')).where('loan_id', '=', loanId).executeTakeFirstOrThrow()).n);
+  }
+
+  /** The payment entered last, by the time it was entered. */
+  private async latestPayment(db: Executor, loanId: string) {
+    const p = await db.selectFrom('payments as p').innerJoin('users as u', 'u.id', 'p.collected_by').select(['p.amount', 'p.received_at', 'p.status', 'u.full_name']).where('p.loan_id', '=', loanId).orderBy('p.received_at', 'desc').limit(1).executeTakeFirst();
+    if (!p) return null;
+    const at = p.received_at as Date;
+    return { amount: money(p.amount), by: p.full_name, on: todayIst(at), at: new Date(at.getTime() + 330 * 60_000).toISOString().slice(11, 16), counts: p.status === 'posted' || p.status === 'pending_confirmation' };
   }
 
   private async lockLoan(trx: Executor, loanId: string) {
@@ -399,7 +421,11 @@ export class CollectionsService {
     const s = splitPayment(all, order, new Decimal(q.amount ?? full), date, next);
     const loan = await this.db.selectFrom('loans as l').innerJoin('v_savings as v', 'v.loan_id', 'l.id').select(['l.usual_savings', 'v.balance']).where('l.id', '=', loanId).executeTakeFirstOrThrow();
     const left = s.due.plus(s.ahead.amount).minus(s.loan);
+    const last = await this.latestPayment(this.db, loanId);
     return {
+      /** Sent back with the payment, so a payment entered meanwhile on another screen is noticed. */
+      payments: await this.countPayments(this.db, loanId),
+      taken_today: last?.counts && last.on === todayIst() ? { amount: last.amount, at: last.at, by: last.by } : null,
       date,
       due: s.due.toFixed(2),
       ahead: { count: s.ahead.count, amount: s.ahead.amount.toFixed(2) },
@@ -640,7 +666,7 @@ export class CollectionsService {
           unpaid.push({ loan_id: u.loan_id, status: 'recorded', followup_id: prior.id, replayed: true });
           continue;
         }
-        const f = await this.recordFollowup(ctx, { loan_id: u.loan_id, channel: 'meeting', contacted_at: b.collected_at, outcome: u.reason, notes: u.notes ?? 'Paid nothing at the group meeting', promised_date: u.promised_date }, { fromSheet: true });
+        const f = await this.recordFollowup(ctx, undefined, { loan_id: u.loan_id, channel: 'meeting', contacted_at: b.collected_at, outcome: u.reason, notes: u.notes ?? 'Paid nothing at the group meeting', promised_date: u.promised_date }, { fromSheet: true });
         unpaid.push({ loan_id: u.loan_id, status: 'recorded', followup_id: f.id });
       } catch (err) {
         if (!(err instanceof AppError)) throw err;
@@ -653,10 +679,10 @@ export class CollectionsService {
   }
 
   /** "Did not pay" (C-28): the reason and the promised day are kept as a follow-up of today's meeting. */
-  async notPaid(ctx: RequestContext, b: z.infer<typeof notPaidRequest>) {
+  async notPaid(ctx: RequestContext, key: string | undefined, b: z.infer<typeof notPaidRequest>) {
     const l = await this.db.selectFrom('loans').select('status').where('id', '=', b.loan_id).executeTakeFirst();
     if (l && l.status !== 'active' && (await this.scope.loanVisible(ctx.principal!, b.loan_id))) throw new AppError(409, 'loan_not_active', { detail: `The loan is ${l.status}` });
-    return this.recordFollowup(ctx, { loan_id: b.loan_id, channel: 'meeting', contacted_at: new Date().toISOString(), outcome: b.reason, notes: b.notes ?? 'Did not pay', promised_date: b.promised_date, promised_amount: b.promised_amount, outside_hours_reason: b.outside_hours_reason });
+    return this.idempotency.once(ctx, 'collection.not_paid', key, b, (trx) => this.saveFollowup(trx, ctx, { loan_id: b.loan_id, channel: 'meeting', contacted_at: new Date().toISOString(), outcome: b.reason, notes: b.notes ?? 'Did not pay', promised_date: b.promised_date, promised_amount: b.promised_amount, outside_hours_reason: b.outside_hours_reason }));
   }
 
   // ---------- Lists and confirmation ----------
@@ -910,11 +936,11 @@ export class CollectionsService {
 
   // ---------- Follow-ups (§20.3, §20.4) ----------
 
-  async recordFollowup(
-    ctx: RequestContext,
-    b: { loan_id: string; channel: string; contacted_at: string; outcome: string; promised_amount?: string; promised_date?: string; next_followup_at?: string; notes?: string; outside_hours_reason?: string },
-    opts: { fromSheet?: boolean } = {},
-  ) {
+  recordFollowup(ctx: RequestContext, key: string | undefined, b: FollowupInput, opts: { fromSheet?: boolean } = {}) {
+    return this.idempotency.once(ctx, 'followup.record', key, b, (trx) => this.saveFollowup(trx, ctx, b, opts));
+  }
+
+  private async saveFollowup(trx: Executor, ctx: RequestContext, b: FollowupInput, opts: { fromSheet?: boolean } = {}) {
     if (!(await this.scope.loanVisible(ctx.principal!, b.loan_id))) throw notFound();
     const at = new Date(b.contacted_at);
     if (at.getTime() > Date.now() + CLOCK_SKEW_MS) throw invalid('contacted_at', 'Cannot be in the future');
@@ -927,7 +953,7 @@ export class CollectionsService {
     }
     const warnings: string[] = [];
     const limit = await this.settings.getOrNull<number>('contacts_per_week_limit');
-    const week = await this.db
+    const week = await trx
       .selectFrom('followups')
       .select((eb) => eb.fn.countAll<string>().as('n'))
       .where('loan_id', '=', b.loan_id)
@@ -938,28 +964,26 @@ export class CollectionsService {
     if (limit === null) {
       if (count > 2) warnings.push(`${count} contacts with this borrower in 7 days. The weekly limit is not set yet (Q-41)`);
     } else if (count > limit) warnings.push(`${count} contacts with this borrower in 7 days; the limit is ${limit}`);
-    return this.db.transaction().execute(async (trx) => {
-      const row = await trx
-        .insertInto('followups')
-        .values({
-          loan_id: b.loan_id,
-          agent_id: ctx.principal!.userId,
-          channel: b.channel,
-          contacted_at: at,
-          outcome: b.outcome,
-          promised_amount: b.promised_amount ? money(b.promised_amount) : null,
-          promised_date: b.promised_date ?? null,
-          next_followup_at: b.next_followup_at ? new Date(b.next_followup_at) : null,
-          notes: b.notes ?? null,
-          outside_hours_reason: b.outside_hours_reason ?? null,
-        })
-        .returning('id')
-        .executeTakeFirstOrThrow();
-      await this.audit.write(ctx, { action: 'followup.record', entityType: 'loan', entityId: b.loan_id, after: { followup_id: row.id, channel: b.channel, outcome: b.outcome, outside_hours: outside, from_sheet: opts.fromSheet ?? false } }, trx);
-      if (outside) await notifyAdmins(trx, 'contact_outside_hours', { followup_id: row.id, loan_id: b.loan_id, at: b.contacted_at, reason: b.outside_hours_reason }, null);
-      if (b.outcome === 'hardship') await notifyAdmins(trx, 'borrower_hardship', { followup_id: row.id, loan_id: b.loan_id }, null);
-      return { id: row.id, outside_hours: outside, warnings };
-    });
+    const row = await trx
+      .insertInto('followups')
+      .values({
+        loan_id: b.loan_id,
+        agent_id: ctx.principal!.userId,
+        channel: b.channel,
+        contacted_at: at,
+        outcome: b.outcome,
+        promised_amount: b.promised_amount ? money(b.promised_amount) : null,
+        promised_date: b.promised_date ?? null,
+        next_followup_at: b.next_followup_at ? new Date(b.next_followup_at) : null,
+        notes: b.notes ?? null,
+        outside_hours_reason: b.outside_hours_reason ?? null,
+      })
+      .returning('id')
+      .executeTakeFirstOrThrow();
+    await this.audit.write(ctx, { action: 'followup.record', entityType: 'loan', entityId: b.loan_id, after: { followup_id: row.id, channel: b.channel, outcome: b.outcome, outside_hours: outside, from_sheet: opts.fromSheet ?? false } }, trx);
+    if (outside) await notifyAdmins(trx, 'contact_outside_hours', { followup_id: row.id, loan_id: b.loan_id, at: b.contacted_at, reason: b.outside_hours_reason }, null);
+    if (b.outcome === 'hardship') await notifyAdmins(trx, 'borrower_hardship', { followup_id: row.id, loan_id: b.loan_id }, null);
+    return { id: row.id, outside_hours: outside, warnings };
   }
 
   async followups(principal: Principal, loanId: string, q: { limit: number; cursor?: string }) {

@@ -25,7 +25,7 @@ export function Tabs<T extends string>({ tabs, value, onChange, label }: { tabs:
  * Runs a sensitive action; when the server answers 403 reauth_required it asks for the password,
  * confirms it with POST /auth/reauth and runs the action again (§27.10, within 5 minutes).
  */
-export function useSensitive() {
+export function useSensitive(onStale?: () => void) {
   const [pending, setPending] = useState<(() => Promise<void>) | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const [busy, setBusy] = useState(false);
@@ -38,6 +38,7 @@ export function useSensitive() {
       const err = toApiError(e);
       if (err.problem.code === 'reauth_required') setPending(() => action);
       else setError(err);
+      if (err.status === 409) onStale?.();
     } finally {
       setBusy(false);
     }

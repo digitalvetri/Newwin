@@ -91,7 +91,7 @@ export function PaymentDetailPage() {
   const p = useLoad(() => api<{ data: PaymentDetail }>('GET', `/collections/${id}`).then((r) => r.data), [id]);
   const [remarks, setRemarks] = useState('');
   const [reason, setReason] = useState('');
-  const act = useSensitive();
+  const act = useSensitive(() => void p.reload());
   if (p.loading && !p.data) return <Skeleton />;
   if (p.error) return <ErrorState error={p.error} onRetry={p.reload} />;
   const x = p.data!;

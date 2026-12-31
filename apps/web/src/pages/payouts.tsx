@@ -95,7 +95,7 @@ function RequestRow({ r, onDone }: { r: LoanRequest; onDone: () => Promise<unkno
   const [note, setNote] = useState('');
   const wrong = r.kind === 'wrong_payout';
   const [which, setWhich] = useState<'approved' | 'rejected'>('rejected');
-  const s = useSubmit(() => api('POST', `/disbursements/requests/${r.id}/decide`, { decision: which, ...(note.trim() ? { note: note.trim() } : {}) }), () => void onDone());
+  const s = useSubmit(() => api('POST', `/disbursements/requests/${r.id}/decide`, { decision: which, ...(note.trim() ? { note: note.trim() } : {}) }), () => void onDone(), () => void onDone());
   return (
     <li className="py-3 first:pt-0 last:pb-0">
       <form onSubmit={s.submit} aria-label={`${wrong ? 'Wrong entry' : 'Sent back'}: ${r.customer}`}>

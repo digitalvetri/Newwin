@@ -23,6 +23,12 @@ export class IdempotencyService {
     return v.toLowerCase();
   }
 
+  /** For an entry whose form sends a key: with one, the same press sent again saves nothing new. Without one it is saved as it comes. */
+  async once<T>(ctx: RequestContext, endpoint: string, header: string | undefined, body: unknown, fn: (trx: Executor) => Promise<T>): Promise<T> {
+    if (header === undefined) return this.db.transaction().execute(fn);
+    return (await this.run(ctx, endpoint, IdempotencyService.key(header), body, fn)).data;
+  }
+
   async run<T>(ctx: RequestContext, endpoint: string, key: string, body: unknown, fn: (trx: Executor) => Promise<T>): Promise<{ replayed: boolean; data: T }> {
     const userId = ctx.principal!.userId;
     const hash = createHash('sha256').update(JSON.stringify(body ?? null)).digest('hex');
