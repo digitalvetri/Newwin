@@ -72,7 +72,8 @@ export function WalkInsPage() {
   const { session, can } = useSession();
   const isAgent = session?.base_role === 'FIELD_AGENT';
   const [params, setParams] = useSearchParams();
-  const tab = params.get('status') ?? (isAgent ? 'all' : 'in_review');
+  // Always a tab with people in it, if there are any (F-13). The others say how many they hold.
+  const tab = params.get('status') ?? 'all';
   const q = params.get('q') ?? '';
   const list = useLoad(() => api<{ data: Row[]; counts: Record<string, number> }>('GET', `/walk-ins?limit=100${tab !== 'all' ? `&status=${tab}` : ''}${q ? `&q=${encodeURIComponent(q)}` : ''}`), [tab, q]);
   const counts = list.data?.counts ?? {};

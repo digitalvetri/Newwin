@@ -66,3 +66,13 @@ describe('F-12: the individual loan card', () => {
   });
 });
 
+describe('F-13: Verification', () => {
+  it('opens on All for an admin', async () => {
+    for (const [name, width] of sizes) {
+      const p = await ui.open(DEMO.admin.phone, '/verification', width);
+      expect(await p.getByRole('tab', { selected: true }).innerText()).toMatch(/^All/);
+      await shot(p, `F-13-verification-${name}`);
+    }
+  });
+});
+
