@@ -273,7 +273,10 @@ describe('C-29: a month with rent, salary and ten other entries', () => {
     const sheet = wb.getWorksheet('Data')!;
     const column = (sheet.getRow(1).values as string[]).indexOf('Amount');
     let inExcel = 0n;
-    sheet.eachRow((row, n) => { if (n > 1) inExcel += BigInt(Math.round(Number(row.getCell(column).value) * 100)); });
+    // The last row is the total: a formula over the rows above it (C-30).
+    const last = sheet.rowCount;
+    expect(sheet.getRow(last).getCell(column).value).toMatchObject({ formula: `SUM(${sheet.getColumn(column).letter}2:${sheet.getColumn(column).letter}${last - 1})`, result: Number(byHand) });
+    sheet.eachRow((row, n) => { if (n > 1 && n < last) inExcel += BigInt(Math.round(Number(row.getCell(column).value) * 100)); });
     expect(inExcel.toString()).toBe(paise);
     expect((await file('pdf')).subarray(0, 5).toString()).toBe('%PDF-');
     console.log(`[gate] C-29 page ${page.expenses.total} = report ${report.totals.counted} = Excel column ${inExcel} paise = by hand ${byHand}; waiting ${report.totals.waiting} in none`);

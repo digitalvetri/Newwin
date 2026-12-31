@@ -66,6 +66,7 @@ import { CollectionsService } from './modules/collections/collections.service';
 import { DashboardController, JobsController, ReportsController } from './modules/reports/reports.controller';
 import { DashboardService } from './modules/reports/dashboard.service';
 import { ExportsService } from './modules/reports/exports.service';
+import { MoreReportsService } from './modules/reports/more-reports.service';
 import { ReportsService } from './modules/reports/reports.service';
 import { OverdueService } from './modules/collections/overdue.service';
 import { DeskService } from './modules/collections/desk.service';
@@ -87,7 +88,7 @@ class OrganizationModule {}
 class AttendanceModule {}
 
 /** C-31: salaries and pay slips. */
-@Module({ imports: [AttendanceModule, OrganizationModule], controllers: [SalaryController], providers: [SalaryService, PdfClient] })
+@Module({ imports: [AttendanceModule, OrganizationModule], controllers: [SalaryController], providers: [SalaryService, PdfClient], exports: [SalaryService] })
 class SalaryModule {}
 
 @Module({ controllers: [SettingsController] })
@@ -153,11 +154,11 @@ class DisbursementsModule {}
         CollectionsController, ReversalsController, ReceiptsController, OverdueController], providers: [CollectionsService, DeskService,
         FiguresService,
         SavingsService,
-        OverdueService, IdempotencyService] })
+        OverdueService, IdempotencyService], exports: [DeskService, FiguresService] })
 class CollectionsModule {}
 
 /** Slice 8: dashboards, reports with reconciliation, PDF and Excel exports. */
-@Module({ imports: [FilesModule, OrganizationModule], controllers: [DashboardController, ReportsController, JobsController], providers: [DashboardService, ReportsService, ExportsService, PdfClient] })
+@Module({ imports: [FilesModule, OrganizationModule, CollectionsModule, AttendanceModule, SalaryModule], controllers: [DashboardController, ReportsController, JobsController], providers: [DashboardService, ReportsService, MoreReportsService, ExportsService, PdfClient] })
 class ReportsModule {}
 
 @Module({})

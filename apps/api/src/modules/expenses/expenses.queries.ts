@@ -80,7 +80,7 @@ export const countedTotal = (rows: readonly ExpenseEntry[]) => rows.filter((r) =
  * cut from the loan, less what was taken back. Principal and savings are never income.
  */
 const income = (p: Period) => sql`
-  FROM (SELECT g.id, g.value_date, l.loan_no, g.credit - g.debit AS amount, g.entry_type LIKE '%_reversal' AS taken_back,
+  FROM (SELECT g.id, g.value_date, l.loan_no, l.id AS loan_id, l.customer_id, g.credit - g.debit AS amount, g.entry_type LIKE '%_reversal' AS taken_back,
                CASE WHEN g.component = 'interest' THEN 'interest'
                     WHEN coalesce(o.narration, g.narration) LIKE 'Processing%' THEN 'processing'
                     WHEN coalesce(o.narration, g.narration) LIKE 'Document%' THEN 'document'
@@ -97,8 +97,8 @@ export async function incomeByPart(db: Database, p: Period): Promise<Record<Inco
 }
 
 export async function incomeEntries(db: Database, p: Period, mine: RawBuilder<unknown> | null) {
-  const r = await sql<{ id: string; date: string; loan_no: string; part: IncomePart; taken_back: boolean; amount: string }>`
-    SELECT i.id::text AS id, i.value_date::text AS date, i.loan_no, i.part, i.taken_back, i.amount::text AS amount ${income(p)}
+  const r = await sql<{ id: string; date: string; loan_no: string; loan_id: string; customer_id: string; part: IncomePart; taken_back: boolean; amount: string }>`
+    SELECT i.id::text AS id, i.value_date::text AS date, i.loan_no, i.loan_id, i.customer_id, i.part, i.taken_back, i.amount::text AS amount ${income(p)}
      ${mine ? sql`WHERE i.loan_no IN (SELECT ml.loan_no FROM loans ml WHERE ml.id IN (SELECT id FROM (${mine}) m))` : sql``} ORDER BY i.value_date DESC, i.id DESC`.execute(db);
   return r.rows;
 }

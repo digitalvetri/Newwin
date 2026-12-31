@@ -197,8 +197,8 @@ describe('lists, dashboard and reports', () => {
       const range = `from=${addDays(today, -30)}&to=${today}`;
       for (const who of ['manager', 'credit', 'manager2', 'credit2'] as const) {
         const x = await get(s[who], `/reports/${code}?${range}`);
-        // Payouts are not a page of the Branch Manager; income and expenses are not for who sees only their own customers.
-        if ((code === 'disbursement' && who.startsWith('manager')) || (code === 'financial_summary' && who.endsWith('2'))) {
+        // Payouts are not a page of the Branch Manager; the company's money is not for who sees only their own customers; salaries are for the Admin.
+        if (code === 'salary' || (code === 'disbursement' && who.startsWith('manager')) || (['financial_summary', 'income_expenses', 'expenses_by_category', 'charges'].includes(code) && who.endsWith('2'))) {
           expect(x.status, `${who} ${code} needs ${REPORT_NEEDS[code]}`).toBe(403);
           continue;
         }
@@ -206,6 +206,9 @@ describe('lists, dashboard and reports', () => {
         const names = /DUMMY (Branch One|G |Waiting)|NWL/.test(JSON.stringify(x.body.data));
         if (who.endsWith('2')) expect(names, `${who} ${code}`).toBe(false);
       }
+      if (code === 'salary') continue;
+      // Everybody but the Admin sees their own days only.
+      if (code === 'attendance') { expect((await get(s.manager, `/reports/${code}?${range}`)).body.data.rows).toHaveLength(1); continue; }
       const own = (await get(code === 'disbursement' ? s.credit : s.manager, `/reports/${code}?${range}`)).body.data;
       const whole = (await get(s.admin, `/reports/${code}?${range}`)).body.data;
       expect(own.rows, code).toEqual(whole.rows);
