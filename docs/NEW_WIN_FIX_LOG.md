@@ -12,7 +12,7 @@ If a session ends early: read the tables below, take the first row that is not f
 | Tests | 362 passed, 0 failed: API 183, contracts 6, database 62, documents 31, finance engine 58, integrations 7, PDF 4, worker 11 |
 | Type check, build | both exit 0 |
 | Backup | test database dumped with `pg_dump -Fc`, restored with `pg_restore` into an empty database, exit 0. Row counts of every table are the same in both |
-| Server log for F-01 | The two request IDs are in the log of the live test site, which this run may not touch. The fault was traced in the code and repeated locally with the same seeded loan instead |
+| Server log for F-01 | The two request IDs are in the log of the live test site, which this run may not touch. The fault was traced in the code and repeated locally with the same seeded loan instead: `GET /loans/:id 500 internal_error`, `GET /disbursements/readiness 500 internal_error`, and a third nobody had reported, `GET /loans/:id/closure-quote 500 internal_error` |
 
 ## Causes (every ID from F-01 to F-20)
 
@@ -20,7 +20,7 @@ Line numbers are those of the starting code, `e77707d`.
 
 | ID | Cause | File and line |
 |---|---|---|
-| F-01 | The seeded loan DUMMY-LN-0001 has no `loan_terms` row and no approval. The loan page and the payment page both read the terms with "must exist" and fail with a server error | `apps/api/src/modules/loans/loans.service.ts:90-91,137`; `apps/api/src/modules/disbursements/disbursements.service.ts:162`; the loan is made in `database/demo/demo.ts` |
+| F-01 | The seeded loan DUMMY-LN-0001 has no `loan_terms` row and no approval. The loan page and the payment page both read the terms with "must exist" and fail with a server error | `apps/api/src/modules/loans/loans.service.ts:90-91,137`; `:262` (closure quote); `apps/api/src/modules/disbursements/disbursements.service.ts:162`; the loan is made in `database/demo/demo.ts` |
 | F-02 | Every "Fix" link for a borrower goes to the same "complete" page. For a repeat borrower the income part is already done there, so nothing opens; the rule that income must be newer than the application is only known to the submission check | `apps/web/src/pages/sales.tsx:685,790`; rule in `apps/api/src/modules/applications/checks.ts` (check 6) |
 | F-03 | The receipt keeps `owed` (principal + interest, fees and penalties due so far). The payment screen shows the principal alone. Neither says what is in the number | `apps/api/src/modules/collections/collections.service.ts:394,457-458,498`; `apps/web/src/pages/collection.tsx:751` |
 | F-04 | After saving, the page shows the result but does not load the loan and the dues again | `apps/web/src/pages/collection.tsx:481` |
@@ -45,11 +45,13 @@ Line numbers are those of the starting code, `e77707d`.
 
 | ID | Fix | Commit | Test and result | Status |
 |---|---|---|---|---|
+| F-01 | The loan opens and says "This loan has no approved terms". Payment page, payment, closure quote and documents answer with the same reason (code `terms_missing`) instead of a server error. No terms are invented | (this commit) | `fix-list-money.test.ts`: 3 failed before, 3 pass after. loans 6, collections 13, templates 14 pass | fixed |
 
 ## Decisions I took (small choices)
 
 | Where | Choice |
 |---|---|
+| F-01 | The loan without terms stays unpaid. The message tells the user to have a new application approved, because terms can only come from an approval |
 
 ## Needs a decision by Vetri or New Win
 

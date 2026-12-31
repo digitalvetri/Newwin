@@ -16,7 +16,7 @@ import { ScopeService } from '../../common/scope.service';
 import { DATABASE, type Database, type Executor } from '../../db/database';
 import { DocumentsService } from '../documents/documents.service';
 import { FilesService } from '../files/files.service';
-import { build, ENGINE_VERSION, feeAmount, loadPolicy, workingCalendar } from '../loans/terms';
+import { build, ENGINE_VERSION, feeAmount, loadPolicy, workingCalendar, termsMissing } from '../loans/terms';
 import { SettingsService } from '../settings/settings.service';
 
 const money = (v: unknown) => new Decimal(String(v ?? 0)).toFixed(2);
@@ -159,7 +159,8 @@ export class DisbursementsService {
 
   /** The fee the frozen policy deducts, and the net left to pay. Prepare checks against the same figures. */
   private async split(db: Executor, loanId: string, sanctioned: string) {
-    const terms = await db.selectFrom('loan_terms').select('interest_policy_id').where('loan_id', '=', loanId).executeTakeFirstOrThrow();
+    const terms = await db.selectFrom('loan_terms').select('interest_policy_id').where('loan_id', '=', loanId).executeTakeFirst();
+    if (!terms) throw termsMissing();
     const policy = (await loadPolicy(db, terms.interest_policy_id))!;
     const approved = new Decimal(sanctioned);
     const fee = policy.processing_fee_collection === 'deducted' ? new Decimal(feeAmount(policy, approved.toFixed(2))) : new Decimal(0);
@@ -209,11 +210,11 @@ export class DisbursementsService {
         if (loan.status !== 'sanctioned') throw new AppError(409, 'invalid_transition', { detail: `A ${loan.status} loan cannot be disbursed` });
         const live = await trx.selectFrom('disbursements').select(['disbursement_no', 'status']).where('loan_id', '=', b.loan_id).where('status', 'in', ['pending', 'processing', 'successful']).executeTakeFirst();
         if (live) throw new AppError(409, 'live_disbursement_exists', { detail: `${live.disbursement_no} is ${live.status}` });
+        const { policy, approved, fee } = await this.split(trx, b.loan_id, loan.sanctioned_amount);
         const missing = await this.documents.unsigned(trx, b.loan_id, required);
         const onPaper = missing.length > 0 && b.form_signed_on_paper === true && (await this.settings.get<boolean>('disbursement_paper_signature_accepted', trx));
         if (missing.length && !onPaper) throw new AppError(409, 'documents_unsigned', { detail: `Upload the signed ${missing.join(', ')} first`, errors: missing.map((m) => ({ field: 'documents', message: `${m} has no signed copy` })) });
 
-        const { policy, approved, fee } = await this.split(trx, b.loan_id, loan.sanctioned_amount);
         const deducted = b.deductions.reduce((s, x) => s.plus(x.amount), new Decimal(0));
         const net = new Decimal(b.net_amount);
         if (!deducted.eq(fee) || !net.plus(deducted).eq(approved)) {
@@ -348,7 +349,8 @@ export class DisbursementsService {
         await trx.updateTable('loans').set({ status: 'active', disbursed_amount: approved, activated_at: at, version: sql<number>`version + 1` }).where('id', '=', d.loan_id).where('status', '=', 'sanctioned').execute();
 
         // §17.1: the schedule is built from the frozen terms and the first due date set now.
-        const t = await trx.selectFrom('loan_terms').select(['interest_policy_id', 'tenure_weeks']).where('loan_id', '=', d.loan_id).executeTakeFirstOrThrow();
+        const t = await trx.selectFrom('loan_terms').select(['interest_policy_id', 'tenure_weeks']).where('loan_id', '=', d.loan_id).executeTakeFirst();
+        if (!t) throw termsMissing();
         const policy = (await loadPolicy(trx, t.interest_policy_id))!;
         const built = build(policy, approved, t.tenure_weeks, b.first_due_date, await workingCalendar(trx, this.settings, d.branch_id, policy.holiday_rule));
         const s = await trx

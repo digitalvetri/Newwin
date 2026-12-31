@@ -385,14 +385,17 @@ export function LoansPage() {
   );
 }
 
-export interface LoanDetail {
+/** The terms frozen when the loan was approved. A loan without them opens and says so (F-01). */
+interface Terms { policy_code: string; policy_version: number; method: string; annual_rate_pct: string; periods_per_year: number; tenure_weeks: number; processing_fee: string; effective_annual_rate_pct: string; rounding_unit: string; rounding_mode: string; holiday_rule: string; prepayment_rule: unknown }
+type LoanTerms = ({ terms_missing: false } & Terms) | ({ terms_missing: true } & { [K in keyof Terms]: null });
+
+export type LoanDetail = LoanTerms & {
   id: string; loan_no: string; loan_type: string; status: string; sanctioned_amount: string; disbursed_amount: string | null; sanctioned_at: string; activated_at: string | null; application_id: string; application_no: string; product_name: string;
-  customer_id: string; customer_code: string; full_name: string; group_name: string | null; policy_code: string; policy_version: number; is_dummy_policy: boolean; method: string; annual_rate_pct: string; periods_per_year: number; tenure_weeks: number;
-  processing_fee: string; effective_annual_rate_pct: string; rounding_unit: string; rounding_mode: string; holiday_rule: string; prepayment_rule: unknown;
+  customer_id: string; customer_code: string; full_name: string; group_name: string | null; is_dummy_policy: boolean;
   balances: { principal_outstanding: string; interest_due_unpaid: string; fees_due_unpaid: string; penalty_due_unpaid: string; advance_held: string };
   next_due: { instalment_no: number; due_date: string; amount: string } | null;
   closure: { closure_type: string; closed_at: string; certificate: { id: string; document_no: string; status: string; file_id: string | null; error_message: string | null } | null; reason: string | null } | null;
-}
+};
 
 const LOAN_TABS = [
   { key: 'schedule', label: 'Schedule' },
@@ -424,17 +427,25 @@ export function LoanDetailPage() {
         <Stat label="Next due" value={x.next_due ? `${rupees(x.next_due.amount)} on ${x.next_due.due_date}` : '—'} />
       </div>
       {x.closure && <ClosureCard c={x.closure} onReload={l.reload} />}
-      <Card className="mb-4">
-        <p className="text-sm">
-          Terms frozen at sanction: {x.policy_code} v{x.policy_version} {x.is_dummy_policy && <DummyLabel />} · {x.method} {Number(x.annual_rate_pct)}% a year · {x.periods_per_year} periods · {x.tenure_weeks} weeks · fee {rupees(x.processing_fee)} · effective {Number(x.effective_annual_rate_pct).toFixed(2)}% a year · instalments rounded to {rupees(x.rounding_unit)} {x.rounding_mode.replace('_', ' ')} · {x.holiday_rule.replace(/_/g, ' ')}
-        </p>
-        {!x.prepayment_rule && <p className="mt-1 text-xs text-muted">Early closure: rule not set (Q-35); no quote is given until it is.</p>}
-      </Card>
+      {x.terms_missing ? (
+        <Card className="mb-4 border-warning/40">
+          <p role="alert" className="font-semibold text-warning">This loan has no approved terms</p>
+          <p className="mt-1 text-sm">The interest rate and number of weeks were never approved for it, so it cannot be paid and has no schedule. An admin must approve a new application for this customer.</p>
+        </Card>
+      ) : (
+        <Card className="mb-4">
+          <p className="text-sm">
+            Terms frozen at sanction: {x.policy_code} v{x.policy_version} {x.is_dummy_policy && <DummyLabel />} · {x.method} {Number(x.annual_rate_pct)}% a year · {x.periods_per_year} periods · {x.tenure_weeks} weeks · fee {rupees(x.processing_fee)} · effective {Number(x.effective_annual_rate_pct).toFixed(2)}% a year · instalments rounded to {rupees(x.rounding_unit)} {x.rounding_mode.replace('_', ' ')} · {x.holiday_rule.replace(/_/g, ' ')}
+          </p>
+          {!x.prepayment_rule && <p className="mt-1 text-xs text-muted">Early closure: rule not set (Q-35); no quote is given until it is.</p>}
+        </Card>
+      )}
       <Tabs label="Loan sections" tabs={LOAN_TABS} value={tab} onChange={(t) => setParams({ tab: t })} />
       {tab === 'schedule' && <ScheduleTab loanId={x.id} />}
       {tab === 'ledger' && <LedgerTab loanId={x.id} />}
       {tab === 'documents' && <DocumentsTab loanId={x.id} />}
-      {tab === 'disbursement' && <DisbursementTab loan={x} onChanged={l.reload} />}
+      {tab === 'disbursement' && x.terms_missing && <EmptyState title="This loan cannot be paid">Its interest rate and number of weeks were never approved.</EmptyState>}
+      {tab === 'disbursement' && !x.terms_missing && <DisbursementTab loan={x} onChanged={l.reload} />}
     </>
   );
 }

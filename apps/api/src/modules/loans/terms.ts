@@ -77,6 +77,13 @@ export function feeAmount(p: PolicyRow, principal: string): string {
   return '0.00';
 }
 
+/**
+ * F-01: a loan can exist without approved terms (a DUMMY sample, or data brought in from elsewhere).
+ * It must open and say so. Terms are never invented for it, so it cannot be paid either.
+ */
+export const termsMissing = () =>
+  new AppError(409, 'terms_missing', { detail: 'The interest rate and number of weeks were never approved for this loan, so it cannot be paid. An admin must approve a new application for this customer.' });
+
 export interface BuiltTerms {
   schedule: Schedule;
   effectiveAnnualRatePct: string;

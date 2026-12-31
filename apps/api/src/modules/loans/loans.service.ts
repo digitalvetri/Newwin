@@ -10,6 +10,7 @@ import { AppError, notFound } from '../../common/errors';
 import { decodeOffsetCursor, likePattern, pageResult } from '../../common/pagination';
 import { ScopeService } from '../../common/scope.service';
 import { DATABASE, type Database } from '../../db/database';
+import { termsMissing } from './terms';
 
 const money = (v: unknown) => new Decimal(String(v ?? 0)).toFixed(2);
 
@@ -87,8 +88,8 @@ export class LoansService {
       .innerJoin('customers as c', 'c.id', 'l.customer_id')
       .innerJoin('loan_applications as a', 'a.id', 'l.application_id')
       .innerJoin('loan_products as p', 'p.id', 'a.product_id')
-      .innerJoin('loan_terms as t', 't.loan_id', 'l.id')
-      .innerJoin('interest_policies as ip', 'ip.id', 't.interest_policy_id')
+      .leftJoin('loan_terms as t', 't.loan_id', 'l.id')
+      .leftJoin('interest_policies as ip', 'ip.id', 't.interest_policy_id')
       .innerJoin('v_loan_balances as b', 'b.loan_id', 'l.id')
       .leftJoin('groups as g', 'g.id', 'l.group_id')
       .select([
@@ -168,7 +169,9 @@ export class LoansService {
     return {
       ...rest,
       closure,
-      is_dummy_policy: l.policy_code.startsWith('DUMMY'),
+      /** F-01: no approved terms. The page says so instead of failing; the loan cannot be paid. */
+      terms_missing: l.policy_code === null,
+      is_dummy_policy: l.policy_code?.startsWith('DUMMY') ?? false,
       balances: {
         principal_outstanding: money(principal_outstanding),
         interest_due_unpaid: money(interest_due_unpaid),
@@ -264,7 +267,8 @@ export class LoansService {
       .innerJoin('loans as l', 'l.id', 't.loan_id')
       .select(['t.prepayment_rule', 'l.status'])
       .where('t.loan_id', '=', id)
-      .executeTakeFirstOrThrow();
+      .executeTakeFirst();
+    if (!t) throw termsMissing();
     const rule = t.prepayment_rule as { future_interest?: 'drop' | 'charge_in_full' } | null;
     if (!rule?.future_interest) throw new AppError(409, 'policy_tbd', { detail: 'The early-closure rule is not set for this loan (Q-35)' });
     if (t.status !== 'active') throw new AppError(409, 'invalid_transition', { detail: `A ${t.status} loan has no closure quote` });

@@ -94,6 +94,7 @@ export const ERROR_TITLES = {
   evidence_required: 'A successful transfer needs its reference and evidence',
   reference_in_use: 'This transaction reference is already recorded',
   repayments_exist: 'Repayments are already posted on this loan',
+  terms_missing: 'This loan has no approved terms',
   policy_tbd: 'The company has not set this policy yet',
   idempotency_key_required: 'Send an Idempotency-Key header with this request',
   template_not_active: 'This document template is not active yet',

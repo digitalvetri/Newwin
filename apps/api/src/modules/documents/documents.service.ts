@@ -15,7 +15,7 @@ import { CONFIG, type AppConfig } from '../../config/config';
 import { DATABASE, type Database, type Executor } from '../../db/database';
 import { FileStorage } from '../files/file-storage';
 import { FilesService } from '../files/files.service';
-import { build, feeAmount, loadPolicy, workingCalendar, type PolicyRow } from '../loans/terms';
+import { build, feeAmount, loadPolicy, workingCalendar, type PolicyRow, termsMissing } from '../loans/terms';
 import { SettingsService } from '../settings/settings.service';
 import { PdfClient, PdfUnavailable } from '../templates/pdf.client';
 
@@ -113,6 +113,7 @@ export class DocumentsService implements OnModuleInit, OnModuleDestroy {
   async queue(trx: Executor, ctx: RequestContext, code: LoanDocumentCode, loanId: string): Promise<QueuedDocument> {
     const template = await trx.selectFrom('document_templates').select(['id', 'version']).where('code', '=', code).where('status', '=', 'active').executeTakeFirst();
     if (!template) return { template_code: code, id: null, document_no: null, status: 'not_generated', reason: code === 'INCOME_GEN_APPLICATION' ? 'The application form is not switched on yet: an admin does it from step 1 of the Disbursement tab' : `No active ${code} template: the company prints only the application and the loan card (decision 0014)` };
+    if (!(await trx.selectFrom('loan_terms').select('loan_id').where('loan_id', '=', loanId).executeTakeFirst())) throw termsMissing();
     const documentNo = await nextYearlyNumber(trx, 'document', 'NWD');
     const loan = await trx.selectFrom('loans').select(['application_id', 'application_member_id']).where('id', '=', loanId).executeTakeFirstOrThrow();
     const data = await this.snapshot(trx, code, loanId, { document_no: documentNo, template_label: `${code} v${template.version}` });
