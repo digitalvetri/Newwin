@@ -132,3 +132,19 @@ describe('F-02: "Fix" on the income of a repeat loan', () => {
     expect(n[0]!.n).toBe(5);
   });
 });
+
+describe('F-06: the weekly amount at the Loan step', () => {
+  it('shows it after the amount and weeks are chosen; the product page flags a product that is on without a rate', async () => {
+    const p = await ui.open(DEMO.agentA.phone, `/sales/new/individual?customer=${customerId}&step=loan`);
+    await p.getByLabel(/Loan amount/).selectOption({ label: '₹10,000.00' });
+    await p.getByLabel(/Duration/).selectOption('10');
+    await p.getByText('Weekly payment about').waitFor();
+    expect(await p.locator('body').innerText()).toContain('₹1,023.00');
+    await shot(p, 'F-06-weekly-amount');
+    await ownerQuery(h, "UPDATE loan_products SET default_interest_policy_id = NULL WHERE code = 'DUMMY-GROUP'");
+    const a = await ui.open(DEMO.admin.phone, '/settings/products');
+    await a.getByText('On, but not ready').waitFor();
+    await a.getByText('No new loan can start until this is done').waitFor();
+    await shot(a, 'F-06-products');
+  });
+});

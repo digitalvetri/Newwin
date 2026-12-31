@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import Decimal from 'decimal.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { adminSession, agentSession, DEMO, loadShippedTemplates, ownerQuery, startHarness, type Harness, type Session } from './harness';
-import { activeIndividualLoan } from './loan-fixtures';
+import { activeIndividualLoan, reauth } from './loan-fixtures';
 
 let h: Harness;
 let admin: Session;
@@ -73,5 +73,30 @@ describe('F-03: the balance on a receipt says what it includes', () => {
     expect(b.status, b.text).toBe(201);
     expect((await get(admin, `/receipts/${a.body.data.receipt_no}`)).body.data.balance_after).toEqual(one.balance_after);
     expect(b.body.data.balance_after.total).toBe(new Decimal(one.outstanding_after).minus('500.00').toFixed(2));
+  });
+});
+
+describe('F-06: a product that is on has an approved interest policy', () => {
+  it('no demo product is on without one, and a loan cannot start on a product that lost its policy', async () => {
+    const products = (await get(admin, '/products')).body.data as { id: string; code: string; loan_type: string; is_active: boolean; missing: unknown[] }[];
+    for (const p of products.filter((x) => x.is_active)) expect(p.missing, p.code).toEqual([]);
+    const ind = products.find((p) => p.loan_type === 'individual' && p.is_active)!;
+    const [kept] = await ownerQuery(h, 'SELECT default_interest_policy_id AS id FROM loan_products WHERE id = $1', [ind.id]);
+    await ownerQuery(h, 'UPDATE loan_products SET default_interest_policy_id = NULL WHERE id = $1', [ind.id]);
+    const r = await post(admin, '/applications', { product_id: ind.id, customer_id: h.ids.customers.direct, agent_id: h.ids.agentA, requested_total: '10000', tenure_weeks: 10, purpose: 'DUMMY' });
+    expect(r.status, r.text).toBe(422);
+    expect(r.body).toMatchObject({ code: 'product_inactive', detail: expect.stringContaining('No approved interest rate') });
+    await ownerQuery(h, 'UPDATE loan_products SET default_interest_policy_id = $2 WHERE id = $1', [ind.id, kept!.id]);
+  });
+
+  it('approving a new version of a policy moves the products that used the old one', async () => {
+    const [old] = await ownerQuery(h, "SELECT p.id FROM interest_policies p JOIN loan_products l ON l.default_interest_policy_id = p.id WHERE l.code = 'DUMMY-GROUP'");
+    const made = await post(admin, '/policies', { code: 'DUMMY-PRODUCT', method: 'flat', annual_rate_pct: '12', periods_per_year: 52, processing_fee_type: 'none', processing_fee_value: null, processing_fee_collection: null, allocation_order: ['penalty', 'fee', 'interest', 'principal'], rounding_unit: '1', rounding_mode: 'half_up', holiday_rule: 'no_shift' });
+    expect(made.status, made.text).toBe(201);
+    await reauth(admin);
+    expect((await post(admin, `/policies/${made.body.data.id}/approve`, { effective_from: '2026-01-01' })).status).toBe(200);
+    const [now] = await ownerQuery(h, "SELECT default_interest_policy_id AS id FROM loan_products WHERE code = 'DUMMY-GROUP'");
+    expect(now!.id).toBe(made.body.data.id);
+    expect(now!.id).not.toBe(old!.id);
   });
 });

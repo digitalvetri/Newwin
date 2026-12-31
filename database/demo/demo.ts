@@ -214,6 +214,15 @@ export async function loadDemo(client: pg.ClientBase, env: string, log: (m: stri
       [adminId],
     );
 
+    // F-06: a product that is on has an approved policy, so the Loan step can show the weekly amount.
+    // Same DUMMY numbers, already approved; production refuses it like every DUMMY policy.
+    const demoPolicy = (await one<{ id: string }>(
+      `INSERT INTO interest_policies (code, version, method, annual_rate_pct, periods_per_year, processing_fee_type, allocation_order, rounding_unit, rounding_mode, holiday_rule, created_by, status, approved_by, effective_from)
+       VALUES ('DUMMY-PRODUCT',1,'flat',12.0000,52,'none','{penalty,fee,interest,principal}',1.00,'half_up','no_shift',$1,'approved',$1,'2026-01-01') RETURNING id`,
+      [adminId],
+    )).id;
+    await client.query('UPDATE loan_products SET default_interest_policy_id = $1 WHERE id = ANY($2)', [demoPolicy, [product, groupProduct]]);
+
     await client.query('COMMIT');
   log(password === DEMO_PASSWORD ? `DUMMY demo data loaded. Every demo user's password is ${DEMO_PASSWORD} (DUMMY, development only).` : "DUMMY demo data loaded. Every demo user's password is the one in DEMO_LOGIN_PASSWORD.");
     return readDemoIds(client);

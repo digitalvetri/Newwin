@@ -112,9 +112,13 @@ export class PoliciesService {
         .returning(['id', 'code', 'version', 'status', 'effective_from'])
         .executeTakeFirst();
       if (!done) throw conflict('not_draft');
+      // F-06: products on a version this approval retires follow to the new version, so none is left on without a rate.
+      const moved = older.length
+        ? await trx.updateTable('loan_products').set({ default_interest_policy_id: id, updated_at: new Date().toISOString() }).where('default_interest_policy_id', 'in', older.map((o) => o.id)).returning(['id', 'code']).execute()
+        : [];
       await this.audit.write(
         ctx,
-        { action: 'policy.approve', entityType: 'interest_policy', entityId: id, before: { status: 'draft', retired: older.map((o) => o.version) }, after: { status: 'approved', effective_from: b.effective_from, document: b.approval_document_file_id ?? null } },
+        { action: 'policy.approve', entityType: 'interest_policy', entityId: id, before: { status: 'draft', retired: older.map((o) => o.version) }, after: { status: 'approved', effective_from: b.effective_from, document: b.approval_document_file_id ?? null, products_moved: moved.map((m) => m.code) } },
         trx,
       );
       return done;

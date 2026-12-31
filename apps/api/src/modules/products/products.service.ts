@@ -10,6 +10,15 @@ import { DATABASE, type Database, type Executor } from '../../db/database';
 
 type Issue = { field: string; message: string };
 
+/** Why a product's interest policy cannot be used for a loan, or null when it can (F-06). */
+export async function policyIssue(db: Executor, env: AppConfig['env'], policyId: string | null): Promise<string | null> {
+  if (!policyId) return 'Choose an approved interest policy';
+  const pol = await db.selectFrom('interest_policies').select(['status', 'code']).where('id', '=', policyId).executeTakeFirst();
+  if (!pol || pol.status !== 'approved') return 'The interest policy must be approved';
+  if (env === 'production' && pol.code.startsWith('DUMMY')) return 'A DUMMY policy cannot be used in production';
+  return null;
+}
+
 /**
  * §27.15 product editing (decision 0015). Admin only (product.manage). A product can be turned on
  * only when it has an approved interest policy and at least one amount and one duration in the
@@ -27,12 +36,8 @@ export class ProductsService {
   private async missing(db: Executor, p: { id: string; loan_type: string; default_interest_policy_id: string | null }): Promise<Issue[]> {
     const issues: Issue[] = [];
     if (p.loan_type === 'business') issues.push({ field: 'is_active', message: 'Business loans are coming later' });
-    if (!p.default_interest_policy_id) issues.push({ field: 'default_interest_policy_id', message: 'Choose an approved interest policy' });
-    else {
-      const pol = await db.selectFrom('interest_policies').select(['status', 'code']).where('id', '=', p.default_interest_policy_id).executeTakeFirst();
-      if (!pol || pol.status !== 'approved') issues.push({ field: 'default_interest_policy_id', message: 'The interest policy must be approved' });
-      else if (this.config.env === 'production' && pol.code.startsWith('DUMMY')) issues.push({ field: 'default_interest_policy_id', message: 'A DUMMY policy cannot be used in production' });
-    }
+    const policy = await policyIssue(db, this.config.env, p.default_interest_policy_id);
+    if (policy) issues.push({ field: 'default_interest_policy_id', message: policy });
     const opts = await db!
       .selectFrom('loan_product_options')
       .select(['option_type'])

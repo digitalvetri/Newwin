@@ -21,6 +21,8 @@ import { AppError, conflict, invalid, notFound } from '../../common/errors';
 import { maskText } from '../../common/masking';
 import { decodeOffsetCursor, pageResult } from '../../common/pagination';
 import { ScopeService } from '../../common/scope.service';
+import { CONFIG, type AppConfig } from '../../config/config';
+import { policyIssue } from '../products/products.service';
 import { DATABASE, type Database, type Executor } from '../../db/database';
 import { SettingsService } from '../settings/settings.service';
 import { DocumentsService } from '../documents/documents.service';
@@ -53,6 +55,7 @@ export class ApplicationsService {
     private readonly audit: AuditService,
     private readonly settings: SettingsService,
     private readonly documents: DocumentsService,
+    @Inject(CONFIG) private readonly config: AppConfig,
   ) {}
 
   private assertTransition(from: string, to: ApplicationStatus) {
@@ -217,10 +220,14 @@ export class ApplicationsService {
     const principal = ctx.principal!;
     const scope = this.scope.of(principal);
     return this.db.transaction().execute(async (trx) => {
-      const product = await trx.selectFrom('loan_products').select(['id', 'loan_type', 'is_active', 'name']).where('id', '=', b.product_id).executeTakeFirst();
+      const product = await trx.selectFrom('loan_products').select(['id', 'loan_type', 'is_active', 'name', 'default_interest_policy_id']).where('id', '=', b.product_id).executeTakeFirst();
       if (!product) throw invalid('product_id', 'Choose a product');
       if (product.loan_type === 'business') throw new AppError(422, 'option_not_allowed', { detail: 'Business loans are coming later (§12)' });
       if (!product.is_active) throw new AppError(422, 'product_inactive');
+      // F-06: a product can be on from before that rule, or its policy can be retired later. No loan starts without a rate.
+      if (await policyIssue(trx, this.config.env, product.default_interest_policy_id)) {
+        throw new AppError(422, 'product_inactive', { detail: `No approved interest rate is set for ${product.name}. An admin must choose one under Settings, Loan products.` });
+      }
       if (!b.requested_total || !b.tenure_weeks || !b.purpose) {
         throw new AppError(422, 'validation_failed', {
           errors: [

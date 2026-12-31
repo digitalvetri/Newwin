@@ -117,7 +117,7 @@ function ProductCard({ product: p, policies, onChange }: { product: Product; pol
           <h2 className="font-semibold">{p.name}</h2>
           <p className="font-mono text-xs text-muted">{p.code}</p>
         </div>
-        <StatusBadge status={p.is_active ? 'On' : 'Off'} tone={p.is_active ? 'green' : 'grey'} />
+        <StatusBadge status={!p.is_active ? 'Off' : p.missing.length ? 'On, but not ready' : 'On'} tone={!p.is_active ? 'grey' : p.missing.length ? 'amber' : 'green'} />
       </div>
 
       <div className="mt-4 grid gap-4 md:grid-cols-2">
@@ -192,9 +192,9 @@ function ProductCard({ product: p, policies, onChange }: { product: Product; pol
         />
       )}
 
-      {!p.is_active && missing.length > 0 && (
+      {missing.length > 0 && (
         <div className="mt-4 rounded-card border border-warning/40 bg-warning/5 p-3 text-sm">
-          <p className="font-medium">Needed before it can be turned on</p>
+          <p className="font-medium">{p.is_active ? 'No new loan can start until this is done' : 'Needed before it can be turned on'}</p>
           <ul className="mt-1 list-disc pl-5">
             {missing.map((m) => (
               <li key={m.field}>{m.message}</li>
