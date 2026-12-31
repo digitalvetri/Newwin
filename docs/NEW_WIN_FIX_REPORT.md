@@ -121,6 +121,6 @@ Not done. The steps:
 2. In Coolify, open the New Win application and take a copy of its database.
 3. Set the branch to `fix/new-win-dec31` and the commit to the newest one of that branch. The site is fixed to `f3f5ef4` now, so Deploy alone changes nothing.
 4. Press Deploy on New Win only, at a quiet time, because other live apps share the server. Migration 0017 runs by itself.
-5. Sign in as Admin. Under Users, add a Branch Manager and a Credit Manager and choose their branch. Nobody gets these roles automatically.
+5. The update adds two sample logins, DUMMY Branch Manager and DUMMY Credit Manager, with the password in the site's `SERVICE_PASSWORD_LOGIN`. Sign in as each once. People who already have a login keep their role; the Admin changes it under Users.
 6. Take one DUMMY loan from walk-in to first payment with the three logins.
 7. Look at the other apps on the server once.
