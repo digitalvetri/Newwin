@@ -288,8 +288,8 @@ export function Exports({ report, filters }: { report: Pick<ReportResult, 'code'
   if (!can('report.export')) return null;
   return (
     <Card>
-      <h2 className="mb-3 text-base font-semibold">Download</h2>
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 className="mr-2 text-base font-semibold">Download</h2>
         <Button variant="primary" busy={busy === 'pdf-true'} disabled={!!busy || !!broken} onClick={() => run('pdf', true)}>PDF</Button>
         <Button busy={busy === 'xlsx-true'} disabled={!!busy || !!broken} onClick={() => run('xlsx', true)}>Excel</Button>
       </div>

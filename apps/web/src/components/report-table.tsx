@@ -31,8 +31,8 @@ export function ReportTable({ report, columns, rows, sort, onSort, busy, more }:
   const summed = columns.filter((c) => c.sum);
   const main = summed.find((c) => c.key === 'amount') ?? [...summed].reverse().find((c) => c.type === 'money') ?? summed[0];
   const press = (c: ReportColumn) => onSort(sort?.key !== c.key ? { key: c.key, dir: isNumber(c) ? 'desc' : 'asc' } : { key: c.key, dir: sort.dir === 'asc' ? 'desc' : 'asc' });
-  // On a phone a card is named after its customer, when there is one.
-  const name = columns.find((c) => c.link === 'customer') ?? columns[0];
+  // On a phone a card is named after its person, when there is one.
+  const name = columns.find((c) => c.link === 'customer' || c.key === 'full_name') ?? columns[0];
   const rest = columns.filter((c) => c !== name);
   return (
     <div aria-busy={busy} className={cx(busy && 'opacity-60')}>
@@ -44,7 +44,7 @@ export function ReportTable({ report, columns, rows, sort, onSort, busy, more }:
                 {columns.map((c) => (
                   <th key={c.key} scope="col" aria-sort={sort?.key === c.key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'} className={cx('sticky top-0 z-10 border-b border-line bg-surface p-0 align-bottom', isNumber(c) && 'text-right')}>
                     <button type="button" onClick={() => press(c)} className={cx('min-h-11 w-full whitespace-nowrap px-3 text-xs font-semibold text-muted hover:text-primary', isNumber(c) ? 'text-right' : 'text-left', sort?.key === c.key && 'text-primary')}>
-                      {c.label}<span aria-hidden className="ml-1 inline-block w-3">{sort?.key === c.key ? (sort.dir === 'asc' ? '↑' : '↓') : ''}</span>
+                      {!isNumber(c) && c.label}<span aria-hidden className={cx('inline-block w-3', isNumber(c) ? 'mr-1' : 'ml-1')}>{sort?.key === c.key ? (sort.dir === 'asc' ? '↑' : '↓') : ''}</span>{isNumber(c) && c.label}
                     </button>
                   </th>
                 ))}

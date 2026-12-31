@@ -307,10 +307,17 @@ describe('the files', () => {
     }
   }, 180_000);
 
+  it('have the address of the company when it is filled in, and none when it is not', async () => {
+    const before = pdfOf(await exported(admin!, 'overdue', 'pdf'), 'pdf-no-address').text;
+    expect(before).not.toMatch(/TBD|Address/);
+    await ownerQuery(h, "UPDATE organizations SET registered_address = 'DUMMY 12 Temple Street, Coimbatore 641001'");
+    expect(pdfOf(await exported(admin!, 'overdue', 'pdf'), 'pdf-address').text).toContain('DUMMY 12 Temple Street, Coimbatore 641001');
+  });
+
   it('are written in the audit log, each one', async () => {
     const n = Number(await one("SELECT count(*) FROM audit_logs WHERE action = 'report.export'"));
     expect(n).toBe(Number(await one('SELECT count(*) FROM report_exports')));
-    expect(n).toBe(REPORT_CODES.length * 2 + 1);
+    expect(n).toBe(REPORT_CODES.length * 2 + 3);
   });
 });
 
