@@ -280,10 +280,10 @@ describe('limited application user (migration 0002, §34.3)', () => {
 });
 
 describe('schema shape', () => {
-  it('has the 71 tables of §24.3, plus application_correction_items (0004), the two reconciliation tables (0005) and payment_confirmations (0006), the two report export tables (0007), walk_ins and walk_in_documents (0010), expense_categories and expenses (0012), and the two views', async () => {
+  it('has the 71 tables of §24.3, plus application_correction_items (0004), the two reconciliation tables (0005) and payment_confirmations (0006), the two report export tables (0007), walk_ins and walk_in_documents (0010), expense_categories and expenses (0012), attendance_days and attendance_rules (0019), and the two views', async () => {
     const t = await c.query(`SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'`);
     const v = await c.query(`SELECT count(*)::int AS n FROM information_schema.views WHERE table_schema='public'`);
-    expect(t.rows[0].n).toBe(82);
+    expect(t.rows[0].n).toBe(84);
     expect(v.rows[0].n).toBe(3);
     const added = await c.query(`SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='application_correction_items'`);
     expect(added.rowCount).toBe(1);

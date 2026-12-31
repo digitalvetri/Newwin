@@ -1,14 +1,16 @@
 import { addMoney, counted, typedMoney } from '@newwin/contracts';
 import { CHECK_NAME, CONSENT_FOR, neededConsents, requiredChecks } from './loan-checks';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
+import { Link, NavLink, useNavigate, useParams, useSearchParams } from 'react-router';
 import { api, ApiError, uploadFile, type FieldError, type List } from '../api';
+import { rupees } from '../components/loan-ui';
 import { Button, Card, cx, DataTable, EmptyState, ErrorState, Field, fieldErrors, fmtDateTime, FormError, Input, PageHeader, Select, Skeleton, StatusBadge, useLoad } from '../components/ui';
 import { useSession } from '../session';
 import { CheckStatus } from '../components/check-status';
 import { CustomerForms } from '../components/customer-forms';
 import { EvidenceLink } from './disbursement';
-import type { Center } from './organization';
+import { CenterBox, CenterSelect, loadCenters, meets, type Center } from '../components/center-box';
+import { loadOpenBranches } from './organization';
 
 // ---------- Types (§27.12, §27.15, §27.16) ----------
 interface Product { id: string; code: string; name: string; loan_type: 'group' | 'individual' | 'business'; is_active: boolean; required_verifications: string[]; default_interest_policy_id: string | null; options: Record<string, { amount: string[]; tenure_weeks: number[] }> }
@@ -27,7 +29,6 @@ interface AppDetail {
 interface AppRow { id: string; application_no: string; loan_type: string; requested_total: string; status: string; updated_at: string; group_name: string | null; first_borrower: string | null; members: number; product_name: string }
 
 const toApiError = (e: unknown) => (e instanceof ApiError ? e : new ApiError({ code: 'client', title: (e as Error).message, status: 0 }));
-const rupees = (v: string | number) => `₹${Number(v).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const loadApp = (id: string) => api<{ data: AppDetail }>('GET', `/applications/${id}`).then((r) => r.data);
 const loadProducts = () => api<List<Product>>('GET', '/products').then((r) => r.data);
 /** "100000" or "100000.5" → "100000.00" / "100000.50", as text (no floating point, rule 2). */
@@ -75,10 +76,11 @@ export function SalesPage() {
   const [params, setParams] = useSearchParams();
   const tab = TABS.find((t) => t.key === params.get('tab')) ?? TABS[0]!;
   const list = useLoad(() => api<List<AppRow>>('GET', `/applications?limit=50${tab.status ? `&status=${tab.status}` : ''}`), [tab.key]);
-  const isAgent = session?.base_role === 'FIELD_AGENT';
+  const ownOnly = session?.sees_all === false;
   return (
     <>
-      <PageHeader title={isAgent ? 'My sales' : 'Sales'} crumbs={['Sales']} actions={<Link to="/sales/groups"><Button>Groups</Button></Link>} />
+      <PageHeader title={ownOnly ? 'My sales' : 'Sales'} crumbs={['Sales']} />
+      <SalesTabs />
       {can('application.write') && (
         <div className="mb-6 grid gap-3 md:grid-cols-3">
           <StartCard to="/sales/new/group" title="Group loan" text="5 steps: group, loan, members, checks, submit" />
@@ -91,7 +93,7 @@ export function SalesPage() {
       )}
       <div role="tablist" aria-label="Application status" className="mb-3 flex gap-1 overflow-x-auto">
         {TABS.map((t) => (
-          <button key={t.key} role="tab" aria-selected={t.key === tab.key} onClick={() => setParams({ tab: t.key })} className={cx('min-h-11 shrink-0 rounded-full border px-3 text-sm', t.key === tab.key ? 'border-primary bg-primary text-white' : 'border-line')}>
+          <button key={t.key} role="tab" aria-selected={t.key === tab.key} onClick={() => setParams({ tab: t.key })} className={cx('min-h-11 shrink-0 rounded-[var(--radius-control)] border px-3 text-sm', t.key === tab.key ? 'border-primary bg-primary text-white' : 'border-line')}>
             {t.label}
           </button>
         ))}
@@ -112,6 +114,57 @@ export function SalesPage() {
           ]}
         />
       )}
+    </>
+  );
+}
+
+export function SalesTabs() {
+  return (
+    <nav aria-label="Sales pages" className="mb-4 flex gap-1 overflow-x-auto border-b border-line">
+      {[['Loans', '/sales'], ['Groups', '/sales/groups'], ['Centers', '/sales/centers']].map(([l, to]) => <NavLink key={to} to={to!} end className={({ isActive }) => cx('-mb-px flex min-h-11 shrink-0 items-center border-b-2 px-4 text-sm', isActive ? 'border-primary font-semibold text-primary' : 'border-transparent text-muted hover:text-ink')}>{l}</NavLink>)}
+    </nav>
+  );
+}
+
+/** See, edit and close centers; they are made here or in the middle of a sale (C-09). */
+export function CentersPage() {
+  const { can } = useSession();
+  const [params, setParams] = useSearchParams();
+  const at = params.get('branch') ?? '';
+  const branches = useLoad(loadOpenBranches);
+  const centers = useLoad(() => loadCenters(at), [at]);
+  const [open, setOpen] = useState<Center | 'new' | null>(null);
+  const branch = branches.data?.find((b) => b.id === at) ?? null;
+  const edit = can('center.manage');
+  const failed = branches.error ?? centers.error;
+  return (
+    <>
+      <PageHeader title="Centers" crumbs={['Sales']} actions={edit && <Button variant="primary" disabled={!branch} title={branch ? undefined : 'Choose the branch first'} onClick={() => setOpen('new')}>+ New center</Button>} />
+      <SalesTabs />
+      <div className="mb-4 max-w-xs">
+        <Field label="Branch" hint={edit && !branch ? 'Choose a branch to add a center to it' : undefined}>
+          <Select value={at} onChange={(e) => setParams(e.target.value ? { branch: e.target.value } : {}, { replace: true })}><option value="">All branches</option>{branches.data?.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</Select>
+        </Field>
+      </div>
+      {failed ? <ErrorState error={failed} onRetry={() => { void branches.reload(); void centers.reload(); }} /> : !centers.data ? <Skeleton /> : (
+        <DataTable
+          rows={centers.data} rowKey={(c) => c.id}
+          empty={<EmptyState title="No centers yet">Choose the branch and press + New center. A center is the place where groups meet.</EmptyState>}
+          columns={[
+            { key: 'name', label: 'Center', render: (c) => <span className="font-medium">{c.name}<span className="block text-xs font-normal text-muted">{c.code}</span></span> },
+            { key: 'branch', label: 'Branch', render: (c) => c.branch_name },
+            { key: 'meets', label: 'Meets', render: meets },
+            { key: 'who', label: 'Executive', render: (c) => c.executives.map((e) => e.full_name).join(', ') || 'Not chosen yet' },
+            { key: 'groups', label: 'Groups', align: 'right', render: (c) => c.groups },
+            { key: 'customers', label: 'Customers', align: 'right', render: (c) => c.customers },
+            { key: 'pin', label: 'Location', render: (c) => (c.latitude ? 'Pinned' : <span className="text-muted">Not pinned</span>) },
+            ...(edit ? [{ key: 'edit', label: '', render: (c: Center) => <Button variant="ghost" aria-label={`Edit ${c.name}`} onClick={() => setOpen(c)}>Edit</Button> }] : []),
+            { key: 'status', label: 'Status', render: (c) => <StatusBadge status={c.status === 'active' ? 'Active' : 'Closed'} tone={c.status === 'active' ? 'green' : 'grey'} /> },
+          ]}
+        />
+      )}
+      {open === 'new' && branch && <CenterBox branch={branch} onClose={() => setOpen(null)} onSaved={() => { setOpen(null); void centers.reload(); }} />}
+      {open && open !== 'new' && <CenterBox center={open} branch={{ id: open.branch_id, name: open.branch_name }} onClose={() => setOpen(null)} onSaved={() => { setOpen(null); void centers.reload(); }} />}
     </>
   );
 }
@@ -153,7 +206,7 @@ function Stepper({ steps, current, enabled, onGo }: { steps: Step[]; current: st
       <ol aria-label="Steps" className="mb-2 flex gap-1 overflow-x-auto text-xs">
         {steps.map((s, i) => (
           <li key={s.key} className="shrink-0">
-            <button type="button" disabled={!enabled(s.key)} aria-current={s.key === current ? 'step' : undefined} onClick={() => onGo(s.key)} className={cx('min-h-11 rounded-full border px-3', s.key === current ? 'border-primary bg-primary text-white' : i < idx ? 'border-success text-success' : 'border-line text-muted')}>
+            <button type="button" disabled={!enabled(s.key)} aria-current={s.key === current ? 'step' : undefined} onClick={() => onGo(s.key)} className={cx('min-h-11 rounded-[var(--radius-control)] border px-3', s.key === current ? 'border-primary bg-primary text-white' : i < idx ? 'border-success text-success' : 'border-line text-muted')}>
               {i + 1}. {s.label}
             </button>
           </li>
@@ -325,17 +378,17 @@ function GroupStep({ groupId, app, onChosen, onNext }: { groupId: string | null;
 }
 
 function NewGroupForm({ onCreated, onCancel }: { onCreated: (id: string) => void; onCancel?: () => void }) {
-  const centers = useLoad(() => api<List<Center>>('GET', '/centers?limit=200').then((r) => r.data.filter((c) => c.status === 'active')));
-  const [f, setF] = useState({ name: '', center_id: '', main_location: '', formed_on: today() });
+  const branches = useLoad(loadOpenBranches);
+  const [f, setF] = useState({ name: '', branch_id: '', center_id: '', main_location: '', formed_on: today() });
+  const branch = branches.data?.find((b) => b.id === f.branch_id) ?? null;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
   const fe = fieldErrors(error);
   const submit = async () => {
-    const c = centers.data?.find((x) => x.id === f.center_id);
     setBusy(true);
     setError(null);
     try {
-      const r = await api<{ data: { id: string } }>('POST', '/groups', { ...f, branch_id: c?.branch_id });
+      const r = await api<{ data: { id: string } }>('POST', '/groups', f);
       onCreated(r.data.id);
     } catch (e) {
       setError(toApiError(e));
@@ -346,12 +399,13 @@ function NewGroupForm({ onCreated, onCancel }: { onCreated: (id: string) => void
   return (
     <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
       <Field label="Group name" required error={fe.name}><Input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
-      <Field label="Center" required error={fe.center_id ?? fe.branch_id}>
-        <Select value={f.center_id} onChange={(e) => setF({ ...f, center_id: e.target.value })}>
-          <option value="">Choose…</option>
-          {(centers.data ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+      <Field label="Branch" required error={fe.branch_id ?? branches.error?.message}>
+        <Select value={f.branch_id} onChange={(e) => setF({ ...f, branch_id: e.target.value, center_id: '' })}>
+          <option value="">Choose</option>
+          {branches.data?.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
         </Select>
       </Field>
+      <CenterSelect branch={branch} value={f.center_id} required error={fe.center_id} onChange={(center_id) => setF((x) => ({ ...x, center_id }))} />
       <Field label="Main location" required error={fe.main_location}><Input value={f.main_location} onChange={(e) => setF({ ...f, main_location: e.target.value })} /></Field>
       <Field label="Formed on" required error={fe.formed_on}><Input type="date" value={f.formed_on} max={today()} onChange={(e) => setF({ ...f, formed_on: e.target.value })} /></Field>
       <FormError error={error} />
@@ -484,11 +538,11 @@ function LoanStep({ ctl, loanType, groupId, customerId, onCreated, onNext }: { c
   const [f, setF] = useState({ requested_total: app?.requested_total ?? '', tenure_weeks: app ? String(app.tenure_weeks) : '', purpose: app?.purpose ?? '' });
   // Decision 0009 and A7: the Branch Manager may name the field agent who looks after the loan, filled in when one answers for the borrower. A borrower without an agent is served by the office.
   const { session } = useSession();
-  const chooseAgent = session?.base_role !== 'FIELD_AGENT' && !app;
+  const chooseAgent = session?.sees_all !== false && !app;
   const targetId = loanType === 'group' ? groupId : customerId;
   const target = loanType === 'group' ? `group_id=${groupId}` : `customer_id=${customerId}`;
   const agents = useLoad(
-    () => (chooseAgent ? api<List<{ id: string; full_name: string; agent_code: string; status: string }>>('GET', '/agents?status=active&limit=200').then((r) => r.data) : Promise.resolve([])),
+    () => (chooseAgent ? api<List<{ id: string; full_name: string; status: string }>>('GET', '/agents?status=active&limit=200').then((r) => r.data) : Promise.resolve([])),
     [chooseAgent],
   );
   const responsible = useLoad(
@@ -538,15 +592,15 @@ function LoanStep({ ctl, loanType, groupId, customerId, onCreated, onNext }: { c
     <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (app) onNext(); else void create(); }}>
       <p className="text-sm text-muted">{app?.product_name ?? product?.name}</p>
       {chooseAgent && (
-        <Field label="Field agent" error={fe.agent_id} hint={responsible.data ? `Filled in: ${responsible.data.full_name} serves this ${loanType === 'group' ? 'group' : 'borrower'}` : 'Optional. Leave it empty when the office looks after this loan.'}>
+        <Field label="Field Executive" error={fe.agent_id} hint={responsible.data ? `Filled in: ${responsible.data.full_name} serves this ${loanType === 'group' ? 'group' : 'borrower'}` : 'Optional. Leave it empty when the office looks after this loan.'}>
           <Select value={agentId} onChange={(e) => setAgentId(e.target.value)}>
-            <option value="">No field agent</option>
-            {(agents.data ?? []).map((a) => <option key={a.id} value={a.id}>{a.full_name} · {a.agent_code}</option>)}
+            <option value="">No Field Executive</option>
+            {(agents.data ?? []).map((a) => <option key={a.id} value={a.id}>{a.full_name}</option>)}
           </Select>
         </Field>
       )}
-      {app && session?.base_role !== 'FIELD_AGENT' && (
-        <p className="text-sm"><span className="text-muted">Field agent</span> <span className="font-medium">{app.agent_name ?? 'None, the office looks after it'}</span></p>
+      {app && session?.sees_all !== false && (
+        <p className="text-sm"><span className="text-muted">Field Executive</span> <span className="font-medium">{app.agent_name ?? 'None, the office looks after it'}</span></p>
       )}
       <Locked app={app} field="requested_total">
         <Field label={loanType === 'group' ? 'Group total amount' : 'Loan amount'} required error={fe.requested_total}>
@@ -962,7 +1016,7 @@ function ApplicationView({ app, onChanged }: { app: AppDetail; onChanged: () => 
             <dt className="text-muted">Amount</dt><dd className="tabular">{rupees(app.requested_total)}</dd>
             <dt className="text-muted">Duration</dt><dd>{counted(app.tenure_weeks, 'week')}</dd>
             <dt className="text-muted">Purpose</dt><dd>{app.purpose}</dd>
-            <dt className="text-muted">Agent</dt><dd>{app.agent_name ?? 'None'}</dd>
+            <dt className="text-muted">Field Executive</dt><dd>{app.agent_name ?? 'None'}</dd>
             <dt className="text-muted">Submitted</dt><dd>{fmtDateTime(app.submitted_at)}</dd>
           </dl>
           <table className="mt-4 w-full text-left text-sm">
@@ -1075,7 +1129,7 @@ function ReviewActions({ app, onChanged }: { app: AppDetail; onChanged: () => Pr
   return (
     <Card className="mt-4">
       <h2 className="mb-2 font-semibold">Return for correction</h2>
-      <p className="mb-2 text-sm text-muted">Tick only what the agent must change. Approval and rejection arrive in the next slice.</p>
+      <p className="mb-2 text-sm text-muted">Tick only what must be changed.</p>
       <fieldset className="mb-3">
         <legend className="text-sm font-medium">Application</legend>
         {['requested_total', 'tenure_weeks', 'purpose', 'members'].map((f) => (
@@ -1090,7 +1144,7 @@ function ReviewActions({ app, onChanged }: { app: AppDetail; onChanged: () => Pr
           ))}
         </fieldset>
       ))}
-      <Field label="Reason the agent will see" required><Input value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
+      <Field label="Reason the staff member will see" required><Input value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
       <FormError error={error} />
       <Button className="mt-3" variant="danger" busy={busy} onClick={() => void run(() => api('POST', `/applications/${app.id}/request-correction`, { reason, items, version: app.version }))}>Return for correction</Button>
     </Card>
@@ -1106,6 +1160,7 @@ export function GroupsPage() {
   return (
     <>
       <PageHeader title="Groups" crumbs={['Sales', 'Groups']} actions={can('group.write') ? <Button variant="primary" onClick={() => setCreating(true)}>New group</Button> : undefined} />
+      <SalesTabs />
       {creating && <Card className="mb-4"><NewGroupForm onCreated={(id) => navigate(`/sales/groups/${id}`)} onCancel={() => setCreating(false)} /></Card>}
       {list.loading ? <Skeleton /> : list.error ? <ErrorState error={list.error} onRetry={list.reload} /> : (
         <DataTable

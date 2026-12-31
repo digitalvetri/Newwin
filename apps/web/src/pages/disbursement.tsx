@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { afterScan, api, openFile, type List } from '../api';
 import { addDays, DummyLabel, FilePick, istToday, PhotoButton, rupees, Tabs, toApiError, useSensitive } from '../components/loan-ui';
-import { Button, Card, DataTable, EmptyState, ErrorState, Field, fieldErrors, fmtDateTime, FormError, Input, PageHeader, Select, Skeleton, StatusBadge, useLoad } from '../components/ui';
+import { Button, Card, DataTable, EmptyState, ErrorState, Field, fieldErrors, fmtDate, fmtDateTime, FormError, Input, PageHeader, Select, Skeleton, StatusBadge, useLoad } from '../components/ui';
 import { useSession } from '../session';
 import { GuidedDisbursement } from './disbursement-steps';
 
@@ -29,7 +29,7 @@ export function DisbursementsPage() {
   const { session, can } = useSession();
   const [params, setParams] = useSearchParams();
   const tab = (params.get('tab') as Tab | null) ?? 'ready';
-  if (session?.base_role === 'FIELD_AGENT') return <LoansPage />;
+  if (session?.sees_all === false) return <LoansPage />;
   return (
     <>
       <PageHeader title="Disbursements" crumbs={['Disbursement']} actions={can('disbursement.authorise') ? <Link className="text-sm text-primary underline" to="/disbursement/reconciliation">Reconciliation</Link> : undefined}>
@@ -99,11 +99,11 @@ export function DisbursementDetailPage() {
   if (d.loading && !d.data) return <Skeleton />;
   if (d.error) return <ErrorState error={d.error} onRetry={d.reload} />;
   const x = d.data!;
-  if (session?.base_role === 'FIELD_AGENT') {
+  if (session?.sees_all === false) {
     return (
       <>
         <PageHeader title={`Disbursement for ${x.loan_no}`} crumbs={['Loans', x.loan_no]} />
-        <Card><p className="text-sm">{x.full_name}: <DisbStatus status={x.status} />{x.disbursed_on && ` on ${x.disbursed_on}`}</p></Card>
+        <Card><p className="text-sm">{x.full_name}: <DisbStatus status={x.status} />{x.disbursed_on && ` on ${fmtDate(x.disbursed_on)}`}</p></Card>
       </>
     );
   }
@@ -125,7 +125,7 @@ export function DisbursementDetailPage() {
             {x.form_signed_on_paper && <><dt className="text-muted">Signed form</dt><dd>Kept on paper, confirmed by {x.prepared_by_name}</dd></>}
             <dt className="text-muted">Loan approved by</dt><dd>{x.approved_by?.full_name ?? '—'}</dd>
             <dt className="text-muted">Given by</dt><dd>{x.prepared_by_name}</dd>
-            <dt className="text-muted">Paid on</dt><dd>{x.disbursed_on ?? '—'}</dd>
+            <dt className="text-muted">Paid on</dt><dd>{fmtDate(x.disbursed_on)}</dd>
           </dl>
         </Card>
         <Card>
@@ -246,10 +246,10 @@ export function RecordResult({ d, onDone, bare }: { d: DisbDetail; onDone: () =>
           {open ? (
             <div className="max-w-sm space-y-1">
               <Field label="Paid at (IST)" error={fe.occurred_at} hint="Empty means now"><Input type="datetime-local" max={istNow()} value={occurred ?? ''} onChange={(e) => setOccurred(e.target.value || null)} /></Field>
-              <p className="text-sm">First payment due <strong>{firstDue.split('-').reverse().join('-')}</strong>, 7 days after the money is given</p>
+              <p className="text-sm">First payment due <strong>{fmtDate(firstDue)}</strong>, 7 days after the money is given</p>
             </div>
           ) : (
-            <p className="text-sm">First payment due <strong>{firstDue.split('-').reverse().join('-')}</strong>, 7 days after the money is given today · <button type="button" className="min-h-11 text-primary underline" onClick={() => setChange(true)}>Paid earlier?</button></p>
+            <p className="text-sm">First payment due <strong>{fmtDate(firstDue)}</strong>, 7 days after the money is given today · <button type="button" className="min-h-11 text-primary underline" onClick={() => setChange(true)}>Paid earlier?</button></p>
           )}
           {proof && (
             <>
@@ -380,7 +380,7 @@ export function LoanDetailPage() {
         <Stat label="Sanctioned" value={rupees(x.sanctioned_amount)} />
         <Stat label="Principal outstanding" value={rupees(x.balances.principal_outstanding)} />
         <Stat label="Interest due, unpaid" value={rupees(x.balances.interest_due_unpaid)} />
-        <Stat label="Next due" value={x.next_due ? `${rupees(x.next_due.amount)} on ${x.next_due.due_date}` : '—'} />
+        <Stat label="Next due" value={x.next_due ? `${rupees(x.next_due.amount)} on ${fmtDate(x.next_due.due_date)}` : '—'} />
       </div>
       {x.closure && <ClosureCard c={x.closure} onReload={l.reload} />}
       {x.terms_missing ? (
@@ -393,7 +393,7 @@ export function LoanDetailPage() {
           <p className="text-sm">
             Terms frozen at sanction: {x.policy_code} v{x.policy_version} {x.is_dummy_policy && <DummyLabel />} · {x.method} {Number(x.annual_rate_pct)}% a year · {x.periods_per_year} periods · {counted(x.tenure_weeks, 'week')} · fee {rupees(x.processing_fee)} · effective {Number(x.effective_annual_rate_pct).toFixed(2)}% a year · instalments rounded to {rupees(x.rounding_unit)} {x.rounding_mode.replace('_', ' ')} · {x.holiday_rule.replace(/_/g, ' ')}
           </p>
-          {!x.prepayment_rule && <p className="mt-1 text-xs text-muted">Early closure: rule not set (Q-35); no quote is given until it is.</p>}
+          {!x.prepayment_rule && <p className="mt-1 text-xs text-muted">Early closure: rule not set; no quote is given until it is.</p>}
         </Card>
       )}
       <Tabs label="Loan sections" tabs={LOAN_TABS.filter((t) => t.key !== 'disbursement' || can('disbursement.read'))} value={tab} onChange={(t) => setParams({ tab: t })} />
@@ -454,7 +454,7 @@ function ScheduleTab({ loanId }: { loanId: string }) {
         empty={null}
         columns={[
           { key: 'no', label: 'Week', align: 'right', render: (r) => r.instalment_no },
-          { key: 'due', label: 'Due date', render: (r) => r.due_date },
+          { key: 'due', label: 'Due date', render: (r) => fmtDate(r.due_date) },
           { key: 'p', label: 'Principal', align: 'right', render: (r) => rupees(r.principal_due) },
           { key: 'i', label: 'Interest', align: 'right', render: (r) => rupees(r.interest_due) },
           { key: 't', label: 'Instalment', align: 'right', render: (r) => rupees(r.total_due) },
@@ -479,7 +479,7 @@ function LedgerTab({ loanId }: { loanId: string }) {
       rowKey={(r) => r.id}
       empty={<EmptyState title="No entries">Nothing is posted until money moves: principal stays ₹0.00 until a disbursement succeeds.</EmptyState>}
       columns={[
-        { key: 'date', label: 'Value date', render: (r) => r.value_date },
+        { key: 'date', label: 'Value date', render: (r) => fmtDate(r.value_date) },
         { key: 'type', label: 'Entry', render: (r) => <span className="capitalize">{r.entry_type.replace(/_/g, ' ')} · {r.component}</span> },
         { key: 'dr', label: 'Debit', align: 'right', render: (r) => (Number(r.debit) ? rupees(r.debit) : '') },
         { key: 'cr', label: 'Credit', align: 'right', render: (r) => (Number(r.credit) ? rupees(r.credit) : '') },
@@ -521,7 +521,7 @@ function DocumentsTab({ loanId }: { loanId: string }) {
             { key: 'doc', label: 'Document', render: (r) => <>{r.template_code.replace(/_/g, ' ').toLowerCase()} v{r.template_version} <span className="font-mono text-xs text-muted">{r.document_no}</span></> },
             { key: 'status', label: 'Status', render: (r) => (r.voided_at ? <><StatusBadge status="void" tone="red" /><span className="block text-xs text-muted">{r.void_reason}</span></> : <><StatusBadge status={r.status} tone={r.status === 'ready' ? 'green' : r.status === 'failed' ? 'red' : 'blue'} />{r.error_message && <span className="block text-xs text-danger">{r.error_message}</span>}</>) },
             { key: 'when', label: 'Generated', render: (r) => fmtDateTime(r.generated_at) },
-            { key: 'signed', label: 'Signed copies', render: (r) => (r.signed_copies.length ? r.signed_copies.map((s) => `${s.signer_role.replace('_', ' ')} (${s.signature_method.replace('_', ' ')}, ${s.signed_on})`).join('; ') : '—') },
+            { key: 'signed', label: 'Signed copies', render: (r) => (r.signed_copies.length ? r.signed_copies.map((s) => `${s.signer_role.replace('_', ' ')} (${s.signature_method.replace('_', ' ')}, ${fmtDate(s.signed_on)})`).join('; ') : '—') },
             { key: 'act', label: '', render: (r) => (r.status === 'ready' ? <span className="flex gap-2">{r.file_id && <EvidenceLink fileId={r.file_id} label="Open" purpose="Open the form" />}{can('document.upload') && <Button onClick={() => setSigning(r)}>Upload signed copy</Button>}</span> : null) },
           ]}
         />
@@ -577,7 +577,7 @@ function DisbursementTab({ loan, onChanged }: { loan: LoanDetail; onChanged: () 
         { key: 'no', label: 'Payment', render: (r) => <Link className="font-mono text-primary underline" to={`/disbursement/${r.id}`}>{r.disbursement_no ?? 'Open'}</Link> },
         { key: 'net', label: 'Net', align: 'right', render: (r) => (r.net_amount ? rupees(r.net_amount) : '—') },
         { key: 'status', label: 'Status', render: (r) => <DisbStatus status={r.status} /> },
-        { key: 'on', label: 'Paid on', render: (r) => r.disbursed_on ?? '—' },
+        { key: 'on', label: 'Paid on', render: (r) => fmtDate(r.disbursed_on) },
       ]}
     />
   );
@@ -594,7 +594,7 @@ export function ReconciliationPage() {
   return (
     <>
       <PageHeader title="Reconciliation" crumbs={['Disbursement', 'Reconciliation']}>
-        Nightly at 01:00 IST: ledger principal against disbursed less paid (§33.3 check 1), instalment paid amounts against allocations (2), and each active loan with one successful disbursement and one current schedule (5).
+        Nightly at 01:00 IST: ledger principal against disbursed less paid, instalment paid amounts against allocations and each active loan with one successful disbursement and one current schedule.
       </PageHeader>
       {runs.loading ? <Skeleton /> : runs.error ? <ErrorState error={runs.error} onRetry={runs.reload} /> : (
         <DataTable
@@ -622,7 +622,7 @@ function Findings({ runId }: { runId: string }) {
   if (r.error) return <ErrorState error={r.error} onRetry={r.reload} />;
   return (
     <Card className="mt-4">
-      <h2 className="mb-2 font-semibold">Differences on {r.data!.run_date}</h2>
+      <h2 className="mb-2 font-semibold">Differences on {fmtDate(r.data!.run_date)}</h2>
       <ul className="space-y-2 text-sm">
         {r.data!.findings.map((f) => (
           <li key={f.id} className="rounded-card border border-danger/30 p-2">

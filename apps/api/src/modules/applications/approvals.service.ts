@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { counted, type approvalQueueQuery, type approveRequest, type FieldError, type rejectRequest } from '@newwin/contracts';
+import { type FieldError, type approvalQueueQuery, type approveRequest, counted, type rejectRequest, rupees } from '@newwin/contracts';
 import Decimal from 'decimal.js';
 import { sql } from 'kysely';
 import type { z } from 'zod';
@@ -262,11 +262,11 @@ export class ApprovalsService {
     // A6 R-03: lateness first, because it matters most to the decision.
     for (const m of members) {
       for (const l of others(own, m.customer_id, m.id)) {
-        if (l.days_overdue > 0) out.push({ code: 'overdue', message: `${m.full_name} is ${counted(l.days_overdue, 'day')} late on loan ${l.loan_no}: ₹${l.overdue_amount} unpaid`, member_id: m.id });
+        if (l.days_overdue > 0) out.push({ code: 'overdue', message: `${m.full_name} is ${counted(l.days_overdue, 'day')} late on loan ${l.loan_no}: ${rupees(l.overdue_amount)} unpaid`, member_id: m.id });
       }
     }
     for (const m of members) {
-      for (const l of others(own, m.customer_id, m.id)) out.push({ code: 'existing_loan', message: `${m.full_name} already has loan ${l.loan_no} (${l.status === 'active' ? `₹${l.monthly} a month` : 'approved, money not given yet'})`, member_id: m.id });
+      for (const l of others(own, m.customer_id, m.id)) out.push({ code: 'existing_loan', message: `${m.full_name} already has loan ${l.loan_no} (${l.status === 'active' ? `${rupees(l.monthly)} a month` : 'approved, money not given yet'})`, member_id: m.id });
     }
     // Ratio: only when a proposal is known; the limit only when the company has set one (Q-28).
     const limit = await this.settings.getOrNull<number>('obligation_ratio_limit_pct');
@@ -366,12 +366,12 @@ export class ApprovalsService {
         if (d.decision !== 'approved') continue;
         const amt = new Decimal(d.sanctioned_amount);
         if (amt.lte(0)) tooHigh.push({ field: 'sanctioned_amount', message: 'Must be above zero', member_id: l.id });
-        if (amt.gt(l.requested_amount)) tooHigh.push({ field: 'sanctioned_amount', message: `Above the ₹${new Decimal(l.requested_amount).toFixed(2)} requested; the agent must submit a corrected application`, member_id: l.id });
+        if (amt.gt(l.requested_amount)) tooHigh.push({ field: 'sanctioned_amount', message: `Above the ${rupees(new Decimal(l.requested_amount).toFixed(2))} requested; the Field Executive must submit a corrected application`, member_id: l.id });
         total = total.plus(amt);
       }
       if (tooHigh.length) throw new AppError(422, 'amount_too_high', { errors: tooHigh });
       if (total.isZero()) throw new AppError(422, 'validation_failed', { errors: [{ field: 'members', message: 'Approve at least one borrower, or reject the application' }] });
-      if (limit !== null && total.gt(limit)) throw new AppError(409, 'approval_limit', { detail: `₹${total.toFixed(2)} is above the approval limit of ₹${new Decimal(limit).toFixed(2)}` });
+      if (limit !== null && total.gt(limit)) throw new AppError(409, 'approval_limit', { detail: `${rupees(total.toFixed(2))} is above the approval limit of ${rupees(new Decimal(limit).toFixed(2))}` });
 
       const now = new Date();
       const today = todayIst(now);
@@ -386,7 +386,7 @@ export class ApprovalsService {
         }
         const amount = new Decimal(d.sanctioned_amount).toFixed(2);
         await trx.updateTable('application_members').set({ member_status: 'approved', sanctioned_amount: amount }).where('id', '=', l.id).execute();
-        await trx.insertInto('approval_history').values({ application_id: id, application_member_id: l.id, action: 'member_approved', reason: `Sanctioned ₹${amount}`, actor_id: principal.userId }).execute();
+        await trx.insertInto('approval_history').values({ application_id: id, application_member_id: l.id, action: 'member_approved', reason: `Sanctioned ${rupees(amount)}`, actor_id: principal.userId }).execute();
         // Terms are frozen now; the schedule itself is built when the money goes (§17.1), from the
         // first due date set then (Q-27). A week from today stands in for the effective rate only.
         const t = build(policy, amount, b.tenure_weeks, firstDueOn(today), calendar);

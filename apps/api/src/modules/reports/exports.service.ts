@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
-import { REPORT_TITLES, counted, type ReportCode, type ReportFilters, type reportExportRequest } from '@newwin/contracts';
+import { REPORT_TITLES, type ReportCode, type ReportFilters, counted, type reportExportRequest, rupees } from '@newwin/contracts';
 import ExcelJS from 'exceljs';
 import { createHash, randomUUID } from 'node:crypto';
 import type { z } from 'zod';
@@ -78,7 +78,7 @@ export class ExportsService implements OnModuleInit, OnModuleDestroy {
     const principal = ctx.principal!;
     const report = await this.reports.run(principal, code, b.filters);
     if (b.final && report.reconciliation && !report.reconciliation.matches) {
-      throw new AppError(409, 'does_not_reconcile', { detail: `Difference ₹${report.reconciliation.difference} between the report and the ledger; export a draft or correct the records first` });
+      throw new AppError(409, 'does_not_reconcile', { detail: `Difference ${rupees(report.reconciliation.difference)} between the report and the ledger; export a draft or correct the records first` });
     }
     const id = randomUUID();
     await this.db.transaction().execute(async (trx) => {
@@ -146,7 +146,7 @@ export class ExportsService implements OnModuleInit, OnModuleDestroy {
       const report = await this.reports.run(principal, e.report_code, e.filters as Partial<ReportFilters>);
       if (e.final && report.reconciliation && !report.reconciliation.matches) {
         // The records changed between the request and the build: never write a final file that does not reconcile.
-        return await this.finish(id, { status: 'failed', error: `does_not_reconcile: difference ₹${report.reconciliation.difference}` });
+        return await this.finish(id, { status: 'failed', error: `does_not_reconcile: difference ${rupees(report.reconciliation.difference)}` });
       }
       const meta = { generatedBy: principal.fullName, generatedAt: new Date(), final: e.final, lender: (await this.company.forPapers()).legal_name };
       const bytes = e.format === 'pdf' ? await this.pdf.render(this.html(report, meta)) : await this.xlsx(report, meta);

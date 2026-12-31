@@ -37,7 +37,7 @@ describe('rule 6: the menu and the dashboard show what each role uses', () => {
   const cases = [
     { name: 'admin', who: DEMO.admin.phone, has: ['Loan Approval', 'Disbursement', 'Settings', 'Expenses'], not: [], first: 'Loans to approve', role: 'Admin' },
     { name: 'manager', who: DEMO.manager.phone, has: ['Verification', 'Customers', 'Sales', 'Expenses', 'Reports'], not: ['Loan Approval', 'Disbursement', 'Settings'], first: 'Applications sent back to correct', role: 'Branch Manager' },
-    { name: 'credit', who: DEMO.credit.phone, has: ['Disbursement', 'Collection', 'Overdue Management', 'Expenses'], not: ['Loan Approval', 'Settings'], first: 'Approved loans to pay', role: 'Branch Credit Manager' },
+    { name: 'credit', who: DEMO.credit.phone, has: ['Disbursement', 'Collection', 'Expenses'], not: ['Loan Approval', 'Settings'], first: 'Approved loans to pay', role: 'Branch Credit Manager' },
   ];
   it.each(cases)('$name', async (c) => {
     const p = await ui.open(c.who, '/');
@@ -48,6 +48,11 @@ describe('rule 6: the menu and the dashboard show what each role uses', () => {
     for (const x of c.has) expect(items, x).toContain(x);
     for (const x of c.not) expect(items, x).not.toContain(x);
     await p.getByText(c.role, { exact: true }).first().waitFor();
+    if (c.name === 'credit') {
+      const q = await ui.open(c.who, '/collection');
+      await expect.poll(() => menu(q)).toContain('Overdue');
+      await q.close();
+    }
     // Every waiting line opens a page this role may see.
     for (const href of await waiting.locator('a').evaluateAll((as) => as.map((a) => a.getAttribute('href')!))) {
       const q = await ui.open(c.who, href);
@@ -74,51 +79,48 @@ describe('rules 2 and 3: giving the money', () => {
     await p.getByText('Approved amount').waitFor();
     const who = await p.locator('dl', { hasText: 'Approved amount' }).innerText();
     expect(who).toContain('DUMMY Waiting Borrower');
-    expect(who).toContain('₹10,000.00');
+    expect(who).toContain('₹10,000');
     expect(who).toContain('DUMMY Admin');
     await shotBoth(p, 'A7-payout-credit');
     await p.getByRole('button', { name: 'Continue' }).click();
     await p.getByLabel(/password/i).fill(DEMO_PASSWORD);
     await p.getByRole('button', { name: /confirm/i }).click();
-    await p.getByRole('button', { name: 'Record ₹10,000.00 as given' }).waitFor();
+    await p.getByRole('button', { name: 'Record ₹10,000 as given' }).waitFor();
     await shot(p, 'A7-payout-credit-record');
-    await p.getByRole('button', { name: 'Record ₹10,000.00 as given' }).click();
+    await p.getByRole('button', { name: 'Record ₹10,000 as given' }).click();
     await p.getByText('active', { exact: false }).first().waitFor();
     await expect.poll(async () => (await ownerQuery(h, 'SELECT status FROM loans WHERE id = $1', [loan.id]))[0]!.status).toBe('active');
   });
 });
 
 describe('rules 1 and 5: users, branches and temporary roles', () => {
-  it('invites a Branch Manager with a branch, and gives and ends a temporary role', async () => {
-    const p = await ui.open(DEMO.admin.phone, '/settings/users?tab=admins');
-    await p.getByRole('button', { name: 'Invite a user' }).click();
-    await p.getByLabel(/Full name/).fill('DUMMY New Manager');
-    await p.getByLabel(/Mobile number/).fill('9000000077');
-    await p.getByLabel(/^Role/).selectOption({ label: 'Branch Manager' });
-    await p.getByRole('button', { name: 'Invite user' }).click();
-    await p.getByText('Choose the branch of this Branch Manager').first().waitFor();
-    await p.getByLabel(/^Branch/).selectOption({ index: 1 });
-    await p.getByRole('button', { name: 'Invite user' }).click();
+  it('adds a Branch Manager, who belongs to no branch, and gives and ends a temporary role', async () => {
+    const p = await ui.open(DEMO.admin.phone, '/settings/users');
+    await p.getByRole('button', { name: '+ New user' }).click();
+    const box = p.getByRole('dialog');
+    await box.getByLabel(/^Name/).fill('DUMMY New Manager');
+    await box.getByLabel(/^Phone number/).fill('9000000077');
+    await box.getByLabel(/^Role/).selectOption({ label: 'Branch Manager' });
+    await box.getByRole('button', { name: 'Add user' }).click();
     await p.locator('tr', { hasText: 'DUMMY New Manager' }).waitFor();
     const [u] = await ownerQuery(h, "SELECT u.branch_id, r.code FROM users u JOIN user_roles ur ON ur.user_id = u.id JOIN roles r ON r.id = ur.role_id WHERE u.phone LIKE '%9000000077'");
     expect(u!.code).toBe('BRANCH_MANAGER');
-    expect(u!.branch_id).toBeTruthy();
+    expect(u!.branch_id).toBeNull();
 
-    const row = p.locator('tr', { hasText: DEMO.manager.name });
+    await p.goto(`/settings/users/${(await ownerQuery(h, 'SELECT id FROM users WHERE full_name = $1', [DEMO.manager.name]))[0]!.id}`);
+    const row = p.locator('main');
     await row.getByRole('button', { name: 'Temporary role' }).click();
     await p.getByLabel(/^Role/).selectOption({ label: 'Branch Credit Manager' });
-    await p.getByLabel(/^Branch/).selectOption({ index: 1 });
     await p.getByLabel(/Last day/).fill(today());
     await p.getByLabel(/^Reason/).fill('DUMMY: covering leave');
     await shot(p, 'A7-temporary-role');
     await p.getByRole('button', { name: 'Give this role' }).click();
-    await row.getByText(/Branch Credit Manager, .* to /).waitFor();
+    await row.getByText(/Branch Credit Manager: .* to /).waitFor();
     await shot(p, 'A7-users');
     const m = await ui.open(DEMO.manager.phone, '/');
     await m.getByText(/Branch Credit Manager, until/).first().waitFor();
     expect(await menu(m)).toContain('Disbursement');
 
-    await row.getByRole('button', { name: 'Temporary role' }).click();
     await p.getByRole('button', { name: 'End this temporary role' }).click();
     await p.getByLabel(/Why end it now/).fill('DUMMY: back at work');
     await p.getByRole('button', { name: 'End now' }).click();

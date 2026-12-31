@@ -152,7 +152,7 @@ export function QuickRegistration({ p, missing, consents, onSaved }: { p: Profil
         {consents.length > 0 && (
           <fieldset className="rounded-card border border-warning/40 bg-warning/10 p-3 text-sm">
             <legend className="px-1 text-sm font-semibold">Consent</legend>
-            <p>The approved notice text is not confirmed yet (Q-53). Read the printed notice to the person, then tick what they agree to.</p>
+            <p>The approved notice text is not confirmed yet. Read the printed notice to the person, then tick what they agree to.</p>
             {consents.map((c) => (
               <label key={c.key} className="flex min-h-11 items-center gap-2"><input type="checkbox" className="size-5" checked={agreed.has(c.key)} onChange={(e) => setAgreed((x) => { const n = new Set(x); if (e.target.checked) n.add(c.key); else n.delete(c.key); return n; })} />{c.label}{c.required && ' (required)'} <span className="font-mono text-xs text-muted">{notices.data?.[c.key]}</span></label>
             ))}

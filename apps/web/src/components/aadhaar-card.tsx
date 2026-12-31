@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { afterScan, openFile } from '../api';
-import { StatusBadge } from './ui';
+import { fmtDate, StatusBadge } from './ui';
 
 /** Shows a stored private image once its virus check is done. */
 export function StoredPhoto({ fileId, purpose, alt, className }: { fileId: string; purpose: string; alt: string; className?: string }) {
@@ -19,7 +19,6 @@ export function StoredPhoto({ fileId, purpose, alt, className }: { fileId: strin
   return <span className={`${className ?? ''} flex items-center justify-center bg-primary-soft p-1 text-center text-xs text-muted`}>{error ?? 'Checking photo…'}</span>;
 }
 
-const date = (v: string | null | undefined) => (v ? new Date(`${v.slice(0, 10)}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
 
 /** What a genuine Aadhaar QR says about the person (decision 0022). */
 export function AadhaarCard({ photo, name, masked, dob, gender, relative, address, madeOn, isTest }: { photo: ReactNode; name: string; masked: string | null; dob: string | null; gender: string | null; relative?: string | null; address: string; madeOn: string | null; isTest: boolean }) {
@@ -35,11 +34,11 @@ export function AadhaarCard({ photo, name, masked, dob, gender, relative, addres
           </div>
           <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
             <dt className="text-muted">Aadhaar</dt><dd className="font-mono">{masked ? masked.replace(/(.{4})(?=.)/g, '$1 ') : '—'}</dd>
-            <dt className="text-muted">Date of birth</dt><dd>{date(dob)}</dd>
+            <dt className="text-muted">Date of birth</dt><dd>{fmtDate(dob)}</dd>
             <dt className="text-muted">Gender</dt><dd className="capitalize">{gender ?? '—'}</dd>
             {relative && <><dt className="text-muted">Relative</dt><dd>{relative}</dd></>}
             <dt className="text-muted">Address</dt><dd>{address || '—'}</dd>
-            <dt className="text-muted">QR made on</dt><dd>{date(madeOn)}</dd>
+            <dt className="text-muted">QR made on</dt><dd>{fmtDate(madeOn)}</dd>
           </dl>
         </div>
       </div>

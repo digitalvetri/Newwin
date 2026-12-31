@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { REPORT_NEEDS, RECONCILED_REPORTS, REPORT_TITLES, type ReportCode, type ReportFilters } from '@newwin/contracts';
+import { RECONCILED_REPORTS, REPORT_NEEDS, REPORT_TITLES, type ReportCode, type ReportFilters, dateWords } from '@newwin/contracts';
 import Decimal from 'decimal.js';
 import { sql } from 'kysely';
 import type { Principal } from '../../common/access';
@@ -182,7 +182,7 @@ export class ReportsService {
     const counted = rows.filter((x) => x.kind === 'reversal' || x.status === 'posted' || x.status === 'reversed');
     const pending = rows.filter((x) => x.status === 'pending_confirmation');
     return {
-      columns: [col('date', 'Date', 'date'), col('receipt_no', 'Receipt'), col('payment_no', 'Payment'), col('loan_no', 'Loan'), col('borrower', 'Borrower'), col('group', 'Group'), col('principal', 'Principal', 'money'), col('interest', 'Interest', 'money'), col('amount', 'Amount', 'money'), col('mode', 'Mode'), col('reference', 'Reference'), col('agent', 'Agent'), col('status', 'Status')],
+      columns: [col('date', 'Date', 'date'), col('receipt_no', 'Receipt'), col('payment_no', 'Payment'), col('loan_no', 'Loan'), col('borrower', 'Borrower'), col('group', 'Group'), col('principal', 'Principal', 'money'), col('interest', 'Interest', 'money'), col('amount', 'Amount', 'money'), col('mode', 'Mode'), col('reference', 'Reference'), col('agent', 'Field Executive'), col('status', 'Status')],
       rows,
       totals: {
         gross_collected: sum(counted.filter((x) => x.kind === 'payment'), 'amount'),
@@ -200,7 +200,7 @@ export class ReportsService {
         principal: 'Principal (net)',
         interest: 'Interest (net)',
         pending_confirmation: 'Waiting confirmation (not counted)',
-        due_on_date: `Scheduled dues on ${r.to}`,
+        due_on_date: `Scheduled dues on ${dateWords(r.to)}`,
       },
       notes: ['Net collected counts posted payments on their business date and subtracts reversals on the date they were approved. Payments waiting confirmation are listed, not counted.'],
     };
@@ -254,7 +254,7 @@ export class ReportsService {
       rows: out,
       totals: { loans: out.length, disbursed: sum(out, 'disbursed'), principal_paid: sum(out, 'principal_paid'), principal_outstanding: sum(out, 'principal_outstanding'), interest_outstanding: sum(out, 'interest_outstanding'), interest_due_part: sum(out, 'interest_due_part') },
       total_labels: { loans: 'Loans', disbursed: 'Disbursed', principal_paid: 'Principal paid', principal_outstanding: 'Principal outstanding', interest_outstanding: 'Interest outstanding (scheduled, unpaid)', interest_due_part: 'of which already due' },
-      notes: [`Loans with status ${status}; balances as of ${r.to}.`],
+      notes: [`Loans with status ${status}; balances as of ${dateWords(r.to)}.`],
     };
   }
 
@@ -308,11 +308,11 @@ export class ReportsService {
     };
     const out = rows.rows.map((x) => ({ ...x, overdue_amount: m(x.overdue_amount), band: band(Number(x.days)) }));
     return {
-      columns: [col('loan_no', 'Loan'), col('borrower', 'Borrower'), col('group', 'Group'), col('agent', 'Agent'), col('oldest_due', 'Oldest unpaid', 'date'), col('days', 'Days', 'int'), col('band', 'Band'), col('overdue_amount', 'Overdue', 'money'), col('unpaid_instalments', 'Instalments', 'int'), col('last_followup', 'Last follow-up')],
+      columns: [col('loan_no', 'Loan'), col('borrower', 'Borrower'), col('group', 'Group'), col('agent', 'Field Executive'), col('oldest_due', 'Oldest unpaid', 'date'), col('days', 'Days', 'int'), col('band', 'Band'), col('overdue_amount', 'Overdue', 'money'), col('unpaid_instalments', 'Instalments', 'int'), col('last_followup', 'Last follow-up')],
       rows: out,
       totals: { loans: out.length, overdue_amount: sum(out, 'overdue_amount') },
       total_labels: { loans: 'Loans overdue', overdue_amount: 'Overdue amount' },
-      notes: [`As of ${r.today}: unpaid part of instalments due before today. Bands are for internal monitoring (§20.2), not a regulatory classification.`],
+      notes: [`As of ${dateWords(r.today)}: unpaid part of instalments due before today. Bands are for internal monitoring, not a regulatory classification.`],
     };
   }
 
@@ -329,7 +329,7 @@ export class ReportsService {
        ORDER BY a.application_no`.execute(this.db);
     const out = rows.rows.map((x) => ({ ...x, requested: m(x.requested), sanctioned: m(x.sanctioned) }));
     return {
-      columns: [col('application_no', 'Application'), col('created', 'Created', 'date'), col('product', 'Product'), col('loan_type', 'Type'), col('agent', 'Agent'), col('requested', 'Requested', 'money'), col('sanctioned', 'Sanctioned', 'money'), col('status', 'Status'), col('days_to_decision', 'Days to decision', 'int')],
+      columns: [col('application_no', 'Application'), col('created', 'Created', 'date'), col('product', 'Product'), col('loan_type', 'Type'), col('agent', 'Field Executive'), col('requested', 'Requested', 'money'), col('sanctioned', 'Sanctioned', 'money'), col('status', 'Status'), col('days_to_decision', 'Days to decision', 'int')],
       rows: out,
       totals: { applications: out.length, requested: sum(out, 'requested'), sanctioned: sum(out, 'sanctioned') },
       total_labels: { applications: 'Applications', requested: 'Requested', sanctioned: 'Sanctioned' },

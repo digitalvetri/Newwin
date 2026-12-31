@@ -45,12 +45,12 @@ describe('F-04 and F-03: after a payment', () => {
     const p = await ui.open(DEMO.credit.phone, `/collection/loans/${loan.id}`);
     await p.getByText('Arrears').waitFor();
     const card = p.locator('dl').first();
-    await expect.poll(() => card.innerText()).toContain('₹1,023.00');
+    await expect.poll(() => card.innerText()).toContain('₹1,023');
     await p.getByLabel(/Amount received/).fill('500');
     await p.getByRole('button', { name: 'Save payment' }).click();
     await p.getByText('Payment posted').waitFor();
-    await expect.poll(() => card.innerText()).toContain('₹523.00');
-    await expect.poll(() => card.innerText()).not.toContain('₹1,023.00');
+    await expect.poll(() => card.innerText()).toContain('₹523');
+    await expect.poll(() => card.innerText()).not.toContain('₹1,023');
     const words = ['Principal outstanding', 'Interest due, unpaid', 'Total balance after this payment'];
     for (const w of words) await p.getByText(w, { exact: true }).last().waitFor();
     await shot(p, 'F-04-after-payment');
@@ -72,7 +72,7 @@ describe('F-05: every amount box reads 500, 1,023 and 9000.00', () => {
     await p.getByLabel(/UTR or reference/).fill('DUMMY-F05');
     await p.getByRole('button', { name: 'Save payment' }).click();
     await p.getByText('Saved, waiting for the transfer to be confirmed').waitFor();
-    expect(await p.locator('body').innerText()).toContain('₹523.00');
+    expect(await p.locator('body').innerText()).toContain('₹523');
   });
 
   it('the income boxes take 9000 and 1,80,000 exactly as typed', async () => {
@@ -122,8 +122,8 @@ describe('F-02: "Fix" on the income of a repeat loan', () => {
     const line = p.getByRole('list', { name: 'Problems to fix' }).getByRole('listitem').filter({ hasText: 'confirm income again' });
     await line.getByRole('link', { name: 'Fix' }).click();
     await p.getByRole('heading', { name: 'Confirm the income for this loan' }).waitFor();
-    await p.getByText('₹9,000.00').waitFor();
-    await p.getByText('₹1,80,000.00').first().waitFor();
+    await p.getByText('₹9,000').waitFor();
+    await p.getByText('₹1,80,000').first().waitFor();
     await shot(p, 'F-02-confirm-income');
     await p.getByRole('button', { name: 'Confirm', exact: true }).click();
     await p.getByRole('heading', { name: 'Before submitting' }).waitFor();
@@ -136,10 +136,10 @@ describe('F-02: "Fix" on the income of a repeat loan', () => {
 describe('F-06: the weekly amount at the Loan step', () => {
   it('shows it after the amount and weeks are chosen; the product page flags a product that is on without a rate', async () => {
     const p = await ui.open(DEMO.agentA.phone, `/sales/new/individual?customer=${customerId}&step=loan`);
-    await p.getByLabel(/Loan amount/).selectOption({ label: '₹10,000.00' });
+    await p.getByLabel(/Loan amount/).selectOption({ label: '₹10,000' });
     await p.getByLabel(/Duration/).selectOption('10');
     await p.getByText('Weekly payment about').waitFor();
-    expect(await p.locator('body').innerText()).toContain('₹1,023.00');
+    expect(await p.locator('body').innerText()).toContain('₹1,023');
     await shot(p, 'F-06-weekly-amount');
     await ownerQuery(h, "UPDATE loan_products SET default_interest_policy_id = NULL WHERE code = 'DUMMY-GROUP'");
     const a = await ui.open(DEMO.admin.phone, '/settings/products');

@@ -7,8 +7,11 @@ export interface SessionInfo {
   full_name: string;
   roles: string[];
   base_role: BaseRole;
-  /** The one branch of a Branch Manager or Credit Manager. */
-  branch_id: string | null;
+  /** What the role is called; the Admin can rename it. */
+  role_name: string;
+  /** False: only the customers given to this person. */
+  sees_all: boolean;
+  photo_file_id: string | null;
   /** Last day of a temporary role, when the current role is one. */
   cover_until: string | null;
   permissions: string[];

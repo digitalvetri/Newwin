@@ -145,7 +145,8 @@ export class UsersService {
     }
     try {
       await this.messaging.send({ to: phone, channel: 'sms', templateCode: 'user_invite', body: `You are invited to NEWWIN Microfinance. Your one-time code: ${token}. It expires in ${INVITE_HOURS} hours.` });
-      return { delivered: true };
+      // MOCK messages reach nobody, so the Admin hands the code over. Production refuses MOCK.
+      return this.messaging.isMock ? { delivered: false, token } : { delivered: true };
     } catch (err) {
       log.error('invite delivery failed', { user_id: userId, error: (err as Error).message, request_id: ctx.requestId });
       await this.audit.write(ctx, { action: 'user.invite_undeliverable', entityType: 'user', entityId: userId, reason: (err as Error).message });
@@ -269,7 +270,7 @@ export class UsersService {
   private async refuseGivenWork(db: Executor, id: string) {
     const g = await this.givenWork(db, id);
     if (g.assignments + g.collections + g.drafts > 0) {
-      throw new AppError(409, 'work_to_hand_over', { detail: `Choose who takes over: ${g.assignments} centers, groups or customers, ${g.collections} loans to collect, ${g.drafts} unfinished applications` });
+      throw new AppError(409, 'work_to_hand_over', { detail: `Choose who takes over: centers, groups and customers ${g.assignments}, loans to collect ${g.collections}, unfinished applications ${g.drafts}` });
     }
   }
 

@@ -24,16 +24,16 @@ const toApiError = (e: unknown) => (e instanceof ApiError ? e : new ApiError({ c
 
 export function VerificationPage() {
   const { session } = useSession();
-  const isAgent = session?.base_role === 'FIELD_AGENT';
+  const ownOnly = session?.sees_all === false;
   const [params, setParams] = useSearchParams();
-  const tab = (params.get('status') as (typeof TABS)[number] | null) ?? (isAgent ? 'all' : 'manual_review');
+  const tab = (params.get('status') as (typeof TABS)[number] | null) ?? (ownOnly ? 'all' : 'manual_review');
   const list = useLoad(() => api<List<Row>>('GET', `/verifications?limit=100${tab !== 'all' ? `&status=${tab}` : ''}`), [tab]);
   return (
     <>
-      <PageHeader title={isAgent ? 'My checks' : 'Customer checks'} crumbs={['Verification', 'Checks']} />
+      <PageHeader title={ownOnly ? 'My checks' : 'Customer checks'} crumbs={['Verification', 'Checks']} />
       <div role="tablist" aria-label="Check status" className="mb-3 flex gap-1 overflow-x-auto">
         {TABS.map((t) => (
-          <button key={t} role="tab" aria-selected={t === tab} onClick={() => setParams({ status: t })} className={cx('min-h-11 shrink-0 rounded-full border px-3 text-sm capitalize', t === tab ? 'border-primary bg-primary text-white' : 'border-line')}>
+          <button key={t} role="tab" aria-selected={t === tab} onClick={() => setParams({ status: t })} className={cx('min-h-11 shrink-0 rounded-[var(--radius-control)] border px-3 text-sm capitalize', t === tab ? 'border-primary bg-primary text-white' : 'border-line')}>
             {TAB_LABEL[t] ?? t}
           </button>
         ))}
@@ -44,10 +44,10 @@ export function VerificationPage() {
           rowKey={(r) => r.id}
           empty={<EmptyState title="Nothing here">No checks with this status.</EmptyState>}
           columns={[
-            { key: 'customer', label: 'Customer', render: (r) => (isAgent ? <Link className="text-primary underline" to={`/customers/${r.customer_id}`}>Open customer</Link> : <Link className="text-primary underline" to={`/verification/checks/${r.id}`}>{r.customer_name} <span className="font-mono text-xs">{r.customer_code}</span></Link>) },
+            { key: 'customer', label: 'Customer', render: (r) => (ownOnly ? <Link className="text-primary underline" to={`/customers/${r.customer_id}`}>Open customer</Link> : <Link className="text-primary underline" to={`/verification/checks/${r.id}`}>{r.customer_name} <span className="font-mono text-xs">{r.customer_code}</span></Link>) },
             { key: 'type', label: 'Check', render: (r) => <span className="uppercase">{r.verification_type.replace('_', ' ')}</span> },
             { key: 'status', label: 'Status', render: (r) => <><CheckStatus shown={r.shown ?? agentShown(r.status)} /> {r.is_mock && <MockLabel />}</> },
-            ...(isAgent ? [] : [{ key: 'created', label: 'Started', render: (r: Row) => fmtDateTime(r.created_at) }]),
+            ...(ownOnly ? [] : [{ key: 'created', label: 'Started', render: (r: Row) => fmtDateTime(r.created_at) }]),
           ]}
         />
       )}

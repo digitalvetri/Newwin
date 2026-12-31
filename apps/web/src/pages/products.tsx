@@ -23,9 +23,9 @@ interface Product {
 interface Policy { id: string; code: string; version: number; method: string; annual_rate_pct: string; status: string; is_dummy: boolean }
 
 const LISTS: { set: OptionSet; type: OptionType; label: string; hint: string }[] = [
-  { set: 'crm_requested', type: 'amount', label: 'Loan amounts', hint: 'What the agent can choose in the app' },
+  { set: 'crm_requested', type: 'amount', label: 'Loan amounts', hint: 'What can be chosen in the app' },
   { set: 'legacy_form', type: 'amount', label: 'Amounts on the paper form', hint: 'The boxes printed on the application form' },
-  { set: 'crm_requested', type: 'tenure_weeks', label: 'Number of weeks', hint: 'Repayment periods the agent can choose' },
+  { set: 'crm_requested', type: 'tenure_weeks', label: 'Number of weeks', hint: 'Repayment periods that can be chosen' },
 ];
 
 const show = (type: OptionType, v: string | number) => (type === 'amount' ? rupees(v).replace(/\.00$/, '') : `${v}`);
@@ -45,12 +45,12 @@ export function ProductsPage() {
         title="Loan products"
         crumbs={['Settings', 'Loan products']}
         actions={
-          <Link to="/approval/policies" className="inline-flex min-h-10 items-center rounded-full border border-border bg-surface px-4 text-sm font-medium hover:bg-surface-muted">
+          <Link to="/approval/policies" className="inline-flex min-h-10 items-center rounded-[var(--radius-control)] border border-border bg-surface px-4 text-sm font-medium hover:bg-surface-muted">
             Interest policies
           </Link>
         }
       >
-        Turn a product on once the company has approved its interest rate. Agents see only products that are on.
+        Turn a product on once the company has approved its interest rate. Only products that are on can be chosen in Sales.
       </PageHeader>
       {products.data!.length === 0 ? (
         <EmptyState title="No products">The database seed creates the group, individual and business products.</EmptyState>
@@ -162,7 +162,7 @@ function ProductCard({ product: p, policies, onChange }: { product: Product; pol
                     <span className="text-muted">None yet</span>
                   ) : (
                     values.map((v) => (
-                      <span key={String(v)} className="rounded-full bg-surface-muted px-2 py-0.5 tabular-nums">
+                      <span key={String(v)} className="rounded-[var(--radius-control)] bg-surface-muted px-2 py-0.5 tabular-nums">
                         {show(l.type, v)}
                       </span>
                     ))

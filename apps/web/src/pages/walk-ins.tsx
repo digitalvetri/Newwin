@@ -4,9 +4,10 @@ import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'reac
 import { api, ApiError, openFile, rawPut, rawSend, uploadFile, type List } from '../api';
 import { AadhaarCard, FlowSteps, StoredPhoto } from '../components/aadhaar-card';
 import { CreditScore, type CreditOverview } from '../components/credit-report';
-import { Button, Card, cx, DataTable, EmptyState, ErrorState, Field, fieldErrors, fmtDateTime, FormError, Input, PageHeader, Select, Skeleton, StatusBadge, useLoad } from '../components/ui';
+import { fmtDate, Button, Card, cx, DataTable, EmptyState, ErrorState, Field, fieldErrors, fmtDateTime, FormError, Input, PageHeader, Select, Skeleton, StatusBadge, useLoad } from '../components/ui';
 import { useSession } from '../session';
-import { loadBranches, type Center } from './organization';
+import { loadOpenBranches } from './organization';
+import type { Center } from '../components/center-box';
 
 /**
  * Walk-in verification (decisions 0011, 0012 and 0022): Aadhaar, then PAN and credit score, then
@@ -42,9 +43,9 @@ const TABS: { key: string; label: string }[] = [
 const toApiError = (e: unknown) => (e instanceof ApiError ? e : new ApiError({ code: 'client', title: (e as Error).message, status: 0 }));
 const REASON: Record<string, string> = {
   dummy: 'The QR is signed with the DUMMY test key, not by UIDAI. The details match and the photo was confirmed.',
-  qr_genuine: 'UIDAI’s signature on the QR is genuine, the details match, and the agent confirmed the photo.',
+  qr_genuine: 'UIDAI’s signature on the QR is genuine, the details match, and the staff member confirmed the photo.',
   qr_check_off: 'The QR check is switched off, so an admin must compare the card.',
-  uploaded_before_check: 'The card was uploaded before the QR check existed. An admin must compare it, or the agent can upload it again.',
+  uploaded_before_check: 'The card was uploaded before the QR check existed. An admin must compare it, or a staff member can upload it again.',
   no_secure_qr_found: 'No secure QR was found (old card or blurry photo). An admin must compare the card.',
   not_aadhaar_qr: 'The QR on the card is not an Aadhaar QR. An admin must compare the card.',
   old_qr: 'The card has the old QR, which UIDAI did not sign. An admin must compare the card.',
@@ -52,7 +53,7 @@ const REASON: Record<string, string> = {
   qr_not_genuine: 'Warning: the QR looks like an Aadhaar QR but is NOT signed by UIDAI. The card may be forged.',
   details_mismatch: 'The QR is genuine, but some details differ from the form or the other side of the card.',
   no_photo_in_qr: 'The QR is genuine but has no photo, so an admin must compare the card.',
-  photo_not_confirmed: 'The QR is genuine, but the agent did not confirm the photo.',
+  photo_not_confirmed: 'The QR is genuine, but the staff member did not confirm the photo.',
   // Checks made before decision 0022.
   qr_signature_check_not_available: 'Secure QR found. An admin compared the card.',
 };
@@ -73,7 +74,7 @@ const relativeLine = (w: { father_name?: string | null; spouse_name?: string | n
 
 export function WalkInsPage() {
   const { session, can } = useSession();
-  const isAgent = session?.base_role === 'FIELD_AGENT';
+  const ownOnly = session?.sees_all === false;
   const [params, setParams] = useSearchParams();
   // Always a tab with people in it, if there are any (F-13). The others say how many they hold.
   const tab = params.get('status') ?? 'all';
@@ -84,7 +85,7 @@ export function WalkInsPage() {
   return (
     <>
       <PageHeader
-        title={isAgent ? 'My walk-ins' : 'Verification'}
+        title={ownOnly ? 'My walk-ins' : 'Verification'}
         crumbs={['Verification']}
         actions={can('verification.initiate') ? <Link to="/verification/new"><Button variant="primary">+ New walk-in</Button></Link> : undefined}
       >
@@ -92,7 +93,7 @@ export function WalkInsPage() {
       </PageHeader>
       <div role="tablist" aria-label="Walk-in status" className="mb-3 flex gap-1 overflow-x-auto">
         {TABS.map((t) => (
-          <button key={t.key} role="tab" aria-selected={t.key === tab} onClick={() => setParams({ status: t.key })} className={cx('min-h-11 shrink-0 rounded-full border px-3 text-sm', t.key === tab ? 'border-primary bg-primary text-white' : 'border-line')}>
+          <button key={t.key} role="tab" aria-selected={t.key === tab} onClick={() => setParams({ status: t.key })} className={cx('min-h-11 shrink-0 rounded-[var(--radius-control)] border px-3 text-sm', t.key === tab ? 'border-primary bg-primary text-white' : 'border-line')}>
             {t.label} <span className="opacity-75">({t.key === 'all' ? total : counts[t.key] ?? 0})</span>
           </button>
         ))}
@@ -111,7 +112,7 @@ export function WalkInsPage() {
             { key: 'aadhaar', label: 'Aadhaar', render: (r) => <span className="font-mono">{r.aadhaar_masked ?? '—'}</span> },
             { key: 'status', label: 'Status', render: (r) => <WalkInStatus shown={r.shown} /> },
             { key: 'center', label: 'Center', render: (r) => r.center_name },
-            ...(isAgent ? [] : [{ key: 'by', label: 'Recorded by', render: (r: Row) => r.created_by_name }]),
+            ...(ownOnly ? [] : [{ key: 'by', label: 'Recorded by', render: (r: Row) => r.created_by_name }]),
             { key: 'created', label: 'Recorded', render: (r) => fmtDateTime(r.created_at) },
           ]}
         />
@@ -150,7 +151,7 @@ const READ_LABEL: Record<string, string> = { full_name: 'Name', date_of_birth: '
  */
 export function WalkInNewPage() {
   const navigate = useNavigate();
-  const branches = useLoad(loadBranches);
+  const branches = useLoad(loadOpenBranches);
   const notices = useLoad(() => api<{ data: Record<string, string> }>('GET', '/consents/notices').then((r) => r.data));
   const [step, setStep] = useState<'aadhaar' | 'details'>('aadhaar');
   const [mode, setMode] = useState<'photos' | 'pdf'>('photos');
@@ -290,7 +291,7 @@ export function WalkInNewPage() {
         <Card className="max-w-2xl space-y-3">
           <div className="rounded-card border border-warning/40 bg-warning/10 p-3 text-sm">
             <p className="font-semibold">Consent</p>
-            <p className="mt-1">The approved notice text is not confirmed yet (Q-53). Read the printed notices to the person. Versions: Aadhaar <span className="font-mono">{notices.data?.aadhaar_verification ?? '…'}</span>, loan <span className="font-mono">{notices.data?.loan_processing ?? '…'}</span></p>
+            <p className="mt-1">The approved notice text is not confirmed yet. Read the printed notices to the person. Versions: Aadhaar <span className="font-mono">{notices.data?.aadhaar_verification ?? '…'}</span>, loan <span className="font-mono">{notices.data?.loan_processing ?? '…'}</span></p>
             <div className="mt-2 flex flex-col gap-1">
               <label className="flex min-h-11 items-center gap-2"><input type="checkbox" className="size-5" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} /> The person agreed to Aadhaar verification</label>
               <label className="flex min-h-11 items-center gap-2"><input type="checkbox" className="size-5" checked={loanAgreed} onChange={(e) => setLoanAgreed(e.target.checked)} /> The person also agreed to loan processing (asked again later if not ticked)</label>
@@ -339,7 +340,7 @@ export function WalkInNewPage() {
             <>
               <AadhaarCard
                 photo={qr.photo ? <img src={qr.photo} alt="Photo from the Aadhaar QR" /> : <span className="flex items-center justify-center bg-primary-soft p-1 text-center text-xs text-muted">No photo in this QR</span>}
-                name={f.full_name} masked={qr.aadhaar_masked} dob={f.date_of_birth || null} gender={f.gender || null} relative={relativeLine(f)} address={addressLine(addr)} madeOn={qr.made_on} isTest={qr.is_test}
+                name={f.full_name} masked={qr.aadhaar_masked} dob={f.date_of_birth || null} gender={f.gender || null} relative={relativeLine(f)} address={addressLine(addr)} madeOn={fmtDate(qr.made_on)} isTest={qr.is_test}
               />
               <div className="rounded-card border border-warning/40 bg-warning/10 p-3 text-sm">
                 <p className="font-semibold">Check before you continue</p>
@@ -464,7 +465,7 @@ function AadhaarUpload({ id, onDone }: { id: string; onDone: () => Promise<void>
     <form onSubmit={(e) => void send(e)} className="space-y-3">
       <div role="radiogroup" aria-label="Aadhaar format" className="flex gap-2">
         {(['photos', 'pdf'] as const).map((m) => (
-          <button type="button" key={m} role="radio" aria-checked={mode === m} onClick={() => setMode(m)} className={cx('min-h-11 rounded-full border px-3 text-sm', mode === m ? 'border-primary bg-primary text-white' : 'border-line')}>
+          <button type="button" key={m} role="radio" aria-checked={mode === m} onClick={() => setMode(m)} className={cx('min-h-11 rounded-[var(--radius-control)] border px-3 text-sm', mode === m ? 'border-primary bg-primary text-white' : 'border-line')}>
             {m === 'photos' ? 'Card photos (front and back)' : 'e-Aadhaar PDF'}
           </button>
         ))}
@@ -608,7 +609,7 @@ export function WalkInDetailPage() {
           {genuine ? (
             <AadhaarCard
               photo={photoFile ? <StoredPhoto fileId={photoFile} purpose="Walk-in Aadhaar check" alt="Photo from the Aadhaar QR" /> : <span className="flex items-center justify-center bg-primary-soft p-1 text-center text-xs text-muted">No photo in this QR</span>}
-              name={w.full_name} masked={w.aadhaar_masked} dob={w.date_of_birth} gender={w.gender} relative={relativeLine(w)} address={addressLine(w.address)} madeOn={genuine.qr_made_on} isTest={genuine.qr_is_test}
+              name={w.full_name} masked={w.aadhaar_masked} dob={w.date_of_birth} gender={w.gender} relative={relativeLine(w)} address={addressLine(w.address)} madeOn={fmtDate(genuine.qr_made_on)} isTest={genuine.qr_is_test}
             />
           ) : (
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">

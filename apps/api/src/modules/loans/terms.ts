@@ -76,7 +76,7 @@ export async function workingCalendar(db: Executor, settings: SettingsService, b
   const holidays: string[] = [];
   if (holidayRule === 'no_shift') return { holidays, weeklyOffDays: [] };
   const off = await settings.getOrNull<number[]>('weekly_off_days');
-  if (!off) throw new AppError(409, 'calendar_unconfirmed', { detail: 'Set weekly_off_days (Q-27) before using a policy that moves due dates' });
+  if (!off) throw new AppError(409, 'calendar_unconfirmed', { detail: 'Set weekly_off_days before using a policy that moves due dates' });
   return { holidays, weeklyOffDays: off };
 }
 

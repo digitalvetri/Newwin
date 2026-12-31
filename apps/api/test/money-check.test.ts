@@ -18,7 +18,7 @@ import { shot, startScreens, type Screens } from './screens';
 
 const istToday = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
 const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
-const inr = (v: string) => `₹${v.replace(/^(\d+)(\d{3})\./, '$1,$2.')}`;
+const inr = (v: string) => `₹${v.replace(/^(\d+)(\d{3})\./, '$1,$2.').replace(/\.00$/, '')}`;
 
 interface Figures { principal: string; interestDue: string; arrears: string; left: string; interestLeft: string; collectedToday: string; waiting: string }
 const EXPECTED: Record<string, Figures> = {

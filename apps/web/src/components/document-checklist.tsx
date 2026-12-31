@@ -88,7 +88,7 @@ export function DocumentChecklist({ p, onChanged }: { p: Profile; onChanged: () 
                   {(!d || d.scan_status === 'infected') && can('customer.write') && can('document.upload') && (aadhaar ? (
                     <Button aria-label={`Upload ${w.label}`} onClick={() => setMasking(masking === w.type ? null : w.type)}>Upload</Button>
                   ) : (
-                    <label className={cx('inline-flex min-h-11 cursor-pointer items-center rounded-full border border-line px-5 font-semibold focus-within:ring-2 focus-within:ring-primary/40 hover:text-primary', busy === w.type && 'opacity-60')}>
+                    <label className={cx('inline-flex min-h-11 cursor-pointer items-center rounded-[var(--radius-control)] border border-line px-5 font-semibold focus-within:ring-2 focus-within:ring-primary/40 hover:text-primary', busy === w.type && 'opacity-60')}>
                       {busy === w.type ? 'Uploading…' : 'Upload'}
                       <input type="file" className="sr-only" aria-label={`Upload ${w.label}`} disabled={busy !== null} accept="image/jpeg,image/png,application/pdf" onChange={pick(w.type)} />
                     </label>

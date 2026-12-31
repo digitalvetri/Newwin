@@ -8,7 +8,7 @@ function AuthCard({ title, children, sub }: { title: string; sub?: ReactNode; ch
   return (
     <div className="grid min-h-dvh place-items-center px-4 py-10">
       <div className="w-full max-w-sm">
-        <div className="mb-6 flex flex-col items-center gap-2"><img src="/logo-192.png" alt="New Win logo" width={96} height={96} className="size-24 object-contain" /><p className="text-lg font-bold text-primary">New Win CRM</p></div>
+        <div className="mb-6 flex flex-col items-center gap-2"><img src="/logo-dark-gold.svg" alt="" width={96} height={96} className="size-24" /><p className="text-center"><span className="block text-2xl font-bold tracking-[0.06em] text-primary">NEWWIN</span><span className="block text-sm text-muted">Microfinance</span></p></div>
         <div className="rounded-card border border-line bg-surface shadow-card p-6">
           <h1 className="text-[22px] font-semibold">{title}</h1>
           {sub && <p className="mt-1 text-sm text-muted">{sub}</p>}

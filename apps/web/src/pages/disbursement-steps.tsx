@@ -232,7 +232,7 @@ function PrepareStep({ loan, x, onChanged, onDone }: { loan: LoanDetail; x: Read
         <legend className="mb-1 text-sm font-medium">Pay by</legend>
         <div className="flex flex-wrap gap-2">
           {METHODS.map(([key, label]) => (
-            <label key={key} className={cx('flex min-h-11 cursor-pointer items-center rounded-full border px-5 text-sm font-semibold focus-within:ring-2 focus-within:ring-primary', method === key ? 'border-primary bg-primary text-white' : 'border-line')}>
+            <label key={key} className={cx('flex min-h-11 cursor-pointer items-center rounded-[var(--radius-control)] border px-5 text-sm font-semibold focus-within:ring-2 focus-within:ring-primary', method === key ? 'border-primary bg-primary text-white' : 'border-line')}>
               <input type="radio" name="pay-by" className="sr-only" checked={method === key} onChange={() => setMethod(key)} />
               {label}
             </label>

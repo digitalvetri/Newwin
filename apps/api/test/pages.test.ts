@@ -25,13 +25,14 @@ afterAll(async () => {
   await h?.close();
 });
 
-const PAGES = (): Record<'admin' | 'manager' | 'credit', string[]> => ({
-  admin: ['/', '/verification', '/customers', `/customers/${h.ids.customers.direct}`, '/sales', '/approval', '/disbursement', `/disbursement/loans/${loan.id}`, '/disbursement/reconciliation', '/collection', '/collection/payments', '/overdue', '/expenses', '/reports', '/reports/daily_collection', '/settings/company', '/settings/users', '/settings/products', '/agents/assignments', '/settings/integrations', '/settings/system', '/settings/audit', '/profile'],
-  manager: ['/', '/verification/new', '/sales/new/group', '/sales/new/individual', '/sales/groups', `/customers/${h.ids.customers.direct}/complete`],
-  credit: ['/', '/collection', `/collection/loans/${loan.id}`, '/disbursement', '/overdue', '/expenses'],
+const PAGES = (): Record<'admin' | 'manager' | 'credit' | 'agentA', string[]> => ({
+  admin: ['/', '/verification', '/customers', `/customers/${h.ids.customers.direct}`, '/sales', '/sales/centers', '/approval', '/disbursement', `/disbursement/loans/${loan.id}`, '/disbursement/reconciliation', '/collection', '/collection/payments', '/overdue', '/expenses', '/reports', '/reports/daily_collection', '/attendance', '/settings/company', '/settings/branches', `/settings/branches/${h.ids.branch1}`, '/settings/users', `/settings/users/${h.ids.agentA}`, '/settings/roles', '/settings/products', '/settings/integrations', '/settings/audit', '/profile'],
+  manager: ['/', '/verification/new', '/sales/new/group', '/sales/new/individual', '/sales/groups', '/sales/centers', `/customers/${h.ids.customers.direct}/complete`, '/attendance'],
+  credit: ['/', '/collection', `/collection/loans/${loan.id}`, '/disbursement', '/overdue', '/expenses', '/attendance'],
+  agentA: ['/', '/customers', '/sales', '/sales/centers', '/collection', '/overdue', '/attendance', '/profile'],
 });
 
-describe.each(['admin', 'manager', 'credit'] as const)('%s', (who) => {
+describe.each(['admin', 'manager', 'credit', 'agentA'] as const)('%s', (who) => {
   it('opens every page at 375, 768 and 1440 px', async () => {
     const wrong: string[] = [];
     for (const path of PAGES()[who]) {
@@ -48,7 +49,7 @@ describe.each(['admin', 'manager', 'credit'] as const)('%s', (who) => {
         await shot(p, `${who}${path.replace(/[0-9a-f-]{36}/g, 'id').replace(/\//g, '-')}-${width}`);
       }
       const text = await p.locator('body').innerText();
-      for (const bad of [/\bundefined\b/, /\bnull\b/, /\bNaN\b/, /Something went wrong/, /\[object/]) if (bad.test(text)) wrong.push(`${path}: shows ${bad}`);
+      for (const bad of [/\bundefined\b/, /\bnull\b/, /\bNaN\b/, /Something went wrong/, /\[object/, /\bagents?\b/i, /\bQ-\d+\b/, /\b20\d\d-\d\d-\d\d\b/, /§/]) if (bad.test(text)) wrong.push(`${path}: shows ${bad} (${(new RegExp(`.{0,40}${bad.source}.{0,20}`, bad.flags).exec(text) ?? [''])[0]})`);
       await p.context().close();
     }
     expect(wrong).toEqual([]);

@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react';
+import { useCallback, useEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react';
+import { createPortal } from 'react-dom';
 import { ApiError, type FieldError } from '../api';
 
 export function cx(...c: (string | false | null | undefined)[]) {
@@ -38,10 +39,10 @@ export function Button({ variant = 'secondary', busy, children, className, disab
       disabled={disabled || busy}
       aria-busy={busy || undefined}
       className={cx(
-        'inline-flex min-h-11 items-center justify-center gap-2 rounded-full px-5 text-sm font-semibold transition-all disabled:cursor-not-allowed disabled:opacity-60',
-        variant === 'primary' && 'bg-primary text-white shadow-sm hover:bg-[var(--color-primary-hover)] hover:shadow-md active:scale-[0.98]',
+        'inline-flex min-h-11 items-center justify-center gap-2 rounded-[var(--radius-control)] px-5 text-sm font-semibold transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-60',
+        variant === 'primary' && 'bg-primary text-white hover:bg-[var(--color-primary-hover)]',
         variant === 'secondary' && 'border border-line bg-surface text-ink hover:border-primary/40 hover:text-primary',
-        variant === 'danger' && 'bg-danger text-white hover:bg-[#631717] active:scale-[0.98]',
+        variant === 'danger' && 'bg-danger text-white hover:brightness-90',
         variant === 'ghost' && 'text-primary hover:bg-primary-soft',
         className,
       )}
@@ -106,7 +107,7 @@ export function ErrorState({ error, onRetry }: { error: ApiError; onRetry?: () =
       {error.problem.request_id && <p className="mt-2 text-xs text-muted">Request ID {error.problem.request_id}</p>}
       {onRetry && (
         <Button className="mt-4" onClick={onRetry}>
-          Retry
+          Try again
         </Button>
       )}
     </div>
@@ -135,8 +136,8 @@ export function Skeleton({ rows = 5 }: { rows?: number }) {
 
 type Tone = 'grey' | 'blue' | 'green' | 'amber' | 'red';
 const TONE: Record<Tone, string> = {
-  grey: 'bg-[#EEF0F0] text-muted',
-  blue: 'bg-info/10 text-info',
+  grey: 'bg-line/50 text-muted',
+  blue: 'bg-gold/20 text-gold-dark',
   green: 'bg-success/10 text-success',
   amber: 'bg-warning/10 text-warning',
   red: 'bg-danger/10 text-danger',
@@ -144,18 +145,21 @@ const TONE: Record<Tone, string> = {
 const STATUS_TONE: Record<string, Tone> = { active: 'green', inactive: 'grey', invited: 'blue', locked: 'red', deactivated: 'grey', blocked: 'red' };
 
 /** Status is always text plus colour, never colour alone (§28.1, §28.2). */
+/** ready_for_review: Ready for review */
+export const sentence = (s: string) => { const t = s.replace(/_/g, ' '); return t.charAt(0).toUpperCase() + t.slice(1); };
+
 export function StatusBadge({ status, tone }: { status: string; tone?: Tone }) {
   const t = tone ?? STATUS_TONE[status] ?? 'grey';
   return (
-    <span className={cx('inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium capitalize', TONE[t])}>
+    <span className={cx('inline-flex items-center gap-1.5 whitespace-nowrap rounded-[var(--radius-control)] px-2.5 py-0.5 text-xs font-medium', TONE[t])}>
       <span className="size-1.5 rounded-full bg-current" aria-hidden />
-      {status.replace(/_/g, ' ')}
+      {sentence(status)}
     </span>
   );
 }
 
-export function UnconfirmedBadge({ questionRef }: { questionRef?: string | null }) {
-  return <StatusBadge status={questionRef ? `Unconfirmed · ${questionRef}` : 'Unconfirmed'} tone="amber" />;
+export function UnconfirmedBadge() {
+  return <StatusBadge status="Not confirmed yet" tone="amber" />;
 }
 
 export function PageHeader({ title, crumbs, actions, children }: { title: string; crumbs?: string[]; actions?: ReactNode; children?: ReactNode }) {
@@ -217,7 +221,7 @@ export function DataTable<T>({ rows, columns, rowKey, empty }: { rows: T[]; colu
       </div>
       <ul className="space-y-2 md:hidden">
         {rows.map((r) => (
-          <li key={rowKey(r)} className="rounded-card border border-line bg-surface shadow-card p-4 shadow-card">
+          <li key={rowKey(r)} className="rounded-card border border-line bg-surface shadow-card p-4">
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
               {columns.map((c) => (
                 <div key={c.key} className="contents">
@@ -237,4 +241,83 @@ export function Card({ children, className }: { children: ReactNode; className?:
   return <section className={cx('nw-card p-4 md:p-5 xl:p-6', className)}>{children}</section>;
 }
 
-export const fmtDateTime = (v: string | null | undefined) => (v ? new Date(v).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '—');
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** 31 Dec 2026, everywhere (C-32). Takes a date or a time; a time is shown in India time. */
+export const fmtDate = (v: string | null | undefined) => {
+  if (!v) return '—';
+  const d = v.length > 10 ? new Date(new Date(v).getTime() + 330 * 60_000).toISOString() : v;
+  return `${Number(d.slice(8, 10))} ${MONTHS[Number(d.slice(5, 7)) - 1]} ${d.slice(0, 4)}`;
+};
+/** 09:28, India time. */
+export const fmtTime = (v: string | null | undefined) => (v ? new Date(new Date(v).getTime() + 330 * 60_000).toISOString().slice(11, 16) : '—');
+export const fmtDateTime = (v: string | null | undefined) => (v ? `${fmtDate(new Date(v).toISOString())}, ${fmtTime(v)}` : '—');
+export const fmtMonth = (m: string) => `${MONTHS[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`;
+
+const initials = (name: string) => name.split(/\s+/).filter((w) => /^\p{L}/u.test(w) && w !== 'DUMMY').slice(0, 2).map((w) => w[0]!.toUpperCase()).join('') || '?';
+
+/** The round photo of a colleague, or the first letters of the name. */
+export function Avatar({ id, name, photo, size = 40, onCherry }: { id: string; name: string; photo?: string | boolean | null; size?: number; onCherry?: boolean }) {
+  const [broken, setBroken] = useState(false);
+  useEffect(() => setBroken(false), [photo]);
+  const style = { width: size, height: size, fontSize: size * 0.36 };
+  if (photo && !broken) return <img src={`/api/v1/users/${id}/photo${typeof photo === 'string' ? `?v=${photo.slice(0, 8)}` : ''}`} alt="" width={size} height={size} style={style} onError={() => setBroken(true)} className="shrink-0 rounded-full object-cover" />;
+  return <span aria-hidden style={style} className={cx('grid shrink-0 place-items-center rounded-full font-semibold', onCherry ? 'bg-gold text-cherry' : 'bg-primary-soft text-primary')}>{initials(name)}</span>;
+}
+
+/** Runs a form's save once at a time and keeps its error for the form. */
+export function useSubmit(send: () => Promise<unknown>, onDone: () => void) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<ApiError | null>(null);
+  const submit = async (e: { preventDefault: () => void }) => {
+    e.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await send();
+      onDone();
+    } catch (err) {
+      setError(err instanceof ApiError ? err : new ApiError({ code: 'client', title: (err as Error).message, status: 0 }));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return { busy, error, setError, submit };
+}
+
+/** A box over the page. Escape and the cross close it; the page behind keeps what was typed. */
+export function Dialog({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
+  const box = useRef<HTMLDivElement>(null);
+  const close = useRef(onClose);
+  useEffect(() => { close.current = onClose; });
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null;
+    const first = box.current?.querySelector<HTMLElement>('input:not([type=hidden]):not([disabled]), select, textarea') ?? box.current?.querySelector<HTMLElement>('button');
+    first?.focus();
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { e.stopPropagation(); close.current(); }
+      if (e.key !== 'Tab' || !box.current) return;
+      const all = [...box.current.querySelectorAll<HTMLElement>('button, a[href], input, select, textarea')].filter((x) => !x.hasAttribute('disabled') && x.offsetParent !== null);
+      const [a, z] = [all[0], all.at(-1)];
+      if (e.shiftKey && document.activeElement === a) { e.preventDefault(); z?.focus(); } else if (!e.shiftKey && document.activeElement === z) { e.preventDefault(); a?.focus(); }
+    };
+    document.addEventListener('keydown', key);
+    const scroll = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { document.removeEventListener('keydown', key); document.body.style.overflow = scroll; before?.focus?.(); };
+  }, []);
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-ink/40 sm:items-center sm:p-4">
+      <div ref={box} role="dialog" aria-modal="true" aria-label={title} className={cx('nw-fade-in flex max-h-[92dvh] w-full flex-col rounded-t-card bg-surface shadow-xl sm:rounded-card', wide ? 'sm:max-w-3xl' : 'sm:max-w-lg')}>
+        <div className="flex items-center justify-between gap-4 border-b border-line py-2 pl-5 pr-2">
+          <h2>{title}</h2>
+          <button type="button" aria-label="Close" onClick={onClose} className="grid size-11 shrink-0 place-items-center rounded-[var(--radius-control)] text-muted hover:bg-bg hover:text-ink">
+            <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden><path d="M6 6l12 12M18 6L6 18" /></svg>
+          </button>
+        </div>
+        <div className="overflow-y-auto p-5">{children}</div>
+      </div>
+    </div>,
+    document.body,
+  );
+}

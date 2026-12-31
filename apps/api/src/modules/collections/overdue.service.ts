@@ -15,7 +15,7 @@ const label = ([from, to]: Band) => (to === null ? `${from}+` : `${from}-${to}`)
 
 /**
  * §20 overdue: loans with an unpaid instalment whose due date has passed (v_overdue_loans). Only
- * the oldest unpaid due date decides the band, so a loan is counted once (§20.2). Bands come from
+ * the oldest unpaid due date decides the band, so a loan is counted once. Bands come from
  * the overdue_ageing_bands setting and are for internal monitoring, not asset classification.
  * "Overdue" is the unpaid part of instalments already due; "outstanding" is everything still owed.
  */
@@ -136,7 +136,7 @@ export class OverdueService {
       data: totals,
       groups: [...groups.values()].map((g) => ({ key: g.key, name: g.name, loans: g.loans, amount: g.amount.toFixed(2), outstanding: g.outstanding.toFixed(2), bands: g.bands })),
       group_by: q.group_by ?? null,
-      note: 'Ageing bands are for internal monitoring (§20.2), not a regulatory asset classification',
+      note: 'Ageing bands are for internal monitoring, not a regulatory asset classification',
     };
   }
 }

@@ -2,8 +2,8 @@
 
 The work order is [NEWWIN_FINAL.md](NEWWIN_FINAL.md). Branch `newwin-final`, started from `fix/new-win-dec31`.
 
-**Current phase:** 2, Base
-**Next step:** Migration 0018: roles, staff codes, company details, attendance
+**Current phase:** 3, People
+**Next step:** Migration 0020: customer details, second ID, statement, co-borrower
 
 ## Items
 
@@ -17,15 +17,15 @@ The work order is [NEWWIN_FINAL.md](NEWWIN_FINAL.md). Branch `newwin-final`, sta
 | C-06 | Customers: a neat customer ID | not started | | | | |
 | C-07 | Customers: full mobile number and choosing the branch | not started | | | | |
 | C-08 | Customer details: the registration form | not started | | | | |
-| C-09 | Settings: branches only. Centers are created in Sales | not started | | | | |
-| C-10 | Settings: company details can be edited and saved | not started | | | | |
-| C-11 | "Field Executive" instead of "Agent" | not started | | | | |
-| C-12 | Settings: one "Users" page, and roles made by the Admin | not started | | | | |
-| C-13 | Staff code, attendance, check in and check out | not started | | | | |
+| C-09 | Settings: branches only. Centers are created in Sales | done | organization, center-box | `4e4173f` | `screens-base.test.ts`, `base.test.ts`: branch made in Settings can be chosen at once; center made mid-sale keeps what was typed | [phase-2](proof/phase-2) C-09, C-18 |
+| C-10 | Settings: company details can be edited and saved | done | organization, company.ts, 0019 | `4e4173f` | `screens-base.test.ts`: refused with plain words, saved, reloaded; licence reminder 20 days left | [phase-2](proof/phase-2) C-10 |
+| C-11 | "Field Executive" instead of "Agent" | done | all screens, messages, reports | `4e4173f` | `pages.test.ts` fails on the word agent on any page | [phase-2](proof/phase-2) |
+| C-12 | Settings: one "Users" page, and roles made by the Admin | done | users, roles, 0018 | `4e4173f` | `screens-base.test.ts`, `users-roles.test.ts`: own role with only Collection sees only Collection, API refuses the rest | [phase-2](proof/phase-2) C-12 |
+| C-13 | Staff code, attendance, check in and check out | done | attendance, check-in-bar, 0019 | `4e4173f` | `screens-base.test.ts`, `base.test.ts`, `attendance.test.ts` | [phase-2](proof/phase-2) C-13, C-31 |
 | C-14 | Settings: loan products, made simple | not started | | | | |
-| C-15 | Settings: what stays and what goes | not started | | | | |
-| C-16 | Profile: each person keeps their own details up to date | not started | | | | |
-| C-17 | The app's name | not started | | | | |
+| C-15 | Settings: what stays and what goes | part: page layout done, starting values with the items they belong to | settings | `4e4173f` | `pages.test.ts` |  |
+| C-16 | Profile: each person keeps their own details up to date | done | profile, photo-crop | `4e4173f` | `screens-base.test.ts`: photo with move and zoom, own details, reload | [phase-2](proof/phase-2) C-16 |
+| C-17 | The app's name | done | index.html, logo files | `4e4173f` | `pages.test.ts` | [phase-2](proof/phase-2) |
 | C-18 | Sales: group loan, first the group and the center | not started | | | | |
 | C-19 | Sales: group photo and members | not started | | | | |
 | C-20 | Branch, center, group, and their leaders | not started | | | | |
@@ -39,8 +39,8 @@ The work order is [NEWWIN_FINAL.md](NEWWIN_FINAL.md). Branch `newwin-final`, sta
 | C-28 | Collection: everything on the first page | not started | | | | |
 | C-29 | Expenses: from A to Z | not started | | | | |
 | C-30 | Reports: complete and good to look at | not started | | | | |
-| C-31 | Staff: check in at the top, attendance, salary and pay slip | not started | | | | |
-| C-32 | New look: dark cherry and gold | not started | | | | |
+| C-31 | Staff: check in at the top, attendance, salary and pay slip | part: check in bar and attendance done, salary in phase 8 | check-in-bar | `4e4173f` | `screens-base.test.ts` | [phase-2](proof/phase-2) C-31 |
+| C-32 | New look: dark cherry and gold | part: colours, logo, menu done, login tree in phase 9 | styles, AppShell | `4e4173f` | `pages.test.ts` at 375, 768, 1440 | [phase-2](proof/phase-2) |
 | F-01 | The loan opens and says "This loan has no approved terms". Payment page, payment, closure quote and documents answer with the same reason (c | done before this run | see NEW_WIN_FIX_LOG.md | `87791e4` | `fix-list-money.test.ts`: 3 failed before, 3 pass after. loans 6, collections 13, templates 14 pass | |
 | F-02 | "Fix" on the income line opens "Confirm the income for this loan" with the last saved amounts and other loans, and one "Confirm" button, the | done before this run | see NEW_WIN_FIX_LOG.md | `429a584` | `screens-money.test.ts`: agent starts a repeat loan, Fix, Confirm, back at the loan with the line gone. Passes | |
 | F-03 | A payment, a receipt and the payment record now show the same three lines: "Principal outstanding", "Interest due, unpaid", "Total balance a | done before this run | see NEW_WIN_FIX_LOG.md | `54f8477` | `screens-money.test.ts` failed before (words missing), passes after; `fix-list-money.test.ts` parts add up to the stored | |
@@ -74,6 +74,7 @@ The work order is [NEWWIN_FINAL.md](NEWWIN_FINAL.md). Branch `newwin-final`, sta
 |---|---|
 | 0 Prepare | 497 tests pass, 0 failed, 0 skipped; types, lint and build clean; backup restored with the same counts, money and tables; 105 pictures of the pages as they were (docs/proof/before). The new page test found two old faults on System settings (too wide on a phone, shows "null"); C-15 removes that page |
 | 1 Faults | All 20 F items and R-01 to R-04, R-06 were finished before this run. K1 was run again: 120 figures the same, 18 wrong-role attempts refused. R-05 is replaced by C-15 |
+| 2, Base | All 34 API and screen suites, database 62, contracts 43 pass; type check, lint and build clean; 4 roles x every page x 3 widths without a console error |
 
 ## Choices I made
 
@@ -81,8 +82,22 @@ The work order is [NEWWIN_FINAL.md](NEWWIN_FINAL.md). Branch `newwin-final`, sta
 |---|---|
 | Form pictures | The three pictures were not in docs/forms. They are the ones New Win sent in the chat on 19 Dec 2026, so they were taken from there. The payment QR, group and customer number on the loan card are hidden in the copy kept in git, because the repository is public. The full picture stays on this computer only (docs/forms/loan-card-original.jpg) |
 | Test clock | The tests move the clock from outside: they set the date inside the test program and replace one database function (business_today). The app itself has no switch for the date, so production cannot have one either |
+| C-12 | Admin keeps the K3 rights and cannot be edited. Settings and Users are never in the tick list |
+| C-12 | Field Executive choices are active people whose role makes sales or collects |
+| C-12 | A login code starts a stopped login again. Removed roles stay in the history |
+| C-12 | Reports follow the pages a role may open |
+| C-13 | Check in is for every role except Admin, also when the role has no Attendance page |
+| C-09 | Centers shared by several people stay shared until someone chooses one Field Executive. Nobody lost a customer |
+| C-10 | Company PAN and GST are stored as plain text because they are printed for the public. The licence reminder is worked out when the page opens |
+| C-10 | The old lender settings and the System settings page are gone. The old address leads to Company details |
+| C-13 | The first office times ever count from the 1st of the month, later ones from today, so finished days never change |
+| C-32 | Whole rupees are shown without .00, everywhere on the screens. Paise show when there are any |
+| C-32 | The logo is traced from the 512 px picture |
+| C-12 | MOCK messages reach nobody, so the one-time code is shown to the Admin once |
 
 ## Needed from New Win
 
 | What | Why |
 |---|---|
+| Logo | The original logo drawing (SVG, AI or PDF). The app uses a copy traced from a picture |
+| Text messages | A messaging provider for login codes. Until then the Admin hands the code over |

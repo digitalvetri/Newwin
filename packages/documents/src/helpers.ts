@@ -144,7 +144,7 @@ const SIGNERS: Record<string, string> = {
   group_leader: 'Signature of group leader',
   contact_officer: 'Signature of contact officer',
   guarantor: 'Signature of guarantor',
-  agent: 'Signature of agent',
+  agent: 'Signature of Field Executive',
   authorised_signatory: 'Authorised signatory',
 };
 

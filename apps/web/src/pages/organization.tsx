@@ -1,266 +1,212 @@
-import { useState, type FormEvent } from 'react';
-import { api, ApiError, type List } from '../api';
-import { Button, Card, DataTable, EmptyState, ErrorState, Field, fieldErrors, FormError, Input, PageHeader, Select, Skeleton, StatusBadge, UnconfirmedBadge, useLoad } from '../components/ui';
-import { useSession } from '../session';
+import { ENTITY_TYPES, type CompanyField, type EntityType } from '@newwin/contracts';
+import { counted } from '@newwin/contracts';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Link, useParams } from 'react-router';
+import { afterScan, api, ApiError, openFile, uploadFile, type List } from '../api';
+import { Button, Card, cx, DataTable, Dialog, EmptyState, ErrorState, Field, fieldErrors, fmtDate, FormError, Input, PageHeader, Select, Skeleton, StatusBadge, useLoad, useSubmit } from '../components/ui';
+import { WEEKDAYS } from '../components/center-box';
+import { NotFilled } from './users';
 
-export interface Branch { id: string; organization_id: string; code: string; name: string; city: string; district: string | null; status: string }
-export interface Center { id: string; branch_id: string; code: string; name: string; meeting_place: string | null; meeting_weekday: number | null; meeting_time: string | null; status: string }
-const WEEKDAYS = ['', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+export interface Branch { id: string; code: string; name: string; city: string | null; district: string | null; address: string | null; phone: string | null; status: string; centers?: number; customers?: number }
 
 export const loadBranches = () => api<List<Branch>>('GET', '/branches?limit=200').then((r) => r.data);
+export const loadOpenBranches = () => api<List<Branch>>('GET', '/branches?status=active&limit=200').then((r) => r.data);
+const state = (s: string) => <StatusBadge status={s === 'active' ? 'Active' : 'Closed'} tone={s === 'active' ? 'green' : 'grey'} />;
+
+// ---------- Branches (C-09) ----------
 
 export function BranchesPage() {
-  const { can } = useSession();
   const branches = useLoad(loadBranches);
-  const centers = useLoad(() => api<List<Center>>('GET', '/centers?limit=200').then((r) => r.data));
-  const orgs = useLoad(() => (can('settings.manage') ? api<{ data: { id: string }[] }>('GET', '/organizations').then((r) => r.data) : Promise.resolve([])));
-  const [adding, setAdding] = useState<'branch' | 'center' | null>(null);
-  const [editingBranch, setEditingBranch] = useState<Branch | null>(null);
-  const [editingCenter, setEditingCenter] = useState<Center | null>(null);
-  const manage = can('branch.manage');
-  const branchName = (id: string) => branches.data?.find((b) => b.id === id)?.name ?? '—';
-  const busy = adding || editingBranch || editingCenter;
-
+  const [open, setOpen] = useState<Branch | 'new' | null>(null);
   return (
     <>
-      <PageHeader title="Branches and centers" crumbs={['Settings', 'Company & branches']} actions={manage && !busy ? <Button variant="primary" onClick={() => setAdding('branch')}>Add branch</Button> : undefined} />
-      {adding === 'branch' && <BranchForm orgId={orgs.data?.[0]?.id} onDone={() => { setAdding(null); void branches.reload(); }} />}
-      {adding === 'center' && branches.data && <CenterForm branches={branches.data} onDone={() => { setAdding(null); void centers.reload(); }} />}
-      {editingBranch && <BranchEditForm branch={editingBranch} onDone={() => { setEditingBranch(null); void branches.reload(); }} />}
-      {editingCenter && branches.data && <CenterEditForm center={editingCenter} branches={branches.data} onDone={() => { setEditingCenter(null); void centers.reload(); }} />}
-
-      <h2 className="mb-3 mt-2 text-base font-semibold">Branches</h2>
-      {branches.loading ? <Skeleton rows={3} /> : branches.error ? <ErrorState error={branches.error} onRetry={branches.reload} /> : (
+      <PageHeader title="Branches" crumbs={['Settings']} actions={<Button variant="primary" onClick={() => setOpen('new')}>+ New branch</Button>} />
+      {branches.error ? <ErrorState error={branches.error} onRetry={branches.reload} /> : !branches.data ? <Skeleton rows={4} /> : (
         <DataTable
-          rows={branches.data ?? []}
-          rowKey={(b) => b.id}
-          empty={<EmptyState title="No branches yet">Add the first branch to start adding centers and agents.</EmptyState>}
+          rows={branches.data} rowKey={(b) => b.id}
+          empty={<EmptyState title="No branches yet" action={<Button variant="primary" onClick={() => setOpen('new')}>+ New branch</Button>}>Add the first branch. Customers are registered in a branch.</EmptyState>}
           columns={[
-            { key: 'code', label: 'Code', render: (b) => <span className="font-mono">{b.code}</span> },
-            { key: 'name', label: 'Name', render: (b) => b.name },
-            { key: 'city', label: 'City', render: (b) => b.city },
-            { key: 'status', label: 'Status', render: (b) => <StatusBadge status={b.status} /> },
-            ...(manage ? [
-              { key: 'edit', label: '', render: (b: Branch) => <Button variant="ghost" onClick={() => setEditingBranch(b)}>Edit</Button> },
-              { key: 'deact', label: '', render: (b: Branch) => b.status === 'active' ? (
-                <Button variant="danger" onClick={async () => {
-                  if (!confirm(`Deactivate branch "${b.name}"? It will hide from new assignments but existing data stays.`)) return;
-                  try { await api('PATCH', `/branches/${b.id}`, { status: 'inactive' }); void branches.reload(); }
-                  catch (e) { alert((e as Error).message); }
-                }}>Deactivate</Button>
-              ) : (
-                <Button variant="ghost" onClick={async () => {
-                  try { await api('PATCH', `/branches/${b.id}`, { status: 'active' }); void branches.reload(); }
-                  catch (e) { alert((e as Error).message); }
-                }}>Reactivate</Button>
-              ) },
-            ] : []),
+            { key: 'name', label: 'Branch', render: (b) => <Link className="font-medium text-primary hover:underline" to={`/settings/branches/${b.id}`}>{b.name}</Link> },
+            { key: 'code', label: 'Code', render: (b) => b.code },
+            { key: 'centers', label: 'Centers', align: 'right', render: (b) => b.centers ?? 0 },
+            { key: 'customers', label: 'Customers', align: 'right', render: (b) => b.customers ?? 0 },
+            { key: 'edit', label: '', render: (b) => <Button variant="ghost" aria-label={`Edit ${b.name}`} onClick={() => setOpen(b)}>Edit</Button> },
+            { key: 'status', label: 'Status', render: (b) => state(b.status) },
           ]}
         />
       )}
+      {open && <BranchForm branch={open === 'new' ? null : open} onClose={() => setOpen(null)} onDone={() => { setOpen(null); void branches.reload(); }} />}
+    </>
+  );
+}
 
-      <div className="mb-3 mt-8 flex items-center justify-between">
-        <h2 className="text-base font-semibold">Centers</h2>
-        {manage && !busy && <Button onClick={() => setAdding('center')}>Add center</Button>}
-      </div>
-      {centers.loading ? <Skeleton rows={3} /> : centers.error ? <ErrorState error={centers.error} onRetry={centers.reload} /> : (
-        <DataTable
-          rows={centers.data ?? []}
-          rowKey={(c) => c.id}
-          empty={<EmptyState title="No centers yet">Centers are the meeting places where groups gather. Add one under a branch.</EmptyState>}
-          columns={[
-            { key: 'code', label: 'Code', render: (c) => <span className="font-mono">{c.code}</span> },
-            { key: 'name', label: 'Name', render: (c) => c.name },
-            { key: 'branch', label: 'Branch', render: (c) => branchName(c.branch_id) },
-            { key: 'meet', label: 'Meets', render: (c) => (c.meeting_weekday ? `${WEEKDAYS[c.meeting_weekday]}${c.meeting_time ? ` ${c.meeting_time.slice(0, 5)}` : ''}` : '—') },
-            { key: 'status', label: 'Status', render: (c) => <StatusBadge status={c.status} /> },
-            ...(manage ? [
-              { key: 'edit', label: '', render: (c: Center) => <Button variant="ghost" onClick={() => setEditingCenter(c)}>Edit</Button> },
-              { key: 'deact', label: '', render: (c: Center) => c.status === 'active' ? (
-                <Button variant="danger" onClick={async () => {
-                  if (!confirm(`Deactivate center "${c.name}"?`)) return;
-                  try { await api('PATCH', `/centers/${c.id}`, { status: 'inactive' }); void centers.reload(); }
-                  catch (e) { alert((e as Error).message); }
-                }}>Deactivate</Button>
-              ) : (
-                <Button variant="ghost" onClick={async () => {
-                  try { await api('PATCH', `/centers/${c.id}`, { status: 'active' }); void centers.reload(); }
-                  catch (e) { alert((e as Error).message); }
-                }}>Reactivate</Button>
-              ) },
-            ] : []),
-          ]}
-        />
+function BranchForm({ branch, onClose, onDone }: { branch: Branch | null; onClose: () => void; onDone: () => void }) {
+  const [f, setF] = useState({ name: branch?.name ?? '', code: branch?.code ?? '', address: branch?.address ?? '', phone: branch?.phone ?? '', city: branch?.city ?? '', district: branch?.district ?? '' });
+  const [closing, setClosing] = useState(false);
+  const nil = (v: string) => (v.trim() === '' ? null : v);
+  const s = useSubmit(() => { const b = { name: f.name, code: f.code, address: nil(f.address), phone: nil(f.phone), city: nil(f.city), district: nil(f.district) }; return branch ? api('PATCH', `/branches/${branch.id}`, b) : api('POST', '/branches', b); }, onDone);
+  const turn = useSubmit(() => api('PATCH', `/branches/${branch!.id}`, { status: branch!.status === 'active' ? 'inactive' : 'active' }), onDone);
+  const fe = fieldErrors(s.error);
+  const on = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
+  return (
+    <Dialog title={branch ? `Edit ${branch.name}` : 'New branch'} onClose={onClose}>
+      <form onSubmit={s.submit} className="grid gap-4 sm:grid-cols-2" noValidate>
+        <div className="sm:col-span-2"><FormError error={s.error ?? turn.error} /></div>
+        <Field label="Branch name" required error={fe.name}><Input value={f.name} onChange={on('name')} /></Field>
+        <Field label="Short code" required error={fe.code} hint="For example CBE"><Input value={f.code} className="uppercase" onChange={on('code')} /></Field>
+        <div className="sm:col-span-2"><Field label="Address" error={fe.address}><Input value={f.address} onChange={on('address')} /></Field></div>
+        <Field label="City" error={fe.city}><Input value={f.city} onChange={on('city')} /></Field>
+        <Field label="District" error={fe.district}><Input value={f.district} onChange={on('district')} /></Field>
+        <Field label="Phone" error={fe.phone}><Input inputMode="numeric" value={f.phone} onChange={on('phone')} /></Field>
+        {closing && <p className="text-sm sm:col-span-2">{f.name} leaves the lists for new work. Its old records and reports stay.</p>}
+        <div className="flex flex-wrap gap-2 sm:col-span-2">
+          <Button variant="primary" type="submit" busy={s.busy}>{branch ? 'Save' : 'Add branch'}</Button><Button onClick={onClose}>Cancel</Button>
+          {branch && (branch.status !== 'active' ? <Button className="sm:ml-auto" busy={turn.busy} onClick={(e) => void turn.submit(e)}>Open again</Button> : closing ? <Button variant="danger" className="sm:ml-auto" busy={turn.busy} onClick={(e) => void turn.submit(e)}>Yes, close it</Button> : <Button variant="ghost" className="sm:ml-auto" onClick={() => setClosing(true)}>Close branch</Button>)}
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+interface BranchCenter { id: string; code: string; name: string; meeting_weekday: number | null; meeting_time: string | null; status: string; customers: number; center_leader: string | null; executives: { full_name: string }[]; groups: { id: string; group_code: string; name: string; status: string; leader: string | null; members: { customer_id: string; customer_code: string; full_name: string }[] }[] }
+
+export function BranchPage() {
+  const { id = '' } = useParams();
+  const branch = useLoad(() => api<{ data: Branch }>('GET', `/branches/${id}`).then((r) => r.data), [id]);
+  const centers = useLoad(() => api<{ data: BranchCenter[] }>('GET', `/branches/${id}/centers`).then((r) => r.data), [id]);
+  const failed = branch.error ?? centers.error;
+  if (failed) return <ErrorState error={failed} onRetry={() => { void branch.reload(); void centers.reload(); }} />;
+  const b = branch.data;
+  if (!b || !centers.data) return <Skeleton />;
+  return (
+    <>
+      <PageHeader title={b.name} crumbs={['Settings', 'Branches']} actions={<Link to="/settings/branches"><Button>Back</Button></Link>}>{[b.code, b.address, b.phone].filter(Boolean).join(' · ')}</PageHeader>
+      <h2 className="mb-3">Centers</h2>
+      {centers.data.length === 0 ? <EmptyState title="No centers in this branch yet">Centers are made in Sales and appear here at once.</EmptyState> : (
+        <div className="grid gap-4">
+          {centers.data.map((c) => (
+            <Card key={c.id}>
+              <div className="flex flex-wrap items-center justify-between gap-2"><h3>{c.name} <span className="text-sm font-normal text-muted">{c.code}</span></h3>{state(c.status)}</div>
+              <p className="mt-1 text-sm text-muted">{[c.meeting_weekday ? `${WEEKDAYS[c.meeting_weekday]}${c.meeting_time ? ` ${c.meeting_time.slice(0, 5)}` : ''}` : 'No meeting day', `Center leader: ${c.center_leader ?? 'not chosen yet'}`, `Field Executive: ${c.executives.map((e) => e.full_name).join(', ') || 'not chosen yet'}`, `${c.customers} ${c.customers === 1 ? 'customer' : 'customers'}`].join(' · ')}</p>
+              {c.groups.map((g) => (
+                <details key={g.id} className="mt-3 rounded-[var(--radius-control)] border border-line px-4 py-2">
+                  <summary className="min-h-8 cursor-pointer text-sm font-medium leading-8">{g.name} <span className="text-muted">{g.group_code} · {counted(g.members.length, 'member')} · Leader: {g.leader ?? 'not chosen yet'}</span></summary>
+                  <ul className="mt-1 grid gap-1 pb-2 text-sm sm:grid-cols-2">{g.members.map((m) => <li key={m.customer_id}><Link className="text-primary hover:underline" to={`/customers/${m.customer_id}`}>{m.full_name}</Link> <span className="text-muted">{m.customer_code}</span></li>)}</ul>
+                </details>
+              ))}
+              {c.groups.length === 0 && <p className="mt-3 text-sm text-muted">No groups yet.</p>}
+            </Card>
+          ))}
+        </div>
       )}
     </>
   );
 }
 
-export function useSubmit(send: () => Promise<unknown>, onDone: () => void) {
-  const [busy, setBusy] = useState(false);
+// ---------- Company details (C-10) ----------
+
+type Company = Record<CompanyField, string | null> & { display_name: string; reminders: { name: string; valid_until: string; days_left: number }[] };
+type Kind = 'text' | 'date' | 'type' | 'file' | 'picture' | 'long';
+const SECTIONS: { title: string; fields: [CompanyField, string, Kind?, boolean?][] }[] = [
+  { title: 'Company', fields: [['display_name', 'Display name', 'text', true], ['legal_name', 'Legal name', 'text', true], ['entity_type', 'Entity type', 'type', true], ['registration_no', 'CIN or registration number'], ['registered_on', 'Date of registration', 'date']] },
+  { title: 'Licences', fields: [['rbi_registration_no', 'RBI registration number'], ['rbi_registered_on', 'RBI registration date', 'date'], ['rbi_file_id', 'RBI certificate', 'file'], ['tn_mle_registration_no', 'TN money-lending licence number'], ['tn_mle_registered_on', 'TN licence date', 'date'], ['tn_mle_valid_until', 'TN licence valid till', 'date'], ['tn_mle_file_id', 'TN licence file', 'file'], ['other_licence_name', 'Other licence'], ['other_licence_no', 'Other licence number'], ['other_licence_valid_until', 'Other licence valid till', 'date'], ['other_licence_file_id', 'Other licence file', 'file']] },
+  { title: 'Contact', fields: [['registered_address', 'Registered address', 'long', true], ['office_address', 'Office address', 'long'], ['phone', 'Phone', 'text', true], ['whatsapp', 'WhatsApp'], ['email', 'Email'], ['website', 'Website']] },
+  { title: 'Complaints', fields: [['grievance_name', 'Grievance officer', 'text', true], ['grievance_phone', 'Grievance phone', 'text', true], ['grievance_email', 'Grievance email']] },
+  { title: 'Tax', fields: [['gst_no', 'GST number'], ['pan_no', 'Company PAN']] },
+  { title: 'On receipts', fields: [['logo_file_id', 'Logo', 'picture'], ['receipt_note', 'Line at the bottom of receipts', 'long'], ['payment_qr_file_id', 'Payment QR', 'picture']] },
+];
+const ALL = SECTIONS.flatMap((s) => s.fields);
+
+/** A stored picture or paper of the company. */
+function StoredFile({ id, picture, label }: { id: string; picture: boolean; label: string }) {
+  const [url, setUrl] = useState<string | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
+  useEffect(() => {
+    if (!picture) return;
+    let made: string | null = null;
+    let gone = false;
+    setUrl(null);
+    afterScan(() => openFile(id, 'Company details')).then((u) => { made = u; if (gone) URL.revokeObjectURL(u); else setUrl(u); }, (e: ApiError) => { if (!gone) setError(e); });
+    return () => { gone = true; if (made) URL.revokeObjectURL(made); };
+  }, [id, picture]);
+  const open = async () => { const w = window.open('', '_blank'); try { const u = await openFile(id, 'Company details'); if (w) w.location.href = u; } catch (e) { w?.close(); setError(e as ApiError); } };
+  if (error) return <span className="text-sm text-danger">{error.message}</span>;
+  if (picture) return url ? <img src={url} alt={label} className="max-h-28 max-w-40 rounded border border-line bg-surface object-contain p-1" /> : <span className="text-sm text-muted">Opening…</span>;
+  return <button type="button" onClick={() => void open()} className="min-h-11 font-medium text-primary underline">Open the file</button>;
+}
+
+function FileField({ label, picture, value, onChange, error }: { label: string; picture: boolean; value: string | null; onChange: (id: string | null) => void; error?: string }) {
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<ApiError | null>(null);
+  const pick = async (f: File | undefined) => {
+    if (!f) return;
     setBusy(true);
-    setError(null);
-    try {
-      await send();
-      onDone();
-    } catch (err) {
-      setError(err as ApiError);
-    } finally {
-      setBusy(false);
-    }
+    setFailed(null);
+    try { onChange(await uploadFile(f, f.name, 'general')); } catch (e) { setFailed(e as ApiError); } finally { setBusy(false); }
   };
-  return { busy, error, submit };
-}
-
-function BranchForm({ orgId, onDone }: { orgId?: string; onDone: () => void }) {
-  const [f, setF] = useState({ code: '', name: '', city: '', district: '' });
-  const s = useSubmit(() => api('POST', '/branches', { organization_id: orgId, code: f.code.trim().toUpperCase(), name: f.name, city: f.city, ...(f.district ? { district: f.district } : {}) }), onDone);
-  const fe = fieldErrors(s.error);
   return (
-    <Card className="mb-6">
-      <form onSubmit={s.submit} className="grid gap-4 md:grid-cols-2" noValidate>
-        <div className="md:col-span-2"><FormError error={s.error} /></div>
-        <Field label="Branch code" required error={fe.code} hint="For example BR-03"><Input value={f.code} onChange={(e) => setF({ ...f, code: e.target.value })} /></Field>
-        <Field label="Name" required error={fe.name}><Input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
-        <Field label="City" required error={fe.city}><Input value={f.city} onChange={(e) => setF({ ...f, city: e.target.value })} /></Field>
-        <Field label="District" error={fe.district}><Input value={f.district} onChange={(e) => setF({ ...f, district: e.target.value })} /></Field>
-        <div className="flex gap-2 md:col-span-2">
-          <Button variant="primary" type="submit" busy={s.busy}>Add branch</Button>
-          <Button type="button" onClick={onDone}>Cancel</Button>
-        </div>
-      </form>
-    </Card>
+    <div className="text-sm">
+      <p className="mb-1 font-medium">{label}</p>
+      {value && <StoredFile id={value} picture={picture} label={label} />}
+      <div className="mt-1 flex flex-wrap items-center gap-2">
+        <label className="inline-flex min-h-11 cursor-pointer items-center rounded-[var(--radius-control)] border border-line px-4 font-semibold focus-within:outline-2 focus-within:outline-primary hover:border-primary">{busy ? 'Uploading…' : value ? 'Change' : 'Choose a file'}<input type="file" className="sr-only" disabled={busy} accept={picture ? 'image/jpeg,image/png' : 'application/pdf,image/jpeg,image/png'} onChange={(e) => { void pick(e.target.files?.[0]); e.target.value = ''; }} aria-label={label} /></label>
+        {value && <Button variant="ghost" onClick={() => onChange(null)}>Remove</Button>}
+      </div>
+      {(failed || error) && <p role="alert" className="mt-1 text-xs text-danger">{failed?.message ?? error}</p>}
+    </div>
   );
 }
 
-function BranchEditForm({ branch, onDone }: { branch: Branch; onDone: () => void }) {
-  const [f, setF] = useState({ name: branch.name, city: branch.city, district: branch.district ?? '' });
-  const s = useSubmit(
-    () => api('PATCH', `/branches/${branch.id}`, {
-      ...(f.name !== branch.name ? { name: f.name } : {}),
-      ...(f.city !== branch.city ? { city: f.city } : {}),
-      ...(f.district !== (branch.district ?? '') ? { district: f.district === '' ? null : f.district } : {}),
-    }),
-    onDone,
-  );
-  const fe = fieldErrors(s.error);
-  return (
-    <Card className="mb-6">
-      <form onSubmit={s.submit} className="grid gap-4 md:grid-cols-2" noValidate>
-        <div className="md:col-span-2"><FormError error={s.error} /></div>
-        <Field label="Name" required error={fe.name}><Input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} autoFocus /></Field>
-        <Field label="City" required error={fe.city}><Input value={f.city} onChange={(e) => setF({ ...f, city: e.target.value })} /></Field>
-        <Field label="District" error={fe.district}><Input value={f.district} onChange={(e) => setF({ ...f, district: e.target.value })} /></Field>
-        <div className="flex gap-2 md:col-span-2">
-          <Button variant="primary" type="submit" busy={s.busy}>Save</Button>
-          <Button type="button" onClick={onDone}>Cancel</Button>
-        </div>
-      </form>
-    </Card>
-  );
-}
-
-function CenterEditForm({ center, branches, onDone }: { center: Center; branches: Branch[]; onDone: () => void }) {
-  const [f, setF] = useState({ name: center.name, meeting_place: center.meeting_place ?? '', meeting_weekday: center.meeting_weekday ? String(center.meeting_weekday) : '', meeting_time: center.meeting_time ? center.meeting_time.slice(0, 5) : '' });
-  const branchName = branches.find((b) => b.id === center.branch_id)?.name ?? center.branch_id;
-  const s = useSubmit(
-    () => api('PATCH', `/centers/${center.id}`, {
-      ...(f.name !== center.name ? { name: f.name } : {}),
-      ...(f.meeting_place !== (center.meeting_place ?? '') ? { meeting_place: f.meeting_place === '' ? null : f.meeting_place } : {}),
-      ...(f.meeting_weekday !== (center.meeting_weekday ? String(center.meeting_weekday) : '') ? { meeting_weekday: f.meeting_weekday === '' ? null : Number(f.meeting_weekday) } : {}),
-      ...(f.meeting_time !== (center.meeting_time ? center.meeting_time.slice(0, 5) : '') ? { meeting_time: f.meeting_time === '' ? null : f.meeting_time } : {}),
-    }),
-    onDone,
-  );
-  const fe = fieldErrors(s.error);
-  return (
-    <Card className="mb-6">
-      <form onSubmit={s.submit} className="grid gap-4 md:grid-cols-2" noValidate>
-        <div className="md:col-span-2"><FormError error={s.error} /></div>
-        <Field label="Branch"><Input value={branchName} disabled /></Field>
-        <Field label="Name" required error={fe.name}><Input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} autoFocus /></Field>
-        <Field label="Meeting place" error={fe.meeting_place}><Input value={f.meeting_place} onChange={(e) => setF({ ...f, meeting_place: e.target.value })} /></Field>
-        <Field label="Meeting day" error={fe.meeting_weekday}>
-          <Select value={f.meeting_weekday} onChange={(e) => setF({ ...f, meeting_weekday: e.target.value })}>
-            <option value="">Not set</option>
-            {WEEKDAYS.slice(1).map((d, i) => <option key={d} value={i + 1}>{d}</option>)}
-          </Select>
-        </Field>
-        <Field label="Meeting time" error={fe.meeting_time}><Input type="time" value={f.meeting_time} onChange={(e) => setF({ ...f, meeting_time: e.target.value })} /></Field>
-        <div className="flex gap-2 md:col-span-2">
-          <Button variant="primary" type="submit" busy={s.busy}>Save</Button>
-          <Button type="button" onClick={onDone}>Cancel</Button>
-        </div>
-      </form>
-    </Card>
-  );
-}
-
-function CenterForm({ branches, onDone }: { branches: Branch[]; onDone: () => void }) {
-  const [f, setF] = useState({ branch_id: branches[0]?.id ?? '', code: '', name: '', meeting_place: '', meeting_weekday: '', meeting_time: '' });
-  const s = useSubmit(
-    () =>
-      api('POST', '/centers', {
-        branch_id: f.branch_id,
-        code: f.code.trim().toUpperCase(),
-        name: f.name,
-        ...(f.meeting_place ? { meeting_place: f.meeting_place } : {}),
-        ...(f.meeting_weekday ? { meeting_weekday: Number(f.meeting_weekday) } : {}),
-        ...(f.meeting_time ? { meeting_time: f.meeting_time } : {}),
-      }),
-    onDone,
-  );
-  const fe = fieldErrors(s.error);
-  return (
-    <Card className="mb-6">
-      <form onSubmit={s.submit} className="grid gap-4 md:grid-cols-2" noValidate>
-        <div className="md:col-span-2"><FormError error={s.error} /></div>
-        <Field label="Branch" required error={fe.branch_id}>
-          <Select value={f.branch_id} onChange={(e) => setF({ ...f, branch_id: e.target.value })}>
-            {branches.map((b) => <option key={b.id} value={b.id}>{b.code} · {b.name}</option>)}
-          </Select>
-        </Field>
-        <Field label="Center code" required error={fe.code}><Input value={f.code} onChange={(e) => setF({ ...f, code: e.target.value })} /></Field>
-        <Field label="Name" required error={fe.name}><Input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
-        <Field label="Meeting place" error={fe.meeting_place}><Input value={f.meeting_place} onChange={(e) => setF({ ...f, meeting_place: e.target.value })} /></Field>
-        <Field label="Meeting day" error={fe.meeting_weekday}>
-          <Select value={f.meeting_weekday} onChange={(e) => setF({ ...f, meeting_weekday: e.target.value })}>
-            <option value="">Not set</option>
-            {WEEKDAYS.slice(1).map((d, i) => <option key={d} value={i + 1}>{d}</option>)}
-          </Select>
-        </Field>
-        <Field label="Meeting time" error={fe.meeting_time}><Input type="time" value={f.meeting_time} onChange={(e) => setF({ ...f, meeting_time: e.target.value })} /></Field>
-        <div className="flex gap-2 md:col-span-2">
-          <Button variant="primary" type="submit" busy={s.busy}>Add center</Button>
-          <Button type="button" onClick={onDone}>Cancel</Button>
-        </div>
-      </form>
-    </Card>
-  );
-}
-
-interface Org { id: string; legal_name: string; display_name: string; entity_type: string; is_lender: boolean | null; rbi_registration_no: string | null; tn_mle_registration_no: string | null }
-
-export function OrganizationPage() {
-  const orgs = useLoad(() => api<{ data: Org[] }>('GET', '/organizations').then((r) => r.data));
-  const o = orgs.data?.[0];
+export function CompanyPage() {
+  const c = useLoad(() => api<{ data: Company }>('GET', '/company').then((r) => r.data));
+  const [editing, setEditing] = useState(false);
+  if (c.error) return <ErrorState error={c.error} onRetry={c.reload} />;
+  const d = c.data;
+  if (!d) return <Skeleton />;
+  const shown = (k: CompanyField, label: string, kind?: Kind): ReactNode => {
+    const v = d[k];
+    if (!v) return <NotFilled />;
+    if (kind === 'date') return fmtDate(v);
+    if (kind === 'type') return ENTITY_TYPES[v as EntityType];
+    if (kind === 'file' || kind === 'picture') return <StoredFile id={v} picture={kind === 'picture'} label={label} />;
+    return <span className="whitespace-pre-line break-words">{v}</span>;
+  };
   return (
     <>
-      <PageHeader title="Company details" crumbs={['Settings', 'Company & branches']}>Legal details come from the company. Until they are confirmed the CRM treats them as unconfirmed (Q-01, Q-03).</PageHeader>
-      {orgs.loading ? <Skeleton rows={4} /> : orgs.error ? <ErrorState error={orgs.error} onRetry={orgs.reload} /> : !o ? <EmptyState title="No organization row">Run the database seed.</EmptyState> : (
-        <Card>
-          <dl className="grid gap-x-6 gap-y-3 text-sm md:grid-cols-[200px_1fr]">
-            <dt className="text-muted">Display name</dt><dd>{o.display_name}</dd>
-            <dt className="text-muted">Legal name</dt><dd>{o.legal_name === 'TBD' ? <UnconfirmedBadge questionRef="Q-01" /> : o.legal_name}</dd>
-            <dt className="text-muted">Entity type</dt><dd>{o.entity_type === 'unconfirmed' ? <UnconfirmedBadge questionRef="Q-03" /> : o.entity_type}</dd>
-            <dt className="text-muted">RBI registration</dt><dd>{o.rbi_registration_no ?? '—'}</dd>
-            <dt className="text-muted">TN money-lending registration</dt><dd>{o.tn_mle_registration_no ?? '—'}</dd>
-          </dl>
-        </Card>
+      <PageHeader title="Company details" crumbs={['Settings']} actions={!editing && <Button variant="primary" onClick={() => setEditing(true)}>Edit</Button>}>These details are printed on receipts, forms, statements and reports. Papers already made keep what they were printed with.</PageHeader>
+      {d.reminders.map((r) => <p key={r.name} role="status" className={cx('mb-4 rounded-card border p-3 text-sm font-medium', r.days_left <= 7 ? 'border-danger/40 text-danger' : 'border-warning/40 text-warning')}>{r.name}: {r.days_left < 0 ? `ended on ${fmtDate(r.valid_until)}` : `valid till ${fmtDate(r.valid_until)}, ${r.days_left} ${r.days_left === 1 ? 'day' : 'days'} left`}. Renew it and change the date here.</p>)}
+      {editing ? <CompanyForm c={d} onCancel={() => setEditing(false)} onDone={() => { setEditing(false); void c.reload(); }} /> : (
+        <div className="grid gap-4">{SECTIONS.map((s) => <Card key={s.title}><h2 className="mb-3">{s.title}</h2><dl className="grid gap-x-6 gap-y-3 text-sm md:grid-cols-[260px_1fr]">{s.fields.map(([k, l, kind]) => <div key={k} className="contents"><dt className="text-muted">{l}</dt><dd>{shown(k, l, kind)}</dd></div>)}</dl></Card>)}</div>
       )}
     </>
+  );
+}
+
+function CompanyForm({ c, onCancel, onDone }: { c: Company; onCancel: () => void; onDone: () => void }) {
+  const [f, setF] = useState<Record<string, string | null>>(() => Object.fromEntries(ALL.map(([k]) => [k, c[k] ?? null])));
+  const s = useSubmit(() => afterScan(() => api('PUT', '/company', { ...Object.fromEntries(Object.entries(f).map(([k, v]) => [k, v === '' ? null : v])), ...Object.fromEntries(ALL.filter((x) => x[3]).map(([k]) => [k, f[k] ?? ''])) })), onDone);
+  const fe = fieldErrors(s.error);
+  useEffect(() => { if (s.error) window.scrollTo({ top: 0 }); }, [s.error]);
+  return (
+    <form onSubmit={s.submit} className="grid gap-4" noValidate>
+      <FormError error={s.error} />
+      {SECTIONS.map((sec) => (
+        <Card key={sec.title}>
+          <h2 className="mb-3">{sec.title}</h2>
+          <div className="grid gap-4 md:grid-cols-2">
+            {sec.fields.map(([k, label, kind = 'text', required]) => {
+              const set = (v: string | null) => setF((x) => ({ ...x, [k]: v }));
+              if (kind === 'file' || kind === 'picture') return <FileField key={k} label={label} picture={kind === 'picture'} value={f[k] ?? null} onChange={set} error={fe[k]} />;
+              return (
+                <Field key={k} label={label} required={required} error={fe[k]}>
+                  {kind === 'type' ? <Select value={f[k] ?? ''} onChange={(e) => set(e.target.value)}><option value="">Choose</option>{Object.entries(ENTITY_TYPES).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</Select> : <Input type={kind === 'date' ? 'date' : 'text'} value={f[k] ?? ''} onChange={(e) => set(e.target.value)} />}
+                </Field>
+              );
+            })}
+          </div>
+        </Card>
+      ))}
+      <div className="sticky bottom-14 flex gap-2 border-t border-line bg-bg py-3 md:bottom-0"><Button variant="primary" type="submit" busy={s.busy}>Save</Button><Button onClick={onCancel}>Cancel</Button></div>
+    </form>
   );
 }

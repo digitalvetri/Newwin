@@ -6,7 +6,7 @@ import { Cell, Pie, PieChart, ResponsiveContainer } from 'recharts';
 import { api, type List } from '../api';
 import { istToday, rupees } from '../components/loan-ui';
 import { Icon } from '../components/icons';
-import { Button, Card, cx, DataTable, EmptyState, ErrorState, Field, fmtDateTime, Input, PageHeader, Select, Skeleton, StatusBadge, useLoad } from '../components/ui';
+import { Button, Card, cx, DataTable, EmptyState, ErrorState, Field, fmtDate, fmtDateTime, Input, PageHeader, Select, Skeleton, StatusBadge, useLoad } from '../components/ui';
 
 function greeting(name?: string | null): { tag: string; line: string } {
   const h = new Date().getHours();
@@ -61,7 +61,7 @@ const words = (s: string | number | null | undefined) => String(s ?? '—').repl
 
 export function DashboardPage() {
   const { session } = useSession();
-  return session?.base_role === 'FIELD_AGENT' ? <AgentDashboard /> : <OfficeDashboard />;
+  return session?.sees_all === false ? <AgentDashboard /> : <OfficeDashboard />;
 }
 
 export function useFilters() {
@@ -81,9 +81,8 @@ export function useFilters() {
   return { f, qs: new URLSearchParams(f).toString(), set, params, setParams };
 }
 
-/** The filter bar shared by the dashboard and the reports. Agents do not see branch, center or agent; a branch role has only its own branch. */
+/** The filter bar shared by the dashboard and the reports. Agents do not see branch, center or agent. */
 export function FilterBar({ f, set, extra, admin }: { f: Record<string, string>; set: (k: string, v: string) => void; extra?: ReactNode; admin: boolean }) {
-  const { session } = useSession();
   const branches = useLoad(() => (admin ? api<List<Named>>('GET', '/branches?limit=200').then((r) => r.data) : Promise.resolve([] as Named[])), [admin]);
   const centers = useLoad(() => (admin ? api<List<Named>>('GET', `/centers?limit=200${f.branch_id ? `&branch_id=${f.branch_id}` : ''}`).then((r) => r.data) : Promise.resolve([] as Named[])), [admin, f.branch_id]);
   const agents = useLoad(() => (admin ? api<List<{ id: string; full_name: string }>>('GET', '/agents?limit=200').then((r) => r.data) : Promise.resolve([])), [admin]);
@@ -93,21 +92,21 @@ export function FilterBar({ f, set, extra, admin }: { f: Record<string, string>;
       <Field label="To"><Input type="date" value={f.to ?? ''} min={f.from} onChange={(e) => set('to', e.target.value)} /></Field>
       {admin && (
         <>
-          {!session?.branch_id && <Field label="Branch">
+          <Field label="Branch">
             <Select value={f.branch_id ?? ''} onChange={(e) => set('branch_id', e.target.value)}>
               <option value="">All branches</option>
               {branches.data?.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </Select>
-          </Field>}
+          </Field>
           <Field label="Center">
             <Select value={f.center_id ?? ''} onChange={(e) => set('center_id', e.target.value)}>
               <option value="">All centers</option>
               {centers.data?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </Select>
           </Field>
-          <Field label="Field agent">
+          <Field label="Field Executive">
             <Select value={f.agent_id ?? ''} onChange={(e) => set('agent_id', e.target.value)}>
-              <option value="">All agents</option>
+              <option value="">All Field Executives</option>
               {agents.data?.map((a) => <option key={a.id} value={a.id}>{a.full_name}</option>)}
             </Select>
           </Field>
@@ -154,7 +153,7 @@ function Kpi({ label, value, title, to, big, hint, delta }: { label: string; val
   );
 }
 
-const CHART_COLOURS = ['#7e22ce', '#b078f8', '#e9d5ff', '#2a5fa5', '#1e7a46'];
+const CHART_COLOURS = ['var(--color-chart-1)', 'var(--color-chart-2)', 'var(--color-chart-3)', 'var(--color-chart-4)', 'var(--color-chart-5)'];
 
 const DAY = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
@@ -173,12 +172,12 @@ export function WeekChart({ week, today, caption }: { week: WeekDay[]; today: st
           const got = (Number(d.collected ?? 0) / max) * 100;
           const isToday = d.date === today;
           return (
-            <div key={d.date} className="flex h-full flex-1 flex-col items-center justify-end gap-2" title={`${d.date}: due ${rupees(d.due)}${d.future ? '' : `, collected ${rupees(d.collected ?? '0')}`}`}>
+            <div key={d.date} className="flex h-full flex-1 flex-col items-center justify-end gap-2" title={`${fmtDate(d.date)}: due ${rupees(d.due)}${d.future ? '' : `, collected ${rupees(d.collected ?? '0')}`}`}>
               <div className="relative flex h-full w-full max-w-12 items-end justify-center">
                 <div className="hatch absolute bottom-0 w-full rounded-full border border-line" style={{ height: `${Math.max(due, 6)}%` }} />
                 {!d.future && got > 0 && <div className={cx('absolute bottom-0 w-full rounded-full', isToday ? 'bg-primary' : 'bg-primary/75')} style={{ height: `${Math.max(got, 6)}%` }} />}
               </div>
-              <span className={cx('text-xs', isToday ? 'rounded-full bg-primary-soft px-2 font-semibold text-primary' : 'text-muted')}>{DAY[i]}</span>
+              <span className={cx('text-xs', isToday ? 'rounded-[var(--radius-control)] bg-primary-soft px-2 font-semibold text-primary' : 'text-muted')}>{DAY[i]}</span>
             </div>
           );
         })}
@@ -193,7 +192,7 @@ export function WeekChart({ week, today, caption }: { week: WeekDay[]; today: st
         <thead><tr><th scope="col">Day</th><th scope="col">Due</th><th scope="col">Collected</th></tr></thead>
         <tbody>
           {week.map((d) => (
-            <tr key={d.date}><th scope="row">{d.date}</th><td>₹{d.due}</td><td>{d.future ? 'not yet' : `₹${d.collected}`}</td></tr>
+            <tr key={d.date}><th scope="row">{fmtDate(d.date)}</th><td>{rupees(d.due)}</td><td>{d.future ? 'not yet' : rupees(d.collected)}</td></tr>
           ))}
         </tbody>
       </table></div>
@@ -230,7 +229,7 @@ function CollectionGauge({ collected, target }: { collected: number; target: num
   const rounded = Math.round(pct);
   const data = [
     { name: 'done', value: pct, fill: 'var(--color-primary)' },
-    { name: 'left', value: 100 - pct, fill: '#f4e1e4' },
+    { name: 'left', value: 100 - pct, fill: 'var(--color-line)' },
   ];
   return (
     <div className="relative h-48">
@@ -326,7 +325,7 @@ function OfficeDashboard() {
             <Kpi big label="Due today" value={rupees(s.collection_target_today)} title={exact(s.collection_target_today)} to={rq('daily_collection', { from: today, to: today })} hint={Number(s.collection_target_today) === 0 ? 'Nothing is due today' : 'Scheduled dues on active loans'} />
             <Kpi big label="Collected today" value={rupees(s.collected_today)} title={exact(s.collected_today)} to={rq('daily_collection', { from: today, to: today })} hint={Number(s.collected_today) === 0 ? 'No payments yet today' : 'Net of reversals'} delta={Number(s.collection_target_today) > 0 ? { pct: (Number(s.collected_today) / Number(s.collection_target_today)) * 100, up: Number(s.collected_today) > 0 } : undefined} />
             <Kpi big label="Overdue" value={rupees(s.total_overdue)} title={exact(s.total_overdue)} to="/overdue" hint={Number(s.total_overdue) === 0 ? 'No unpaid instalments past due' : 'Unpaid instalments past due'} />
-            <Kpi big label="Principal outstanding" value={rupees(s.principal_outstanding)} title={exact(s.principal_outstanding)} to={rq('active_loan')} hint={`At ${s.range.to}`} />
+            <Kpi big label="Principal outstanding" value={rupees(s.principal_outstanding)} title={exact(s.principal_outstanding)} to={rq('active_loan')} hint={`At ${fmtDate(s.range.to)}`} />
           </div>
 
           {/* Second row: chart + gauge + operations tile */}
@@ -351,7 +350,7 @@ function OfficeDashboard() {
             <section className="nw-card-dark p-5">
               <h2 className="text-sm font-medium text-white/70">Operations</h2>
               <p className="mt-1 text-4xl font-bold tabular tracking-tight">{s.total_active_loans}</p>
-              <p className="text-xs text-white/60">Active loans · {counted(s.total_active_agents, 'agent')} in the field</p>
+              <p className="text-xs text-white/60">Active loans · {counted(s.total_active_agents, 'Field Executive')} in the field</p>
               <div className="mt-4 grid gap-2 text-xs text-white/80">
                 <div className="flex justify-between"><span>Pending approvals</span><span className="font-semibold">{s.pending_approvals}</span></div>
                 <div className="flex justify-between"><span>Customers with a loan</span><span className="font-semibold">{s.total_active_customers}</span></div>
@@ -430,7 +429,7 @@ function AgentDashboard() {
   }
   return (
     <div>
-      <PageHeader title={`Hello, ${session?.full_name ?? 'agent'}`} crumbs={['My dashboard']}>Today is {a.today}.</PageHeader>
+      <PageHeader title={"Dashboard"}>{fmtDate(a.today)}</PageHeader>
       <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
       <div className="space-y-4">
       <Card className="p-5">
@@ -451,8 +450,8 @@ function AgentDashboard() {
         {Number(a.collection_target_today) === 0 && <p className="text-xs text-muted">Nothing is due today on loans you collect.</p>}
       </Card>
       <div className="grid grid-cols-2 gap-3">
-        <Link to="/sales" className="flex min-h-14 items-center justify-center rounded-full border border-line bg-surface text-base font-semibold shadow-card">+ New sale</Link>
-        <Link to="/collection/today" className="flex min-h-14 items-center justify-center rounded-full bg-primary text-base font-semibold text-white shadow-card">Collect</Link>
+        <Link to="/sales" className="flex min-h-14 items-center justify-center rounded-[var(--radius-control)] border border-line bg-surface text-base font-semibold shadow-card">+ New sale</Link>
+        <Link to="/collection/today" className="flex min-h-14 items-center justify-center rounded-[var(--radius-control)] bg-primary text-base font-semibold text-white shadow-card">Collect</Link>
       </div>
       <Card className="p-5">
         <h2 className="mb-4 text-lg font-semibold">My collections this week</h2>

@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { api, ApiError, type List } from '../api';
 import { rupees, toApiError } from '../components/loan-ui';
-import { Button, Card, DataTable, EmptyState, ErrorState, Field, fieldErrors, fmtDateTime, FormError, Input, PageHeader, Select, Skeleton, StatusBadge, useLoad } from '../components/ui';
+import { fmtDate, Button, Card, DataTable, EmptyState, ErrorState, Field, fieldErrors, fmtDateTime, FormError, Input, PageHeader, Select, Skeleton, StatusBadge, useLoad } from '../components/ui';
 import { useSession } from '../session';
 
 interface OverdueRow { loan_id: string; loan_no: string; loan_type: string; customer: string; customer_code: string; group: string | null; branch: string; center: string | null; pin_code: string | null; place: string | null; agent: string | null; due_date: string; days_overdue: number; unpaid_instalments: number; overdue_amount: string; paid_amount: string; due_amount: string; outstanding: string; band: string; last_outcome: string | null; last_contacted_at: string | null; promised_date: string | null; hardship: boolean }
@@ -12,7 +12,7 @@ interface Summary { data: BandTotal[]; groups: { key: string | null; name: strin
 
 const GROUP_BY = [
   { v: '', l: 'No split' },
-  { v: 'agent', l: 'Agent' },
+  { v: 'agent', l: 'Field Executive' },
   { v: 'branch', l: 'Branch' },
   { v: 'center', l: 'Center' },
   { v: 'location', l: 'Location (PIN)' },
@@ -36,7 +36,7 @@ const label = (list: readonly { v: string; l: string }[], v: string | null) => l
 
 export function OverduePage() {
   const { session } = useSession();
-  const isAgent = session?.base_role === 'FIELD_AGENT';
+  const ownOnly = session?.sees_all === false;
   const [params, setParams] = useSearchParams();
   const band = params.get('band') ?? '';
   const groupBy = params.get('group_by') ?? '';
@@ -56,7 +56,7 @@ export function OverduePage() {
   const list = useLoad(() => api<List<OverdueRow>>('GET', `/overdue?${qs}`), [qs.toString()]);
   return (
     <>
-      <PageHeader title={isAgent ? 'Overdue' : 'Overdue management'} crumbs={['Overdue']}>
+      <PageHeader title={ownOnly ? 'Overdue' : 'Overdue management'} crumbs={['Overdue']}>
         Loans with an instalment unpaid after its due date. {summary.data?.note}.
       </PageHeader>
       {summary.loading && !summary.data ? <Skeleton rows={2} /> : summary.error ? <ErrorState error={summary.error} onRetry={summary.reload} /> : (
@@ -70,7 +70,7 @@ export function OverduePage() {
               </button>
             ))}
           </div>
-          {!isAgent && (
+          {!ownOnly && (
             <div className="mb-3 max-w-56">
               <Field label="Split by">
                 <Select value={groupBy} onChange={(e) => set('group_by', e.target.value)}>{GROUP_BY.map((o) => <option key={o.v} value={o.v}>{o.l}</option>)}</Select>
@@ -107,11 +107,11 @@ export function OverduePage() {
           columns={[
             { key: 'who', label: 'Borrower', render: (r) => <Link className="text-primary underline" to={`/overdue/loans/${r.loan_id}`}>{r.customer}<span className="block font-mono text-xs text-muted">{r.loan_no}</span></Link> },
             { key: 'where', label: 'Group / place', render: (r) => <>{r.group ?? '—'}<span className="block text-xs text-muted">{[r.place, r.pin_code].filter(Boolean).join(' ')}</span></> },
-            { key: 'days', label: 'Days', align: 'right', render: (r) => <><span className="tabular font-semibold">{r.days_overdue}</span><span className="block text-xs text-muted">since {r.due_date}</span></> },
+            { key: 'days', label: 'Days', align: 'right', render: (r) => <><span className="tabular font-semibold">{r.days_overdue}</span><span className="block text-xs text-muted">since {fmtDate(r.due_date)}</span></> },
             { key: 'amt', label: 'Overdue', align: 'right', render: (r) => <><span className="tabular">{rupees(r.overdue_amount)}</span><span className="block text-xs text-muted">{counted(r.unpaid_instalments, 'instalment')}</span></> },
             { key: 'out', label: 'Left to pay, all weeks', align: 'right', render: (r) => rupees(r.outstanding) },
-            ...(isAgent ? [] : [{ key: 'agent', label: 'Agent', render: (r: OverdueRow) => r.agent ?? '—' }]),
-            { key: 'last', label: 'Last follow-up', render: (r) => (r.last_outcome ? <>{label(OUTCOMES, r.last_outcome)}{r.promised_date && ` (${r.promised_date})`}<span className="block text-xs text-muted">{fmtDateTime(r.last_contacted_at)}</span></> : <span className="text-muted">None</span>) },
+            ...(ownOnly ? [] : [{ key: 'agent', label: 'Field Executive', render: (r: OverdueRow) => r.agent ?? '—' }]),
+            { key: 'last', label: 'Last follow-up', render: (r) => (r.last_outcome ? <>{label(OUTCOMES, r.last_outcome)}{r.promised_date && ` (${fmtDate(r.promised_date)})`}<span className="block text-xs text-muted">{fmtDateTime(r.last_contacted_at)}</span></> : <span className="text-muted">None</span>) },
             { key: 'band', label: 'Band', render: (r) => <StatusBadge status={r.band} tone={r.hardship ? 'red' : 'amber'} /> },
           ]}
         />
@@ -179,7 +179,7 @@ export function FollowupPage() {
         {can('followup.write') && (
           <Card>
             <h2 className="mb-2 font-semibold">Record a contact</h2>
-            <p className="mb-2 text-sm text-muted">Be polite; contact the borrower only, within contact hours. Never threaten or shame (§20.4).</p>
+            <p className="mb-2 text-sm text-muted">Be polite; contact the borrower only, within contact hours. Never threaten or shame.</p>
             <div className="grid gap-3">
               <Field label="How"><Select value={f.channel} onChange={(e) => setF({ ...f, channel: e.target.value })}>{CHANNELS.map((o) => <option key={o.v} value={o.v}>{o.l}</option>)}</Select></Field>
               <Field label="When (IST)" required error={errs.contacted_at}><Input type="datetime-local" value={f.at} onChange={(e) => setF({ ...f, at: e.target.value })} /></Field>
@@ -218,7 +218,7 @@ export function FollowupPage() {
                 <li key={x.id} className="rounded-card border border-line p-2">
                   <p className="font-medium">{label(OUTCOMES, x.outcome)} · {label(CHANNELS, x.channel)}</p>
                   <p className="text-muted">{fmtDateTime(x.contacted_at)} by {x.recorded_by}</p>
-                  {x.promised_date && <p>Promised {x.promised_amount ? rupees(x.promised_amount) : ''} by {x.promised_date}</p>}
+                  {x.promised_date && <p>Promised {x.promised_amount ? rupees(x.promised_amount) : ''} by {fmtDate(x.promised_date)}</p>}
                   {x.notes && <p>{x.notes}</p>}
                   {x.outside_hours_reason && <p className="text-warning">Outside hours: {x.outside_hours_reason}</p>}
                 </li>

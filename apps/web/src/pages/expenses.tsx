@@ -2,9 +2,8 @@ import { typedMoney } from '@newwin/contracts';
 import { useState, type FormEvent } from 'react';
 import { api, ApiError, openFile, uploadFile } from '../api';
 import { istToday, rupees } from '../components/loan-ui';
-import { Button, Card, DataTable, EmptyState, ErrorState, Field, fieldErrors, FormError, Input, PageHeader, Select, Skeleton, StatusBadge, cx, useLoad } from '../components/ui';
+import { Button, Card, DataTable, EmptyState, ErrorState, Field, fieldErrors, FormError, Input, PageHeader, Select, Skeleton, StatusBadge, cx, fmtDate, fmtMonth, useLoad, useSubmit } from '../components/ui';
 import { useSession } from '../session';
-import { useSubmit } from './organization';
 
 interface Category { id: string; name: string; is_active: boolean }
 interface Branch { id: string; name: string }
@@ -28,15 +27,12 @@ interface Month {
   entries: Entry[];
 }
 
-const fmtDate = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
-const monthLabel = (m: string) => new Date(`${m}-01T00:00:00`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
 
 /** Decision 0014 and A7: expenses and the monthly profit and loss. The Credit Manager adds, the Admin corrects, the Branch Manager reads. */
 export function ExpensesPage() {
-  const { can, session } = useSession();
+  const { can } = useSession();
   const add = can('expense.write');
   const correct = can('expense.correct');
-  const allBranches = !session?.branch_id;
   const [month, setMonth] = useState(istToday().slice(0, 7));
   const [branchId, setBranchId] = useState('');
   const [adding, setAdding] = useState(false);
@@ -88,7 +84,7 @@ export function ExpensesPage() {
         <Field label="Month">
           <Input type="month" value={month} max={istToday().slice(0, 7)} onChange={(e) => e.target.value && setMonth(e.target.value)} />
         </Field>
-        {allBranches && <Field label="Branch">
+        {<Field label="Branch">
           <Select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
             <option value="">All branches</option>
             {(branches.data ?? []).map((b) => (
@@ -128,7 +124,7 @@ function MonthView({ m, correct, onChanged }: { m: Month; correct: boolean; onCh
     <>
       <div className="grid gap-4 sm:grid-cols-3">
         <Card className="p-5">
-          <p className="text-sm text-muted">Income · {monthLabel(m.month)}</p>
+          <p className="text-sm text-muted">Income · {fmtMonth(m.month)}</p>
           <p className="mt-1 text-2xl font-semibold">{rupees(m.income.total)}</p>
           <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-1 text-xs text-muted">
             <dt>Interest</dt><dd className="text-right">{rupees(m.income.interest)}</dd>
@@ -165,7 +161,7 @@ function MonthView({ m, correct, onChanged }: { m: Month; correct: boolean; onCh
       <DataTable
         rows={m.entries}
         rowKey={(r) => r.id}
-        empty={<EmptyState title={`No expenses in ${monthLabel(m.month)}`}>Entries you add for this month appear here.</EmptyState>}
+        empty={<EmptyState title={`No expenses in ${fmtMonth(m.month)}`}>Entries you add for this month appear here.</EmptyState>}
         columns={[
           { key: 'date', label: 'Date', render: (r) => fmtDate(r.expense_date) },
           { key: 'category', label: 'Category', render: (r) => r.category },

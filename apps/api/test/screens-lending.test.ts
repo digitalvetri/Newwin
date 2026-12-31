@@ -29,8 +29,8 @@ describe('R-03: the approval screen', () => {
     const version = (await ownerQuery(h, 'SELECT version FROM loan_applications WHERE id = $1', [id]))[0]!.version;
     expect((await s.agentA.agent.post(`/api/v1/applications/${id}/submit`).set(csrf(s.agentA)).send({ version })).status).toBe(200);
     const p = await ui.open(DEMO.admin.phone, `/approval/${id}`);
-    await p.getByText(`DUMMY Late Payer is 11 days late on loan ${first.loan.loan_no}: ₹2046.00 unpaid`).waitFor();
-    await p.getByText(/₹4,433\.00 for loans in this CRM/).waitFor();
+    await p.getByText(`DUMMY Late Payer is 11 days late on loan ${first.loan.loan_no}: ₹2,046 unpaid`).waitFor();
+    await p.getByText(/₹4,433 for loans in this CRM/).waitFor();
     // R-04: the PAN result came from the MOCK, so nobody checked it.
     await p.getByText('Not checked (MOCK)').waitFor();
     expect(await p.getByText('Verified', { exact: true }).count()).toBe(0);

@@ -30,7 +30,7 @@ export function ApprovalQueuePage() {
             { key: 'product', label: 'Product', render: (r) => r.product_name },
             { key: 'amount', label: 'Requested', align: 'right', render: (r) => rupees(r.requested_total) },
             { key: 'weeks', label: 'Weeks', align: 'right', render: (r) => r.tenure_weeks },
-            { key: 'agent', label: 'Agent', render: (r) => r.agent_name ?? 'None' },
+            { key: 'agent', label: 'Field Executive', render: (r) => r.agent_name ?? 'None' },
             { key: 'waiting', label: 'Waiting', align: 'right', render: (r) => `${r.waiting_days} d` },
             { key: 'status', label: 'Status', render: (r) => <StatusBadge status={r.status} tone={r.status === 'under_review' ? 'blue' : 'grey'} /> },
             { key: 'warn', label: 'Warnings', render: (r) => (r.warnings.length ? <span className="text-warning">{r.warnings.map((w) => w.replace(/_/g, ' ')).join(', ')}</span> : '—') },
@@ -112,7 +112,7 @@ export function ApprovalWorkspacePage() {
       </PageHeader>
       {warnings.length > 0 && (
         <div role="status" className="mb-4 rounded-card border border-warning/40 bg-warning/5 p-3 text-sm">
-          <p className="font-medium text-warning">Warnings (they inform; they do not block, §16.3)</p>
+          <p className="font-medium text-warning">Warnings (they inform; they do not block)</p>
           <ul className="list-disc pl-5">{warnings.map((x) => <li key={x.code + x.message}>{x.message}</li>)}</ul>
         </div>
       )}
@@ -287,7 +287,7 @@ export function PoliciesPage() {
       {approving && <ApprovePolicy policy={approving} onDone={async () => { setApproving(null); await list.reload(); }} onCancel={() => setApproving(null)} />}
       <Card className="mt-6">
         <h2 className="mb-2 font-semibold">Draft a policy</h2>
-        <p className="mb-3 text-sm text-muted">Every field is required (§27.15). Penalty and early-closure rules stay unset until the company answers Q-41 and Q-35.</p>
+        <p className="mb-3 text-sm text-muted">Every field is required. Penalty and early-closure rules stay unset until the company decides them.</p>
         <form
           className="grid gap-3 md:grid-cols-3"
           onSubmit={(e) => {

@@ -416,7 +416,7 @@ describe('decision 0009: the agent an office application belongs to', () => {
     expect(other.status, JSON.stringify(other.body)).toBe(201);
     const chosen = await create(manager, c.id, { agent_id: h.ids.agentA });
     expect(chosen.status, JSON.stringify(chosen.body)).toBe(201);
-    expect((await getApp(manager, chosen.body.data.id)).agent_name).toBe('DUMMY Agent A');
+    expect((await getApp(manager, chosen.body.data.id)).agent_name).toBe('DUMMY Executive A');
   });
 
   it('refuses an id that is not an active field agent', async () => {
@@ -429,10 +429,10 @@ describe('decision 0009: the agent an office application belongs to', () => {
   it('fills in the center\'s one agent, then the registering agent, then the directly assigned agent', async () => {
     // Center 2 is served by Agent A alone (demo data).
     const c = await completeCustomer('DUMMY Center Two Borrower', { createdBy: h.ids.adminId, center: h.ids.center2 });
-    expect((await responsible(manager, `customer_id=${c.id}`)).body.data).toEqual({ id: h.ids.agentA, full_name: 'DUMMY Agent A' });
+    expect((await responsible(manager, `customer_id=${c.id}`)).body.data).toEqual({ id: h.ids.agentA, full_name: 'DUMMY Executive A' });
     const made = await create(manager, c.id);
     expect(made.status, JSON.stringify(made.body)).toBe(201);
-    expect((await getApp(manager, made.body.data.id)).agent_name).toBe('DUMMY Agent A');
+    expect((await getApp(manager, made.body.data.id)).agent_name).toBe('DUMMY Executive A');
 
     // Registered by Agent A in center 1: Agent A answers for it while nobody is assigned.
     const mine = await completeCustomer('DUMMY Registered By A');
@@ -446,7 +446,7 @@ describe('decision 0009: the agent an office application belongs to', () => {
     const c = await completeCustomer('DUMMY Agent Scope Borrower');
     expect((await responsible(agentA, `customer_id=${c.id}`)).body.data.id).toBe(h.ids.agentA);
     expect((await responsible(agentB, `customer_id=${c.id}`)).status).toBe(404);
-    expect((await create(agentA, c.id, { agent_id: h.ids.agentB })).body.errors).toEqual([{ field: 'agent_id', message: 'Only the office can choose another agent' }]);
+    expect((await create(agentA, c.id, { agent_id: h.ids.agentB })).body.errors).toEqual([{ field: 'agent_id', message: 'Only the office can choose another Field Executive' }]);
     expect((await responsible(manager, '')).status).toBe(422);
     expect((await responsible(manager, `customer_id=${c.id}&group_id=${c.id}`)).status).toBe(422);
   });

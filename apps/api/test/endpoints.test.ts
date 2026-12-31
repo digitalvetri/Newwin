@@ -620,7 +620,7 @@ describe('A7: each branch role reaches its own routes and is refused every other
 
   it('writes every refused attempt to the audit log', async () => {
     const rows = await ownerQuery(h, "SELECT DISTINCT u.full_name AS who FROM audit_logs a JOIN users u ON u.id = a.actor_id WHERE a.action = 'access.refused' ORDER BY 1");
-    expect(rows.map((r) => r.who)).toEqual(['DUMMY Admin', 'DUMMY Agent A', 'DUMMY Branch Manager Own', 'DUMMY Credit Manager Own']);
+    expect(rows.map((r) => r.who)).toEqual(['DUMMY Admin', 'DUMMY Branch Manager Own', 'DUMMY Credit Manager Own', 'DUMMY Executive A']);
   });
 });
 

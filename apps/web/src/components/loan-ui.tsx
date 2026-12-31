@@ -2,12 +2,8 @@ import { useState, type ReactNode } from 'react';
 import { api, ApiError, uploadFile } from '../api';
 import { Button, cx, Field, FormError, Input } from './ui';
 
-/** Display only (no arithmetic): a negative amount shows as -₹1,500.50, not ₹-1,500.50. */
-export const rupees = (v: string | number | null | undefined) => {
-  if (v === null || v === undefined) return '—';
-  const n = Number(v);
-  return `${n < 0 ? '-' : ''}₹${Math.abs(n).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-};
+/** ₹1,02,300; paise only when there are any. Works on the text, so no figure is rounded. */
+export { rupees } from '@newwin/contracts';
 export const toApiError = (e: unknown) => (e instanceof ApiError ? e : new ApiError({ code: 'client', title: (e as Error).message, status: 0 }));
 
 /** DUMMY policies and documents are labelled wherever they appear (rule 6). */
@@ -17,7 +13,7 @@ export function Tabs<T extends string>({ tabs, value, onChange, label }: { tabs:
   return (
     <div role="tablist" aria-label={label} className="mb-3 flex gap-1 overflow-x-auto">
       {tabs.map((t) => (
-        <button key={t.key} role="tab" aria-selected={t.key === value} onClick={() => onChange(t.key)} className={cx('min-h-11 shrink-0 rounded-full border px-3 text-sm', t.key === value ? 'border-primary bg-primary text-white' : 'border-line')}>
+        <button key={t.key} role="tab" aria-selected={t.key === value} onClick={() => onChange(t.key)} className={cx('min-h-11 shrink-0 rounded-[var(--radius-control)] border px-3 text-sm', t.key === value ? 'border-primary bg-primary text-white' : 'border-line')}>
           {t.label}
         </button>
       ))}
@@ -104,7 +100,7 @@ export function FilePick({ label, classification, accept, onUploaded, hint, opti
         <input
           type="file"
           accept={accept}
-          className="block min-h-11 w-full cursor-pointer text-sm file:mr-3 file:min-h-11 file:cursor-pointer file:rounded-full file:border file:border-solid file:border-primary file:bg-surface file:px-5 file:text-sm file:font-semibold file:text-primary"
+          className="block min-h-11 w-full cursor-pointer text-sm file:mr-3 file:min-h-11 file:cursor-pointer file:rounded-[10px] file:border file:border-solid file:border-primary file:bg-surface file:px-5 file:text-sm file:font-semibold file:text-primary"
           onChange={async (e) => {
             const f = e.target.files?.[0];
             if (!f) return;

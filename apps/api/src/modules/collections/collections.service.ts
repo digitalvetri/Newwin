@@ -1,3 +1,4 @@
+import { rupees, dateWords } from '@newwin/contracts';
 import { Inject, Injectable } from '@nestjs/common';
 import type { collectionDueQuery, confirmPaymentRequest, groupCollectionRequest, paymentListQuery, paymentRequest, printLinkRequest, reversalDecisionRequest, reversalListQuery, reversalRequest } from '@newwin/contracts';
 import Decimal from 'decimal.js';
@@ -319,7 +320,7 @@ export class CollectionsService {
   }
 
   /**
-   * The excess-payment policy is not set (Q-45), so a payment may not exceed what is due on its
+   * The excess-payment policy is not set, so a payment may not exceed what is due on its
    * date, less payments still waiting for confirmation. Partial payment follows the
    * partial_payment_allowed setting (Q-39).
    */
@@ -331,12 +332,12 @@ export class CollectionsService {
     const room = Decimal.max(0, due.minus(pending));
     if (amount.gt(room)) {
       throw new AppError(422, 'amount_exceeds_due', {
-        detail: `Due on ${valueDate}: ₹${due.toFixed(2)}${pending.gt(0) ? `, of which ₹${pending.toFixed(2)} is already waiting for confirmation` : ''}. The policy for paying more (Q-45) is not set, so at most ₹${room.toFixed(2)} can be taken`,
-        errors: [{ field: 'amount', message: `At most ₹${room.toFixed(2)}` }],
+        detail: `Due on ${dateWords(valueDate)}: ${rupees(due.toFixed(2))}${pending.gt(0) ? `, of which ${rupees(pending.toFixed(2))} is already waiting for confirmation` : ''}. The policy for paying more is not set, so at most ${rupees(room.toFixed(2))} can be taken`,
+        errors: [{ field: 'amount', message: `At most ${rupees(room.toFixed(2))}` }],
       });
     }
     if (amount.lt(room) && !(await this.settings.get<boolean>('partial_payment_allowed', trx))) {
-      throw new AppError(422, 'partial_not_allowed', { errors: [{ field: 'amount', message: `Collect the full ₹${room.toFixed(2)}` }] });
+      throw new AppError(422, 'partial_not_allowed', { errors: [{ field: 'amount', message: `Collect the full ${rupees(room.toFixed(2))}` }] });
     }
   }
 
@@ -364,7 +365,7 @@ export class CollectionsService {
         }
       }
     }
-    if (left.gt(0)) throw new AppError(422, 'amount_exceeds_due', { detail: `₹${left.toFixed(2)} is more than is due on ${valueDate} (Q-45)` });
+    if (left.gt(0)) throw new AppError(422, 'amount_exceeds_due', { detail: `${rupees(left.toFixed(2))} is more than is due on ${dateWords(valueDate)}` });
     const postingId = randomUUID();
     for (const part of parts) {
       await trx.insertInto('payment_allocations').values({ payment_id: paymentId, instalment_id: part.instalment.id, component: part.component, amount: part.amount.toFixed(2) }).execute();
@@ -527,7 +528,7 @@ export class CollectionsService {
   async recordGroup(ctx: RequestContext, b: z.infer<typeof groupCollectionRequest>) {
     if (!(await this.scope.groupVisible(ctx.principal!, b.group_id))) throw notFound();
     const lines = b.lines.reduce((t, l) => t.plus(l.amount), new Decimal(0));
-    if (!lines.eq(b.confirmed_total)) throw new AppError(422, 'total_mismatch', { detail: `The lines add up to ₹${lines.toFixed(2)}, but the counted total is ₹${new Decimal(b.confirmed_total).toFixed(2)}`, errors: [{ field: 'confirmed_total', message: `Lines total ₹${lines.toFixed(2)}` }] });
+    if (!lines.eq(b.confirmed_total)) throw new AppError(422, 'total_mismatch', { detail: `The lines add up to ${rupees(lines.toFixed(2))}, but the counted total is ${rupees(new Decimal(b.confirmed_total).toFixed(2))}`, errors: [{ field: 'confirmed_total', message: `Lines total ${rupees(lines.toFixed(2))}` }] });
     const ids = [...b.lines.map((l) => l.loan_id), ...b.unpaid.map((u) => u.loan_id)];
     if (new Set(ids).size !== ids.length) throw invalid('lines', 'Each member appears once');
     const members = ids.length ? await this.db.selectFrom('loans').select('id').where('group_id', '=', b.group_id).where('id', 'in', ids).execute() : [];

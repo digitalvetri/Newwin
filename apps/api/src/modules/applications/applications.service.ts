@@ -264,7 +264,7 @@ export class ApplicationsService {
         if ((await this.scope.customerAccess(principal, b.customer_id, trx)) !== 'full') throw notFound();
         const c = await trx.selectFrom('customers').select(['id', 'branch_id', 'center_id', 'status']).where('id', '=', b.customer_id).executeTakeFirstOrThrow();
         if (c.status !== 'active') throw invalid('customer_id', 'Only an active customer can borrow');
-        if (!opts.amounts.has(new Decimal(b.requested_total).toFixed(2))) optionErrors.push({ field: 'requested_total', message: opts.amounts.size ? 'Choose one of the listed amounts' : 'No amount options are confirmed for this product (Q-22)' });
+        if (!opts.amounts.has(new Decimal(b.requested_total).toFixed(2))) optionErrors.push({ field: 'requested_total', message: opts.amounts.size ? 'Choose one of the listed amounts' : 'No amount options are confirmed for this product' });
         branchId = c.branch_id;
         centerId = c.center_id;
         customerId = c.id;
@@ -274,7 +274,7 @@ export class ApplicationsService {
       // A field agent's application is theirs. From the office the agent is optional: a branch may have none.
       let agentId: string | null;
       if (scope.agentId) {
-        if (b.agent_id && b.agent_id !== scope.agentId) throw invalid('agent_id', 'Only the office can choose another agent');
+        if (b.agent_id && b.agent_id !== scope.agentId) throw invalid('agent_id', 'Only the office can choose another Field Executive');
         agentId = scope.agentId;
       } else {
         agentId = b.agent_id ?? defaultAgent;
@@ -412,7 +412,7 @@ export class ApplicationsService {
       const opts = await this.options(trx, a.product_id);
       for (const [i, m] of b.members.entries()) {
         if ((await this.scope.customerAccess(ctx.principal!, m.customer_id, trx)) !== 'full') throw notFound();
-        if (!opts.amounts.has(new Decimal(m.requested_amount).toFixed(2))) errors.push({ field: `members[${i}].requested_amount`, message: opts.amounts.size ? 'Choose one of the listed amounts' : 'No amount options are confirmed for this product (Q-22)' });
+        if (!opts.amounts.has(new Decimal(m.requested_amount).toFixed(2))) errors.push({ field: `members[${i}].requested_amount`, message: opts.amounts.size ? 'Choose one of the listed amounts' : 'No amount options are confirmed for this product' });
         if (m.nominee_id) {
           const n = await trx.selectFrom('nominees').select('id').where('id', '=', m.nominee_id).where('customer_id', '=', m.customer_id).executeTakeFirst();
           if (!n) errors.push({ field: `members[${i}].nominee_id`, message: 'Choose one of this customer’s nominees' });

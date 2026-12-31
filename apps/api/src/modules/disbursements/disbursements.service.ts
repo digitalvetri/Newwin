@@ -1,3 +1,4 @@
+import { rupees } from '@newwin/contracts';
 import { Inject, Injectable } from '@nestjs/common';
 import type { disbursementListQuery, disbursementPrepareRequest, disbursementResultRequest, disbursementRetryRequest, disbursementReverseRequest } from '@newwin/contracts';
 import Decimal from 'decimal.js';
@@ -224,7 +225,7 @@ export class DisbursementsService {
         const net = new Decimal(b.net_amount);
         if (!deducted.eq(fee) || !net.plus(deducted).eq(approved)) {
           throw new AppError(422, 'deductions_mismatch', {
-            detail: `Sanctioned ₹${approved.toFixed(2)} = net ₹${approved.minus(fee).toFixed(2)} + processing fee deducted ₹${fee.toFixed(2)} under ${policy.code} v${policy.version}`,
+            detail: `Sanctioned ${rupees(approved.toFixed(2))} = net ${rupees(approved.minus(fee).toFixed(2))} + processing fee deducted ${rupees(fee.toFixed(2))} under ${policy.code} v${policy.version}`,
           });
         }
         if (b.payment_method === 'bank_transfer') {

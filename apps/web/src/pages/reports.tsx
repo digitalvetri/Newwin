@@ -1,9 +1,9 @@
-import { counted, AGENT_REPORTS, REPORT_CODES, REPORT_TITLES, RECONCILED_REPORTS, type ReportCode } from '@newwin/contracts';
+import { counted, REPORT_NEEDS, REPORT_CODES, REPORT_TITLES, RECONCILED_REPORTS, type ReportCode } from '@newwin/contracts';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { api, ApiError, openDownload } from '../api';
 import { rupees, toApiError } from '../components/loan-ui';
-import { Button, Card, DataTable, EmptyState, ErrorState, Field, FormError, Input, PageHeader, Select, Skeleton, useLoad } from '../components/ui';
+import { fmtDate, Button, Card, DataTable, EmptyState, ErrorState, Field, FormError, Input, PageHeader, Select, Skeleton, useLoad } from '../components/ui';
 import { useSession } from '../session';
 import { FilterBar, useFilters } from './dashboard';
 
@@ -50,18 +50,17 @@ export function ReportsPage() {
   return code ? <ReportPage code={code} /> : <ReportList />;
 }
 
-function allowed(isAgent: boolean) {
-  return REPORT_CODES.filter((c) => !isAgent || AGENT_REPORTS.includes(c));
-}
+/** The reports of the pages a person may open; the money of the whole company needs all customers. */
+const allowed = (can: (...p: string[]) => boolean, seesAll: boolean) => REPORT_CODES.filter((c) => can(REPORT_NEEDS[c]) && (seesAll || c !== 'financial_summary'));
 
 function ReportList() {
-  const { session } = useSession();
-  const isAgent = session?.base_role === 'FIELD_AGENT';
+  const { can, session } = useSession();
+  const ownOnly = session?.sees_all === false;
   return (
     <>
       <PageHeader title="Reports" crumbs={['Reports']}>Run a report on screen, then export it as PDF or Excel. Reports marked &ldquo;checked&rdquo; rebuild principal and compare it with the ledger.</PageHeader>
       <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-        {allowed(isAgent).map((c) => (
+        {allowed(can, !ownOnly).map((c) => (
           <Link key={c} to={`/reports/${c}`} className="block rounded-card border border-line bg-surface shadow-card p-3 hover:border-primary">
             <span className="block font-semibold">{REPORT_TITLES[c]}</span>
             <span className="block text-sm text-muted">{DESCRIPTIONS[c]}</span>
@@ -82,7 +81,7 @@ const cell = (c: Column, v: string | number | null | undefined) => {
 
 function ReportPage({ code }: { code: string }) {
   const { session } = useSession();
-  const isAgent = session?.base_role === 'FIELD_AGENT';
+  const ownOnly = session?.sees_all === false;
   const { f, qs, set, params } = useFilters();
   const extra: Record<string, string> = {};
   for (const k of ['group_id', 'payment_mode', 'payment_status', 'pin_code']) {
@@ -100,7 +99,7 @@ function ReportPage({ code }: { code: string }) {
       <FilterBar
         f={f}
         set={set}
-        admin={!isAgent}
+        admin={!ownOnly}
         extra={
           <>
             {code === 'daily_collection' && (
@@ -137,7 +136,7 @@ function ReportBody({ report, filters }: { report: Report; filters: Record<strin
           <b>Does not reconcile.</b> The principal rebuilt from disbursements and payments differs from the ledger by <b className="tabular">₹{rc.difference}</b>. A final export is refused until the records are corrected; a draft export is marked DRAFT.
         </div>
       )}
-      <p className="mb-2 text-sm text-muted">{report.range.from} to {report.range.to} · {counted(report.row_count, 'row')}{report.rows.length < report.row_count ? `, the first ${report.rows.length} shown; exports hold every row` : ''}</p>
+      <p className="mb-2 text-sm text-muted">{fmtDate(report.range.from)} to {fmtDate(report.range.to)} · {counted(report.row_count, 'row')}{report.rows.length < report.row_count ? `, the first ${report.rows.length} shown; exports hold every row` : ''}</p>
       <div className="mb-3 grid gap-3 lg:grid-cols-[1fr_20rem]">
         <Card className="p-3">
           <h2 className="mb-2 font-semibold">Totals</h2>
@@ -154,7 +153,7 @@ function ReportBody({ report, filters }: { report: Report; filters: Record<strin
       </div>
       {rc && (
         <Card className={`mb-3 p-3 ${rc.matches ? '' : 'border-2 border-danger'}`}>
-          <h2 className="mb-2 font-semibold">Principal check (§22.3)</h2>
+          <h2 className="mb-2 font-semibold">Principal check</h2>
           <dl className="grid max-w-lg grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-sm tabular">
             <dt>Opening principal</dt><dd className="text-right">{rupees(rc.opening_principal)}</dd>
             <dt>+ Disbursed</dt><dd className="text-right">{rupees(rc.disbursed)}</dd>
@@ -163,7 +162,7 @@ function ReportBody({ report, filters }: { report: Report; filters: Record<strin
             <dt>+ Principal reversed</dt><dd className="text-right">{rupees(rc.principal_reversed)}</dd>
             <dt>− Waived · − Written off</dt><dd className="text-right">{rupees(rc.waived)} · {rupees(rc.written_off)}</dd>
             <dt className="font-semibold">= Closing principal</dt><dd className="text-right font-semibold">{rupees(rc.closing_principal)}</dd>
-            <dt>Ledger balance at {report.range.to}</dt><dd className="text-right">{rupees(rc.ledger_closing_principal)}</dd>
+            <dt>Ledger balance at {fmtDate(report.range.to)}</dt><dd className="text-right">{rupees(rc.ledger_closing_principal)}</dd>
             <dt className="font-semibold">Difference</dt>
             <dd className={`text-right font-semibold ${rc.matches ? 'text-success' : 'text-danger'}`}>₹{rc.difference} {rc.matches ? 'reconciles' : 'does not reconcile'}</dd>
           </dl>

@@ -25,8 +25,8 @@ export const DEMO = {
   /** The office of DUMMY Branch Coimbatore: one person in each role (A7). */
   manager: { phone: '9000000005', email: 'manager@dummy.test', name: 'DUMMY Branch Manager' },
   credit: { phone: '9000000006', email: 'credit@dummy.test', name: 'DUMMY Credit Manager' },
-  agentA: { phone: '9000000002', code: 'AG-001', name: 'DUMMY Agent A' },
-  agentB: { phone: '9000000003', code: 'AG-002', name: 'DUMMY Agent B' },
+  agentA: { phone: '9000000002', code: 'AG-001', name: 'DUMMY Executive A' },
+  agentB: { phone: '9000000003', code: 'AG-002', name: 'DUMMY Executive B' },
   branches: [
     { code: 'BR-01', name: 'DUMMY Branch Coimbatore', city: 'Coimbatore' },
     { code: 'BR-02', name: 'DUMMY Branch Tiruppur', city: 'Tiruppur' },
@@ -155,7 +155,7 @@ export async function loadDemo(client: pg.ClientBase, env: string, log: (m: stri
       viaCenter: await customer('DUMMY Customer In Center', c2, adminId),
       createdBy: await customer('DUMMY Customer Created By A', c1, agentA),
       viaLoan: await customer('DUMMY Customer Collection Only', c1, adminId),
-      agentB: await customer('DUMMY Customer Of Agent B', c3, adminId, b[1]!),
+      agentB: await customer('DUMMY Customer Of Executive B', c3, adminId, b[1]!),
       nobody: await customer('DUMMY Customer Unassigned', c1, adminId),
     };
 
@@ -286,7 +286,7 @@ export async function readDemoIds(client: pg.ClientBase): Promise<DemoIds> {
       viaCenter: await cust('DUMMY Customer In Center'),
       createdBy: await cust('DUMMY Customer Created By A'),
       viaLoan: await cust('DUMMY Customer Collection Only'),
-      agentB: await cust('DUMMY Customer Of Agent B'),
+      agentB: await cust('DUMMY Customer Of Executive B'),
       nobody: await cust('DUMMY Customer Unassigned'),
     },
     loanViaCollection: await id("SELECT id FROM loans WHERE loan_no='DUMMY-LN-0001'"),

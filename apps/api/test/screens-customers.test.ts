@@ -1,4 +1,5 @@
 /** The 31 December fix list on the screens: customers, applications and lists (F-07, F-10, F-12 to F-20). DUMMY data only. */
+import { dateWords } from '@newwin/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { adminSession, agentSession, DEMO, officeSession, ownerQuery, startHarness, type Harness, type Session } from './harness';
 import { activeIndividualLoan, completeCustomer, type ActiveLoan } from './loan-fixtures';
@@ -110,12 +111,12 @@ describe('F-14 and F-15: the dashboard', () => {
     expect(paid.status, paid.text).toBe(201);
     for (const [name, width] of sizes) {
       const p = await ui.open(DEMO.admin.phone, '/', width);
-      await p.getByText('Nothing due today, ₹523.00 collected').waitFor();
-      expect(await words(p)).not.toContain('of ₹0.00');
+      await p.getByText('Nothing due today, ₹523 collected').waitFor();
+      expect(await words(p)).not.toContain('of ₹0');
       expect(await words(p)).not.toContain('Active customers');
       // The week chart holds what was collected on each day, from the ledger.
-      const row = p.getByRole('table', { name: 'Due and collected each day this week' }).locator('tr', { hasText: istToday() });
-      expect(await row.textContent()).toContain('₹523.00');
+      const row = p.getByRole('table', { name: 'Due and collected each day this week' }).locator('tr', { hasText: dateWords(istToday()) });
+      expect(await row.textContent()).toContain('₹523');
       await p.waitForTimeout(700);
       await shot(p, `F-14-F-15-dashboard-${name}`);
     }
@@ -128,7 +129,7 @@ describe('F-16: the overdue list', () => {
       const p = await ui.open(DEMO.admin.phone, '/overdue', width);
       const row = width > 700 ? p.locator('tr', { hasText: loan.loan_no }) : p.locator('li', { hasText: loan.loan_no });
       await row.waitFor();
-      expect(await row.innerText()).toContain('DUMMY Agent A');
+      expect(await row.innerText()).toContain('DUMMY Executive A');
       await shot(p, `F-16-overdue-${name}`);
     }
   });

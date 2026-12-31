@@ -70,7 +70,7 @@ export class GroupsService {
       if (center.status !== 'active') throw invalid('center_id', 'This center is closed');
       let agentId: string | null;
       if (scope.agentId) {
-        if (b.agent_id && b.agent_id !== scope.agentId) throw invalid('agent_id', 'Only the office can choose another agent');
+        if (b.agent_id && b.agent_id !== scope.agentId) throw invalid('agent_id', 'Only the office can choose another Field Executive');
         const centers = await this.scope.centerIds(principal, trx);
         if (centers !== 'all' && !centers.includes(b.center_id)) throw notFound();
         agentId = scope.agentId;
@@ -198,7 +198,7 @@ export class GroupsService {
       if (c.status !== 'active') throw invalid('customer_id', 'Only an active customer can join a group');
       const warnings: Warning[] = [];
       const elsewhere = await trx.selectFrom('group_members').select('group_id').where('customer_id', '=', b.customer_id).where('left_on', 'is', null).where('group_id', '!=', groupId).executeTakeFirst();
-      if (elsewhere) warnings.push({ code: 'active_in_other_group', message: 'This customer is an active member of another group. Whether that is allowed is not confirmed (Q-33).' });
+      if (elsewhere) warnings.push({ code: 'active_in_other_group', message: 'This customer is an active member of another group. Whether that is allowed is not confirmed.' });
       const sameHome = await sql<{ n: number }>`
         SELECT count(*)::int AS n FROM customer_addresses a
           JOIN customer_addresses o ON o.is_current AND o.address_type = 'present'
@@ -206,7 +206,7 @@ export class GroupsService {
            AND lower(coalesce(o.street,'')) = lower(coalesce(a.street,''))
           JOIN group_members m ON m.customer_id = o.customer_id AND m.group_id = ${groupId} AND m.left_on IS NULL
          WHERE a.customer_id = ${b.customer_id} AND a.is_current AND a.address_type = 'present' AND o.customer_id <> a.customer_id`.execute(trx);
-      if ((sameHome.rows[0]?.n ?? 0) > 0) warnings.push({ code: 'same_household', message: 'Another member has the same address. The policy on members from one household is not confirmed (Q-33).' });
+      if ((sameHome.rows[0]?.n ?? 0) > 0) warnings.push({ code: 'same_household', message: 'Another member has the same address. The policy on members from one household is not confirmed.' });
       try {
         const row = await trx.insertInto('group_members').values({ group_id: groupId, customer_id: b.customer_id, joined_on: b.joined_on }).returning('id').executeTakeFirstOrThrow();
         await trx.updateTable('groups').set({ version: sql<number>`version + 1`, updated_at: new Date() }).where('id', '=', groupId).execute();

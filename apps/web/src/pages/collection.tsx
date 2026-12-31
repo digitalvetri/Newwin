@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { api, ApiError, openReceipt, type List } from '../api';
 import { istToday, rupees, Tabs, toApiError, useSensitive } from '../components/loan-ui';
-import { Button, Card, cx, DataTable, EmptyState, ErrorState, Field, fieldErrors, fmtDateTime, FormError, Input, PageHeader, Select, Skeleton, StatusBadge, useLoad } from '../components/ui';
+import { fmtDate, Button, Card, cx, DataTable, EmptyState, ErrorState, Field, fieldErrors, fmtDateTime, FormError, Input, PageHeader, Select, Skeleton, StatusBadge, useLoad } from '../components/ui';
 import { useSession } from '../session';
 
 /** A v4 UUID even where crypto.randomUUID is missing (plain-http LAN address). */
@@ -42,7 +42,7 @@ const isZero = (typed: string) => parseMoney(typed) === '0.00';
 
 export function CollectionPage() {
   const { session } = useSession();
-  if (session?.base_role === 'FIELD_AGENT') return <AgentCollectionHome />;
+  if (session?.sees_all === false) return <AgentCollectionHome />;
   return <OfficeCollectionHome />;
 }
 
@@ -71,10 +71,10 @@ function AgentCollectionHome() {
           <Field label="Date">
             <Input type="date" value={date} onChange={(e) => setDate(e.target.value || istToday())} />
           </Field>
-          <div className="grid flex-1 grid-cols-3 gap-4 text-sm">
-            <div><p className="text-muted">Loans due</p><p className="text-xl font-semibold tabular">{rows.length}</p></div>
-            <div><p className="text-muted">Expected</p><p className="text-xl font-semibold tabular">{rupees(expected)}</p></div>
-            <div><p className="text-muted">Collected today</p><p className="text-xl font-semibold tabular text-success">{rupees(collected)}</p></div>
+          <div className="grid min-w-64 flex-1 grid-cols-3 gap-4 text-sm">
+            <div><p className="text-muted">Loans due</p><p className="text-lg font-semibold tabular">{rows.length}</p></div>
+            <div><p className="text-muted">Expected</p><p className="text-lg font-semibold tabular">{rupees(expected)}</p></div>
+            <div><p className="text-muted">Collected today</p><p className="text-lg font-semibold tabular text-success">{rupees(collected)}</p></div>
           </div>
         </div>
       </Card>
@@ -156,8 +156,8 @@ function OfficeCollectionHome() {
       </PageHeader>
       <Card className="mb-4">
         <div className="grid grid-cols-2 gap-4 text-sm md:grid-cols-4">
-          <div><p className="text-muted">Collected today</p><p className="text-xl font-semibold tabular text-success">{rupees(collectedToday)}</p></div>
-          <div><p className="text-muted">Payments today</p><p className="text-xl font-semibold tabular">{posted.filter((p) => p.value_date === istToday()).length}</p></div>
+          <div><p className="text-muted">Collected today</p><p className="text-lg font-semibold tabular text-success">{rupees(collectedToday)}</p></div>
+          <div><p className="text-muted">Payments today</p><p className="text-lg font-semibold tabular">{posted.filter((p) => p.value_date === istToday()).length}</p></div>
           <div><p className="text-muted">Needs confirmation</p><p className={cx('text-xl font-semibold tabular', nPending > 0 && 'text-warning')}>{nPending}</p></div>
           <div><p className="text-muted">Reversal requests</p><p className={cx('text-xl font-semibold tabular', nReversals > 0 && 'text-warning')}>{nReversals}</p></div>
         </div>
@@ -219,7 +219,7 @@ function OfficeCollectionHome() {
             { key: 'who', label: 'Borrower', render: (r) => <>{r.customer} <span className="block font-mono text-xs text-muted">{r.loan_no}</span></> },
             { key: 'amt', label: 'Amount', align: 'right', render: (r) => rupees(r.amount) },
             { key: 'mode', label: 'Mode', render: (r) => r.payment_mode.replace('_', ' ') },
-            { key: 'date', label: 'Date', render: (r) => r.value_date },
+            { key: 'date', label: 'Date', render: (r) => fmtDate(r.value_date) },
             { key: 'by', label: 'By', render: (r) => r.collected_by_name },
             { key: 'status', label: 'Status', render: (r) => <PayStatus status={r.status} /> },
           ]}
@@ -246,7 +246,7 @@ export function TodayPage() {
   return (
     <>
       <PageHeader title="Today’s collection" crumbs={['Collection']}>
-        Who is due on the day, with arrears. Group sheets are for your screen only; do not show or share them (§20.4).
+        Who is due on the day, with arrears. Group sheets are for your screen only; do not show or share them.
       </PageHeader>
       <div className="mb-3 flex items-end gap-2">
         <Field label="Date">
@@ -361,12 +361,12 @@ export function GroupSheetPage() {
   return (
     <>
       <PageHeader title={x.name} crumbs={['Collection', 'Group sheet']}>
-        <span className="font-mono">{x.group_code}</span> · {x.center} · week {x.week ?? '—'}{x.duration_weeks ? ` of ${x.duration_weeks}` : ''} · {x.date}
+        <span className="font-mono">{x.group_code}</span> · {x.center} · week {x.week ?? '—'}{x.duration_weeks ? ` of ${x.duration_weeks}` : ''} · {fmtDate(x.date)}
       </PageHeader>
       <Card className="mb-3">
         <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-sm">
           <dt className="text-muted">Leader</dt><dd>{x.leader ?? '—'}</dd>
-          <dt className="text-muted">Agent</dt><dd>{x.agent ?? '—'}</dd>
+          <dt className="text-muted">Field Executive</dt><dd>{x.agent ?? '—'}</dd>
           <dt className="text-muted">Members</dt><dd>{x.total_members}</dd>
           <dt className="text-muted">Due today</dt><dd className="tabular font-semibold">{rupees(x.total_due)}</dd>
           <dt className="text-muted">Principal · interest</dt><dd className="tabular">{rupees(x.principal_due)} · {rupees(x.interest_due)}</dd>
@@ -526,7 +526,7 @@ export function CollectPage() {
         <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-sm">
           <dt className="text-muted">Due today</dt><dd className="tabular font-semibold">{dueNow ? rupees(dueNow.due_today) : '—'}</dd>
           <dt className="text-muted">Arrears</dt><dd className={cx('tabular', Number(dueNow?.arrears ?? 0) > 0 && 'text-danger')}>{dueNow ? rupees(dueNow.arrears) : '—'}</dd>
-          <dt className="text-muted">Next instalment</dt><dd>{l.next_due ? `#${l.next_due.instalment_no} on ${l.next_due.due_date}` : '—'}</dd>
+          <dt className="text-muted">Next instalment</dt><dd>{l.next_due ? `#${l.next_due.instalment_no} on ${fmtDate(l.next_due.due_date)}` : '—'}</dd>
           <dt className="text-muted">Principal outstanding</dt><dd className="tabular">{rupees(l.balances.principal_outstanding)}</dd>
           {dues.data && Number(dues.data.pending_confirmation) > 0 && (<><dt className="text-muted">Waiting confirmation</dt><dd className="tabular text-warning">{rupees(dues.data.pending_confirmation)}</dd></>)}
         </dl>
@@ -535,7 +535,7 @@ export function CollectPage() {
       {done ? (
         <Card>
           <h2 className="text-lg font-semibold" role="status">{done.status === 'posted' ? 'Payment posted' : 'Saved, waiting for the transfer to be confirmed'}</h2>
-          <p className="text-sm text-muted">{done.payment_no} · business date {done.value_date}{done.replayed ? ' · already saved earlier' : ''}</p>
+          <p className="text-sm text-muted">{done.payment_no} · business date {fmtDate(done.value_date)}{done.replayed ? ' · already saved earlier' : ''}</p>
           {done.receipt_no && <ReceiptButtons receiptNo={done.receipt_no} />}
           {done.allocations.length > 0 && (
             <ul className="mt-2 text-sm">
@@ -617,10 +617,10 @@ export function PaymentsPage() {
   const { session, can } = useSession();
   const [params, setParams] = useSearchParams();
   const tab = (params.get('tab') as (typeof PAY_TABS)[number]['key'] | null) ?? 'all';
-  const isAgent = session?.base_role === 'FIELD_AGENT';
+  const ownOnly = session?.sees_all === false;
   return (
     <>
-      <PageHeader title="Payments" crumbs={['Collection']} actions={!isAgent && can('collection.record') ? <Link className="text-sm text-primary underline" to="/collection/today">Who is due</Link> : undefined}>
+      <PageHeader title="Payments" crumbs={['Collection']} actions={!ownOnly && can('collection.record') ? <Link className="text-sm text-primary underline" to="/collection/today">Who is due</Link> : undefined}>
         Each payment is one member’s money. Cash posts at once; UPI and bank transfers post when they are confirmed against the statement.
       </PageHeader>
       <Tabs label="Payments" tabs={PAY_TABS} value={tab} onChange={(t) => setParams({ tab: t })} />
@@ -645,7 +645,7 @@ function PaymentList({ status }: { status?: string }) {
             { key: 'who', label: 'Borrower', render: (r) => <>{r.customer} <span className="block font-mono text-xs text-muted">{r.loan_no}</span></> },
             { key: 'amt', label: 'Amount', align: 'right', render: (r) => rupees(r.amount) },
             { key: 'mode', label: 'Mode', render: (r) => <>{r.payment_mode.replace('_', ' ')}{r.transaction_reference && <span className="block font-mono text-xs text-muted">{r.transaction_reference}{r.same_reference && r.same_reference.count > 1 ? ` · ${counted(r.same_reference.count, 'payment')}, ${rupees(r.same_reference.total)}` : ''}</span>}</> },
-            { key: 'date', label: 'Business date', render: (r) => r.value_date },
+            { key: 'date', label: 'Business date', render: (r) => fmtDate(r.value_date) },
             { key: 'by', label: 'Collected by', render: (r) => r.collected_by_name },
             { key: 'receipt', label: 'Receipt', render: (r) => (r.receipt_no ? <Link className="font-mono text-xs text-primary underline" to={`/collection/receipts/${r.receipt_no}`}>{r.receipt_no}</Link> : '—') },
             { key: 'status', label: 'Status', render: (r) => <><PayStatus status={r.status} />{r.open_reversal_id && <span className="block text-xs text-warning">reversal asked</span>}</> },
@@ -709,7 +709,7 @@ export function PaymentDetailPage() {
             <dt className="text-muted">Mode</dt><dd>{x.payment_mode.replace('_', ' ')}{x.transaction_reference && <> · <span className="font-mono">{x.transaction_reference}</span></>}</dd>
             {x.same_reference && x.same_reference.count > 1 && (<><dt className="text-muted">Same reference</dt><dd className="text-warning">{counted(x.same_reference.count, 'payment')} share it, total {rupees(x.same_reference.total)}. Check the statement shows that total.</dd></>)}
             <dt className="text-muted">Collected</dt><dd>{fmtDateTime(x.collected_at)} by {x.collected_by_name}</dd>
-            <dt className="text-muted">Business date</dt><dd>{x.value_date}</dd>
+            <dt className="text-muted">Business date</dt><dd>{fmtDate(x.value_date)}</dd>
             <dt className="text-muted">Principal outstanding now</dt><dd className="tabular">{rupees(x.principal_outstanding)}</dd>
             {x.confirmation && (<><dt className="text-muted">{x.confirmation.decision === 'posted' ? 'Confirmed' : 'Rejected'}</dt><dd>{x.confirmation.decided_by}, {fmtDateTime(x.confirmation.decided_at)}{x.confirmation.remarks ? ` – ${x.confirmation.remarks}` : ''}</dd></>)}
           </dl>
@@ -785,7 +785,7 @@ export function ReceiptPage() {
           <dt className="text-muted">Loan</dt><dd className="font-mono">{x.loan_no}{x.group ? ` · ${x.group}` : ''}</dd>
           <dt className="text-muted">Amount</dt><dd className="tabular font-semibold">{rupees(x.amount)}</dd>
           <dt className="text-muted">Mode</dt><dd>{x.payment_mode.replace('_', ' ')}{x.transaction_reference ? ` · ${x.transaction_reference}` : ''}</dd>
-          <dt className="text-muted">Business date</dt><dd>{x.value_date}</dd>
+          <dt className="text-muted">Business date</dt><dd>{fmtDate(x.value_date)}</dd>
           <dt className="text-muted">Collected by</dt><dd>{x.collected_by}</dd>
           <dt className="text-muted">PDF</dt><dd>{x.document_status ?? 'not generated'}</dd>
         </dl>

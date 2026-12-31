@@ -23,20 +23,20 @@ export class AttendanceController {
   }
 
   @Get('me')
-  @RequirePermission('attendance.read')
+  @RequirePermission('attendance.check')
   async mine(@CurrentPrincipal() p: Principal) {
     return { data: await this.attendance.mine(p) };
   }
 
   @Post('check-in')
-  @RequirePermission('attendance.read')
+  @RequirePermission('attendance.check')
   @HttpCode(200)
   async checkIn(@Ctx() ctx: RequestContext, @Body(new ZodPipe(checkRequest)) b: z.infer<typeof checkRequest>) {
     return { data: await this.attendance.checkIn(ctx, b) };
   }
 
   @Post('check-out')
-  @RequirePermission('attendance.read')
+  @RequirePermission('attendance.check')
   @HttpCode(200)
   async checkOut(@Ctx() ctx: RequestContext, @Body(new ZodPipe(checkRequest)) b: z.infer<typeof checkRequest>) {
     return { data: await this.attendance.checkOut(ctx, b) };

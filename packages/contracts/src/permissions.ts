@@ -71,7 +71,8 @@ export const PERMISSIONS = [
   p('grt.read', 'See CGT and GRT'),
   p('grt.write', 'Record CGT and GRT visits'),
   p('grt.done', 'Mark GRT as done', true),
-  p('attendance.read', 'Check in and see own attendance'),
+  p('attendance.check', 'Check in and check out'),
+  p('attendance.read', 'See own attendance'),
   p('attendance.all', 'See the attendance of everybody'),
   p('attendance.correct', 'Correct attendance and set office times', true),
   p('template.manage', 'Draft and activate templates', true),
@@ -151,7 +152,7 @@ export const TICK_KEYS: readonly string[] = TICKS.map((t) => t.key);
 const TICK = new Map(TICKS.map((t) => [t.key, t]));
 
 /** What every person who can sign in has. */
-const ALWAYS: readonly PermissionCode[] = ['notification.read', 'grievance.write', 'agent.read', 'company.read'];
+const ALWAYS: readonly PermissionCode[] = ['notification.read', 'grievance.write', 'agent.read', 'company.read', 'attendance.check'];
 
 /** The ticks given, with the ones they cannot work without. */
 export function withNeeded(keys: Iterable<string>): string[] {

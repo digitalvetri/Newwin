@@ -197,8 +197,8 @@ export async function evaluate(
       checks,
     });
   }
-  if (app.guarantor_required === null) warnings.push({ code: 'guarantor_rule_unconfirmed', message: 'Whether this product needs a guarantor is not confirmed (Q-30).' });
-  if (!productChecks.length) warnings.push({ code: 'required_checks_unconfirmed', message: 'No checks are set as required for this product yet (Q-55).' });
+  if (app.guarantor_required === null) warnings.push({ code: 'guarantor_rule_unconfirmed', message: 'Whether this product needs a guarantor is not confirmed.' });
+  if (!productChecks.length) warnings.push({ code: 'required_checks_unconfirmed', message: 'No checks are set as required for this product yet.' });
 
   // Individual loans: the amount is the borrower's amount.
   const total = new Decimal(app.requested_total);
@@ -218,7 +218,7 @@ export async function evaluate(
       const { min, max } = opts.groupSizeLimits;
       if (rows.length < min || rows.length > max) err('members', `A group needs ${min} to ${max} members; this one has ${rows.length}`);
     } else {
-      warnings.push({ code: 'group_size_unconfirmed', message: 'Group size limits are not confirmed (Q-33); no limit was applied.' });
+      warnings.push({ code: 'group_size_unconfirmed', message: 'Group size limits are not confirmed; no limit was applied.' });
     }
     if (app.allocation_must_match_total && rows.length && !difference.isZero()) {
       err('requested_total', `Member amounts add up to ${rupees(allocated)}, the group total is ${rupees(total)}: ${rupees(difference)} ${difference.isPositive() ? 'short' : 'over'}`);

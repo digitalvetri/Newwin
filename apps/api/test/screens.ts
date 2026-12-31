@@ -73,6 +73,7 @@ export async function shotBoth(page: Page, name: string) {
   if (!process.env.SCREENSHOTS) return;
   const was = page.viewportSize()!;
   await page.setViewportSize({ width: 1280, height: 900 });
+  await page.waitForTimeout(250);
   await shot(page, `${name}-desktop`);
   await page.setViewportSize({ width: 375, height: 812 });
   await page.waitForTimeout(150);

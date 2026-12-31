@@ -12,7 +12,8 @@ import { QuickRegistration } from '../components/quick-registration';
 import { DocumentUploader, type UploaderHandle } from '../components/DocumentUploader';
 import { Button, Card, cx, DataTable, EmptyState, ErrorState, Field, fieldErrors, fmtDateTime, FormError, Input, PageHeader, Select, Skeleton, StatusBadge, useLoad } from '../components/ui';
 import { useSession } from '../session';
-import { loadBranches, type Center } from './organization';
+import { loadOpenBranches } from './organization';
+import type { Center } from '../components/center-box';
 
 // ---------- Types (§27.9) ----------
 interface CustomerRow { id: string; customer_code: string; full_name: string; primary_mobile: string; center: string | null; active_loans: number; status: string }
@@ -63,10 +64,10 @@ export function CustomersPage() {
   useEffect(() => setQ(search), [search]);
   const setSearch = (v: string) => setParams(v ? { q: v } : {});
   const list = useLoad(() => api<List<CustomerRow>>('GET', `/customers?limit=50${search ? `&q=${encodeURIComponent(search)}` : ''}`), [search]);
-  const isAgent = session?.base_role === 'FIELD_AGENT';
+  const ownOnly = session?.sees_all === false;
   return (
     <>
-      <PageHeader title={isAgent ? 'My customers' : 'Customers'} crumbs={['Customers']} actions={can('verification.initiate') ? <Link to="/verification/new"><Button variant="primary">+ New walk-in</Button></Link> : undefined} />
+      <PageHeader title={ownOnly ? 'My customers' : 'Customers'} crumbs={['Customers']} actions={can('verification.initiate') ? <Link to="/verification/new"><Button variant="primary">+ New walk-in</Button></Link> : undefined} />
       <form className="mb-4 flex gap-2" onSubmit={(e) => { e.preventDefault(); setSearch(q.trim()); }}>
         <Input aria-label="Search by name, customer ID or mobile" placeholder="Name, customer ID or mobile" value={q} onChange={(e) => setQ(e.target.value)} />
         <Button type="submit">Search</Button>
@@ -80,7 +81,7 @@ export function CustomersPage() {
             { key: 'code', label: 'Customer ID', render: (c) => <Link className="font-mono text-primary underline" to={`/customers/${c.id}`}>{c.customer_code}</Link> },
             { key: 'name', label: 'Name', render: (c) => c.full_name },
             { key: 'mobile', label: 'Mobile', render: (c) => <span className="tabular">{maskPhone(c.primary_mobile)}</span> },
-            { key: 'center', label: 'Center', render: (c) => c.center ?? '—' },
+            { key: 'center', label: 'Center', render: (c) => c.center ?? 'No center yet' },
             { key: 'loans', label: 'Active loans', align: 'right', render: (c) => c.active_loans },
             { key: 'status', label: 'Status', render: (c) => <StatusBadge status={c.status} /> },
 
@@ -150,7 +151,7 @@ export function CustomerWizardPage() {
                 aria-current={s.key === step ? 'step' : undefined}
                 onClick={() => go(s.key)}
                 title={locked ? 'Finish Aadhaar verification first' : undefined}
-                className={cx('min-h-11 rounded-full border px-3', s.key === step ? 'border-primary bg-primary text-white' : locked ? 'border-line text-muted opacity-50' : done ? 'border-success text-success' : 'border-line text-muted')}
+                className={cx('min-h-11 rounded-[var(--radius-control)] border px-3', s.key === step ? 'border-primary bg-primary text-white' : locked ? 'border-line text-muted opacity-50' : done ? 'border-success text-success' : 'border-line text-muted')}
               >
                 {i + 1}. {s.label}{done ? ' ✓' : locked ? ' 🔒' : ''}
               </button>
@@ -231,7 +232,7 @@ function sectionSummary(key: Exclude<Step, 'basics'>, p: Profile): string {
     case 'personal': return [p.gender, p.marital_status, p.occupation].filter(Boolean).join(' · ');
     case 'consent': return p.consents.filter((c) => !c.withdrawn_at).map((c) => c.purpose.replace(/_/g, ' ')).join(', ');
     case 'address': return addr ? [addr.city, addr.pin_code, addr.residence_years ? counted(Number(addr.residence_years), 'year') : null, addr.ownership_status ? OWNERSHIP[addr.ownership_status] ?? addr.ownership_status : null].filter(Boolean).join(' · ') : '';
-    case 'household': return income ? `Household income ₹${Number(income.household_annual_income).toLocaleString('en-IN', { minimumFractionDigits: 2 })} a year` : '';
+    case 'household': return income ? `Household income ${rupees(income.household_annual_income)} a year` : '';
     case 'nominee': return nominee ? `${nominee.full_name} (${nominee.relationship})` : '';
   }
 }
@@ -442,7 +443,7 @@ function StepButtons({ busy, label = 'Save and continue', extra }: { busy: boole
 }
 
 function BasicsStep({ onCreated }: { onCreated: (id: string) => void }) {
-  const branches = useLoad(loadBranches);
+  const branches = useLoad(loadOpenBranches);
   const [f, setF] = useState({ full_name: '', full_name_ta: '', date_of_birth: '', primary_mobile: '', branch_id: '', center_id: '' });
   const centers = useLoad(() => (f.branch_id ? api<List<Center>>('GET', `/centers?branch_id=${f.branch_id}&limit=200`).then((r) => r.data) : Promise.resolve([] as Center[])), [f.branch_id]);
   const [possible, setPossible] = useState(false);
@@ -568,7 +569,7 @@ function ConsentStep({ p, onSaved, needed = [] }: { p: Profile; onSaved: () => P
       <FormError error={s.error} />
       <div className="my-3 rounded-card border-2 border-dashed border-warning bg-warning/5 p-4 text-sm" lang={language}>
         <p className="font-semibold text-warning">DUMMY NOTICE – NOT LEGAL TEXT</p>
-        <p className="mt-1">The approved consent notice in Tamil and English is not confirmed yet (Q-53). Read the printed notice to the customer. Version: <span className="font-mono">{notices.data?.loan_processing}</span></p>
+        <p className="mt-1">The approved consent notice in Tamil and English is not confirmed yet. Read the printed notice to the customer. Version: <span className="font-mono">{notices.data?.loan_processing}</span></p>
       </div>
       <fieldset className="space-y-2">
         <legend className="mb-1 text-sm font-medium">Purposes the customer agrees to</legend>
@@ -891,19 +892,19 @@ export function CustomerProfilePage() {
   if (profile.error) return <ErrorState error={profile.error} onRetry={profile.reload} />;
   const p = profile.data!;
   if ((p as { access: string }).access === 'collection_only') {
-    return <><PageHeader title={p.full_name} crumbs={['Customers']}>{p.customer_code}</PageHeader><Card><p className="text-sm text-muted">You collect a loan for this customer. The full profile is not shown (§4.3).</p></Card></>;
+    return <><PageHeader title={p.full_name} crumbs={['Customers']}>{p.customer_code}</PageHeader><Card><p className="text-sm text-muted">You collect a loan for this customer. The full profile is not shown.</p></Card></>;
   }
   const incomplete = p.readiness.first_incomplete;
   return (
     <>
       <PageHeader title={p.full_name} crumbs={['Customers', p.customer_code]} actions={incomplete && can('customer.write') ? <Link to={`/customers/${p.id}/complete`}><Button variant="primary">Complete registration</Button></Link> : undefined}>
-        <span className="font-mono">{p.customer_code}</span> · {counted(p.age, 'year')} · {p.center_name ?? '—'}
+        <span className="font-mono">{p.customer_code}</span> · {counted(p.age, 'year')} · {p.center_name ?? 'No center yet'}
       </PageHeader>
 
       <div className="space-y-4">
         <ProfileSection title="Basics" editStep={!incomplete ? 'basics' : null} customerId={p.id}>
           <Facts rows={[
-            ['Customer ID', p.customer_code], ['Status', <StatusBadge key="s" status={p.status} />], ['Mobile', maskPhone(p.primary_mobile)], ['Branch', p.branch_name], ['Center', p.center_name ?? '—'],
+            ['Customer ID', p.customer_code], ['Status', <StatusBadge key="s" status={p.status} />], ['Mobile', maskPhone(p.primary_mobile)], ['Branch', p.branch_name], ['Center', p.center_name ?? 'No center yet'],
             ['Identifiers', p.identifiers.filter((i) => i.current).map((i) => `${i.type.replace('_', ' ')} ${i.masked}`).join(' · ') || '—'],
             ['Aadhaar', <span key="a" className="inline-flex flex-wrap items-center gap-2"><CheckStatus shown={p.aadhaar_check.shown} />{p.aadhaar_check.why && <span className="text-sm text-muted">{p.aadhaar_check.why}</span>}</span>],
             ['Registration', incomplete ? `Unfinished: ${STEPS.find((s) => s.key === incomplete)?.label}` : 'Complete'],

@@ -31,6 +31,8 @@ beforeAll(async () => {
   manager2 = await officeSession(h, 'manager', 'own');
   agentA = await agentSession(h, 'agentA');
   agentB = await agentSession(h, 'agentB');
+  // Agent B shares center 3 with manager2, as centers shared before C-09 still are.
+  await ownerQuery(h, "INSERT INTO agent_assignments (agent_id, center_id, assigned_by, reason) VALUES ($1, $2, $3, 'DUMMY')", [h.ids.agentB, h.ids.center3, h.ids.adminId]);
 });
 afterAll(async () => h?.close());
 

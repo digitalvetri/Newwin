@@ -270,7 +270,7 @@ export class LoansService {
       .executeTakeFirst();
     if (!t) throw termsMissing();
     const rule = t.prepayment_rule as { future_interest?: 'drop' | 'charge_in_full' } | null;
-    if (!rule?.future_interest) throw new AppError(409, 'policy_tbd', { detail: 'The early-closure rule is not set for this loan (Q-35)' });
+    if (!rule?.future_interest) throw new AppError(409, 'policy_tbd', { detail: 'The early-closure rule is not set for this loan' });
     if (t.status !== 'active') throw new AppError(409, 'invalid_transition', { detail: `A ${t.status} loan has no closure quote` });
     const today = todayIst();
     const r = await this.db
