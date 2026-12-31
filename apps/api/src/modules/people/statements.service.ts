@@ -50,7 +50,7 @@ export class StatementsService {
   /** The caller has checked that this person is in scope. */
   async add(ctx: RequestContext, s: Subject, body: unknown, password: string | undefined) {
     if (!Buffer.isBuffer(body) || body.length === 0) throw new AppError(400, 'malformed_request', { detail: 'Send the file bytes as the request body' });
-    if (sniffType(body.subarray(0, 16)) !== 'application/pdf') throw new AppError(415, 'unsupported_type', { detail: 'Upload the statement as a PDF' });
+    if (sniffType(body.subarray(0, 16)) !== 'application/pdf') throw new AppError(415, 'unsupported_type', { detail: 'A bank statement must be a PDF' });
     // The password goes to a child process in this container only; it is never logged and never stored.
     const pw = password ? ['-upw', password] : [];
     const text = (await this.poppler(this.config.pdfText.textCommand, ['-layout', ...pw, '-', '-'], body, ctx.requestId)).toString('utf8');

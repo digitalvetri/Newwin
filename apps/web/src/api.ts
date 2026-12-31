@@ -99,7 +99,7 @@ export async function rawSend<T>(method: 'PUT' | 'POST', url: string, body: Blob
 
 /** Two-step private upload (§27.11): a 5-minute link, then the bytes. Returns the file ID. */
 export async function uploadFile(blob: Blob, fileName: string, classification: 'identity' | 'photo' | 'signed_document' | 'financial' | 'general'): Promise<string> {
-  const link = await api<{ data: { file_id: string; upload_url: string } }>('POST', '/files/upload-url', { file_name: fileName, mime_type: blob.type, size_bytes: blob.size, classification });
+  const link = await api<{ data: { file_id: string; upload_url: string } }>('POST', '/files/upload-url', { file_name: fileName, mime_type: blob.type || 'application/octet-stream', size_bytes: blob.size, classification });
   const res = await raw('PUT', link.data.upload_url, blob);
   const json = (await res.json()) as { data: { file_id: string } };
   return json.data.file_id;

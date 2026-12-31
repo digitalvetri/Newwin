@@ -3,11 +3,15 @@
  * answer must be "saved, and shown back as typed" or "refused, with plain words at that box": never a 500, never
  * a cut-off value, never the words of a program. The second part does it on the screens. DUMMY people only.
  */
-import { randomUUID } from 'node:crypto';
-import { appendFileSync } from 'node:fs';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { startScreens, type Page, type Screens } from './screens';
 import { RateLimiter } from '../src/common/rate-limit';
-import { adminSession, agentSession, officeSession, ownerQuery, setSetting, startHarness, type Harness, type Session } from './harness';
+import { adminSession, agentSession, DEMO, officeSession, ownerQuery, setSetting, startHarness, type Harness, type Session } from './harness';
 import { activeGroupLoans, activeIndividualLoan, cleanFile, completeCustomer, csrf, familyIncome, makeSale, reauth } from './loan-fixtures';
 
 const LONG = 'அ long word '.repeat(420).slice(0, 5000).replace(/ $/, 'x');
@@ -24,7 +28,7 @@ const ODD_NUMBERS: Record<string, unknown> = { ...ODD, nothing: null, 'number 90
 const NOT_PLAIN = /invalid (input|type|value|string|option)|undefined|\bnull\b|\bNaN\b|\[object|expected|regex|YYYY|\bJSON\b|\bUUID\b|constraint|syntax|enum|^\s*$/i;
 
 let h: Harness;
-let who: Record<'admin' | 'manager' | 'credit' | 'agentA', Session>;
+let who: Record<'admin' | 'manager' | 'credit' | 'agentA' | 'agentB', Session>;
 const made: Record<string, string> = {};
 let n = 0;
 const next = () => String(++n);
@@ -121,6 +125,29 @@ const FORMS: Record<string, Form> = {
   },
   'Change password': { as: 'agentA', send: () => 'POST /auth/password/change', body: () => ({ current_password: 'wrong-current-1', new_password: 'Another-long-passphrase-9' }) },
   'Forgot password': { as: 'agentA', send: () => 'POST /auth/password/reset-request', body: () => ({ identifier: '9111111111' }), other: { identifier: 'the answer is the same for everybody, so nobody can try out names' } },
+  'Sign in': { as: 'agentB', send: () => 'POST /auth/login', body: () => ({ identifier: '9111111111', password: 'wrong-password-1' }) },
+  'New password from the code': { as: 'agentB', send: () => 'POST /auth/password/reset', body: () => ({ token: 'DUMMY-not-a-real-token-000', new_password: 'Another-long-passphrase-9' }) },
+  'Password asked again': { as: 'agentB', send: () => 'POST /auth/reauth', body: () => ({ password: 'wrong-password-1' }) },
+  'Branch, edit': { as: 'admin', send: () => `PATCH /branches/${h.ids.branch2}`, read: () => `/branches/${h.ids.branch2}`, body: () => ({ name: 'DUMMY Branch Two', city: 'Tiruppur', district: 'Tiruppur', address: 'DUMMY Street', phone: '9876543210' }) },
+  'Center, edit': { as: 'manager', send: () => `PATCH /centers/${made.center}`, read: () => `/centers/${made.center}`, body: () => ({ name: 'DUMMY Center Edited', meeting_place: 'DUMMY Temple hall', meeting_time: '10:00' }) },
+  'Expense category, edit': { as: 'admin', send: () => `PATCH /expense-categories/${made.category2}`, read: () => '/expense-categories', body: () => ({ name: 'DUMMY Edited', monthly_limit: '5000.00' }) },
+  'Repeating expense, new amount': { as: 'admin', send: () => `PATCH /expense-repeats/${made.repeat}`, read: () => '/expense-repeats', body: () => ({ amount: '10.00' }) },
+  'Repeating expense, paid this month': { as: 'admin', send: () => `POST /expense-repeats/${made.repeat}/confirm`, read: () => '/expenses?limit=200', body: () => ({ month: '2027-01', expense_date: '2027-01-01', amount: '10.00', payment_mode: 'cash' }) },
+  'Role, edit': { as: 'admin', send: () => `PATCH /roles/${made.role2}`, read: () => '/roles', body: () => ({ name: 'DUMMY Role Edited', ticks: ['collection.see'], sees_all: false }) },
+  'Loan product, edit': { as: 'admin', send: () => `PUT /products/${made.product}`, read: () => '/products', body: () => ({ name: 'DUMMY Product Edited', loan_type: 'business', amounts: ['10000'], times: [10], annual_rate_pct: '12', way: 'weekly', processing_charge: '0', document_charge: '0', usual_savings: '0' }) },
+  'Money received': { as: 'admin', fresh: async () => (made.waiting = (await post(who.credit, '/collections', { client_uuid: randomUUID(), loan_id: made.loan, amount: '1.00', payment_mode: 'upi', transaction_reference: `DUMMY-W-${next()}`, collected_at: new Date().toISOString() })).payment_id), read: () => `/collections/${made.waiting}`, send: (id) => `POST /collections/${id}/confirm`, body: () => ({ decision: 'rejected', remarks: 'DUMMY not on the statement' }) },
+  'Cancel a payment: answer': {
+    as: 'admin', read: () => `/collections/${made.payment}`, send: (id) => `POST /reversal-requests/${id}/decide`, body: () => ({ decision: 'rejected', remarks: 'DUMMY it was right' }),
+    fresh: async () => { made.payment = await FORMS['Cancel a payment']!.fresh!(); return (await post(who.credit, `/collections/${made.payment}/reversal-requests`, { reason: 'DUMMY typed twice' })).id; },
+  },
+  'Payout: wrong entry, answer': { as: 'admin', fresh: async () => { await FORMS['Payout: wrong entry']!.fresh!(); return (await post(who.credit, '/disbursements/requests', await FORMS['Payout: wrong entry']!.body())).id; }, send: (id) => `POST /disbursements/requests/${id}/decide`, body: () => ({ decision: 'rejected', note: 'DUMMY it was right' }), other: { note: 'kept with the answer; a request that is answered leaves the list' } },
+  'Salary: mark as paid': { as: 'admin', send: () => 'POST /salary/months/2026-12/pay', body: () => ({ paid_on: '2027-01-01', mode: 'cash', branch_id: h.ids.branch1, net_total: '1.00' }) },
+  'Salary: cancel an advance': { as: 'admin', send: () => `POST /salary/advances/${randomUUID()}/cancel`, body: () => ({ reason: 'DUMMY typed twice' }) },
+  'User: end the temporary role': { as: 'admin', send: () => `POST /users/${h.ids.managerId}/covers/${randomUUID()}/end`, body: () => ({ reason: 'DUMMY is back' }) },
+  'Bank statement: checked by hand': { as: 'admin', send: () => `POST /bank-statements/${randomUUID()}/review`, body: () => ({ remarks: 'DUMMY looked at it' }) },
+  'Aadhaar check: checked by hand': { as: 'admin', send: () => `POST /verifications/${randomUUID()}/review`, body: () => ({ decision: 'verified', remarks: 'DUMMY looked at it', aadhaar_last4: '1234' }) },
+  ...Object.fromEntries([['UIDAI’s answer', 'integration_aadhaar_uidai_reply', 'DUMMY yes'], ['web address', 'integration_credit_bureau_base_url', 'https://dummy.test'], ['price', 'integration_credit_bureau_price', '98.00']].map(([label, key, value]) => [`Integrations: ${label}`, { as: 'admin', send: () => `PUT /settings/${key}`, read: () => '/settings', body: () => ({ value, is_confirmed: false, reason: 'DUMMY change' }), other: { reason: 'goes to the audit log' } } as Form])),
+  'Consent: taken back': { as: 'manager', send: () => `POST /consents/${randomUUID()}/withdraw`, body: () => ({ reason: 'DUMMY asked for it' }) },
 };
 
 async function post(s: Session, path: string, body: object = {}) {
@@ -145,7 +172,7 @@ async function fresh() {
 beforeAll(async () => {
   RateLimiter.prototype.hit = () => undefined;
   h = await startHarness('api_break_input');
-  who = { admin: await adminSession(h), manager: await officeSession(h, 'manager'), credit: await officeSession(h, 'credit'), agentA: await agentSession(h, 'agentA') };
+  who = { admin: await adminSession(h), manager: await officeSession(h, 'manager'), credit: await officeSession(h, 'credit'), agentA: await agentSession(h, 'agentA'), agentB: await agentSession(h, 'agentB') };
   await setSetting(h, 'contact_hours', { from: '00:00', to: '23:59' });
   for (const k of ['customer', 'moving', 'ready'] as const) made[k] = await people();
   made.walkIn = (await post(who.manager, '/walk-ins', await FORMS['Verification: new walk-in']!.body())).id;
@@ -173,7 +200,12 @@ beforeAll(async () => {
   made.category = (await post(who.admin, '/expense-categories', { name: 'DUMMY Input' })).id;
   made.role = (await ownerQuery(h, "SELECT id FROM roles WHERE code = 'FIELD_AGENT'"))[0].id;
   made.sale = (await post(who.agentA, '/sales', { kind: 'group' })).id;
-}, 180_000);
+  made.center = (await post(who.manager, '/centers', await FORMS.Center!.body())).id;
+  made.category2 = (await post(who.admin, '/expense-categories', { name: 'DUMMY Second' })).id;
+  made.repeat = (await post(who.admin, '/expense-repeats', await FORMS['Repeating expense']!.body())).id;
+  made.role2 = (await post(who.admin, '/roles', await FORMS.Role!.body())).id;
+  made.product = (await post(who.admin, '/products', await FORMS['Loan product']!.body())).id;
+}, 600_000);
 afterAll(async () => { await h?.close(); });
 
 type Path = (string | number)[];
@@ -240,4 +272,217 @@ describe('every box of every form over the API', () => {
       expect(wrong).toEqual([]);
     }, 120_000);
   }
+});
+
+/** Where each form is on the screen: who opens which page, what is pressed to open it, and the button that saves it. */
+interface OnScreen { as: keyof typeof who; path: () => string; press?: (string | RegExp)[]; save: string | RegExp; main?: boolean; nth?: number; first?: (p: Page) => Promise<unknown>; then?: (p: Page) => Promise<unknown>; /** A box left as it is, because the page itself asks for it before it sends the form. */ keep?: RegExp }
+const SCREENS: Record<string, OnScreen> = {
+  'Company details': { as: 'admin', path: () => '/settings/company', press: ['Edit'], save: 'Save', main: true },
+  Branch: { as: 'admin', path: () => '/settings/branches', press: ['+ New branch'], save: /^(Save|Add)/ },
+  User: { as: 'admin', path: () => '/settings/users', press: ['+ New user'], save: /^(Save|Add|Create)/ },
+  'User, change': { as: 'admin', path: () => `/settings/users/${h.ids.agentB}`, press: ['Edit'], save: 'Save', main: true },
+  'Stop login': { as: 'admin', path: () => `/settings/users/${h.ids.agentB}`, press: ['Stop login'], save: /^Stop/ },
+  'Salary of a person': { as: 'admin', path: () => `/settings/users/${h.ids.agentB}`, press: ['Salary', /^(New|Set) salary$/], save: 'Save salary' },
+  Advance: { as: 'admin', path: () => `/settings/users/${h.ids.agentB}`, press: ['Salary', /advance/i], save: 'Save advance' },
+  Role: { as: 'admin', path: () => '/settings/roles', press: ['+ New role'], save: /^(Save|Add)/ },
+  Product: { as: 'admin', path: () => '/settings/products', press: ['+ New product'], save: 'Save product' },
+  'Integrations: Aadhaar': { as: 'admin', path: () => '/settings/integrations', save: 'Save', main: true, nth: 0 },
+  'Integrations: credit score': { as: 'admin', path: () => '/settings/integrations', save: 'Save', main: true },
+  Profile: { as: 'admin', path: () => '/profile', press: ['Edit'], save: 'Save', main: true },
+  'Change password': { as: 'admin', path: () => '/profile', press: ['Change password'], save: /^(Save|Change)/ },
+  'Salary: change in a month': { as: 'admin', path: () => '/salary', press: [/^Change DUMMY/], save: 'Save' },
+  'Office times': { as: 'admin', path: () => '/attendance', press: ['Office times and holidays'], save: 'Save times' },
+  Holiday: { as: 'admin', path: () => '/attendance', press: ['Office times and holidays'], save: /^Add/ },
+  'Attendance correction': { as: 'admin', path: () => '/attendance', press: [/^DUMMY Executive A, 1 /], save: /^Save/ },
+  Category: { as: 'admin', path: () => '/expenses', press: ['Categories'], save: /^(Save|Add)/ },
+  'Repeating expense': { as: 'admin', path: () => '/expenses', press: ['Repeating expenses'], save: /^(Save|Add)/ },
+  'Approval remark': { as: 'admin', path: () => `/approval/${made.app}`, save: 'Add remark', main: true },
+  'New walk-in': { as: 'manager', path: () => '/verification/new', first: async (p) => { await p.locator('main input[type=checkbox]').first().waitFor(); for (const t of await p.locator('main input[type=checkbox]').all()) await t.check(); }, press: ['Type the details instead'], save: 'Save and continue', main: true },
+  'Customer: personal': { as: 'manager', path: () => `/customers/${made.customer}/form?part=personal`, save: 'Save and next', main: true },
+  'Customer: address': { as: 'manager', path: () => `/customers/${made.customer}/form?part=address`, keep: /^Years/, save: 'Save and next', main: true },
+  'Customer: family and income': { as: 'manager', path: () => `/customers/${made.customer}/form?part=family`, save: 'Save and next', main: true },
+  'Customer: co-borrower': { as: 'manager', path: () => `/customers/${made.customer}/form?part=co_borrower`, save: 'Save and finish', main: true },
+  'Second ID card': { as: 'manager', path: () => `/customers/${made.customer}`, save: 'Save PAN', main: true },
+  'Sales: group': { as: 'manager', path: () => '/sales/new/group', save: 'Submit application', main: true },
+  'Sales: business': { as: 'manager', path: () => '/sales/new/business', save: 'Submit application', main: true },
+  Center: { as: 'manager', path: () => `/sales/centers?branch=${h.ids.branch1}`, press: ['+ New center'], save: /^(Save|Add)/ },
+  'Group name and date': { as: 'manager', path: () => `/sales/groups/${made.group}`, press: ['Edit name and date'], save: 'Save' },
+  Collect: { as: 'credit', path: () => `/collection?collect=${made.loan}`, keep: /^Amount/, press: ['Paid by another person, or earlier?'], save: /^Save/ },
+  'Did not pay': { as: 'credit', path: () => '/collection', press: ['Did not pay'], save: /^Save/ },
+  'Follow-up': { as: 'credit', path: () => `/collection?tab=overdue&followup=${made.loan}`, save: 'Save follow-up' },
+  'Give money': { as: 'credit', path: () => `/disbursement/applications/${made.unpaidApp}`, first: (p) => p.getByLabel(/^How .* is paid$/).selectOption('bank_transfer'), press: ['Give money'], save: 'Money given' },
+  'Send back': { as: 'credit', path: () => `/disbursement/applications/${made.unpaidApp}`, press: ['Send back'], save: /^Send/ },
+  'Add expense': { as: 'credit', path: () => '/expenses', press: ['+ Add expense'], save: 'Save expense' },
+  'Give back savings': { as: 'credit', path: () => '/collection', press: ['Give back'], then: (p) => p.getByRole('dialog').locator('select').selectOption('upi'), save: 'Money given back' },
+};
+const dir = mkdtempSync(join(tmpdir(), 'newwin-files-'));
+const file = (name: string, bytes: Buffer) => { const path = join(dir, name); writeFileSync(path, bytes); return path; };
+/** A program named .jpg, a text file, and a real photo of more than 25 MB (noise does not get smaller). */
+const BAD_FILES: Record<string, string> = {
+  'a program named .jpg': file('holiday.jpg', Buffer.concat([Buffer.from('MZ\x90\x00\x03\x00\x00\x00', 'latin1'), Buffer.alloc(4000, 7)])),
+  'a text file': file('notes.txt', Buffer.from('DUMMY notes, not a photo.')),
+};
+const WORD = 'W'.repeat(5000);
+
+describe('the forms on the screen of a phone', () => {
+  let ui: Screens;
+  beforeAll(async () => {
+    ui = await startScreens(h);
+    const photo = await sharp(randomBytes(3000 * 3000 * 3), { raw: { width: 3000, height: 3000, channels: 3 } }).jpeg({ quality: 100, chromaSubsampling: '4:4:4' }).toBuffer();
+    expect(photo.length).toBeGreaterThan(25 * 1024 * 1024);
+    BAD_FILES['a photo of 25 MB'] = file('big.jpg', photo);
+  }, 600_000);
+  afterAll(async () => { await ui?.close(); rmSync(dir, { recursive: true, force: true }); });
+  const width = (p: Page) => p.evaluate(() => document.documentElement.scrollWidth);
+
+  for (const [name, f] of Object.entries(SCREENS)) {
+    it(`${name}: 5,000 letters are kept in the box and refused beside it`, async () => {
+      const wrong: string[] = [];
+      const p = await ui.open(DEMO[f.as].phone, f.path(), 375);
+      await reauth(who[f.as]);
+      await f.first?.(p);
+      for (const b of f.press ?? []) await p.getByRole('button', { name: b, exact: typeof b === 'string' }).first().click();
+      await f.then?.(p);
+      const part = f.main ? p.locator('main') : p.getByRole('dialog').last();
+      const save = part.getByRole('button', { name: f.save, exact: typeof f.save === 'string' }).nth(f.nth ?? -1);
+      if (process.env.SHOW) await p.screenshot({ path: `${process.env.SHOW}/${name.replace(/\W+/g, '-')}.png`, fullPage: true });
+      await save.waitFor();
+      await p.waitForTimeout(400);
+      const own = part.locator('form').filter({ has: p.getByRole('button', { name: f.save, exact: typeof f.save === 'string' }) });
+      const root = (await own.count()) ? own.nth(f.nth ?? -1) : part;
+      for (const s of await root.locator('select:visible:enabled').all()) if (!(await s.inputValue())) { const v = await s.evaluate((x) => [...(x as unknown as { options: { value: string }[] }).options].map((o) => o.value).find(Boolean)); if (v) await s.selectOption(v); }
+      const all = root.locator('input:visible:enabled:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=date]):not([type=time]):not([type=month]):not([type=number]):not([type=datetime-local]):not([type=search]), textarea:visible:enabled');
+      const names: string[] = [];
+      const n = await all.count();
+      if (!n) wrong.push('no box found');
+      for (let i = 0; i < n; i++) {
+        const box = all.nth(i);
+        const called = await box.evaluate((x) => (x.getAttribute('aria-label') ?? x.closest('label')?.querySelector('span')?.textContent ?? '?').trim());
+        if (f.keep?.test(called)) continue;
+        await box.fill(WORD);
+        let kept = (await box.inputValue()).length;
+        if (kept !== 5000 && kept !== 0) wrong.push(`${called}: cut to ${kept}`);
+        if (!kept) {
+          // A box that takes only digits gets twenty of them; an age, a phone or an account number is never cut to fit.
+          await box.fill('98765432109876543210');
+          kept = (await box.inputValue()).length;
+          if (kept < 20) wrong.push(`${called}: twenty digits cut to ${kept}`);
+        }
+        if (kept) names.push(called);
+      }
+      if (await save.isDisabled()) wrong.push('the save button is off');
+      else await save.click();
+      await p.waitForTimeout(700);
+      for (let i = 0; i < n && i < (await all.count()); i++) {
+        const [called, say, kept] = await all.nth(i).evaluate((x) => [(x.getAttribute('aria-label') ?? x.closest('label')?.querySelector('span')?.textContent ?? '?').trim(), (x.closest('fieldset, label') ?? x.parentElement)?.querySelector('[role=alert]')?.textContent ?? '', (x as unknown as { value: string }).value.length] as [string, string, number]);
+        if (kept >= 20 && !say) wrong.push(`${called}: nothing said beside the box`);
+        if (names.includes(called) && !kept) wrong.push(`${called}: the typed words are gone`);
+      }
+      const said = await p.locator('[role=alert]:visible').allInnerTexts();
+      if (!said.length) wrong.push('no message at all');
+      for (const t of said) if (NOT_PLAIN.test(t)) wrong.push(`not plain: ${t.slice(0, 200)}`);
+      if (await width(p) > 375) wrong.push(`the page is ${await width(p)} wide`);
+      if (process.env.TIMINGS) appendFileSync(process.env.TIMINGS, wrong.length ? wrong.map((w) => `S ${name} | ${w}\n`).join('') + `   said: ${said.join(' // ').replace(/\n/g, ' ').slice(0, 300)}\n` : `S OK ${name}: ${n} boxes\n`);
+      await p.context().close();
+      expect(wrong).toEqual([]);
+    }, 60_000);
+  }
+
+  /** Every place where a file is given, each with three files that must not be taken. */
+  const FILES: Record<string, { as: keyof typeof who; path: () => string; press?: (string | RegExp)[]; first?: (p: Page) => Promise<unknown>; least: number }> = {
+    'company details': { as: 'admin', path: () => '/settings/company', press: ['Edit'], least: 2 },
+    'photo of a user': { as: 'admin', path: () => `/settings/users/${h.ids.agentB}`, press: ['Change photo'], least: 2 },
+    'own photo': { as: 'manager', path: () => '/profile', press: ['Change photo'], least: 2 },
+    'new walk-in': { as: 'manager', path: () => '/verification/new', first: async (p) => { await p.locator('main input[type=checkbox]').first().waitFor(); for (const t of await p.locator('main input[type=checkbox]').all()) await t.check(); }, least: 1 },
+    'customer: photo': { as: 'manager', path: () => `/customers/${made.customer}/form?part=personal`, press: ['Take a new photo'], least: 2 },
+    'customer: documents': { as: 'manager', path: () => `/customers/${made.customer}/form?part=documents`, least: 1 },
+    'customer: co-borrower': { as: 'manager', path: () => `/customers/${made.customer}/form?part=co_borrower`, least: 2 },
+    'customer: second ID and bank statement': { as: 'manager', path: () => `/customers/${made.customer}`, least: 2 },
+    'group photo in the form': { as: 'manager', path: () => '/sales/new/group', least: 2 },
+    'group photo': { as: 'manager', path: () => `/sales/groups/${made.group}`, least: 2 },
+    'GRT photos': { as: 'manager', path: () => `/grt/${made.group}`, first: cgtDone, least: 4 },
+    'photo with the money': { as: 'credit', path: () => `/disbursement/applications/${made.unpaidApp}`, press: ['Give money'], least: 2 },
+  };
+  for (const [name, f] of Object.entries(FILES)) {
+    it(`file: ${name}: a program, a text file and a 25 MB photo are refused in plain words`, async () => {
+      const wrong: string[] = [];
+      const open = async () => {
+        const p = await ui.open(DEMO[f.as].phone, f.path(), 375);
+        await f.first?.(p);
+        for (const b of f.press ?? []) await p.getByRole('button', { name: b, exact: typeof b === 'string' }).first().click();
+        await p.locator('input[type=file]').first().waitFor({ state: 'attached' });
+        await p.waitForTimeout(500);
+        return p;
+      };
+      const first = await open();
+      const n = await first.locator('input[type=file]:enabled').count();
+      await first.context().close();
+      if (n < f.least) wrong.push(`only ${n} places found`);
+      for (let i = 0; i < n; i++) for (const [what, path] of Object.entries(BAD_FILES)) {
+        const p = await open();
+        const box = p.locator('input[type=file]:enabled').nth(i);
+        const called = await box.evaluate((x) => (x.getAttribute('aria-label') ?? x.closest('label')?.textContent ?? '?').trim());
+        const before = await p.locator('[role=alert]:visible').count();
+        await box.setInputFiles(path);
+        let said = '';
+        for (let t = 0; t < 40 && !said; t++) { await p.waitForTimeout(200); if (await p.locator('[role=alert]:visible').count() > before) said = (await p.locator('[role=alert]:visible').allInnerTexts()).join(' // ').replace(/\s+/g, ' '); }
+        if (!said) wrong.push(`${called}, ${what}: nothing said`);
+        else if (NOT_PLAIN.test(said) || /Request failed|Read the notice|cannot read\.|Failed to|InvalidState|sent an answer/.test(said)) wrong.push(`${called}, ${what}: not plain: ${said}`);
+        if (await width(p) > 375) wrong.push(`${called}, ${what}: the page is ${await width(p)} wide`);
+        if (process.env.TIMINGS) appendFileSync(process.env.TIMINGS, `F ${name} | ${called} | ${what}: ${said.slice(0, 160)}\n`);
+        await p.context().close();
+      }
+      expect(wrong).toEqual([]);
+    }, 240_000);
+  }
+
+  it('a name of one long word, and Tamil with emoji, are shown whole and no page gets wider than the phone', async () => {
+    const wrong: string[] = [];
+    for (const [word, text] of Object.entries({ 'one long word': 'W'.repeat(95), Tamil: `${TAMIL} ${EMOJI}` })) {
+      for (const [table, column] of [['customers', 'full_name'], ['groups', 'name'], ['centers', 'name'], ['branches', 'name'], ['users', 'full_name'], ['loan_products', 'name'], ['roles', 'name'], ['expense_categories', 'name'], ['walk_ins', 'full_name'], ['expenses', 'paid_to'], ['expenses', 'note'], ['payments', 'paid_by_name'], ['payments', 'remarks'], ['walk_in_reviews', 'remarks']] as const) {
+        const [has] = await ownerQuery(h, 'SELECT 1 FROM information_schema.columns WHERE table_name = $1 AND column_name = $2', [table, column]);
+        // The copy of this test only: the names are put in without the forms, which is how a hundred of them get in quickly.
+        if (has) await ownerQuery(h, `ALTER TABLE ${table} DISABLE TRIGGER USER; UPDATE ${table} SET ${column} = left('${text}', 95) || right(ctid::text, 5) WHERE true; ALTER TABLE ${table} ENABLE TRIGGER USER`);
+        else wrong.push(`no ${table}.${column}`);
+      }
+      const pages: Record<'admin' | 'manager' | 'credit', string[]> = {
+        admin: ['/', '/settings/company', '/settings/branches', `/settings/branches/${h.ids.branch1}`, '/settings/users', `/settings/users/${h.ids.agentB}`, '/settings/roles', '/settings/products', '/settings/audit', '/salary', '/attendance', '/approval', `/approval/${made.app}`, '/disbursement', '/disbursement?tab=paid', '/reports/daily_collection', '/verification', `/verification/${made.walkIn}`, '/profile'],
+        manager: ['/customers', `/customers/${made.customer}`, `/customers/${made.customer}/form?part=family`, '/sales', '/sales/centers', '/sales/groups', `/sales/groups/${made.group}`, `/sales/groups/${made.runningGroup}`, '/grt', `/grt/${made.group}`],
+        credit: ['/collection', '/collection?tab=overdue', '/collection?tab=collected', `/collection?collect=${made.loan}`, `/collection/payments/${made.payment}`, '/expenses', '/disbursement/loans', `/disbursement/loans/${made.loan}`, `/disbursement/applications/${made.unpaidApp}`],
+      };
+      for (const as of ['admin', 'manager', 'credit'] as const) for (const path of pages[as]) {
+        const p = await ui.open(DEMO[as].phone, path, 375);
+        await p.waitForLoadState('networkidle');
+        await p.waitForTimeout(300);
+        const w = await width(p);
+        const words = await p.locator('body').innerText();
+        if (w > 375) wrong.push(`${word} ${path}: ${w} wide: ${await p.evaluate(() => [...document.querySelectorAll('body *')].filter((x) => x.getBoundingClientRect().right > 380 && ![...x.children].some((c) => c.getBoundingClientRect().right > 380)).slice(0, 3).map((x) => `${x.tagName}.${x.className}`.slice(0, 90)).join(' + '))}`);
+        const bad = words.match(/.{0,30}\b(undefined|null|NaN|Invalid Date)\b.{0,20}/);
+        if (bad) wrong.push(`${word} ${path}: shows "${bad[0]}"`);
+        if (process.env.SHOW) await p.screenshot({ path: `${process.env.SHOW}/W-${word.slice(0, 3)}-${path.replace(/[0-9a-f-]{36}/g, 'id').replace(/\W+/g, '-')}.png` });
+        await p.context().close();
+      }
+    }
+    if (process.env.TIMINGS) appendFileSync(process.env.TIMINGS, `${wrong.map((w) => `W ${w}`).join('\n')}\n`);
+    expect(wrong).toEqual([]);
+  }, 600_000);
+});
+
+describe('nothing is left out', () => {
+  /** Requests with a body that are no form a person types into, and why. */
+  const NO_FORM: Record<string, string> = Object.fromEntries(Object.entries({
+    'a button with nothing typed': ['POST /applications/:id/start-review', 'POST /auth/logout', 'DELETE /auth/sessions/:id', 'DELETE /attendance/holidays/:id', 'DELETE /expense-categories/:id', 'DELETE /roles/:id', 'DELETE /sales/:id', 'POST /sales', 'POST /sales/:id/submit', 'POST /savings/returns', 'POST /groups/:id/cgt-done', 'PUT /groups/:id/leader', 'PUT /groups/:id/center-leader', 'POST /grt/:groupId/done', 'POST /customers/:id/nothing-changed', 'POST /customers/:id/credit-report/pull', 'POST /walk-ins/:id/credit-report/pull', 'POST /walk-ins/:id/aadhaar/submit', 'POST /walk-ins/:id/convert', 'POST /verifications', 'POST /verifications/:id/retry', 'POST /users/:id/login-code', 'PATCH /products/:id', 'POST /expense-repeats/:id/skip', 'POST /consents', 'POST /documents/generate', 'POST /applications/:id/forms', 'POST /reports/:code/export', 'POST /receipts/:receiptNo/print-link', 'POST /files/:id/view-link', 'POST /documents/generated/:id/signed-copies'],
+    'the place comes from the phone or the map': ['POST /attendance/check-in', 'POST /attendance/check-out', 'POST /customers/:id/house-pin', 'POST /grt/:groupId/house/:customerId'],
+    'a file or the camera, in the file tests': ['POST /files/upload-url', 'PUT /files/upload/:token', 'POST /id-cards/read', 'POST /customers/:id/bank-statement', 'POST /walk-ins/:id/bank-statement', 'PUT /walk-ins/:id/aadhaar', 'POST /walk-ins/read-aadhaar', 'POST /walk-ins/scan'],
+    'asked by a page while somebody types, on a form that is in the table': ['POST /walk-ins/mobile-match', 'POST /approvals/:applicationId/preview'],
+    'no page of the app sends it': ['POST /assignments', 'POST /templates', 'POST /templates/:id/activate', 'POST /templates/:id/preview'],
+  }).flatMap(([why, list]) => list.map((r) => [r, why])));
+  it('every request that saves is in the table above, or named here with the reason', async () => {
+    const paths: string[] = [];
+    for (const f of Object.values(FORMS)) paths.push(f.send(randomUUID()));
+    const left = h.built.routes.filter((r) => r.method !== 'GET').map((r) => `${r.method} ${r.path.replace('/api/v1', '')}`)
+      .filter((r) => !paths.some((p) => new RegExp(`^${r.replace(/:[A-Za-z]+/g, '[^/ ]+')}$`).test(p.split('?')[0]!)) && !NO_FORM[r]);
+    if (process.env.TIMINGS) appendFileSync(process.env.TIMINGS, `LEFT\n${left.join('\n')}\n`);
+    expect(left).toEqual([]);
+  });
 });

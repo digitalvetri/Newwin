@@ -288,7 +288,7 @@ function Remarks({ appId, onSaved }: { appId: string; onSaved: () => Promise<voi
   return (
     <Card className="mb-4">
       <form onSubmit={(e) => { e.preventDefault(); void act.run(async () => { await api('POST', `/applications/${appId}/remarks`, { text }); setText(''); await onSaved(); }); }} className="grid gap-2 md:grid-cols-[1fr_auto] md:items-end">
-        <Field label="Add a remark (changes no status)" hint="Never type a full Aadhaar number.">
+        <Field label="Add a remark (changes no status)" error={fieldErrors(act.error).text} hint="Never type a full Aadhaar number.">
           <Input value={text} onChange={(e) => setText(e.target.value)} />
         </Field>
         <Button type="submit" busy={act.busy} disabled={!text.trim()}>Add remark</Button>

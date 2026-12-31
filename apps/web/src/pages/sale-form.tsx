@@ -10,7 +10,7 @@ import { StoredPhoto } from '../components/aadhaar-card';
 import { istToday, toApiError } from '../components/loan-ui';
 import { spaced } from '../components/mobile';
 import { PhotoField } from '../components/photo-field';
-import { Button, Card, cx, Dialog, EmptyState, ErrorState, Field, fmtDate, fmtTime, FormError, Input, PageHeader, Select, sentence, Skeleton, StatusBadge, useLoad } from '../components/ui';
+import { Button, Card, cx, Dialog, EmptyState, ErrorState, Field, fieldErrors, fmtDate, fmtTime, FormError, Input, PageHeader, Select, sentence, Skeleton, StatusBadge, useLoad } from '../components/ui';
 import { useSession } from '../session';
 import { loadOpenBranches } from './organization';
 
@@ -85,7 +85,7 @@ export function NewSalePage() {
 
 // ---------- The form, saved while typing ----------
 
-type SaveNow = 'saved' | 'saving' | 'offline';
+type SaveNow = 'saved' | 'saving' | 'offline' | 'refused';
 
 /** Keeps what is typed and what the server worked out from it together. One save at a time, the newest wins. */
 function useSale(id: string) {
@@ -129,6 +129,13 @@ function useSale(id: string) {
           setState('offline');
           window.clearTimeout(n.timer);
           n.timer = window.setTimeout(() => void flush(), 3000);
+          return false;
+        }
+        if (err.problem.status === 422) {
+          // The typed text stays in its box, with what is wrong beside it, and is sent again after the next change.
+          n.dirty = true;
+          setError(err);
+          setState('refused');
           return false;
         }
         await reload();
@@ -226,7 +233,10 @@ export function SaleFormPage() {
   const way: PayWay = v.way ?? product?.way ?? 'weekly';
   const branch = branches.data.find((b) => b.id === d.branch_id) ?? null;
   const own = session?.sees_all === false;
+  const refused = fieldErrors(sale.error);
   const say = (field: string, who?: string) => {
+    const at = who ? `data.members.${d.members.findIndex((m) => m.customer_id === who)}.${field}` : `data.${field}`;
+    if (refused[at] ?? refused[`${at}_other`]) return refused[at] ?? refused[`${at}_other`];
     const n = v.needs.find((x) => x.field === field && (!who || x.customer_id === who) && (x.wrong || tried));
     return n && `Needed: ${n.text}`;
   };
@@ -282,7 +292,7 @@ export function SaleFormPage() {
     <div data-sale onKeyDown={key}>
       <PageHeader title={fix ? `Correct ${v.group_code ?? 'the loan'}` : `New ${PRODUCT_TYPES[v.kind].toLowerCase()}`} crumbs={['Sales', PRODUCT_TYPES[v.kind]]}
         actions={write && !fix && <Button variant="ghost" onClick={() => setDropping(true)}>Delete this form</Button>}>
-        <span aria-live="polite" className={cx(sale.state === 'offline' && 'font-semibold text-danger')}>{sale.state === 'saving' ? 'Saving…' : sale.state === 'offline' ? 'No connection. What you typed is kept here and saved when it is back.' : `Saved ${fmtTime(v.updated_at)}`}</span>
+        <span aria-live="polite" className={cx((sale.state === 'offline' || sale.state === 'refused') && 'font-semibold text-danger')}>{sale.state === 'saving' ? 'Saving…' : sale.state === 'offline' ? 'No connection. What you typed is kept here and saved when it is back.' : sale.state === 'refused' ? 'Not saved yet. Put right what is marked below.' : `Saved ${fmtTime(v.updated_at)}`}</span>
       </PageHeader>
       {fix && (
         <div role="alert" className="mb-4 rounded-card border border-warning bg-warning/10 p-4 text-sm">
@@ -302,7 +312,7 @@ export function SaleFormPage() {
             </Field>
             <div id={boxId('center_id')} className="sm:col-span-1 lg:col-span-2"><CenterSelect branch={branch} value={d.center_id ?? ''} required disabled={locked} error={say('center_id')} onChange={(center_id, el) => { set({ center_id: center_id || null, center_leader_id: null }, 0); if (el) chose(el); }} /></div>
             <Field label="CGT name" required error={say('cgt.name')}>
-              <Input id={boxId('cgt.name')} list="sale-people" autoComplete="off" maxLength={100} disabled={locked} placeholder="Choose or type" value={d.cgt.name}
+              <Input id={boxId('cgt.name')} list="sale-people" autoComplete="off" disabled={locked} placeholder="Choose or type" value={d.cgt.name}
                 onChange={(e) => { const same = names.filter((a) => a.full_name === e.target.value); set({ cgt: { ...d.cgt, name: e.target.value, user_id: same.length === 1 ? same[0]!.id : null } }); }} />
               <datalist id="sale-people">{names.map((a) => <option key={a.id} value={a.full_name} />)}</datalist>
             </Field>
@@ -314,7 +324,7 @@ export function SaleFormPage() {
       {group ? (
         <Part letter="B" title="Group">
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            <Field label="Group name" required error={say('name')}><Input id={boxId('name')} maxLength={100} disabled={locked} value={d.name} onChange={(e) => set({ name: e.target.value })} /></Field>
+            <Field label="Group name" required error={say('name')}><Input id={boxId('name')} disabled={locked} value={d.name} onChange={(e) => set({ name: e.target.value })} /></Field>
             <div><p className="mb-1 text-sm font-medium">Group ID</p><p className="flex min-h-11 items-center font-semibold tabular">{v.group_code}</p></div>
             <Field label="Group created date" required error={say('created_on')}><Input id={boxId('created_on')} type="date" max={istToday()} disabled={locked} value={d.created_on} onChange={(e) => set({ created_on: e.target.value })} /></Field>
             {fe}<div className="sm:col-span-2 lg:col-span-2">{pick}</div>
@@ -462,7 +472,7 @@ function Members({ v, d, change, way, product, say, group, list, write, fix, rel
                 </div>
                 <Cell label="Loan amount" error={say('amount', m.customer_id)}>
                   <span className="relative block"><span aria-hidden className="absolute left-3 top-1/2 -translate-y-1/2 text-muted">₹</span>
-                    <Input id={boxId('amount', m.customer_id)} aria-label={`Loan amount for ${name}`} className="pl-7! tabular" inputMode="decimal" list="sale-amounts" autoComplete="off" maxLength={20} disabled={!may('requested_amount')} value={m.amount}
+                    <Input id={boxId('amount', m.customer_id)} aria-label={`Loan amount for ${name}`} className="pl-7! tabular" inputMode="decimal" list="sale-amounts" autoComplete="off" disabled={!may('requested_amount')} value={m.amount}
                       onChange={(e) => setM(m.customer_id, { amount: e.target.value })} onBlur={(e) => { const p = parseMoney(e.target.value); const nice = p && rupees(p).slice(1); if (nice && nice !== e.target.value) setM(m.customer_id, { amount: nice }); }} /></span>
                 </Cell>
                 <Cell label={PAY_WAYS[way].short} error={say('times', m.customer_id)}>
@@ -475,7 +485,7 @@ function Members({ v, d, change, way, product, say, group, list, write, fix, rel
                   <Select id={boxId('purpose', m.customer_id)} aria-label={`Purpose for ${name}`} disabled={!may('purpose')} value={m.purpose} onChange={(e) => { setM(m.customer_id, { purpose: e.target.value as Member['purpose'] }); chose(e.target); }}>
                     <option value="">Choose</option>{LOAN_PURPOSES.map((p) => <option key={p} value={p}>{p}</option>)}
                   </Select>
-                  {m.purpose === 'Other' && <Input aria-label={`Other purpose for ${name}`} className="mt-1" maxLength={100} placeholder="What for?" disabled={!may('purpose')} value={m.purpose_other} onChange={(e) => setM(m.customer_id, { purpose_other: e.target.value })} />}
+                  {m.purpose === 'Other' && <Input aria-label={`Other purpose for ${name}`} className="mt-1" placeholder="What for?" disabled={!may('purpose')} value={m.purpose_other} onChange={(e) => setM(m.customer_id, { purpose_other: e.target.value })} />}
                 </Cell>
                 <Cell label={PAY_WAYS[way].each}>
                   {loan ? <button type="button" aria-expanded={open === m.customer_id} className="min-h-11 text-left" onClick={() => setOpen(open === m.customer_id ? null : m.customer_id)}><span className="font-semibold tabular underline decoration-dotted">{rupees(loan.each)}</span><span className="block text-xs text-muted">{rupees(loan.total)} in all</span></button> : <span className="flex min-h-11 items-center text-muted">—</span>}
@@ -523,10 +533,10 @@ function Business({ d, set, say, locked }: { d: SaleData; set: (more: Partial<Sa
   return (
     <Part letter="C" title="Business">
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Business name" required error={say('business.name')}><Input id={boxId('business.name')} maxLength={120} disabled={locked} value={b.name} onChange={(e) => on({ name: e.target.value })} /></Field>
+        <Field label="Business name" required error={say('business.name')}><Input id={boxId('business.name')} disabled={locked} value={b.name} onChange={(e) => on({ name: e.target.value })} /></Field>
         <Field label="Kind of business" required error={say('business.business_type')}><Select id={boxId('business.business_type')} disabled={locked} value={b.business_type} onChange={(e) => { on({ business_type: e.target.value }); chose(e.target); }}><option value="">Choose</option>{Object.entries(BUSINESS_KINDS).map(([k, t]) => <option key={k} value={k}>{t}</option>)}</Select></Field>
-        {b.business_type === 'other' && <Field label="What kind?" required error={say('business.business_type_other')}><Input id={boxId('business.business_type_other')} maxLength={80} disabled={locked} value={b.business_type_other} onChange={(e) => on({ business_type_other: e.target.value })} /></Field>}
-        <Field label="Business address" required error={say('business.address')}><Input id={boxId('business.address')} maxLength={300} disabled={locked} value={b.address} onChange={(e) => on({ address: e.target.value })} /></Field>
+        {b.business_type === 'other' && <Field label="What kind?" required error={say('business.business_type_other')}><Input id={boxId('business.business_type_other')} disabled={locked} value={b.business_type_other} onChange={(e) => on({ business_type_other: e.target.value })} /></Field>}
+        <Field label="Business address" required error={say('business.address')}><Input id={boxId('business.address')} disabled={locked} value={b.address} onChange={(e) => on({ address: e.target.value })} /></Field>
       </div>
     </Part>
   );

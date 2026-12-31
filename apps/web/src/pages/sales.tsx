@@ -211,7 +211,7 @@ export function SendBack({ app, onDone }: { app: { id: string; version: number; 
         <p className="mb-3 text-sm text-muted">Tick what must be put right. Only that can be changed.</p>
         {app.loan_type === 'group' && tick('members', 'Who is in the group')}
         {app.members.map((m) => <fieldset key={m.application_member_id} className="border-t border-line py-2"><legend className="float-left w-full pt-2 text-sm font-medium">{m.full_name}</legend>{Object.entries(ITEMS).map(([f, l]) => tick(`${f}:${m.application_member_id}`, l, m.full_name))}</fieldset>)}
-        <div className="my-3"><Field label="What must be put right" required error={fieldErrors(s.error).reason} hint="Never type a full Aadhaar number."><Input maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} /></Field></div>
+        <div className="my-3"><Field label="What must be put right" required error={fieldErrors(s.error).reason} hint="Never type a full Aadhaar number."><Input value={reason} onChange={(e) => setReason(e.target.value)} /></Field></div>
         <FormError error={s.error} />
         <Button type="submit" busy={s.busy} disabled={!items.length || !reason.trim()}>Send back</Button>
       </form>
@@ -381,7 +381,7 @@ function GroupBox({ g, onClose, onSaved }: { g: GroupDetail; onClose: () => void
     <Dialog title="Edit the group" onClose={onClose}>
       <form onSubmit={s.submit} className="grid gap-4" noValidate>
         <FormError error={s.error} />
-        <Field label="Group name" required error={fe.name}><Input maxLength={100} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
+        <Field label="Group name" required error={fe.name}><Input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
         <Field label="Group created date" required error={fe.formed_on}><Input type="date" max={istToday()} value={f.formed_on} onChange={(e) => setF({ ...f, formed_on: e.target.value })} /></Field>
         <div className="flex gap-2"><Button variant="primary" type="submit" busy={s.busy}>Save</Button><Button onClick={onClose}>Cancel</Button></div>
       </form>

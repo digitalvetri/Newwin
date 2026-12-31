@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { api, openDownload, ApiError } from '../api';
 import { istToday } from '../components/loan-ui';
-import { Avatar, Button, Card, cx, DataTable, Dialog, EmptyState, ErrorState, Field, fieldErrors, fmtDate, fmtMonth, fmtTime, FormError, Input, PageHeader, Select, Skeleton, StatusBadge, useLoad, useSubmit } from '../components/ui';
+import { Avatar, Button, Card, cx, DataTable, Dialog, EmptyState, ErrorState, Field, fieldErrors, fmtDate, fmtMonth, fmtTime, FormError, Input, numberOf, PageHeader, Select, Skeleton, StatusBadge, useLoad, useSubmit } from '../components/ui';
 import { useSession } from '../session';
 
 type Place = { latitude: number; longitude: number } | null;
@@ -163,8 +163,7 @@ function RulesBox({ onClose }: { onClose: () => void }) {
 function RulesForm({ current, saved, setSaved, onDone }: { current: AttendanceRule | null; saved: boolean; setSaved: (v: boolean) => void; onDone: () => void }) {
   const [f, setF] = useState({ office_start: current?.office_start ?? '', late_minutes: String(current?.late_minutes ?? ''), full_day_hours: String(current?.full_day_hours ?? ''), half_day_hours: String(current?.half_day_hours ?? '') });
   const [off, setOff] = useState<number[]>(current?.weekly_off ?? []);
-  const num = (v: string) => (v.trim() === '' ? null : Number(v));
-  const s = useSubmit(() => api('PUT', '/attendance/rules', { office_start: f.office_start, late_minutes: num(f.late_minutes), full_day_hours: num(f.full_day_hours), half_day_hours: num(f.half_day_hours), weekly_off: off }), () => { setSaved(true); onDone(); });
+  const s = useSubmit(() => api('PUT', '/attendance/rules', { office_start: f.office_start, late_minutes: numberOf(f.late_minutes), full_day_hours: numberOf(f.full_day_hours), half_day_hours: numberOf(f.half_day_hours), weekly_off: off }), () => { setSaved(true); onDone(); });
   const fe = fieldErrors(s.error);
   const on = (k: keyof typeof f) => (e: { target: { value: string } }) => { setSaved(false); setF({ ...f, [k]: e.target.value }); };
   return (

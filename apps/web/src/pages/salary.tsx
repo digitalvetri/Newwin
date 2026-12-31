@@ -3,7 +3,7 @@ import { useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { api, ApiError, openDownload } from '../api';
 import { istToday, rupees, Tabs } from '../components/loan-ui';
-import { Avatar, Button, Card, cx, DataTable, Dialog, EmptyState, ErrorState, Field, fieldErrors, fmtDate, fmtMonth, FormError, Input, PageHeader, Select, Skeleton, StatusBadge, useKey, useLoad, useSubmit, type Column } from '../components/ui';
+import { Avatar, Button, Card, cx, DataTable, Dialog, EmptyState, ErrorState, Field, fieldErrors, fmtDate, fmtMonth, FormError, Input, numberOf, PageHeader, Select, Skeleton, StatusBadge, useKey, useLoad, useSubmit, type Column } from '../components/ui';
 
 interface PersonRow { id: string; staff_code: string; full_name: string; role_name: string; has_photo: boolean; monthly_salary: string | null; from_month: string | null; advance_open: string }
 interface Rate { id: string; from_month: string; monthly_salary: string; allowances: string; deductions: string; pf: string | null; esi: string | null; professional_tax: string | null; leave_paid: boolean; by: string }
@@ -127,7 +127,7 @@ function ChangeBox({ month, line, onClose, onDone }: { month: string; line: Sala
   const [f, setF] = useState({ paid_days: o.changed.paid_days === null ? '' : String(o.changed.paid_days), advance: o.changed.advance === null ? '' : amountOf(o.changed.advance), correction: zero(line.correction) ? '' : amountOf(line.correction), reason: '' });
   const on = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
   const signed = (v: string) => { const t = v.trim(); return t === '' ? '0' : /^[-−]/.test(t) ? `-${typedMoney(t.slice(1))}` : typedMoney(t); };
-  const s = useSubmit(() => api('PUT', `/salary/months/${month}/people/${line.user_id}`, { paid_days: f.paid_days.trim() === '' ? null : Number(f.paid_days), advance: f.advance.trim() === '' ? null : typedMoney(f.advance), correction: signed(f.correction), reason: f.reason }), onDone);
+  const s = useSubmit(() => api('PUT', `/salary/months/${month}/people/${line.user_id}`, { paid_days: numberOf(f.paid_days), advance: f.advance.trim() === '' ? null : typedMoney(f.advance), correction: signed(f.correction), reason: f.reason }), onDone);
   const fe = fieldErrors(s.error);
   return (
     <Dialog title={`${line.full_name}, ${fmtMonth(month)}`} onClose={onClose}>

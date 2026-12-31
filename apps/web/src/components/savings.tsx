@@ -57,7 +57,7 @@ function No({ r, onClose, onDone }: Step) {
   return (
     <Dialog title={`Savings of ${r.customer}`} onClose={onClose}>
       <form className="space-y-4" onSubmit={s.submit}>
-        <Field label="Why not?" required error={fieldErrors(s.error).note}><Input maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
+        <Field label="Why not?" required error={fieldErrors(s.error).note}><Input value={note} onChange={(e) => setNote(e.target.value)} /></Field>
         <FormError error={s.error} />
         <Button type="submit" variant="danger" busy={s.busy} disabled={!note.trim()}>Do not approve</Button>
       </form>
@@ -80,7 +80,7 @@ function Pay({ r, onClose, onDone }: Step) {
       <form className="space-y-4" onSubmit={s.submit}>
         <p className="tabular text-2xl font-semibold">{rupees(r.amount)}</p>
         <Field label="How" required><Select value={way} onChange={(e) => setWay(e.target.value)}><option value="cash">Cash</option><option value="upi">UPI</option><option value="bank_transfer">Bank</option></Select></Field>
-        {way !== 'cash' && <Field label="Reference number of the transfer" required error={fieldErrors(s.error).reference}><Input maxLength={64} value={reference} onChange={(e) => setReference(e.target.value)} /></Field>}
+        {way !== 'cash' && <Field label="Reference number of the transfer" required error={fieldErrors(s.error).reference}><Input value={reference} onChange={(e) => setReference(e.target.value)} /></Field>}
         <FormError error={s.error} />
         <Button type="submit" variant="primary" busy={s.busy} disabled={way !== 'cash' && !reference.trim()}>Money given back</Button>
       </form>

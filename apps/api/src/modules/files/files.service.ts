@@ -103,7 +103,7 @@ export class FilesService {
       throw new AppError(422, 'validation_failed', { errors: [{ field: 'size_bytes', message: 'The file size differs from the size given for the link' }] });
     }
     const real = sniffType(body.subarray(0, 16));
-    if (!real || real !== claims.m) throw new AppError(415, 'unsupported_type', { detail: 'The file content does not match its type' });
+    if (!real || real !== claims.m) throw new AppError(415, 'unsupported_type', { detail: 'This file is not a real photo or PDF, whatever its name says. Choose another one' });
     const used = await this.db.selectFrom('files').select('id').where('id', '=', claims.f).executeTakeFirst();
     if (used) throw new AppError(410, 'link_expired');
 

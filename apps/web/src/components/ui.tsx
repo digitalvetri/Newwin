@@ -73,6 +73,12 @@ export function Field({ label, error, required, hint, children }: { label: strin
 }
 
 const inputCls = 'w-full min-h-11 rounded-[var(--radius-control)] border border-line bg-surface px-3.5 text-base md:text-sm transition-colors focus:border-primary focus:ring-2 focus:ring-primary/15 focus:outline-none aria-[invalid=true]:border-danger';
+/** A number box as the server should get it: what is no number goes as typed, so the server says so and nothing is dropped. */
+export const numberOf = (v: string) => (v.trim() === '' ? null : Number.isNaN(Number(v)) ? v : Number(v));
+/** The digits of a mobile number, with +91 or a first 0 taken off. More than ten stay, so the server can say so. */
+export const mobileOf = (v: string) => { const d = v.replace(/\D/g, ''); return d.length === 12 && d.startsWith('91') ? d.slice(2) : d.length === 11 && d.startsWith('0') ? d.slice(1) : d; };
+/** The last four digits of an Aadhaar: of a whole pasted number only the last four stay on the screen. */
+export const last4Of = (v: string) => { const d = v.replace(/\D/g, ''); return d.length === 12 ? d.slice(-4) : d.slice(0, 4); };
 export const Input = (p: InputHTMLAttributes<HTMLInputElement>) => <input {...p} className={cx(inputCls, p.className)} />;
 export const Select = (p: SelectHTMLAttributes<HTMLSelectElement>) => <select {...p} className={cx(inputCls, p.className)} />;
 
