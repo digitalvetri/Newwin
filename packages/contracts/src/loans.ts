@@ -52,6 +52,8 @@ export const policyCreateRequest = z
     holiday_rule: z.enum(POLICY_HOLIDAY_RULES),
   })
   .superRefine((v, ctx) => {
+    // F-08: every instalment of a flat loan is a whole rupee.
+    if (v.method === 'flat' && !/^\d+(\.0{1,2})?$/.test(v.rounding_unit)) ctx.addIssue({ code: 'custom', path: ['rounding_unit'], message: 'Use whole rupees, such as 1.00' });
     if (v.processing_fee_type === 'none') {
       if (v.processing_fee_value !== null) ctx.addIssue({ code: 'custom', path: ['processing_fee_value'], message: 'Leave empty when there is no fee' });
       if (v.processing_fee_collection !== null) ctx.addIssue({ code: 'custom', path: ['processing_fee_collection'], message: 'Leave empty when there is no fee' });

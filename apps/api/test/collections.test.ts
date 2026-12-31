@@ -135,8 +135,8 @@ describe('gate: the five-member group sheet', () => {
     expect([after.body.data.collected, after.body.data.short]).toEqual(['3669.00', '1446.00']);
     const alloc = await ownerQuery(h, "SELECT a.component, a.amount::text FROM payment_allocations a JOIN payments p ON p.id = a.payment_id WHERE p.loan_id = $1 ORDER BY a.component", [loans[0]!.id]);
     expect(alloc).toEqual([
-      { component: 'interest', amount: '23.08' },
-      { component: 'principal', amount: '999.92' },
+      { component: 'interest', amount: '23.00' },
+      { component: 'principal', amount: '1000.00' },
     ]);
   });
 });
@@ -164,7 +164,7 @@ describe('gate: retries and parallel payments', () => {
     expect([x.status, y.status]).toEqual([201, 201]);
     const b = await balances(loans[1]!.id);
     console.log('[gate] T-19 instalments after:', b.paid);
-    expect(b.paid.split(' ').slice(0, 3)).toEqual(['1:999.92+23.08', '2:999.92+23.08', '3:999.92+23.08']);
+    expect(b.paid.split(' ').slice(0, 3)).toEqual(['1:1000.00+23.00', '2:1000.00+23.00', '3:1000.00+23.00']);
     const k = await consistent(loans[1]!.id);
     expect(k).toEqual({ ledger: '3069.00', allocations: '3069.00', cache: '3069.00', posted: '3069.00' });
   });
@@ -304,7 +304,7 @@ describe('gate: interest job and reversal', () => {
     const k = await consistent(id);
     const [o] = await ownerQuery(h, 'SELECT oldest_unpaid_due_date::text AS d, days_overdue FROM v_overdue_loans WHERE loan_id = $1', [id]);
     console.log('[gate] T-14 instalments:', b.paid, '\n        ledger/allocations/cache/posted:', JSON.stringify(k), '\n        overdue from', o?.d, 'days', o?.days_overdue);
-    expect(b.paid.split(' ').slice(0, 2)).toEqual(['1:0.00+0.00', '2:999.92+23.08']);
+    expect(b.paid.split(' ').slice(0, 2)).toEqual(['1:0.00+0.00', '2:1000.00+23.00']);
     expect(k).toEqual({ ledger: '1023.00', allocations: '1023.00', cache: '1023.00', posted: '1023.00' });
     expect(o.d).toBe(due[0]);
   });

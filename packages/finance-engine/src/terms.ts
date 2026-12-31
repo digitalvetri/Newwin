@@ -1,4 +1,5 @@
 import { type IsoDate, toDay } from './dates.js';
+import { FinanceEngineError } from './errors.js';
 import { HOLIDAY_RULES, type HolidayRule } from './holidays.js';
 import { checkRounding, type Rounding } from './rounding.js';
 import { oneOf, parseInteger, parseMoney, parseNumber, required } from './validate.js';
@@ -20,6 +21,12 @@ export interface SchedulePolicy {
   readonly periodsPerYear: number;
   readonly instalmentRounding: Rounding;
   readonly interestRounding: Rounding;
+  /**
+   * Flat interest only. When given, the total interest is rounded this way before the schedule is built,
+   * so every instalment, the last one too, is a whole number of these units. The principal and the
+   * instalment rounding must then be whole numbers of them as well.
+   */
+  readonly totalInterestRounding?: Rounding;
   readonly holidayRule: HolidayRule;
 }
 
@@ -47,6 +54,7 @@ export function freezeTerms(policy: SchedulePolicy, loan: LoanFacts): LoanTerms 
     periodsPerYear: p.periodsPerYear,
     instalmentRounding: Object.freeze({ ...required(p.instalmentRounding, 'instalmentRounding') }),
     interestRounding: Object.freeze({ ...required(p.interestRounding, 'interestRounding') }),
+    ...(p.totalInterestRounding ? { totalInterestRounding: Object.freeze({ ...p.totalInterestRounding }) } : {}),
     holidayRule: p.holidayRule,
     principal: l.principal,
     weeks: l.weeks,
@@ -58,7 +66,7 @@ export function freezeTerms(policy: SchedulePolicy, loan: LoanFacts): LoanTerms 
 
 export function checkTerms(value: LoanTerms | undefined) {
   const t = required(value, 'terms');
-  return {
+  const checked = {
     principal: parseMoney(t.principal, 'principal', false),
     rate: parseNumber(t.annualRatePercent, 'annualRatePercent'),
     method: oneOf(t.method, 'method', METHODS),
@@ -67,6 +75,14 @@ export function checkTerms(value: LoanTerms | undefined) {
     firstDueDay: toDay(t.firstDueDate, 'firstDueDate'),
     instalmentRounding: checkRounding(t.instalmentRounding, 'instalmentRounding'),
     interestRounding: checkRounding(t.interestRounding, 'interestRounding'),
+    totalInterestRounding: t.totalInterestRounding ? checkRounding(t.totalInterestRounding, 'totalInterestRounding') : null,
     holidayRule: oneOf(t.holidayRule, 'holidayRule', HOLIDAY_RULES),
   };
+  const whole = checked.totalInterestRounding;
+  if (whole) {
+    if (checked.method !== 'flat') throw new FinanceEngineError('invalid_input', 'totalInterestRounding', 'only flat interest has a total to round before the schedule');
+    if (!checked.principal.mod(whole.unit).isZero()) throw new FinanceEngineError('invalid_input', 'principal', `must be a whole multiple of ${whole.unit.toString()}`);
+    if (!checked.instalmentRounding.unit.mod(whole.unit).isZero()) throw new FinanceEngineError('invalid_input', 'instalmentRounding.unit', `must be a whole multiple of ${whole.unit.toString()}`);
+  }
+  return checked;
 }

@@ -5,7 +5,7 @@ import { AppError } from '../../common/errors';
 import type { SettingsService } from '../settings/settings.service';
 
 /** The engine release recorded on each schedule (repayment_schedules.engine_version). */
-export const ENGINE_VERSION = 'finance-engine@0.1.0';
+export const ENGINE_VERSION = 'finance-engine@0.2.0';
 
 export interface PolicyRow {
   id: string;
@@ -28,9 +28,17 @@ export interface PolicyRow {
 }
 
 /**
+ * New Win's rule for new loans (F-08, 31 Dec 2026): the total interest of a flat loan is rounded down to
+ * a whole rupee before the schedule is built, so every instalment is a whole rupee and the borrower never
+ * pays more than the agreed rate. A schedule already saved is never rebuilt, so old loans keep theirs.
+ */
+export const FLAT_TOTAL_INTEREST = { unit: '1', mode: 'down' } as const;
+
+/**
  * Policy row to engine inputs (§18.1). The instalment is rounded by the policy (§18.2 "Rounding:
  * unit and mode"); the interest part of each instalment is rounded to the paisa, in the policy's
  * mode (§18.3 "rounded to the paisa"). A percentage fee is rounded to the paisa the same way.
+ * F-08: with flat interest, the total interest is first rounded down to a whole rupee.
  */
 export function schedulePolicy(p: PolicyRow): SchedulePolicy {
   return {
@@ -40,6 +48,7 @@ export function schedulePolicy(p: PolicyRow): SchedulePolicy {
     periodsPerYear: p.periods_per_year,
     instalmentRounding: { unit: new Decimal(p.rounding_unit).toString(), mode: p.rounding_mode as 'half_up' },
     interestRounding: { unit: '0.01', mode: p.rounding_mode as 'half_up' },
+    ...(p.method === 'flat' ? { totalInterestRounding: FLAT_TOTAL_INTEREST } : {}),
     holidayRule: p.holiday_rule as SchedulePolicy['holidayRule'],
   };
 }

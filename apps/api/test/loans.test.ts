@@ -314,10 +314,10 @@ describe('gate 3: disbursement needs evidence; a failed transfer is retried as a
 
     const sched = (await admin.agent.get(`/api/v1/loans/${loan.id}/schedule`)).body.data;
     const rows = sched.instalments.map((i: { instalment_no: number; due_date: string; principal_due: string; interest_due: string; total_due: string; principal_left: string }) => `${i.instalment_no} ${i.due_date} ${i.principal_due} ${i.interest_due} ${i.total_due} ${i.principal_left}`);
-    console.log('[gate] schedule (§18.4 Example 1):\n  ' + rows.join('\n  ') + `\n  interest_total ${sched.schedule.interest_total}`);
-    expect(rows[0]).toBe('1 2027-01-11 999.92 23.08 1023.00 9000.08');
-    expect(rows[9]).toBe('10 2027-03-15 1000.72 23.05 1023.77 0.00');
-    expect(sched.schedule.interest_total).toBe('230.77');
+    console.log('[gate] schedule (§18.4 Example 1, total interest rounded down to a rupee, F-08):\n  ' + rows.join('\n  ') + `\n  interest_total ${sched.schedule.interest_total}`);
+    expect(rows[0]).toBe('1 2027-01-11 1000.00 23.00 1023.00 9000.00');
+    expect(rows[9]).toBe('10 2027-03-15 1000.00 23.00 1023.00 0.00');
+    expect(sched.schedule.interest_total).toBe('230.00');
     const l = (await admin.agent.get(`/api/v1/loans/${loan.id}`)).body.data;
     expect(l).toMatchObject({ status: 'active', disbursed_amount: '10000.00', balances: { principal_outstanding: '10000.00' }, next_due: { instalment_no: 1, due_date: '2027-01-11', amount: '1023.00' } });
     const quote = await admin.agent.get(`/api/v1/loans/${loan.id}/closure-quote`);

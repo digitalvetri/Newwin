@@ -1,6 +1,6 @@
 {
   "name": "@newwin/finance-engine",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Pure repayment schedule engine (§18): flat and reducing schedules, rounding, holidays, allocation, overdue, closure quote and effective annual rate. No database, network or clock.",
   "type": "module",

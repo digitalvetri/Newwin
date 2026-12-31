@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import Decimal from 'decimal.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { adminSession, agentSession, DEMO, loadShippedTemplates, ownerQuery, startHarness, type Harness, type Session } from './harness';
-import { activeIndividualLoan, reauth } from './loan-fixtures';
+import { activeIndividualLoan, cleanFile, reauth } from './loan-fixtures';
 
 let h: Harness;
 let admin: Session;
@@ -100,3 +100,47 @@ describe('F-06: a product that is on has an approved interest policy', () => {
     expect(now!.id).not.toBe(old!.id);
   });
 });
+
+describe('F-08: every instalment of a new loan is a whole rupee; an old schedule is never touched', () => {
+  // Figures worked out by hand, not by the engine.
+  it('₹10,000 for 10 weeks at 12% flat is 10 x ₹1,023.00, ₹10,230.00 in all', async () => {
+    const paidOn = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+    const s = { admin, admin2: await adminSession(h, DEMO.admin2.phone), agentA: await agentSession(h, 'agentA') };
+    // An old loan: the schedule the CRM built before this rule, with ₹1,023.77 in the last week.
+    const old = await oldRuleLoan(h, admin.userId, s.admin2.userId);
+    const rowsOf = (loanId: string) => ownerQuery(h, 'SELECT i.id, i.schedule_id, i.instalment_no, i.due_date, i.principal_due, i.interest_due, i.total_due, s.version_no, s.engine_version, s.interest_total, s.principal_total, s.is_current FROM repayment_instalments i JOIN repayment_schedules s ON s.id = i.schedule_id WHERE i.loan_id = $1 ORDER BY i.instalment_no', [loanId]);
+    const before = JSON.stringify(await rowsOf(old));
+
+    const { loan } = await activeIndividualLoan(h, s, { name: 'DUMMY Whole Rupee', amount: '10000.00', weeks: 10, firstDueDate: new Date(Date.parse(`${paidOn}T00:00:00Z`) + 7 * 86_400_000).toISOString().slice(0, 10), disbursedAt: new Date().toISOString(), prefix: 'F8' });
+    const sched = (await get(admin, `/loans/${loan.id}/schedule`)).body.data;
+    expect(sched.instalments.map((i: { total_due: string }) => i.total_due)).toEqual(Array(10).fill('1023.00'));
+    expect(sched.schedule.interest_total).toBe('230.00');
+
+    // Use the old loan in every way that reads its schedule, then compare every scheduled figure of every week.
+    const oldSched = (await get(admin, `/loans/${old}/schedule`)).body.data;
+    expect(oldSched.instalments.at(-1)).toMatchObject({ principal_due: '1000.72', interest_due: '23.05', total_due: '1023.77' });
+    const pay = await admin.agent.post('/api/v1/collections').set('X-CSRF-Token', admin.csrf).set('Idempotency-Key', randomUUID()).send({ client_uuid: randomUUID(), loan_id: old, amount: '1023.00', payment_mode: 'cash', collected_at: new Date().toISOString() });
+    expect(pay.status, pay.text).toBe(201);
+    expect(pay.body.data.allocations).toEqual(expect.arrayContaining([expect.objectContaining({ component: 'interest', amount: '23.08' }), expect.objectContaining({ component: 'principal', amount: '999.92' })]));
+    expect(JSON.stringify(await rowsOf(old))).toBe(before);
+    expect(await ownerQuery(h, 'SELECT instalment_no, principal_paid, interest_paid FROM repayment_instalments WHERE loan_id = $1 AND principal_paid + interest_paid > 0', [old])).toEqual([{ instalment_no: 1, principal_paid: '999.92', interest_paid: '23.08' }]);
+  });
+});
+
+/** A paid-out loan exactly as the CRM saved it before 31 Dec 2026 (finance-engine 0.1.0): ₹230.77 interest, last week ₹1,023.77. */
+async function oldRuleLoan(h: Harness, preparer: string, authoriser: string): Promise<string> {
+  const day = (n: number) => new Date(Date.now() + 330 * 60_000 + n * 86_400_000).toISOString().slice(0, 10);
+  const id = h.ids.loanViaCollection;
+  await ownerQuery(h, "UPDATE loans SET status = 'active', disbursed_amount = 10000.00, activated_at = now() - interval '7 days' WHERE id = $1", [id]);
+  await ownerQuery(h, `INSERT INTO loan_terms (loan_id, interest_policy_id, method, annual_rate_pct, periods_per_year, tenure_weeks, processing_fee, effective_annual_rate_pct, allocation_order, rounding_unit, rounding_mode, holiday_rule, policy_snapshot)
+    SELECT $1, id, method, annual_rate_pct, periods_per_year, 10, 0, 21.6000, allocation_order, rounding_unit, rounding_mode, holiday_rule, '{}'::jsonb FROM interest_policies WHERE code = 'DUMMY-FLAT'`, [id]);
+  const evidence = await cleanFile(h, preparer, 'financial', 'application/pdf');
+  await ownerQuery(h, `WITH d AS (INSERT INTO disbursements (disbursement_no, loan_id, approved_amount, net_amount, payment_method, beneficiary_name, status, prepared_by, authorised_by, disbursed_on) VALUES ('D-OLD-1',$1,10000.00,10000.00,'cash','DUMMY','successful',$2,$3,$4) RETURNING id),
+    t AS (INSERT INTO disbursement_transactions (disbursement_id, attempt_no, amount, result, transaction_reference, evidence_file_id, occurred_at, recorded_by) SELECT id,1,10000.00,'successful','DUMMY-UTR-OLD',$5,now(),$2 FROM d)
+    INSERT INTO loan_ledger (loan_id, posting_id, entry_type, component, debit, value_date, disbursement_id, narration, posted_by) SELECT $1,gen_random_uuid(),'disbursement','principal',10000.00,$4,id,'DUMMY',$2 FROM d`, [id, preparer, authoriser, day(-7), evidence]);
+  const [s] = await ownerQuery(h, `INSERT INTO repayment_schedules (loan_id, version_no, principal_total, interest_total, instalment_count, reason, engine_version, created_by) VALUES ($1,1,10000.00,230.77,10,'disbursement','finance-engine@0.1.0',$2) RETURNING id`, [id, preparer]);
+  for (let n = 1; n <= 10; n++) {
+    await ownerQuery(h, 'INSERT INTO repayment_instalments (schedule_id, loan_id, instalment_no, due_date, principal_due, interest_due) VALUES ($1,$2,$3,$4,$5,$6)', [s!.id, id, n, day(7 * (n - 1)), n < 10 ? '999.92' : '1000.72', n < 10 ? '23.08' : '23.05']);
+  }
+  return id;
+}

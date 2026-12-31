@@ -77,9 +77,10 @@ type Checked = ReturnType<typeof checkTerms>;
 
 /** §18.3 Flat: total interest P×r×n÷m; equal rounded instalments; equal interest parts. */
 function flatParts(t: Checked): Part[] {
-  const totalInterest = roundTo(t.principal.mul(t.rate).div(100).mul(t.weeks).div(t.periodsPerYear), t.interestRounding);
+  const totalInterest = roundTo(t.principal.mul(t.rate).div(100).mul(t.weeks).div(t.periodsPerYear), t.totalInterestRounding ?? t.interestRounding);
   const regular = roundTo(t.principal.plus(totalInterest).div(t.weeks), t.instalmentRounding);
-  const interestPart = roundTo(totalInterest.div(t.weeks), t.interestRounding);
+  // A rounded total is shared out downwards, so the last week takes what is left and is never below zero.
+  const interestPart = roundTo(totalInterest.div(t.weeks), t.totalInterestRounding ? { unit: t.interestRounding.unit, mode: D.ROUND_DOWN } : t.interestRounding);
   const parts: Part[] = [];
   for (let k = 1; k < t.weeks; k++) {
     parts.push({ principal: regular.minus(interestPart), interest: interestPart });
