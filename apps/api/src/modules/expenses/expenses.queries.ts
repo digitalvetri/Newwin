@@ -46,7 +46,20 @@ export type IncomePart = (typeof INCOME_PARTS)[number];
 
 const on = (part: RawBuilder<unknown>, value: unknown) => (value ? part : sql``);
 
-export async function expenseEntries(db: Database, f: Partial<ExpenseFilters>): Promise<ExpenseEntry[]> {
+/** Only the Admin sees what one person earns (C-31). For everybody else the salaries of one day and branch are one row. */
+function salariesTogether(rows: ExpenseEntry[]): ExpenseEntry[] {
+  const out: ExpenseEntry[] = [];
+  for (const r of rows) {
+    if (r.source !== 'salary') { out.push(r); continue; }
+    const same = out.find((x) => x.source === 'salary' && x.expense_date === r.expense_date && x.branch === r.branch);
+    if (same) same.amount = new Decimal(same.amount).plus(r.amount).toFixed(2);
+    else out.push({ ...r, paid_to: null, note: 'Salaries of the month, all together' });
+  }
+  return out;
+}
+
+/** `who` decides whether salaries show one by one or as one sum. */
+export async function expenseEntries(db: Database, who: { permissions: ReadonlySet<string> }, f: Partial<ExpenseFilters>): Promise<ExpenseEntry[]> {
   const r = await sql<ExpenseEntry>`
     SELECT e.id, e.expense_date::text AS expense_date, e.category_id, c.name AS category, b.name AS branch, e.paid_to, e.payment_mode, e.amount::text AS amount, e.note, e.receipt_file_id, coalesce(f.mime_type = 'application/pdf', false) AS bill_is_pdf,
            s.full_name AS spent_by_name, u.full_name AS entered_by, e.created_by, e.source, e.repeat_id IS NOT NULL AS is_repeating, e.status, e.is_counted, e.status = 'wrong_entry' AS is_reversed,
@@ -56,7 +69,7 @@ export async function expenseEntries(db: Database, f: Partial<ExpenseFilters>): 
      WHERE true ${on(sql`AND e.expense_date BETWEEN ${f.from} AND ${f.to}`, f.from)} ${on(sql`AND e.branch_id = ${f.branch_id}`, f.branch_id)} ${on(sql`AND e.category_id = ${f.category_id}`, f.category_id)}
        ${on(sql`AND coalesce(e.spent_by, e.created_by) = ${f.spent_by}`, f.spent_by)} ${on(sql`AND e.payment_mode = ${f.payment_mode}`, f.payment_mode)} ${on(sql`AND e.status = ${f.expense_status}`, f.expense_status)}
      ORDER BY e.expense_date DESC, e.created_at DESC, e.id`.execute(db);
-  return r.rows;
+  return who.permissions.has('salary.manage') ? r.rows : salariesTogether(r.rows);
 }
 
 /** The only total there is: what waits, or got a no, is never in it. */

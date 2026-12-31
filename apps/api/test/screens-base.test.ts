@@ -1,8 +1,13 @@
 /** Phase 2 of NEWWIN_FINAL on the real screens: C-09, C-10, C-12, C-13, C-16, C-18 (center box). DUMMY data only. */
+import { dateWords } from '@newwin/contracts';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { DEMO, ownerQuery, startHarness, type Harness } from './harness';
 import { shot, shotBoth, startScreens, type Page, type Screens } from './screens';
 
+/** A day in India, counted from today. */
+const ist = (days: number) => new Date(Date.now() + 330 * 60_000 + days * 86_400_000).toISOString().slice(0, 10);
+/** In the month that is open. */
+const festival = `${ist(0).slice(0, 7)}-28`;
 let h: Harness;
 let ui: Screens;
 let last: Page | undefined;
@@ -52,7 +57,7 @@ describe('Settings', () => {
     await fill('Grievance officer', 'DUMMY Officer');
     await p.getByLabel(/^Grievance phone/).fill('9000000099');
     await p.getByLabel(/^Company PAN/).fill('ABC');
-    await p.getByLabel(/^TN licence valid till/).fill(new Date(Date.now() + 20 * 86_400_000).toISOString().slice(0, 10));
+    await p.getByLabel(/^TN licence valid till/).fill(ist(20));
     await p.getByLabel('Logo', { exact: true }).setInputFiles(await picture(p));
     await p.getByRole('button', { name: 'Remove' }).waitFor();
     await save(p);
@@ -83,7 +88,6 @@ describe('Settings', () => {
     await p.getByRole('dialog').getByRole('alert').first().waitFor();
     await p.keyboard.press('Escape');
     const m = await open(DEMO.manager.phone, '/sales/new/group');
-    await m.getByRole('button', { name: 'New group', exact: true }).click();
     await expect.poll(() => m.locator('option', { hasText: 'DUMMY Gandhipuram' }).count()).toBeGreaterThan(0);
   });
 
@@ -172,14 +176,14 @@ describe('Everyone', () => {
     await a.getByLabel('Sunday').check();
     await save(a, 'Save times');
     await a.getByRole('status').getByText('Saved').or(a.getByText('Saved', { exact: true })).first().waitFor();
-    await a.getByLabel('Date', { exact: true }).fill('2026-12-25');
+    await a.getByLabel('Date', { exact: true }).fill(festival);
     await a.getByLabel('Name', { exact: true }).fill('DUMMY Festival');
     await save(a, 'Add');
-    await a.getByText(/25 Dec 2026, DUMMY Festival/).waitFor();
+    await a.getByText(`${dateWords(festival)}, DUMMY Festival`).waitFor();
     await shotBoth(a, 'C-13-office-times');
     await a.keyboard.press('Escape');
-    await a.getByText(/Holidays: 25 Dec 2026/).waitFor();
-    await a.getByRole('button', { name: new RegExp(`${DEMO.agentA.name}, `) }).last().click();
+    await a.getByText(new RegExp(`Holidays: ${dateWords(festival)}`)).waitFor();
+    await a.getByRole('button', { name: new RegExp(`${DEMO.agentA.name}, ${dateWords(ist(0))}`) }).last().click();
     await a.getByLabel(/^Check in/).fill('00:01');
     await a.getByLabel(/^Check out/).fill('00:02');
     await a.getByLabel(/^Count the day as/).selectOption('half_day');
@@ -216,10 +220,9 @@ describe('Everyone', () => {
     const p = await open(DEMO.manager.phone, '/sales/new/group', 375);
     await p.context().grantPermissions(['geolocation']);
     await p.context().setGeolocation({ latitude: 11.0301, longitude: 76.9702, accuracy: 80 });
-    await p.getByRole('button', { name: 'New group', exact: true }).click();
-    await p.getByLabel(/^Group name/).fill('DUMMY Malligai');
-    await p.getByLabel(/^Branch/).selectOption({ label: 'DUMMY Branch Coimbatore' });
-    await p.getByLabel(/^Center/).selectOption('+');
+    await p.getByRole('textbox', { name: /^Group name/ }).fill('DUMMY Malligai');
+    await p.getByRole('combobox', { name: /^Branch/ }).selectOption({ label: 'DUMMY Branch Coimbatore' });
+    await p.getByRole('combobox', { name: /^Center/ }).selectOption('+');
     const box = p.getByRole('dialog');
     await box.getByLabel(/^Center name/).fill('DUMMY New Center');
     await box.getByLabel(/^Meeting date/).fill('2027-01-04');
@@ -234,8 +237,8 @@ describe('Everyone', () => {
     await shotBoth(p, 'C-18-new-center');
     await box.getByRole('button', { name: 'Add center' }).click();
     await box.waitFor({ state: 'detached' });
-    await expect.poll(() => p.getByLabel(/^Center/).locator('option:checked').innerText()).toMatch(/DUMMY New Center \(CEN-\d+\)/);
-    expect(await p.getByLabel(/^Group name/).inputValue()).toBe('DUMMY Malligai');
+    await expect.poll(() => p.getByRole('combobox', { name: /^Center/ }).locator('option:checked').innerText()).toMatch(/^DUMMY New Center, 0 groups/);
+    expect(await p.getByRole('textbox', { name: /^Group name/ }).inputValue()).toBe('DUMMY Malligai');
     const a = await open(DEMO.admin.phone, `/settings/branches/${h.ids.branch1}`);
     await a.getByText('DUMMY New Center').waitFor();
     await shotBoth(a, 'C-09-branch');

@@ -9,6 +9,8 @@ import { AgentsController } from './modules/agents/agents.controller';
 import { AgentsService } from './modules/agents/agents.service';
 import { AttendanceController } from './modules/attendance/attendance.controller';
 import { AttendanceService } from './modules/attendance/attendance.service';
+import { SalaryController } from './modules/salary/salary.controller';
+import { SalaryService } from './modules/salary/salary.service';
 import { AuthController } from './modules/auth/auth.controller';
 import { AuthService } from './modules/auth/auth.service';
 import { OrganizationController } from './modules/organization/organization.controller';
@@ -81,8 +83,12 @@ class AgentsModule {}
 @Module({ imports: [AgentsModule], controllers: [OrganizationController], providers: [OrganizationService, CompanyService], exports: [CompanyService] })
 class OrganizationModule {}
 
-@Module({ controllers: [AttendanceController], providers: [AttendanceService] })
+@Module({ controllers: [AttendanceController], providers: [AttendanceService], exports: [AttendanceService] })
 class AttendanceModule {}
+
+/** C-31: salaries and pay slips. */
+@Module({ imports: [AttendanceModule, OrganizationModule], controllers: [SalaryController], providers: [SalaryService, PdfClient] })
+class SalaryModule {}
 
 @Module({ controllers: [SettingsController] })
 class SettingsModule {}
@@ -159,7 +165,7 @@ export class AppModule {
   static forRoot(config: AppConfig, db: Database): DynamicModule {
     return {
       module: AppModule,
-      imports: [CoreModule.forRoot(config, db), DiscoveryModule, AuthModule, UsersModule, OrganizationModule, AgentsModule, AttendanceModule, SettingsModule, FilesModule, PeopleModule, CustomersModule, WalkInsModule, ConsentsModule, TemplatesModule, ProductsModule, GroupsModule, ApplicationsModule, VerificationsModule, DocumentsModule, ApprovalsModule, LoansModule, DisbursementsModule, CollectionsModule, ReportsModule, ExpensesModule],
+      imports: [CoreModule.forRoot(config, db), DiscoveryModule, AuthModule, UsersModule, OrganizationModule, AgentsModule, AttendanceModule, SalaryModule, SettingsModule, FilesModule, PeopleModule, CustomersModule, WalkInsModule, ConsentsModule, TemplatesModule, ProductsModule, GroupsModule, ApplicationsModule, VerificationsModule, DocumentsModule, ApprovalsModule, LoansModule, DisbursementsModule, CollectionsModule, ReportsModule, ExpensesModule],
       providers: [
         { provide: APP_GUARD, useClass: AccessGuard },
         { provide: APP_FILTER, useClass: ProblemFilter },

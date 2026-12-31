@@ -180,6 +180,16 @@ const CASES: Record<string, Case> = {
     agentStatus: 422,
   },
   // No consent header: 422 before any file is read. Reading itself is covered in walk-ins.test.ts.
+  'GET /api/v1/salary': { admin: () => ({ path: `/api/v1/salary?month=2026-11` }), adminStatus: 200, agent: () => ({ path: `/api/v1/salary?month=2026-11` }), agentStatus: 403 },
+  'GET /api/v1/salary/people': { admin: () => ({ path: `/api/v1/salary/people` }), adminStatus: 200, agent: () => ({ path: `/api/v1/salary/people` }), agentStatus: 403 },
+  'GET /api/v1/salary/people/:userId': { admin: () => ({ path: `/api/v1/salary/people/${h.ids.agentA}` }), adminStatus: 200, agent: () => ({ path: `/api/v1/salary/people/${h.ids.agentA}` }), agentStatus: 403 },
+  'POST /api/v1/salary/people/:userId/rates': { admin: () => ({ path: `/api/v1/salary/people/${h.ids.agentA}/rates`, body: { from_month: '2026-12', monthly_salary: '20000', allowances: '0', deductions: '0', pf: null, esi: null, professional_tax: null, leave_paid: false } }), adminStatus: 201, agent: () => ({ path: `/api/v1/salary/people/${h.ids.agentA}/rates`, body: { from_month: '2026-12', monthly_salary: '20000', allowances: '0', deductions: '0', pf: null, esi: null, professional_tax: null, leave_paid: false } }), agentStatus: 403 },
+  'POST /api/v1/salary/people/:userId/advances': { admin: () => ({ path: `/api/v1/salary/people/${h.ids.agentA}/advances`, body: { given_on: '2026-12-01', amount: '100', mode: 'cash' } }), adminStatus: 201, agent: () => ({ path: `/api/v1/salary/people/${h.ids.agentA}/advances`, body: { given_on: '2026-12-01', amount: '100', mode: 'cash' } }), agentStatus: 403 },
+  'POST /api/v1/salary/advances/:id/cancel': { admin: () => ({ path: `/api/v1/salary/advances/${NONE}/cancel`, body: { reason } }), adminStatus: 404, agent: () => ({ path: `/api/v1/salary/advances/${NONE}/cancel`, body: { reason } }), agentStatus: 403 },
+  'PUT /api/v1/salary/months/:month/people/:userId': { admin: () => ({ path: `/api/v1/salary/months/2026-11/people/${NONE}`, body: { paid_days: 10, advance: null, correction: '0', reason } }), adminStatus: 404, agent: () => ({ path: `/api/v1/salary/months/2026-11/people/${NONE}`, body: { paid_days: 10, advance: null, correction: '0', reason } }), agentStatus: 403 },
+  'POST /api/v1/salary/months/:month/pay': { admin: () => ({ path: `/api/v1/salary/months/2026-11/pay`, body: { paid_on: '2026-12-01', mode: 'bank', branch_id: h.ids.branch1, net_total: '0' } }), adminStatus: 409, agent: () => ({ path: `/api/v1/salary/months/2026-11/pay`, body: { paid_on: '2026-12-01', mode: 'bank', branch_id: h.ids.branch1, net_total: '0' } }), agentStatus: 403 },
+  'GET /api/v1/salary/slips': { admin: () => ({ path: `/api/v1/salary/slips` }), adminStatus: 200, agent: () => ({ path: `/api/v1/salary/slips` }), agentStatus: 200 },
+  'GET /api/v1/salary/slips/:id/pdf': { admin: () => ({ path: `/api/v1/salary/slips/${NONE}/pdf` }), adminStatus: 404, agent: () => ({ path: `/api/v1/salary/slips/${NONE}/pdf` }), agentStatus: 404 },
   'GET /api/v1/expense-categories': { admin: () => ({ path: '/api/v1/expense-categories' }), adminStatus: 200, agent: () => ({ path: '/api/v1/expense-categories' }), agentStatus: 403 },
   'POST /api/v1/expense-categories': { admin: () => ({ path: '/api/v1/expense-categories', body: { name: `DUMMY Cat ${unique()}` } }), adminStatus: 201, agent: () => ({ path: '/api/v1/expense-categories', body: { name: 'DUMMY X' } }), agentStatus: 403 },
   'PATCH /api/v1/expense-categories/:id': { admin: () => ({ path: `/api/v1/expense-categories/${made.expenseCategory}`, body: { is_active: true } }), adminStatus: 200, agent: () => ({ path: `/api/v1/expense-categories/${made.expenseCategory}`, body: { is_active: false } }), agentStatus: 403 },
@@ -542,6 +552,7 @@ const EVERYONE = `
   GET branches | GET branches/:id | GET centers | GET centers/:id | GET agents
   GET users/me | PATCH users/me | GET users/:id/photo | GET company
   GET attendance | GET attendance/me | GET attendance/rules | POST attendance/check-in | POST attendance/check-out
+  GET salary/slips | GET salary/slips/:id/pdf
   GET customers | GET customers/:id | GET customers/:id/try-loan | GET customers/map | GET customers/:id/history | GET customers/:id/credit-report | GET customers/:id/documents | GET customers/:id/documents/application-form.pdf
   POST id-cards/read | GET walk-ins | GET walk-ins/:id | GET walk-ins/:id/try-loan | GET consents/notices | GET verifications | GET verifications/:id
   POST files/upload-url | PUT files/upload/:token | POST files/:id/view-link | GET files/content/:token

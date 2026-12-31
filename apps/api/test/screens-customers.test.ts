@@ -1,5 +1,5 @@
 /** The 31 December fix list on the screens: customers, applications and lists (F-07, F-10, F-12 to F-20). DUMMY data only. */
-import { dateWords } from '@newwin/contracts';
+import { dateWords, formName } from '@newwin/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { adminSession, agentSession, DEMO, officeSession, ownerQuery, startHarness, type Harness, type Session } from './harness';
 import { activeIndividualLoan, completeCustomer, type ActiveLoan } from './loan-fixtures';
@@ -33,15 +33,16 @@ afterAll(async () => {
 });
 
 describe('F-07: the application page offers the same form as the customer page', () => {
-  it('has a download for the borrower, and names no menu that does not exist', async () => {
+  it('lists the borrower's form with a download, and names no menu that does not exist', async () => {
     for (const [name, width] of sizes) {
       const p = await ui.open(DEMO.admin.phone, `/sales/applications/${applicationId}`, width);
-      const download = p.getByRole('button', { name: `Download the income generation application for ${loan.loan_no}` });
-      await download.waitFor();
+      const form = p.getByText(formName('INCOME_GEN_APPLICATION'), { exact: false }).locator('visible=true').first();
+      await form.waitFor();
+      await p.getByRole('button', { name: 'Download all' }).waitFor();
       expect(await words(p)).not.toContain('under Templates');
       await shot(p, `F-07-application-${name}`);
       await p.goto(`/customers/${customerId}`);
-      await download.waitFor();
+      await form.waitFor();
     }
   });
 });

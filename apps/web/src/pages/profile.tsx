@@ -3,6 +3,7 @@ import { afterScan, api, ApiError } from '../api';
 import { PhotoPicker } from '../components/photo-crop';
 import { Avatar, Button, Card, DataTable, Dialog, EmptyState, ErrorState, Field, fieldErrors, fmtDate, fmtDateTime, FormError, Input, PageHeader, Skeleton, StatusBadge, useLoad, useSubmit } from '../components/ui';
 import { useSession } from '../session';
+import { OwnPaySlips } from './salary';
 import { changedOf, DetailFields, detailsForm, NotFilled, type Details } from './users';
 
 interface Me extends Details { id: string; full_name: string; staff_code: string; phone: string; email: string | null; role_name: string; photo_file_id: string | null }
@@ -48,6 +49,7 @@ export function ProfilePage() {
           <dl className="grid gap-x-6 gap-y-3 text-sm md:grid-cols-[200px_1fr]">{rows.map(([k, v]) => <div key={k} className="contents"><dt className="text-muted">{k}</dt><dd>{v || <NotFilled />}</dd></div>)}</dl>
         )}
       </Card>
+      <OwnPaySlips />
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3"><h2>Where you are signed in</h2><Button onClick={() => { setSaid(''); setPassword(true); }}>Change password</Button></div>
       <Devices />
       {password && <PasswordBox onClose={() => setPassword(false)} onDone={() => { setPassword(false); setSaid('Password changed. Your other devices were signed out.'); }} />}

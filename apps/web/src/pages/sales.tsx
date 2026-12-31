@@ -187,7 +187,7 @@ export function ApplicationPage() {
           )}
         </Card>
       </div>
-      <div className="mt-4"><ApplicationForms applicationId={d.id} /></div>
+      <Card className="mt-4"><h2 className="mb-3">Forms</h2><ApplicationForms applicationId={d.id} /></Card>
     </>
   );
 }

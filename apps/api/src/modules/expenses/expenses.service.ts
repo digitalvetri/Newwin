@@ -313,10 +313,10 @@ export class ExpensesService {
     const { from, to } = q.month ? { from: `${q.month}-01`, to: lastDay(q.month) } : rangeOf({ from: q.from!, to: q.to! });
     const period = { from, to, branch_id: q.branch_id };
     const [all, entries, income, waiting, prepared, limits] = await Promise.all([
-      expenseEntries(this.db, period),
-      expenseEntries(this.db, { ...period, category_id: q.category_id, spent_by: q.spent_by, payment_mode: q.payment_mode, expense_status: q.expense_status }),
+      expenseEntries(this.db, principal, period),
+      expenseEntries(this.db, principal, { ...period, category_id: q.category_id, spent_by: q.spent_by, payment_mode: q.payment_mode, expense_status: q.expense_status }),
       incomeByPart(this.db, period),
-      expenseEntries(this.db, { branch_id: q.branch_id, expense_status: 'waiting' }),
+      expenseEntries(this.db, principal, { branch_id: q.branch_id, expense_status: 'waiting' }),
       this.prepared(q.branch_id),
       from.slice(0, 7) === to.slice(0, 7) ? this.limits(from.slice(0, 7)) : [],
     ]);

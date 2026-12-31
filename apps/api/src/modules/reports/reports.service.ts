@@ -105,7 +105,7 @@ export class ReportsService {
       case 'financial_summary':
         return this.financialSummary(principal, f, r);
       case 'expenses':
-        return this.expenses(f, r);
+        return this.expenses(principal, f, r);
     }
   }
 
@@ -371,8 +371,8 @@ export class ReportsService {
 
   // ---------- C-29 Expenses: the entries of the page, with its filters ----------
 
-  private async expenses(f: Partial<ReportFilters>, r: Range) {
-    const all = await expenseEntries(this.db, { from: r.from, to: r.to, branch_id: f.branch_id, category_id: f.category_id, spent_by: f.spent_by, payment_mode: f.payment_mode, expense_status: f.expense_status });
+  private async expenses(principal: Principal, f: Partial<ReportFilters>, r: Range) {
+    const all = await expenseEntries(this.db, principal, { from: r.from, to: r.to, branch_id: f.branch_id, category_id: f.category_id, spent_by: f.spent_by, payment_mode: f.payment_mode, expense_status: f.expense_status });
     // Only counted rows, so the column adds up to the total. A chosen status shows its own rows.
     const shown = f.expense_status ? all : all.filter((x) => x.is_counted);
     const left = all.filter((x) => x.status === 'waiting');

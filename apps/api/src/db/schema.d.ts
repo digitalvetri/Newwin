@@ -1440,6 +1440,81 @@ export interface Roles {
   sees_all: Generated<boolean>;
 }
 
+export interface SalaryAdvances {
+  amount: Numeric;
+  cancels_id: string | null;
+  created_at: Generated<Timestamp>;
+  created_by: string;
+  given_on: string;
+  id: Generated<string>;
+  mode: string;
+  note: string | null;
+  user_id: string;
+}
+
+export interface SalaryChanges {
+  advance: Numeric | null;
+  correction: Generated<Numeric>;
+  created_at: Generated<Timestamp>;
+  created_by: string;
+  id: Generated<Int8>;
+  month: string;
+  paid_days: Numeric | null;
+  reason: string;
+  user_id: string;
+}
+
+export interface SalaryLines {
+  absent_days: Numeric;
+  advance: Numeric;
+  allowances: Numeric;
+  change_reason: string | null;
+  correction: Numeric;
+  days_in_month: number;
+  deductions: Numeric;
+  esi: Numeric;
+  expense_id: string | null;
+  full_name: string;
+  id: Generated<string>;
+  leave_days: Numeric;
+  month: string;
+  monthly_salary: Numeric;
+  net_pay: Numeric;
+  paid_days: Numeric;
+  pf: Numeric;
+  professional_tax: Numeric;
+  role_name: string;
+  salary: Numeric;
+  staff_code: string;
+  user_id: string;
+}
+
+export interface SalaryMonths {
+  branch_id: string;
+  company_address: string | null;
+  company_name: string;
+  mode: string;
+  month: string;
+  paid_at: Generated<Timestamp>;
+  paid_by: string;
+  paid_on: string;
+}
+
+export interface SalaryRates {
+  allowances: Generated<Numeric>;
+  created_at: Generated<Timestamp>;
+  created_by: string;
+  deductions: Generated<Numeric>;
+  esi: Numeric | null;
+  id: Generated<Int8>;
+  leave_paid: Generated<boolean>;
+  monthly_salary: Numeric;
+  pf: Numeric | null;
+  professional_tax: Numeric | null;
+  user_id: string;
+  valid_from: string;
+}
+
 export interface SalesDrafts {
   application_id: string | null;
   created_at: Generated<Timestamp>;
@@ -1853,6 +1928,11 @@ export interface DB {
   role_covers: RoleCovers;
   role_permissions: RolePermissions;
   roles: Roles;
+  salary_advances: SalaryAdvances;
+  salary_changes: SalaryChanges;
+  salary_lines: SalaryLines;
+  salary_months: SalaryMonths;
+  salary_rates: SalaryRates;
   sales_drafts: SalesDrafts;
   savings_ledger: SavingsLedger;
   savings_returns: SavingsReturns;

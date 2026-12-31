@@ -122,7 +122,7 @@ export const NotFilled = () => <span className="text-muted">Not filled in yet</s
 
 export function UserDetailPage() {
   const { id = '' } = useParams();
-  const { session, refresh } = useSession();
+  const { session, refresh, can } = useSession();
   const user = useLoad(() => api<{ data: UserPage }>('GET', `/users/${id}`).then((r) => r.data), [id]);
   const roles = useLoad(loadRoles);
   const [editing, setEditing] = useState(false);
@@ -150,7 +150,7 @@ export function UserDetailPage() {
   ];
   return (
     <>
-      <PageHeader title={u.full_name} crumbs={['Settings', 'Users']} actions={!editing && <><Link to="/settings/users"><Button>Back</Button></Link><Button variant="primary" onClick={() => setEditing(true)}>Edit</Button></>} />
+      <PageHeader title={u.full_name} crumbs={['Settings', 'Users']} actions={!editing && <><Link to="/settings/users"><Button>Back</Button></Link>{can('salary.manage') && roles.data.find((r) => r.id === u.role_id)?.code !== 'ADMIN' && <Link to={`/salary?person=${u.id}`}><Button>Salary</Button></Link>}<Button variant="primary" onClick={() => setEditing(true)}>Edit</Button></>} />
       {code && <CodeCard code={code.code} name={u.full_name} onDone={() => setCode(null)} />}
       <div className="mb-4"><FormError error={error} /></div>
       <Card className="mb-6">
