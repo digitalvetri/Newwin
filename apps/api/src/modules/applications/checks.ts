@@ -2,6 +2,7 @@ import { VERIFICATION_TYPES, counted, type CorrectionField, type FieldError, typ
 import Decimal from 'decimal.js';
 import { tooYoung } from '../../common/age';
 import type { Executor } from '../../db/database';
+import { aadhaarOf } from '../verifications/aadhaar-rule';
 import { shownAs } from '../verifications/shown';
 
 /** Documents each check needs on file before submission (§15.3 check 4). */
@@ -117,17 +118,18 @@ export async function evaluate(
     db.selectFrom('income_assessments').select(['customer_id', 'assessed_at']).where('customer_id', 'in', q).execute(),
   ]);
   // §15.2: the checks the product requires (Q-55), each member's latest of each type. Walk-in
-  // checks have no customer_id and never match here.
-  const required = (app.required_verifications ?? []).filter((t): t is VerificationType => (VERIFICATION_TYPES as readonly string[]).includes(t));
-  const verifications = required.length
-    ? await db
-        .selectFrom('verifications')
-        .select(['customer_id', 'verification_type', 'status', 'reviewed_by'])
-        .where('customer_id', 'in', q)
-        .where('verification_type', 'in', required)
-        .orderBy('created_at', 'desc')
-        .execute()
-    : [];
+  // checks have no customer_id and never match here. The Aadhaar is needed for every loan (A6).
+  const productChecks = (app.required_verifications ?? []).filter((t): t is VerificationType => (VERIFICATION_TYPES as readonly string[]).includes(t));
+  const required: VerificationType[] = ['aadhaar', ...productChecks.filter((t) => t !== 'aadhaar')];
+  const aadhaar = await aadhaarOf(db, ids);
+  const verifications = await db
+    .selectFrom('verifications')
+    .select(['customer_id', 'verification_type', 'status', 'reviewed_by'])
+    .where('customer_id', 'in', q)
+    .where('verification_type', 'in', required)
+    .orderBy('created_at', 'desc')
+    .orderBy('id')
+    .execute();
   let verificationsDone = true;
   const members: MemberState[] = [];
   let allocated = new Decimal(0);
@@ -160,6 +162,12 @@ export async function evaluate(
       if (!d) miss('documents', `${name}: ${t.replace(/_/g, ' ')} missing`);
       else if (d.scan_status !== 'clean') miss('documents', `${name}: ${t.replace(/_/g, ' ')} ${d.scan_status === 'pending' ? 'is still being virus-scanned' : 'failed the virus scan'}`);
     }
+    // The Aadhaar itself was read from its QR, or accepted by the admin (A6 "Aadhaar first").
+    const noAadhaar = aadhaar.get(r.customer_id)?.why;
+    if (noAadhaar) {
+      miss('aadhaar', `${name}: ${noAadhaar}`);
+      verificationsDone = false;
+    }
     // 5. Nominee.
     if (!nominees.some((n) => n.customer_id === r.customer_id)) miss('nominee', `${name}: nominee missing`);
     // 6. Income assessment recorded for this application. Repeat borrowers re-confirm it (§11.3, §11.4).
@@ -189,7 +197,7 @@ export async function evaluate(
     });
   }
   if (app.guarantor_required === null) warnings.push({ code: 'guarantor_rule_unconfirmed', message: 'Whether this product needs a guarantor is not confirmed (Q-30).' });
-  if (!required.length) warnings.push({ code: 'required_checks_unconfirmed', message: 'No checks are set as required for this product yet (Q-55).' });
+  if (!productChecks.length) warnings.push({ code: 'required_checks_unconfirmed', message: 'No checks are set as required for this product yet (Q-55).' });
 
   // Individual loans: the amount is the borrower's amount.
   const total = new Decimal(app.requested_total);

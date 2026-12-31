@@ -15,6 +15,7 @@ import { AadhaarMaskCheck } from './aadhaar-check';
 import { EXTENSION, sniffType } from './file-type';
 import { FileStorage } from './file-storage';
 import { signLink, verifyLink } from './signed-link';
+import { aadhaarChanged } from '../verifications/aadhaar-rule';
 
 export const UPLOAD_LINK_SECONDS = 300;
 export const VIEW_LINK_SECONDS = 60;
@@ -236,6 +237,8 @@ export class FilesService {
             .returning(['id', 'status'])
             .execute()
         : [];
+      // A walk-in's Aadhaar check names no document, so a new picture of the card resets it by type.
+      if (replaced.length && (b.document_type === 'aadhaar_front' || b.document_type === 'aadhaar_back')) await aadhaarChanged(trx, this.audit, ctx, customerId, 'document');
       for (const v of reset) {
         await this.audit.write(ctx, { action: 'verification.document_replaced', entityType: 'verification', entityId: v.id, after: { status: 'pending', subject_document_id: row.id } }, trx);
       }

@@ -27,6 +27,8 @@ import { FieldCipher, hmacBase64Url } from '../auth/crypto';
 import { CreditBureauService } from '../credit/credit-bureau.service';
 import { FilesService } from '../files/files.service';
 import { SettingsService } from '../settings/settings.service';
+import { aadhaarChanged, aadhaarOf } from '../verifications/aadhaar-rule';
+import { shownAs } from '../verifications/shown';
 import { matchPanAgainstCustomer, normalizeIdentifier } from './identifiers';
 
 type Warning = { code: string; message: string };
@@ -222,6 +224,7 @@ export class CustomersService {
       this.db.selectFrom('consent_records').selectAll().where('customer_id', '=', id).orderBy('granted_at', 'desc').execute(),
       this.db.selectFrom('customer_documents').select(['id', 'document_type', 'version', 'file_id', 'is_masked']).where('customer_id', '=', id).where('is_current', '=', true).execute(),
     ]);
+    const aadhaar = (await aadhaarOf(this.db, [id])).get(id)!;
     const current = identifiers.filter((i) => !i.superseded_at);
     const docTypes = new Set(documents.map((d) => d.document_type));
     const activeConsent = (p: string) => consents.some((x) => x.purpose === p && !x.withdrawn_at);
@@ -239,6 +242,8 @@ export class CustomersService {
     return {
       ...c,
       access,
+      /** Whether the Aadhaar can carry a loan (A6), and how it was checked (R-01). */
+      aadhaar_check: { shown: shownAs(aadhaar.check ?? { status: 'not_submitted', reviewed_by: null }), enough: aadhaar.why === null, why: aadhaar.why },
       identifiers: identifiers.map((i) => ({ type: i.id_type, masked: i.masked_value, status: 'pending', current: !i.superseded_at, created_at: i.created_at })),
       addresses: addresses.map((a) => ({ ...a, gps_consent_id: a.gps_consent_id })),
       nominees,
@@ -293,6 +298,7 @@ export class CustomersService {
         .returning('version')
         .executeTakeFirst();
       if (!updated) throw conflict('version_conflict');
+      if (changes.date_of_birth && String(changes.date_of_birth) !== String(before.date_of_birth).slice(0, 10)) await aadhaarChanged(trx, this.audit, ctx, id, 'date_of_birth');
       const beforeSubset = Object.fromEntries(Object.keys(changes).map((k) => [k, (before as Record<string, unknown>)[k]]));
       await this.audit.write(ctx, { action: 'customer.update', entityType: 'customer', entityId: id, before: beforeSubset, after: changes }, trx);
       return { id, version: updated.version };
@@ -371,7 +377,8 @@ export class CustomersService {
         if (holder?.customer_id === id) return { data: { id_type: n.idType, masked: n.masked }, warnings: [] };
         if (holder) throw await this.strongDuplicate(ctx, id, n.idType, holder.customer_id);
       }
-      await trx.updateTable('customer_identifiers').set({ superseded_at: new Date() }).where('customer_id', '=', id).where('id_type', '=', n.idType).where('superseded_at', 'is', null).execute();
+      const old = await trx.updateTable('customer_identifiers').set({ superseded_at: new Date() }).where('customer_id', '=', id).where('id_type', '=', n.idType).where('superseded_at', 'is', null).returning('masked_value').execute();
+      if (n.idType === 'aadhaar' && old.some((o) => o.masked_value !== n.masked)) await aadhaarChanged(trx, this.audit, ctx, id, 'last4');
       try {
         await trx
           .insertInto('customer_identifiers')

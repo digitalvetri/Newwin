@@ -33,6 +33,13 @@ async function consent(h: Harness, customerId: string, purpose: string) {
   return c.id as string;
 }
 
+/** The admin looked at this person's card and saved the last four digits (A6 "Aadhaar first"). DUMMY digits. */
+export async function aadhaarByHand(h: Harness, customerId: string) {
+  const c = await consent(h, customerId, 'aadhaar_verification');
+  await ownerQuery(h, `INSERT INTO customer_identifiers (customer_id, id_type, masked_value) VALUES ($1,'aadhaar','XXXXXXXX8642')`, [customerId]);
+  await ownerQuery(h, `INSERT INTO verifications (customer_id, verification_type, consent_id, status, method, reviewed_by, reviewed_at, review_remarks) VALUES ($1,'aadhaar',$2,'verified','manual',$3,now(),'DUMMY card compared')`, [customerId, c, h.ids.adminId]);
+}
+
 export async function completeCustomer(h: Harness, name: string, prefix: string) {
   seq += 1;
   const photo = await cleanFile(h, h.ids.agentA, 'photo');
@@ -51,6 +58,7 @@ export async function completeCustomer(h: Harness, name: string, prefix: string)
   await ownerQuery(h, `INSERT INTO nominees (customer_id, full_name, relationship) VALUES ($1,'DUMMY Nominee','spouse')`, [id]);
   await ownerQuery(h, `INSERT INTO income_assessments (customer_id, area_type, family_size, earning_members, dependent_members, household_annual_income, assessed_by) VALUES ($1,'rural',4,2,2,120000,$2)`, [id, h.ids.agentA]);
   await consent(h, id, 'loan_processing');
+  await aadhaarByHand(h, id);
   return { id, panConsent: await consent(h, id, 'pan_verification') };
 }
 

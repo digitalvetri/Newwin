@@ -4,6 +4,7 @@ import { CHECK_NAME, neededConsents, requiredChecks } from './loan-checks';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { api, ApiError, openFile, uploadFile, type List } from '../api';
+import { CheckStatus } from '../components/check-status';
 import { CustomerForms } from '../components/customer-forms';
 import { CreditScore, type CreditOverview } from '../components/credit-report';
 import { DocumentChecklist } from '../components/document-checklist';
@@ -22,6 +23,8 @@ export interface Profile {
   father_name: string | null; spouse_name: string | null; occupation: string | null; education: string | null; primary_mobile: string; alternate_mobile: string | null; email: string | null;
   branch_name: string; center_name: string | null; status: string; version: number; photo_file_id: string | null; access: 'full';
   identifiers: { type: string; masked: string; status: string; current: boolean }[];
+  /** Whether the Aadhaar can carry a loan, and how it was checked. The server decides both. */
+  aadhaar_check: { shown: string; enough: boolean; why: string | null };
   addresses: { id: string; address_type: string; door_number: string | null; street: string | null; area: string | null; village: string | null; city: string; district: string | null; state: string; pin_code: string; landmark: string | null; residence_years: string | null; ownership_status: string | null; is_current: boolean; latitude: string | null }[];
   nominees: { id: string; full_name: string; relationship: string; age_at_capture: number; is_current: boolean }[];
   guarantors: { id: string; full_name: string; relationship: string }[];
@@ -191,6 +194,29 @@ const SECTIONS: { key: Exclude<Step, 'basics'>; title: string }[] = [
 ];
 const OWNERSHIP: Record<string, string> = { self_owned: 'own house', rented: 'rented', parental: 'parental' };
 
+/** Aadhaar first: what is wrong with this person's Aadhaar, and the way to have the Admin look at the card. */
+function AadhaarNeeded({ p, onAsked }: { p: Profile; onAsked: () => Promise<unknown> }) {
+  const { can } = useSession();
+  const s = useSave(async () => { await onAsked(); });
+  const consent = p.consents.find((c) => c.purpose === 'aadhaar_verification' && !c.withdrawn_at);
+  const front = p.documents.find((d) => d.document_type === 'aadhaar_front');
+  const back = p.documents.some((d) => d.document_type === 'aadhaar_back');
+  const first = [!(front && back) && 'the pictures of both sides', !consent && 'the consent for the Aadhaar check'].filter(Boolean).join(' and ');
+  const waiting = p.aadhaar_check.shown === 'manual_review';
+  return (
+    <Card className="mb-4 border-warning bg-warning/10">
+      <p className="flex flex-wrap items-center gap-2 font-semibold">Aadhaar <CheckStatus shown={p.aadhaar_check.shown} /></p>
+      <p className="mt-1 text-sm">No loan can be submitted: {p.aadhaar_check.why}.</p>
+      {!waiting && can('verification.initiate') && (first ? <p className="mt-1 text-sm">Save {first} below, then ask the Admin to check the card.</p> : (
+        <>
+          <FormError error={s.error} />
+          <Button className="mt-3" busy={s.busy} onClick={() => void s.run(() => api('POST', '/verifications', { customer_id: p.id, verification_type: 'aadhaar', consent_id: consent!.id, subject_document_id: front!.id }).then(() => undefined))}>Ask the Admin to check the card</Button>
+        </>
+      ))}
+    </Card>
+  );
+}
+
 /** Parts the short form on top can finish. */
 const QUICK: Exclude<Step, 'basics'>[] = ['personal', 'consent', 'address', 'household', 'nominee'];
 
@@ -285,7 +311,7 @@ export function CustomerCompletePage() {
   if (error) return <ErrorState error={error} onRetry={() => { setError(null); void reload(); }} />;
   if (!profile) return <Skeleton />;
   const finished = SECTIONS.filter((x) => done(x.key, profile)).length;
-  const all = finished === SECTIONS.length;
+  const all = finished === SECTIONS.length && profile.aadhaar_check.enough;
   const hasAddress = profile.addresses.some((a) => a.is_current && a.address_type === 'present');
   const quick = QUICK.filter((k) => !done(k, profile) && (k !== 'address' || hasAddress));
   const given = (purpose: string) => profile.consents.some((c) => c.purpose === purpose && !c.withdrawn_at);
@@ -310,6 +336,7 @@ export function CustomerCompletePage() {
           </div>
         </Card>
       )}
+      {!profile.aadhaar_check.enough && <AadhaarNeeded p={profile} onAsked={reload} />}
       {quick.length > 0 && !products.loading && <QuickRegistration p={profile} missing={new Set(quick)} consents={askConsents} onSaved={reload} />}
       {quick.length > 0 && <h2 className="mb-2 mt-6 text-sm font-semibold text-muted">All details, to check or change</h2>}
       <div className="space-y-3">
@@ -878,6 +905,7 @@ export function CustomerProfilePage() {
           <Facts rows={[
             ['Customer ID', p.customer_code], ['Status', <StatusBadge key="s" status={p.status} />], ['Mobile', maskPhone(p.primary_mobile)], ['Branch', p.branch_name], ['Center', p.center_name ?? '—'],
             ['Identifiers', p.identifiers.filter((i) => i.current).map((i) => `${i.type.replace('_', ' ')} ${i.masked}`).join(' · ') || '—'],
+            ['Aadhaar', <span key="a" className="inline-flex flex-wrap items-center gap-2"><CheckStatus shown={p.aadhaar_check.shown} />{p.aadhaar_check.why && <span className="text-sm text-muted">{p.aadhaar_check.why}</span>}</span>],
             ['Registration', incomplete ? `Unfinished: ${STEPS.find((s) => s.key === incomplete)?.label}` : 'Complete'],
           ]} />
         </ProfileSection>

@@ -722,7 +722,7 @@ function CheckStep({ ctl, onGo, onNext, steps }: { ctl: Ctl; onGo: (s: string) =
               <span>{m.full_name} · <span className="uppercase">{c.type.replace('_', ' ')}</span></span>
               <span className="flex items-center gap-2">
                 <CheckStatus shown={c.shown} />
-                {['not_submitted', 'pending', 'failed', 'expired'].includes(c.status) && <Button variant="ghost" busy={busy === `${m.customer_id}:${c.type}`} onClick={() => void startCheck(m, c.type)}>Start check</Button>}
+                {(['not_submitted', 'pending', 'failed', 'expired'].includes(c.status) || (c.type === 'aadhaar' && c.status === 'rejected')) && <Button variant="ghost" busy={busy === `${m.customer_id}:${c.type}`} onClick={() => void startCheck(m, c.type)}>Start check</Button>}
               </span>
             </li>
           )))}
@@ -825,7 +825,7 @@ const READINESS_WORDS: Record<string, string> = {
   household: 'Household and income',
   nominee: 'Nominee',
 };
-interface Readiness { id: string; full_name: string; customer_code: string; documents: { document_type: string }[]; consents: { purpose: string; withdrawn_at: string | null }[]; readiness: { steps: { step: string; done: boolean }[] } }
+interface Readiness { aadhaar_check: { enough: boolean; why: string | null }; id: string; full_name: string; customer_code: string; documents: { document_type: string }[]; consents: { purpose: string; withdrawn_at: string | null }[]; readiness: { steps: { step: string; done: boolean }[] } }
 
 function BorrowerStep({ chosen, locked, onChosen, onNext }: { chosen: string | null; locked: boolean; onChosen: (id: string) => void; onNext: () => void }) {
   const [q, setQ] = useState('');
@@ -865,6 +865,7 @@ function BorrowerReadiness({ customerId, onNext }: { customerId: string; onNext:
   const d = p.data!;
   const checks = requiredChecks(products.data ?? [], 'individual');
   const missing = d.readiness.steps.filter((s) => !s.done && READINESS_WORDS[s.step]).map((s) => READINESS_WORDS[s.step]!);
+  if (!d.aadhaar_check.enough) missing.push(`Aadhaar: ${d.aadhaar_check.why}`);
   if (checks.includes('pan') && !d.documents.some((x) => x.document_type === 'pan')) missing.push('PAN card (this loan checks the PAN)');
   for (const n of neededConsents(checks)) {
     if (!d.consents.some((c) => c.purpose === n.purpose && !c.withdrawn_at)) missing.push(`Consent for the ${CHECK_NAME[n.check] ?? n.check} check`);

@@ -9,6 +9,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { VerificationsService } from '../src/modules/verifications/verifications.service';
 import { adminSession, agentSession, officeSession, ownerQuery, startHarness, type Harness, type Session } from './harness';
+import { aadhaarByHand } from './loan-fixtures';
 
 const csrf = (s: Session) => ({ 'X-CSRF-Token': s.csrf });
 const today = new Date().toISOString().slice(0, 10);
@@ -58,6 +59,7 @@ async function completeCustomer(name: string, opts: { createdBy?: string; center
     await ownerQuery(h, `INSERT INTO customer_documents (customer_id, document_type, file_id, uploaded_by, is_masked) VALUES ($1,$2,$3,$4,$5)`, [id, t, f, h.ids.agentA, t !== 'pan']);
   }
   await ownerQuery(h, `INSERT INTO nominees (customer_id, full_name, relationship) VALUES ($1,'DUMMY Nominee','spouse')`, [id]);
+  await aadhaarByHand(h, id);
   await ownerQuery(
     h,
     `INSERT INTO income_assessments (customer_id, area_type, family_size, earning_members, dependent_members, household_annual_income, assessed_by) VALUES ($1,'rural',4,2,2,120000,$2)`,
@@ -233,7 +235,8 @@ describe('gate 3: a check without consent is refused by the API', () => {
       expect(r.status).toBe(422);
       expect(r.body.code).toBe('consent_required');
     }
-    expect((await ownerQuery(h, 'SELECT count(*)::int AS n FROM verifications WHERE customer_id = $1', [c.id]))[0].n).toBe(0);
+    // Only the Aadhaar check the borrower came with: none of the refused starts left a row.
+    expect(await ownerQuery(h, 'SELECT verification_type FROM verifications WHERE customer_id = $1', [c.id])).toEqual([{ verification_type: 'aadhaar' }]);
   });
 
   it('records each provider attempt and refuses a second run while one is open', async () => {

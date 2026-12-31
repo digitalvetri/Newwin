@@ -114,6 +114,7 @@ export function VerificationDetailPage() {
           {!v.document ? <p className="text-sm text-muted">This check uses no document.</p> : docError ? <ErrorState error={docError} /> : url ? (
             <img src={url} alt={`${v.document.document_type.replace(/_/g, ' ')}, version ${v.document.version}`} className="w-full rounded-card border border-line" />
           ) : <Skeleton rows={3} />}
+          <p className="mt-2 text-sm"><Link className="text-primary underline" to={`/customers/${v.customer_id}`}>Open the customer</Link> to see every document, such as the other side of the card.</p>
           {v.document && !v.document.is_current && <p className="mt-2 text-sm text-warning">A newer version of this document exists.</p>}
         </Card>
         <Card>

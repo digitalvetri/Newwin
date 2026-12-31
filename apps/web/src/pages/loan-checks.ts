@@ -8,9 +8,9 @@ export const CHECK_NAME: Record<string, string> = { aadhaar: 'Aadhaar', pan: 'PA
 
 interface ProductChecks { loan_type: string; is_active: boolean; required_verifications: string[] }
 
-/** Check types required by the active products (of one loan type, when given). */
+/** Check types required by the active products (of one loan type, when given). Every loan needs the Aadhaar. */
 export function requiredChecks(products: ProductChecks[], loanType?: string): string[] {
-  return [...new Set(products.filter((p) => p.is_active && (!loanType || p.loan_type === loanType)).flatMap((p) => p.required_verifications))];
+  return [...new Set(['aadhaar', ...products.filter((p) => p.is_active && (!loanType || p.loan_type === loanType)).flatMap((p) => p.required_verifications)])];
 }
 
 /** Consent purposes those checks need, beyond loan processing (asked for anyway), with the check each serves. */

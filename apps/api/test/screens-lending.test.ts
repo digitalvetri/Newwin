@@ -2,7 +2,7 @@
 import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { adminSession, agentSession, DEMO, officeSession, ownerQuery, startHarness, type Harness, type Session } from './harness';
-import { activeIndividualLoan, confirmIncome, csrf } from './loan-fixtures';
+import { activeIndividualLoan, completeCustomer, confirmIncome, csrf } from './loan-fixtures';
 import { shotBoth, startScreens, type Screens } from './screens';
 
 let h: Harness;
@@ -60,5 +60,30 @@ describe('R-01: an Aadhaar whose QR was not read', () => {
     await bm.goto(bm.url().replace(/\/verification\/.*/, '/verification?status=verified'));
     await bm.getByText('Checked by hand').locator('visible=true').first().waitFor();
     await shotBoth(bm, 'R01-list');
+  });
+});
+
+describe('Aadhaar first: the customer page', () => {
+  it('says no loan can be submitted, and sends the card to the Admin', async () => {
+    const c = await completeCustomer(h, 'DUMMY Card Not Checked', 'SL');
+    await ownerQuery(h, "DELETE FROM verifications WHERE customer_id = $1 AND verification_type = 'aadhaar'", [c.id]);
+    await ownerQuery(h, "DELETE FROM customer_identifiers WHERE customer_id = $1 AND id_type = 'aadhaar'", [c.id]);
+    const p = await ui.open(DEMO.manager.phone, `/customers/${c.id}/complete`);
+    await p.getByText(/No loan can be submitted: the Aadhaar is not checked yet/).waitFor();
+    await shotBoth(p, 'AF-needed');
+    await p.getByRole('button', { name: 'Ask the Admin to check the card' }).click();
+    await p.getByText(/the Admin has not looked at the Aadhaar card yet/).waitFor();
+    const [v] = await ownerQuery(h, "SELECT id, status FROM verifications WHERE customer_id = $1 AND verification_type = 'aadhaar'", [c.id]);
+    expect(v.status).toBe('manual_review');
+
+    const a = await ui.open(DEMO.admin.phone, `/verification/checks/${v.id}`);
+    await a.getByLabel(/Last four digits on the card/).fill('8642');
+    await a.getByLabel(/Remarks/).fill('DUMMY: card compared');
+    await a.getByRole('button', { name: 'Accept' }).click();
+    await a.getByText('Checked by hand').waitFor();
+    await shotBoth(a, 'AF-admin-done');
+    await p.goto(p.url().replace('/complete', ''));
+    await p.getByText('Checked by hand').first().waitFor();
+    await shotBoth(p, 'AF-profile');
   });
 });

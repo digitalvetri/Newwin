@@ -6,6 +6,7 @@ import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { shownAs } from '../src/modules/verifications/shown';
 import { adminSession, officeSession, ownerQuery, startHarness, type Harness, type Session } from './harness';
+import { aadhaarByHand, cleanFile, completeCustomer } from './loan-fixtures';
 import { cardBack, dummySigner, secureQrText } from './secure-qr';
 
 const signer = dummySigner();
@@ -90,5 +91,96 @@ describe('R-01: who finishes the Aadhaar check', () => {
     expect(shownAs({ status: 'verified', reviewed_by: 'admin' })).toBe('checked_by_hand');
     expect(shownAs({ status: 'rejected', reviewed_by: 'admin' })).toBe('rejected');
     expect(shownAs({ status: 'manual_review', reviewed_by: null })).toBe('manual_review');
+  });
+});
+
+describe('Aadhaar first: no loan is submitted without a checked Aadhaar', () => {
+  /** A borrower with everything else in place; only the Aadhaar check is taken away. */
+  async function borrower(name: string) {
+    const c = await completeCustomer(h, name, 'AF');
+    await ownerQuery(h, "DELETE FROM verifications WHERE customer_id = $1 AND verification_type = 'aadhaar'", [c.id]);
+    await ownerQuery(h, "DELETE FROM customer_identifiers WHERE customer_id = $1 AND id_type = 'aadhaar'", [c.id]);
+    const [product] = await ownerQuery(h, "SELECT id FROM loan_products WHERE loan_type = 'individual' AND is_active");
+    const made = await post(manager, '/applications', { product_id: product.id, customer_id: c.id, requested_total: '10000', tenure_weeks: 10, purpose: 'DUMMY loan' });
+    expect(made.status, made.text).toBe(201);
+    return { id: c.id, app: made.body.data.id as string };
+  }
+  const submit = async (app: string) => {
+    const [a] = await ownerQuery(h, 'SELECT version FROM loan_applications WHERE id = $1', [app]);
+    return post(manager, `/applications/${app}/submit`, { version: a.version });
+  };
+  const problem = async (app: string) => {
+    const r = await submit(app);
+    expect([r.status, r.body.code]).toEqual([422, 'submission_incomplete']);
+    return r.body.errors.filter((e: { field: string }) => e.field === 'aadhaar').map((e: { message: string }) => e.message);
+  };
+  const profile = async (id: string) => (await manager.agent.get(`/api/v1/customers/${id}`)).body.data;
+
+  it('refuses pictures alone, waits for the Admin, and needs the last four digits', async () => {
+    const b = await borrower('DUMMY Pictures Only');
+    // Both sides of the card are on file, yet that is never enough by itself.
+    expect((await profile(b.id)).documents.map((d: { document_type: string }) => d.document_type)).toEqual(expect.arrayContaining(['aadhaar_front', 'aadhaar_back']));
+    expect(await problem(b.app)).toEqual(['DUMMY Pictures Only: the Aadhaar is not checked yet. Its QR must be read, or the Admin must look at the card']);
+    expect((await profile(b.id)).aadhaar_check).toMatchObject({ shown: 'not_submitted', enough: false });
+
+    const [consent] = await ownerQuery(h, "SELECT id FROM consent_records WHERE customer_id = $1 AND purpose = 'aadhaar_verification'", [b.id]);
+    const [front] = await ownerQuery(h, "SELECT id FROM customer_documents WHERE customer_id = $1 AND document_type = 'aadhaar_front' AND is_current", [b.id]);
+    const start = await post(manager, '/verifications', { customer_id: b.id, verification_type: 'aadhaar', consent_id: consent.id, subject_document_id: front.id });
+    expect(start.status, start.text).toBe(202);
+    const check = `/verifications/${start.body.data.id}/review`;
+    expect(await problem(b.app)).toEqual(['DUMMY Pictures Only: the Admin has not looked at the Aadhaar card yet']);
+
+    const ok = { decision: 'verified', remarks: 'DUMMY: card compared' };
+    for (const s of [manager, credit]) expect((await post(s, check, { ...ok, aadhaar_last4: '8642' })).status).toBe(403);
+    const none = await post(admin, check, ok);
+    expect([none.status, none.body.errors[0].field]).toEqual([422, 'aadhaar_last4']);
+    expect((await post(admin, check, { ...ok, aadhaar_last4: '8642' })).status).toBe(200);
+    const p = await profile(b.id);
+    expect(p.aadhaar_check).toEqual({ shown: 'checked_by_hand', enough: true, why: null });
+    expect(p.identifiers.find((i: { type: string; current: boolean }) => i.type === 'aadhaar' && i.current).masked).toBe('XXXXXXXX8642');
+    const sent = await submit(b.app);
+    expect(sent.status, sent.text).toBe(200);
+  });
+
+  it('a card the Admin refused does not carry a loan', async () => {
+    const b = await borrower('DUMMY Refused Card');
+    await aadhaarByHand(h, b.id);
+    await ownerQuery(h, "UPDATE verifications SET status = 'rejected' WHERE customer_id = $1 AND verification_type = 'aadhaar'", [b.id]);
+    expect(await problem(b.app)).toEqual(['DUMMY Refused Card: the Admin did not accept the Aadhaar card']);
+  });
+
+  it.each([
+    ['the last four digits', (id: string) => manager.agent.put(`/api/v1/customers/${id}/identifiers`).set('X-CSRF-Token', manager.csrf).send({ id_type: 'aadhaar', value: '1111' })],
+    ['the date of birth', async (id: string) => manager.agent.patch(`/api/v1/customers/${id}`).set('X-CSRF-Token', manager.csrf).send({ version: (await profile(id)).version, date_of_birth: '1991-02-03' })],
+    ['the picture of the card', async (id: string) => post(manager, `/customers/${id}/documents`, { document_type: 'aadhaar_back', file_id: await cleanFile(h, h.ids.managerId, 'identity') })],
+  ])('a change to %s sends the card back to be checked', async (what, change) => {
+    const b = await borrower(`DUMMY Changed ${what}`);
+    await aadhaarByHand(h, b.id);
+    expect((await profile(b.id)).aadhaar_check.enough).toBe(true);
+    const r = await change(b.id);
+    expect(r.status, r.text).toBeLessThan(300);
+    expect((await profile(b.id)).aadhaar_check).toMatchObject({ shown: 'pending', enough: false });
+    expect(await problem(b.app)).toHaveLength(1);
+  });
+
+  it('a customer registered from a walk-in with a read QR needs nothing more', async () => {
+    const id = await walkIn();
+    await sendForCheck(id, qrBack);
+    const conv = await post(manager, `/walk-ins/${id}/convert`, { duplicate_ack: true });
+    expect(conv.status, conv.text).toBe(201);
+    expect((await profile(conv.body.data.customer_id)).aadhaar_check).toMatchObject({ enough: true, why: null });
+  });
+
+  it('takes the date of birth from the QR, and refuses a person under 18 by it', async () => {
+    const id = await walkIn({ date_of_birth: '1980-01-01' });
+    expect(await sendForCheck(id, qrBack)).toMatchObject({ status: 'manual_review', reason: 'details_mismatch' });
+    expect(String((await look(admin, id)).date_of_birth).slice(0, 10)).toBe('1989-06-15');
+
+    const young = `${new Date().getFullYear() - 15}-01-02`;
+    const child = await cardBack(await secureQrText(signer.privatePem, { fields: { dob: young.split('-').reverse().join('-') } }));
+    const typedOlder = await walkIn();
+    const up = await upload(manager, typedOlder, 'back', child);
+    expect([up.status, up.body.errors?.[0]?.field]).toEqual([422, 'date_of_birth']);
+    expect(await ownerQuery(h, 'SELECT 1 FROM walk_in_documents WHERE walk_in_id = $1', [typedOlder])).toEqual([]);
   });
 });

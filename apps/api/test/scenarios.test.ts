@@ -198,7 +198,7 @@ describe('E3: the same customer takes a repeat loan', () => {
     const appId = created.body.data.id;
     let app = (await agentA.agent.get(`/api/v1/applications/${appId}`)).body.data;
     expect(app.members[0]).toMatchObject({ customer_code: before.customer_code, cycle_type: 'repeat' });
-    expect(app.members[0].checks).toEqual([{ type: 'pan', status: 'expired' }]);
+    expect(app.members[0].checks).toEqual([{ type: 'aadhaar', status: 'verified', shown: 'checked_by_hand' }, { type: 'pan', status: 'expired', shown: 'expired' }]);
     console.log('[gate] E3 repeat application member:', JSON.stringify({ customer_code: app.members[0].customer_code, cycle_type: app.members[0].cycle_type, checks: app.members[0].checks }));
 
     // The check is requested again (it restarts in place) and passes.
@@ -207,7 +207,7 @@ describe('E3: the same customer takes a repeat loan', () => {
     expect(again.status, JSON.stringify(again.body)).toBe(202);
     await h.built.app.get(VerificationsService).drain();
     app = (await agentA.agent.get(`/api/v1/applications/${appId}`)).body.data;
-    expect(app.members[0].checks).toEqual([{ type: 'pan', status: 'verified' }]);
+    expect(app.members[0].checks).toEqual([{ type: 'aadhaar', status: 'verified', shown: 'checked_by_hand' }, { type: 'pan', status: 'verified', shown: 'verified' }]);
     const sub = await agentA.agent.post(`/api/v1/applications/${appId}/submit`).set(csrf(agentA)).send({ version: app.version });
     expect(sub.body.data?.status, JSON.stringify(sub.body)).toBe('verification_completed');
     app = (await admin.agent.get(`/api/v1/applications/${appId}`)).body.data;

@@ -289,6 +289,9 @@ export class WalkInsService {
     const processed = await this.images.process(image, ctx.requestId, qr.boxes);
     const genuine = qr.status === 'genuine' ? qr : null;
     const mismatch = genuine ? qrMismatch(genuine.data, w) : null;
+    // The date of birth UIDAI signed is the one used for the age, whatever was typed (A6).
+    const signedDob = genuine?.data.dob ?? null;
+    if (signedDob) await assertOldEnough(this.settings, signedDob);
 
     const fileId = randomUUID();
     const key = this.storage.newKey('jpg');
@@ -352,8 +355,10 @@ export class WalkInsService {
         if (last4) {
           await trx.updateTable('walk_ins').set({ aadhaar_last4: last4, updated_at: new Date(), version: sql<number>`version + 1` }).where('id', '=', id).execute();
         }
+        const dobTaken = signedDob !== null && signedDob !== String(w.date_of_birth).slice(0, 10);
+        if (dobTaken) await trx.updateTable('walk_ins').set({ date_of_birth: signedDob, updated_at: new Date(), version: sql<number>`version + 1` }).where('id', '=', id).execute();
         // Never the digits: only whether a QR and the last four were found.
-        await this.audit.write(ctx, { action: 'walk_in.aadhaar_upload', entityType: 'walk_in', entityId: id, after: { part, file_id: fileId, qr_found: processed.qrFound, qr_status: qr.status, qr_mismatch: mismatch, last4_read: Boolean(genuine || processed.last4) } }, trx);
+        await this.audit.write(ctx, { action: 'walk_in.aadhaar_upload', entityType: 'walk_in', entityId: id, after: { part, file_id: fileId, qr_found: processed.qrFound, qr_status: qr.status, qr_mismatch: mismatch, date_of_birth_from_qr: dobTaken, last4_read: Boolean(genuine || processed.last4) } }, trx);
       });
     } catch (err) {
       await this.storage.remove(key);
