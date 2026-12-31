@@ -154,7 +154,9 @@ describe('F-06: what the loan costs, while it is typed', () => {
     const p = await ui.open(DEMO.agentA.phone, `/sales/new/individual?customer=${c.id}`);
     // The unfinished one from before is offered first.
     const fresh = p.getByRole('button', { name: 'New loan' });
-    if (await fresh.waitFor({ timeout: 3000 }).then(() => true, () => false)) await fresh.click();
+    const product = p.getByRole('combobox', { name: /^Product/ });
+    await fresh.or(product).first().waitFor({ timeout: 20_000 });
+    if (await fresh.isVisible()) await fresh.click();
     await p.getByRole('combobox', { name: /^Product/ }).selectOption({ index: 1 });
     await p.getByRole('combobox', { name: /^Loan amount/ }).fill('10000');
     await p.getByRole('combobox', { name: /^Weeks/ }).selectOption('10');

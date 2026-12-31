@@ -106,7 +106,8 @@ describe('C-29 on the screen', () => {
 
   it('the Admin finds it under Work to do, opens the bill, says OK and confirms the rent', async () => {
     const home = await open(DEMO.admin.phone, '/');
-    await home.getByRole('link', { name: /Expenses to approve/ }).first().click();
+    await home.getByRole('tab', { name: /^Other work/ }).click();
+    await home.getByRole('link', { name: 'Open Expenses to approve' }).click();
     const p = home;
     await p.getByRole('heading', { name: 'Waiting for your OK' }).waitFor();
     await shotBoth(p, 'C-29-admin-waiting');

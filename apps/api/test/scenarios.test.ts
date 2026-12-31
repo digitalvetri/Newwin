@@ -119,7 +119,7 @@ describe('E2: individual first-cycle loan to closure', () => {
     expect(p.body.data.loan_status).toBe('closed');
     expect(p.body.data.closure_document).toMatchObject({ status: 'not_generated' });
     let loan = (await admin.agent.get(`/api/v1/loans/${f.loan.id}`)).body.data;
-    expect(loan.closure).toMatchObject({ closure_type: 'scheduled', certificate: null, reason: 'Certificate template is a draft: activate it in Templates' });
+    expect(loan.closure).toMatchObject({ closure_type: 'scheduled', certificate: null, reason: 'New Win has not approved the wording of the certificate yet' });
     expect(loan.balances.principal_outstanding).toBe('0.00');
     const more = await pay(agentA, f.loan.id, '1.00', new Date().toISOString());
     expect([more.status, more.body.code]).toEqual([409, 'loan_not_active']);

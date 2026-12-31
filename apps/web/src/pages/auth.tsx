@@ -1,20 +1,34 @@
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { lazy, Suspense, useState, type FormEvent, type ReactNode } from 'react';
 import { Navigate, useNavigate, useSearchParams } from 'react-router';
 import { api, ApiError } from '../api';
 import { Button, Field, fieldErrors, FormError, Input } from '../components/ui';
 import { useSession } from '../session';
 
+/** Loaded after the form, which works without it. Until then the same tree stands still. */
+const SwayTree = lazy(() => import('../components/sway-tree'));
+const TREE = 'size-28 shrink-0 md:size-[min(62vh,34vw,30rem)]';
+
 function AuthCard({ title, children, sub }: { title: string; sub?: ReactNode; children: ReactNode }) {
   return (
-    <div className="grid min-h-dvh place-items-center px-4 py-10">
-      <div className="w-full max-w-sm">
-        <div className="mb-6 flex flex-col items-center gap-2"><img src="/logo-dark-gold.svg" alt="" width={96} height={96} className="size-24" /><p className="text-center"><span className="block text-2xl font-bold tracking-[0.06em] text-primary">NEWWIN</span><span className="block text-sm text-muted">Microfinance</span></p></div>
-        <div className="rounded-card border border-line bg-surface shadow-card p-6">
-          <h1 className="text-[22px] font-semibold">{title}</h1>
-          {sub && <p className="mt-1 text-sm text-muted">{sub}</p>}
-          <div className="mt-5">{children}</div>
+    <div className="flex min-h-dvh flex-col md:grid md:grid-cols-[1.35fr_1fr]">
+      <div className="nw-cherry relative shrink-0 overflow-hidden border-b border-gold md:border-b-0 md:border-r [@media(max-height:460px)_and_(max-width:767px)]:hidden">
+        <div aria-hidden className="nw-kolam" />
+        <div className="relative flex items-center justify-center gap-5 px-6 py-3 md:h-full md:flex-col md:gap-8">
+          <Suspense fallback={<img src="/logo-gold.svg" alt="" className={TREE} />}><SwayTree className={TREE} /></Suspense>
+          <p className="md:text-center">
+            <span className="block text-2xl font-bold tracking-[0.08em] text-gold md:text-3xl">NEWWIN</span>
+            <span className="block text-base text-white">Microfinance</span>
+            <span className="mt-1 block text-sm text-cream md:mt-3">Create your own path</span>
+          </p>
         </div>
       </div>
+      <main className="grid flex-1 content-start justify-items-center bg-surface px-6 py-8 md:content-center md:px-10">
+        <div className="w-full max-w-sm">
+          <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+          {sub && <p className="mt-1 text-sm text-muted">{sub}</p>}
+          <div className="mt-6">{children}</div>
+        </div>
+      </main>
     </div>
   );
 }
@@ -47,7 +61,7 @@ export function LoginPage() {
 
   const fe = fieldErrors(error);
   return (
-    <AuthCard title="Sign in">
+    <AuthCard title="Welcome">
       <form onSubmit={submit} className="space-y-4" noValidate>
         <FormError error={error} />
         <Field label="Mobile number or email" required error={fe.identifier}>
@@ -60,7 +74,7 @@ export function LoginPage() {
           Sign in
         </Button>
         <a href="/reset-password" className="block text-center text-sm text-primary underline">
-          Forgot password or have an invite code?
+          Forgot password?
         </a>
       </form>
     </AuthCard>

@@ -218,7 +218,7 @@ function People({ tab, rows, open }: { tab: Tab; rows: Row[]; open: (kind: 'coll
   );
 }
 
-const line = 'grid gap-x-4 gap-y-2 rounded-card border border-line bg-surface p-3 text-sm shadow-card md:grid-cols-[minmax(12rem,1.2fr)_minmax(10rem,1fr)_minmax(9rem,.8fr)_auto] md:items-center';
+const line = 'grid gap-x-4 gap-y-2 rounded-card border border-line bg-surface p-3 text-sm shadow-card md:grid-cols-[1fr_1fr_auto] md:items-center xl:grid-cols-[minmax(12rem,1.2fr)_minmax(10rem,1fr)_minmax(9rem,.8fr)_auto]';
 
 const Who = ({ r }: { r: { customer: string; customer_code: string; customer_id: string; primary_mobile: string; group_code?: string | null } }) => (
   <div className="flex flex-wrap items-center gap-x-4 md:block"><span><Link className="font-semibold text-primary underline" to={`/customers/${r.customer_id}`}>{r.customer}</Link><span className="block font-mono text-xs text-muted">{r.customer_code}</span></span><Mobile n={r.primary_mobile} /></div>
@@ -251,7 +251,7 @@ function PersonRow({ tab, r, open }: { tab: Tab; r: Row; open: (kind: 'collect' 
         {followup && r.last_contacted_at && <button type="button" className="block min-h-11 text-left text-muted underline md:min-h-0" onClick={() => open('followup', r)}>Last follow-up {fmtDate(r.last_contacted_at)}, {r.last_by}</button>}
       </div>
       <div className="flex items-baseline justify-between gap-2 md:block md:text-right"><span className="text-xs text-muted">{name}</span><span className="tabular block text-lg font-semibold">{rupees(amount)}</span></div>
-      <div className="flex flex-wrap gap-2 md:w-72 md:justify-end">
+      <div className="flex flex-wrap gap-2 md:col-span-3 md:justify-end xl:col-span-1 xl:w-72">
         {collect && <Button variant="primary" className="!min-h-12 grow md:!min-h-11 md:grow-0" onClick={() => open('collect', r)}>Collect</Button>}
         {can('collection.record') && grouped && <Button onClick={() => open('not_paid', r)}>Did not pay</Button>}
         {followup && can('followup.write') && <Button onClick={() => open('followup', r)}>Add follow-up</Button>}
@@ -281,7 +281,7 @@ function PaidRow({ p, onWrong, onChanged }: { p: Paid; onWrong: () => void; onCh
         {p.wrong_entry && <span className="block text-warning">Wrong entry, with the Admin: {p.wrong_entry.reason} ({p.wrong_entry.by_name})</span>}
       </div>
       <div className="flex items-baseline justify-between gap-2 md:block md:text-right"><span className="tabular block text-lg font-semibold">{cut(rupees(p.amount))}</span>{p.status === 'posted' && <span className="text-xs text-muted">Loan {rupees(p.to_loan)}, savings {rupees(p.to_savings)}</span>}</div>
-      <div className="flex flex-wrap items-center gap-2 md:w-72 md:justify-end">
+      <div className="flex flex-wrap items-center gap-2 md:col-span-3 md:justify-end xl:col-span-1 xl:w-72">
         {waits && can('collection.confirm') && <form className="contents" onSubmit={check.submit}><Button type="submit" variant="primary" busy={check.busy && decision === 'posted'} disabled={check.busy} onClick={() => setDecision('posted')}>Money received</Button><Button type="submit" busy={check.busy && decision === 'rejected'} disabled={check.busy} onClick={() => setDecision('rejected')}>Not received</Button></form>}
         {p.wrong_entry && can('reversal.decide') && !p.wrong_entry.mine && <form className="contents" onSubmit={answer.submit}><Button type="submit" variant="danger" busy={answer.busy && decision === 'approved'} disabled={answer.busy} onClick={() => setDecision('approved')}>Cancel this payment</Button><Button type="submit" busy={answer.busy && decision === 'rejected'} disabled={answer.busy} onClick={() => setDecision('rejected')}>Keep it</Button></form>}
         {p.receipt_no && p.status === 'posted' && <ReceiptButtons receiptNo={p.receipt_no} name={false} />}
