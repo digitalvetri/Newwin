@@ -146,7 +146,7 @@ describe('gate 5: reconciliation is clean on correct books and reports a broken 
     console.log('[gate] reconciliation, correct books:', JSON.stringify({ loans_checked: r.loansChecked, findings: r.findings }));
     expect(r.findings).toEqual([]);
     const stored = await clean.owner.query('SELECT finding_count, checks FROM reconciliation_runs WHERE id = $1', [r.runId]);
-    expect(stored.rows[0]).toEqual({ finding_count: 0, checks: ['ledger_principal', 'instalment_paid', 'active_loan_disbursement', 'active_loan_schedule'] });
+    expect(stored.rows[0]).toEqual({ finding_count: 0, checks: ['ledger_principal', 'instalment_paid', 'active_loan_disbursement', 'active_loan_schedule', 'payment_split', 'savings_balance'] });
   });
 
   it('reports each difference in a deliberately broken copy', async () => {

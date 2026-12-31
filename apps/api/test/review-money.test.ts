@@ -36,9 +36,9 @@ describe('the last instalment is due today and is paid today', () => {
     const g = await activeGroupLoans(h, { admin, agentA }, { names: ['DUMMY Closer', 'DUMMY Two', 'DUMMY Three', 'DUMMY Four', 'DUMMY Five'], amount: '10000.00', weeks: 10, disbursedAt: `${day(70)}T10:00:00+05:30`, groupName: 'DUMMY Closing Group', prefix: 'RMB' });
     const loan = g.loans[0]!;
     const figures = async () => {
-      const [dash, own, daily, sheet] = [await get(admin, '/dashboard/summary'), await get(agentA, '/dashboard/agent'), await get(admin, `/reports/daily_collection?from=${day(0)}&to=${day(0)}`), await get(credit, `/collections/groups/${g.groupId}/sheet?date=${day(0)}`)];
+      const [dash, own, daily, sheet] = [await get(admin, '/dashboard/summary'), await get(agentA, '/dashboard/summary'), await get(admin, `/reports/daily_collection?from=${day(0)}&to=${day(0)}`), await get(credit, `/collections/groups/${g.groupId}/sheet?date=${day(0)}`)];
       const row = sheet.members.find((m: { loan_id: string }) => m.loan_id === loan.id);
-      return { dashboard: dash.collection_target_today, agent: own.collection_target_today, report: daily.totals.due_on_date, sheet: row?.due, members: sheet.members.length, week: dash.week.find((d: { date: string }) => d.date === day(0)).due };
+      return { dashboard: dash.day.collection, agent: own.day.collection, report: daily.totals.due_on_date, sheet: row?.due, members: sheet.members.length, week: dash.week.days.find((d: { date: string }) => d.date === day(0)).collection };
     };
     const before = await figures();
     expect(before).toEqual({ dashboard: '5115.00', agent: '5115.00', report: '5115.00', week: '5115.00', sheet: '10230.00', members: 5 });
@@ -61,7 +61,7 @@ describe('an approved loan whose weekly plan cannot be made in whole rupees', ()
 
 it('the dashboard lists payouts for the Admin and the Credit Manager, not for the Branch Manager', async () => {
   const manager = await officeSession(h, 'manager');
-  const seen = async (s: Session) => (await get(s, '/dashboard/widgets')).recent_disbursements.length > 0;
+  const seen = async (s: Session) => (await get(s, '/dashboard/work')).tabs.to_disburse !== null;
   expect([await seen(admin), await seen(credit), await seen(manager)]).toEqual([true, true, false]);
 });
 

@@ -116,7 +116,10 @@ export async function monthlyTotals(db: Database, p: Period) {
 }
 
 /** For the Admin's "Waiting for you": entries that need an OK, and repeating ones that are ready to confirm. */
-export const expensesWaiting = sql<{ v: number }>`SELECT ((SELECT count(*) FROM v_expenses WHERE status = 'waiting') + (SELECT count(*) FROM v_expenses_prepared))::int AS v`;
+export const expensesWaiting = (branch?: string) => {
+  const here = on(sql`AND branch_id = ${branch}`, branch);
+  return sql<{ v: number }>`SELECT ((SELECT count(*) FROM v_expenses WHERE status = 'waiting' ${here}) + (SELECT count(*) FROM v_expenses_prepared WHERE true ${here}))::int AS v`;
+};
 
 export interface AutomaticExpense {
   source: ExpenseSource;

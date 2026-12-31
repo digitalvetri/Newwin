@@ -189,7 +189,7 @@ export class WalkInsService {
 
   // ---------- Read ----------
 
-  async list(principal: Principal, q: z.infer<typeof walkInListQuery>) {
+  async list(principal: Principal, q: z.infer<typeof walkInListQuery> & { oldest_first?: boolean }) {
     const scope = this.scope.of(principal);
     let base = this.db
       .selectFrom('walk_ins as w')
@@ -209,11 +209,13 @@ export class WalkInsService {
       const p = `%${q.q.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
       base = base.where((eb) => eb.or([eb('w.full_name', 'ilike', p), eb('w.walk_in_code', 'ilike', p), eb('w.primary_mobile', 'like', p)]));
     }
-    const rows = await base.orderBy('w.created_at', 'desc').limit(q.limit).execute();
+    if (q.branch_id) base = base.where('w.branch_id', '=', q.branch_id);
+    const rows = await base.orderBy('w.created_at', q.oldest_first ? 'asc' : 'desc').limit(q.limit).execute();
     const counts = await this.db
       .selectFrom('walk_ins as w')
       .select(['w.status', (eb) => eb.fn.countAll<string>().as('n')])
       .$if(!scope.all, (qb) => qb.where('w.id', 'in', sql<string>`(SELECT id FROM (${this.scope.walkInsOf(scope as Limited)}) s)`))
+      .$if(!!q.branch_id, (qb) => qb.where('w.branch_id', '=', q.branch_id!))
       .groupBy('w.status')
       .execute();
     return { data: rows.map(({ reviewed_by, ...r }) => ({ ...r, primary_mobile: mobileFor(principal, r.primary_mobile), shown: shownAs({ status: r.status, reviewed_by, is_mock: r.is_mock }), aadhaar_masked: r.aadhaar_last4 ? maskedLast4(r.aadhaar_last4) : null })), counts: Object.fromEntries(counts.map((c) => [c.status, Number(c.n)])) };

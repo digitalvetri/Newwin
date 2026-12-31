@@ -142,13 +142,13 @@ describe('gate 1: every money KPI equals its report', () => {
       const overdue = await report(admin, 'overdue', f);
       const fin = await report(admin, 'financial_summary', f);
       const pairs: [string, string, string, string][] = [
-        ['collection_target_today', k.collection_target_today, 'daily_collection.due_on_date', daily.totals.due_on_date],
-        ['collected_today', k.collected_today, 'daily_collection.net_collected', daily.totals.net_collected],
+        ['collection_target_today', k.day.collection, 'daily_collection.due_on_date', daily.totals.due_on_date],
+        ['collected_today', k.day.collected, 'daily_collection.net_collected', daily.totals.net_collected],
         ['total_disbursed', k.total_disbursed, 'disbursement.net_disbursed', disb.totals.net_disbursed],
         ['principal_outstanding', k.principal_outstanding, 'active_loan.principal_outstanding', active.totals.principal_outstanding],
         ['principal_outstanding', k.principal_outstanding, 'financial_summary.principal_closing', fin.totals.principal_closing],
         ['interest_outstanding', k.interest_outstanding, 'active_loan.interest_outstanding', active.totals.interest_outstanding],
-        ['total_overdue', k.total_overdue, 'overdue.overdue_amount', overdue.totals.overdue_amount],
+        ['total_overdue', k.left.overdue.amount, 'overdue.overdue_amount', overdue.totals.overdue_amount],
       ];
       console.log(`[gate] KPI = report, ${name}:`);
       for (const [kn, kv, rn, rv] of pairs) {
@@ -160,31 +160,31 @@ describe('gate 1: every money KPI equals its report', () => {
     }
     const all = await kpis(admin, { from, to: today });
     expect(all.total_disbursed).toBe('50000.00');
-    expect(all.collected_today).toBe('500.00');
-    expect(Number(all.total_overdue)).toBeGreaterThan(0);
+    expect(all.day.collected).toBe('500.00');
+    expect(Number(all.left.overdue.amount)).toBeGreaterThan(0);
   });
 
   it("weekly chart: each past day equals that day's daily collection report; today equals the KPIs", async () => {
     for (const { name, f } of sets()) {
       const k = await kpis(admin, f);
-      expect(k.week, name).toHaveLength(7);
-      expect(new Date(`${k.week[0].date}T00:00:00Z`).getUTCDay(), 'week starts on Monday').toBe(1);
-      const t = k.week.find((d: { date: string }) => d.date === today);
-      expect(t.collected, `${name}: today collected`).toBe(k.collected_today);
-      for (const d of k.week as { date: string; due: string; collected: string | null; future: boolean }[]) {
-        if (d.future) {
-          expect(d.collected).toBeNull();
+      expect(k.week.days, name).toHaveLength(7);
+      expect(new Date(`${k.week.days[0].date}T00:00:00Z`).getUTCDay(), 'week starts on Sunday').toBe(0);
+      const t = k.week.days.find((d: { date: string }) => d.date === today);
+      expect(t.collected, `${name}: today collected`).toBe(k.day.collected);
+      for (const d of k.week.days as { date: string; collection: string; collected: string }[]) {
+        if (d.date > today) {
+          expect(d.collected).toBe('0.00');
           continue;
         }
         const daily = await report(admin, 'daily_collection', { ...f, from: d.date, to: d.date });
-        console.log(`[gate] week ${name.padEnd(22)} ${d.date} collected ${String(d.collected).padStart(9)} = report ${daily.totals.net_collected.padStart(9)}; due ${d.due}`);
+        console.log(`[gate] week ${name.padEnd(22)} ${d.date} collected ${String(d.collected).padStart(9)} = report ${daily.totals.net_collected.padStart(9)}; due ${d.collection}`);
         expect(d.collected, `${name} ${d.date}`).toBe(daily.totals.net_collected);
       }
     }
     for (const s of [agentA, agentB]) {
-      const d = (await s.agent.get('/api/v1/dashboard/agent')).body.data;
-      expect(d.week).toHaveLength(7);
-      expect(d.week.find((x: { date: string }) => x.date === today).collected).toBe(d.collected_today);
+      const d = (await s.agent.get('/api/v1/dashboard/summary')).body.data;
+      expect(d.week.days).toHaveLength(7);
+      expect(d.week.days.find((x: { date: string }) => x.date === today).collected).toBe(d.day.collected);
     }
   });
 });
@@ -222,18 +222,15 @@ describe('gate 3: agent reports hold only the agent’s loans', () => {
     expect(sneaky.rows.every((x: Record<string, string>) => mine.agentB.includes(x.loan_no!))).toBe(true);
     // §6.4 figures cover the same loans as the agent's reports (an agent reached through their customers counts too).
     for (const [who, s] of [['agentA', agentA], ['agentB', agentB]] as const) {
-      const d = (await s.agent.get('/api/v1/dashboard/agent')).body.data;
+      const d = (await s.agent.get('/api/v1/dashboard/summary')).body.data;
       const daily = await report(s, 'daily_collection', { from: today, to: today });
       const od = await report(s, 'overdue', { from, to: today });
-      console.log(`[gate] ${who} dashboard target ${d.collection_target_today} = report ${daily.totals.due_on_date}; overdue ${d.overdue.amount} = report ${od.totals.overdue_amount}`);
-      expect(d.collection_target_today).toBe(daily.totals.due_on_date);
-      expect(d.overdue.amount).toBe(od.totals.overdue_amount);
+      console.log(`[gate] ${who} dashboard target ${d.day.collection} = report ${daily.totals.due_on_date}; overdue ${d.left.overdue.amount} = report ${od.totals.overdue_amount}`);
+      expect(d.day.collection).toBe(daily.totals.due_on_date);
+      expect(d.left.overdue.amount).toBe(od.totals.overdue_amount);
       // The test loans are due on a weekday, so nothing falls due on a Saturday or Sunday.
-      if (due.includes(today)) expect(Number(d.collection_target_today)).toBeGreaterThan(0);
+      if (due.includes(today)) expect(Number(d.day.collection)).toBeGreaterThan(0);
     }
-    const ranking = (await admin.agent.get(`/api/v1/dashboard/widgets?from=${from}&to=${today}`)).body.data.agent_ranking;
-    console.log('[gate] ranking due:', ranking.map((x: Record<string, string>) => `${x.agent} ${x.due}`).join(', '));
-    for (const x of ranking) expect(Number(x.due)).toBeGreaterThan(0);
     const kb = await kpis(agentB, { from, to: today });
     expect(kb.principal_outstanding).toBe(b.totals.principal_outstanding);
   });

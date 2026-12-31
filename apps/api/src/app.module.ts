@@ -112,7 +112,7 @@ class PeopleModule {}
 @Module({ imports: [FilesModule, CreditModule, PeopleModule], controllers: [CustomersController], providers: [CustomersService], exports: [CustomersService] })
 class CustomersModule {}
 
-@Module({ imports: [FilesModule, CustomersModule, CreditModule, PeopleModule], controllers: [WalkInsController], providers: [WalkInsService] })
+@Module({ imports: [FilesModule, CustomersModule, CreditModule, PeopleModule], controllers: [WalkInsController], providers: [WalkInsService], exports: [WalkInsService] })
 class WalkInsModule {}
 
 /** Decision 0014: expenses and the monthly profit and loss. */
@@ -139,13 +139,13 @@ class ApplicationsModule {}
 @Module({ imports: [ApplicationsModule], controllers: [VerificationsController], providers: [VerificationsService] })
 class VerificationsModule {}
 
-@Module({ imports: [DocumentsModule, CreditModule, PeopleModule], controllers: [ApprovalsController], providers: [ApprovalsService] })
+@Module({ imports: [DocumentsModule, CreditModule, PeopleModule], controllers: [ApprovalsController], providers: [ApprovalsService], exports: [ApprovalsService] })
 class ApprovalsModule {}
 
 @Module({ controllers: [LoansController, ReconciliationController], providers: [LoansService] })
 class LoansModule {}
 
-@Module({ imports: [FilesModule, DocumentsModule], controllers: [DisbursementsController], providers: [DisbursementsService, IdempotencyService] })
+@Module({ imports: [FilesModule, DocumentsModule], controllers: [DisbursementsController], providers: [DisbursementsService, IdempotencyService], exports: [DisbursementsService] })
 class DisbursementsModule {}
 
 /** Slice 7: collection, receipts, reversals, overdue and follow-ups. */
@@ -153,11 +153,11 @@ class DisbursementsModule {}
         CollectionsController, ReversalsController, ReceiptsController, OverdueController], providers: [CollectionsService, DeskService,
         FiguresService,
         SavingsService,
-        OverdueService, IdempotencyService] })
+        OverdueService, IdempotencyService], exports: [DeskService, FiguresService] })
 class CollectionsModule {}
 
 /** Slice 8: dashboards, reports with reconciliation, PDF and Excel exports. */
-@Module({ imports: [FilesModule, OrganizationModule], controllers: [DashboardController, ReportsController, JobsController], providers: [DashboardService, ReportsService, ExportsService, PdfClient] })
+@Module({ imports: [FilesModule, OrganizationModule, CollectionsModule, ApprovalsModule, WalkInsModule, DisbursementsModule], controllers: [DashboardController, ReportsController, JobsController], providers: [DashboardService, ReportsService, ExportsService, PdfClient] })
 class ReportsModule {}
 
 @Module({})

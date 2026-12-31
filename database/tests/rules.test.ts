@@ -284,7 +284,7 @@ describe('schema shape', () => {
     const t = await c.query(`SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'`);
     const v = await c.query(`SELECT count(*)::int AS n FROM information_schema.views WHERE table_schema='public'`);
     expect(t.rows[0].n).toBe(105);
-    expect(v.rows[0].n).toBe(10);
+    expect(v.rows[0].n).toBe(11);
     const added = await c.query(`SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='application_correction_items'`);
     expect(added.rowCount).toBe(1);
   });

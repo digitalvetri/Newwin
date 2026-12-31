@@ -1,8 +1,9 @@
 import { counted, howLong, isMoneyAboveZero, parseMoney, PAY_WAYS, payments, PRODUCT_TYPES, payWay, typedMoney, type PayWay } from '@newwin/contracts';
 import { useEffect, useState } from 'react';
+import { BranchPick } from '../components/branch-pick';
 import { RepayResult, type Credit, type Repay } from '../components/checks';
 import { CheckStatus } from '../components/check-status';
-import { Link, useParams } from 'react-router';
+import { Link, useParams, useSearchParams } from 'react-router';
 import { api, type List } from '../api';
 import { DummyLabel, rupees, useSensitive } from '../components/loan-ui';
 import { Button, Card, DataTable, EmptyState, ErrorState, Field, fieldErrors, fmtDate, fmtDateTime, FormError, Input, PageHeader, Select, Skeleton, StatusBadge, useLoad } from '../components/ui';
@@ -18,10 +19,13 @@ interface QueueRow {
 }
 
 export function ApprovalQueuePage() {
-  const q = useLoad(() => api<List<QueueRow>>('GET', '/approvals/queue?limit=100'), []);
+  const [params] = useSearchParams();
+  const branch = params.get('branch_id') ?? '';
+  const q = useLoad(() => api<List<QueueRow>>('GET', `/approvals/queue?limit=100${branch ? `&branch_id=${branch}` : ''}`), [branch]);
   return (
     <>
       <PageHeader title="Loan Approval" crumbs={['Loan Approval']}>Applications with checks done or under review, oldest first.</PageHeader>
+      <div className="mb-3"><BranchPick /></div>
       {q.loading ? <Skeleton /> : q.error ? <ErrorState error={q.error} onRetry={q.reload} /> : (
         <DataTable
           rows={q.data?.data ?? []}

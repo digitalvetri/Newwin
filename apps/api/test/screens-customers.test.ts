@@ -126,7 +126,7 @@ describe('F-16: the overdue list', () => {
   it('shows the agent who serves the borrower', async () => {
     for (const [name, width] of sizes) {
       const p = await ui.open(DEMO.admin.phone, '/overdue', width);
-      const row = width > 700 ? p.locator('tr', { hasText: loan.loan_no }) : p.locator('li', { hasText: loan.loan_no });
+      const row = p.getByRole('listitem').filter({ hasText: 'Field Executive' }).first();
       await row.waitFor();
       expect(await row.innerText()).toContain('DUMMY Executive A');
       await shot(p, `F-16-overdue-${name}`);
@@ -142,8 +142,8 @@ describe('F-17: one and many', () => {
       expect(await words(p)).not.toMatch(/\b1 (instalments|loans|members|days|weeks|payments|rows|problems|agents|fields|years)\b|\(s\)/);
       await shotBoth(p, `F-17-${name}`);
     };
-    await read('/overdue', /1 instalment\b/, 'overdue');
-    await read('/collection/today', /1 loan\b/, 'due', DEMO.credit.phone);
+    await read('/overdue', /1 payment missed/, 'overdue');
+    await read('/', /1 borrower\b/, 'due', DEMO.credit.phone);
     await read('/reports/overdue', /1 row\b/, 'report');
   });
 });
@@ -152,8 +152,18 @@ describe('F-18: tables at medium width', () => {
   it('the status stays in view without scrolling', async () => {
     const paid = await s.credit.agent.post('/api/v1/collections').set({ 'X-CSRF-Token': s.credit.csrf, 'Idempotency-Key': crypto.randomUUID() }).send({ client_uuid: crypto.randomUUID(), loan_id: loan.id, amount: '100.00', payment_mode: 'cash', collected_at: new Date().toISOString() });
     expect(paid.status, paid.text).toBe(201);
-    for (const path of ['/collection/payments', '/sales', '/customers', '/disbursement/loans']) {
+    for (const path of ['/collection?tab=collected', '/sales', '/customers', '/disbursement/loans']) {
       const p = await ui.open(DEMO.admin.phone, path, 820);
+      // The payments of the day are lines, not a table: every part of a line must be in view.
+      if (path.startsWith('/collection')) {
+        const line = p.getByRole('listitem').filter({ hasText: loan.loan_no }).or(p.getByRole('listitem').filter({ hasText: '₹100' })).first();
+        await line.waitFor();
+        const b = (await line.boundingBox())!;
+        expect(b.x + b.width, path).toBeLessThanOrEqual(820);
+        expect(await line.evaluate((e) => e.scrollWidth <= e.clientWidth + 1), path).toBe(true);
+        await shot(p, 'F-18-medium-collection');
+        continue;
+      }
       const cell = p.locator('tbody tr').first().locator('[data-pinned]');
       await cell.waitFor();
       const box = (await cell.boundingBox())!;

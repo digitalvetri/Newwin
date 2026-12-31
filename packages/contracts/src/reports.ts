@@ -60,13 +60,12 @@ export const dashboardQuery = z.strictObject({
   loan_type: filterShape.loan_type,
   loan_status: filterShape.loan_status,
 });
+export const dashboardWorkQuery = z.strictObject({ branch_id: uuid.optional() });
 export type DashboardFilters = z.infer<typeof dashboardQuery>;
 
 /** §22.2 report filters. */
 export const reportQuery = z.strictObject(filterShape);
 export type ReportFilters = z.infer<typeof reportQuery>;
-
-export const DASHBOARD_WIDGETS = ['due_today', 'collected_today', 'overdue', 'pending_verifications', 'pending_approvals', 'recent_applications', 'recent_disbursements', 'recent_transactions', 'agent_ranking'] as const;
 
 /** §27.25: final exports are refused while the report does not reconcile; a draft is marked DRAFT. */
 export const reportExportRequest = z.strictObject({

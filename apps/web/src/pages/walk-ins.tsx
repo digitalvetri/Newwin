@@ -7,6 +7,7 @@ import { RepayChecks, RepayResult, type Checks } from '../components/checks';
 import { rupees, toApiError } from '../components/loan-ui';
 import { Mobile } from '../components/mobile';
 import { QrScan } from '../components/qr-scan';
+import { BranchPick } from '../components/branch-pick';
 import { fmtDate, Button, Card, cx, DataTable, EmptyState, ErrorState, Field, fieldErrors, fmtDateTime, FormError, Input, PageHeader, Select, Skeleton, StatusBadge, useLoad } from '../components/ui';
 import { ViewFile } from '../components/view-file';
 import { useSession } from '../session';
@@ -67,7 +68,10 @@ export function WalkInsPage() {
   const [params, setParams] = useSearchParams();
   const tab = params.get('status') ?? 'all';
   const q = params.get('q') ?? '';
-  const list = useLoad(() => api<{ data: Row[]; counts: Record<string, number> }>('GET', `/walk-ins?limit=100${tab !== 'all' ? `&status=${tab}` : ''}${q ? `&q=${encodeURIComponent(q)}` : ''}`), [tab, q]);
+  const branch = params.get('branch_id') ?? '';
+  const query = new URLSearchParams({ limit: '100', ...(tab !== 'all' ? { status: tab } : {}), ...(q ? { q } : {}), ...(branch ? { branch_id: branch } : {}) }).toString();
+  const list = useLoad(() => api<{ data: Row[]; counts: Record<string, number> }>('GET', `/walk-ins?${query}`), [query]);
+  const here: Record<string, string> = branch ? { branch_id: branch } : {};
   const counts = list.data?.counts ?? {};
   const open = Object.entries(counts).reduce((a, [k, n]) => (k === 'converted' ? a : a + n), 0);
   return (
@@ -77,15 +81,16 @@ export function WalkInsPage() {
       </PageHeader>
       <div role="tablist" aria-label="Walk-in status" className="mb-3 flex gap-1 overflow-x-auto">
         {TABS.map((t) => (
-          <button key={t.key} role="tab" aria-selected={t.key === tab} onClick={() => setParams({ status: t.key })} className={cx('min-h-11 shrink-0 rounded-[var(--radius-control)] border px-3 text-sm', t.key === tab ? 'border-primary bg-primary text-white' : 'border-line')}>
+          <button key={t.key} role="tab" aria-selected={t.key === tab} onClick={() => setParams({ status: t.key, ...here })} className={cx('min-h-11 shrink-0 rounded-[var(--radius-control)] border px-3 text-sm', t.key === tab ? 'border-primary bg-primary text-white' : 'border-line')}>
             {t.label} <span className="opacity-75">({t.key === 'all' ? open : counts[t.key] ?? 0})</span>
           </button>
         ))}
       </div>
-      <form className="mb-3 flex max-w-xl gap-2" onSubmit={(e) => { e.preventDefault(); const v = new FormData(e.currentTarget).get('q'); setParams({ status: tab, ...(v ? { q: String(v).trim() } : {}) }); }}>
+      <form className="mb-3 flex max-w-xl gap-2" onSubmit={(e) => { e.preventDefault(); const v = new FormData(e.currentTarget).get('q'); setParams({ status: tab, ...here, ...(v ? { q: String(v).trim() } : {}) }); }}>
         <Input key={q} name="q" defaultValue={q} placeholder="Name, mobile or walk-in number" aria-label="Search walk-ins" />
         <Button type="submit">Search</Button>
       </form>
+      {!ownOnly && <div className="mb-3"><BranchPick /></div>}
       {list.loading && !list.data ? <Skeleton /> : list.error ? <ErrorState error={list.error} onRetry={list.reload} /> : (
         <DataTable
           rows={list.data?.data ?? []}

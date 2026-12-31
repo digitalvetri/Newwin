@@ -65,7 +65,7 @@ async function sameEverywhere(step: string, receiptNo?: string, receiptTotal?: {
   const l = await get(s, `/loans/${loan.id}`);
   const due = (await get(s, `/collections/due?loan_id=${loan.id}`))[0];
   const dash = await get(s, `/dashboard/summary?from=${given}&to=${today}`);
-  const widgets = await get(s, '/dashboard/widgets');
+  const widgets = await get(s, '/dashboard/work');
   const overdue = (await get(s, '/overdue')) as { loan_id: string; overdue_amount: string; outstanding: string; days_overdue: number }[];
   const report = (code: string) => get(s, `/reports/${code}?from=${given}&to=${today}`);
   const [active, late12, daily, money] = [await report('active_loan'), await report('overdue'), await report('daily_collection'), await report('financial_summary')];
@@ -77,10 +77,11 @@ async function sameEverywhere(step: string, receiptNo?: string, receiptTotal?: {
     'collection screen: arrears': [due?.arrears ?? '0.00', e.arrears],
     'collection screen: waiting': [due?.pending_confirmation ?? e.waiting, e.waiting],
     'dashboard: principal': [dash.principal_outstanding, e.principal],
+    'dashboard: principal box': [dash.left.principal_outstanding, e.principal],
     'dashboard: interest due': [dash.interest_outstanding_due, e.interestDue],
-    'dashboard: overdue': [dash.total_overdue, e.late],
-    'dashboard: collected today': [dash.collected_today, e.collectedToday],
-    'dashboard: overdue card': [widgets.overdue[0]?.amount ?? '0.00', e.late],
+    'dashboard: overdue': [dash.left.overdue.amount, e.late],
+    'dashboard: collected today': [dash.day.collected, e.collectedToday],
+    'dashboard: overdue card': [widgets.tabs.overdue.rows[0]?.overdue ?? '0.00', e.late],
     'overdue list: arrears': [list?.overdue_amount ?? '0.00', e.late],
     'overdue list: left, all weeks': [late ? list?.outstanding : e.left, e.left],
     'report Active Loan: principal': [row?.principal_outstanding, e.principal],

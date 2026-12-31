@@ -35,29 +35,31 @@ const menu = (p: Page) => p.locator('nav a').evaluateAll((as) => [...new Set(as.
 
 describe('rule 6: the menu and the dashboard show what each role uses', () => {
   const cases = [
-    { name: 'admin', who: DEMO.admin.phone, has: ['Loan Approval', 'Disbursement', 'Settings', 'Expenses'], not: [], first: 'Loans to approve', role: 'Admin' },
-    { name: 'manager', who: DEMO.manager.phone, has: ['Verification', 'Customers', 'Sales', 'Expenses', 'Reports'], not: ['Loan Approval', 'Disbursement', 'Settings'], first: 'Applications sent back to correct', role: 'Branch Manager' },
-    { name: 'credit', who: DEMO.credit.phone, has: ['Disbursement', 'Collection', 'Expenses'], not: ['Loan Approval', 'Settings'], first: 'Approved loans to pay', role: 'Branch Credit Manager' },
+    { name: 'admin', who: DEMO.admin.phone, has: ['Loan Approval', 'Disbursement', 'Settings', 'Expenses'], not: [], first: 'Approvals', role: 'Admin' },
+    { name: 'manager', who: DEMO.manager.phone, has: ['Verification', 'Customers', 'Sales', 'Expenses', 'Reports'], not: ['Loan Approval', 'Disbursement', 'Settings'], first: 'Verification', role: 'Branch Manager' },
+    { name: 'credit', who: DEMO.credit.phone, has: ['Disbursement', 'Collection', 'Expenses'], not: ['Loan Approval', 'Settings'], first: 'To disburse', role: 'Branch Credit Manager' },
   ];
   it.each(cases)('$name', async (c) => {
     const p = await ui.open(c.who, '/');
-    const waiting = p.getByRole('region', { name: 'Waiting for you' });
-    await waiting.waitFor();
-    expect(await waiting.locator('li').first().innerText()).toContain(c.first);
+    const tabs = p.getByRole('tablist', { name: 'Work to do' });
+    await tabs.waitFor();
+    // The work this role must do opens first (C-03).
+    expect(await tabs.getByRole('tab', { selected: true }).innerText()).toContain(c.first);
     const items = await menu(p);
     for (const x of c.has) expect(items, x).toContain(x);
     for (const x of c.not) expect(items, x).not.toContain(x);
     await p.getByText(c.role, { exact: true }).first().waitFor();
-    if (c.name === 'credit') {
-      const q = await ui.open(c.who, '/collection');
-      await expect.poll(() => menu(q)).toContain('Overdue');
-      await q.close();
+    // Every tab, box and line opens a page this role may see.
+    const links = new Set(await p.locator('main a').evaluateAll((as) => as.map((x) => x.getAttribute('href')!)));
+    for (const t of await tabs.getByRole('tab').all()) {
+      await t.click();
+      for (const href of await p.getByRole('tabpanel').locator('a').evaluateAll((as) => as.map((x) => x.getAttribute('href')!))) links.add(href);
     }
-    // Every waiting line opens a page this role may see.
-    for (const href of await waiting.locator('a').evaluateAll((as) => as.map((a) => a.getAttribute('href')!))) {
+    expect(links.size).toBeGreaterThan(13);
+    for (const href of [...links].filter((x) => !x.startsWith('tel:'))) {
       const q = await ui.open(c.who, href);
-      await q.locator('h1').first().waitFor();
-      expect(await q.locator('h1').first().innerText(), href).not.toMatch(/not found/i);
+      await q.locator('h1, [role=dialog]').first().waitFor();
+      expect(await q.locator('h1').first().innerText(), href).not.toMatch(/not found|not allowed/i);
       await q.context().close();
     }
     await shotBoth(p, `A7-dashboard-${c.name}`);
@@ -65,30 +67,35 @@ describe('rule 6: the menu and the dashboard show what each role uses', () => {
 });
 
 describe('rules 2 and 3: giving the money', () => {
-  it('the Admin sees it and cannot pay; the Credit Manager sees the photo, amount and approver, and pays', async () => {
-    const a = await ui.open(DEMO.admin.phone, `/disbursement/loans/${loan.id}?tab=disbursement`);
-    await a.getByText('The Branch Credit Manager gives the money and records it here.').waitFor();
-    expect(await a.getByRole('button', { name: /Continue|Record/ }).count()).toBe(0);
-    await shot(a, 'A7-payout-admin');
-
+  it('the Admin cannot pay without saying why; the Credit Manager sees the photo, amount and approver, and pays', async () => {
+    const [app] = await ownerQuery(h, 'SELECT application_id AS id FROM loans WHERE id = $1', [loan.id]);
     const m = await ui.open(DEMO.manager.phone, `/disbursement/loans/${loan.id}`);
     await m.getByRole('heading', { name: `Loan ${loan.loan_no}` }).waitFor();
-    expect(await m.getByRole('tab', { name: 'Disbursement' }).count()).toBe(0);
+    expect(await m.getByRole('button', { name: /Give money/ }).count()).toBe(0);
+    await m.goto(`/disbursement/applications/${app!.id}`);
+    await m.getByText(/cannot open|not allowed|not found/i).first().waitFor();
 
-    const p = await ui.open(DEMO.credit.phone, `/disbursement/loans/${loan.id}`);
-    await p.getByText('Approved amount').waitFor();
-    const who = await p.locator('dl', { hasText: 'Approved amount' }).innerText();
-    expect(who).toContain('DUMMY Waiting Borrower');
-    expect(who).toContain('₹10,000');
-    expect(who).toContain('DUMMY Admin');
+    // The Admin can only step in with a reason that is kept.
+    const a = await ui.open(DEMO.admin.phone, `/disbursement/applications/${app!.id}`);
+    await a.getByRole('button', { name: 'Give money' }).click();
+    await a.getByRole('dialog').getByRole('button', { name: 'Money given' }).waitFor();
+    await a.getByLabel(/Why is the Branch Credit Manager not paying/).waitFor();
+    await a.getByRole('dialog').getByRole('button', { name: 'Money given' }).click();
+    await a.getByRole('dialog').getByRole('alert').first().waitFor();
+    await shot(a, 'A7-payout-admin');
+    expect((await ownerQuery(h, 'SELECT status FROM loans WHERE id = $1', [loan.id]))[0]!.status).toBe('sanctioned');
+
+    const p = await ui.open(DEMO.credit.phone, `/disbursement/applications/${app!.id}`);
+    await p.getByText(/Approved by DUMMY Admin/).waitFor();
     await shotBoth(p, 'A7-payout-credit');
-    await p.getByRole('button', { name: 'Continue' }).click();
-    await p.getByLabel(/password/i).fill(DEMO_PASSWORD);
-    await p.getByRole('button', { name: /confirm/i }).click();
-    await p.getByRole('button', { name: 'Record ₹10,000 as given' }).waitFor();
+    await p.getByRole('button', { name: 'Give money' }).click();
+    const box = p.getByRole('dialog', { name: 'Give money' });
+    await box.getByRole('img', { name: 'Photo of DUMMY Waiting Borrower' }).waitFor();
+    expect(await box.innerText()).toContain('₹10,000');
     await shot(p, 'A7-payout-credit-record');
-    await p.getByRole('button', { name: 'Record ₹10,000 as given' }).click();
-    await p.getByText('active', { exact: false }).first().waitFor();
+    await box.getByRole('button', { name: 'Money given' }).click();
+    await box.waitFor({ state: 'detached' });
+    await p.getByText(/^Paid /).first().waitFor();
     await expect.poll(async () => (await ownerQuery(h, 'SELECT status FROM loans WHERE id = $1', [loan.id]))[0]!.status).toBe('active');
   });
 });
@@ -144,20 +151,20 @@ describe('R-06: who confirms a UPI payment', () => {
     };
     const byCredit = await upi(credit, 'DUMMY-R06-CREDIT');
     const byAgent = await upi(s.agentA, 'DUMMY-R06-AGENT');
-    const confirm = (p: Page) => p.getByRole('button', { name: 'Money received: post' });
+    const confirm = (p: Page) => p.getByRole('button', { name: 'Money received', exact: true });
 
     const own = await ui.open(DEMO.credit.phone, byCredit);
-    await own.getByText('You recorded this payment, so another person must confirm it.').waitFor();
+    await own.getByText(/You recorded this payment/).waitFor();
     expect(await confirm(own).count()).toBe(0);
     await shotBoth(own, 'R06-recorder');
     const notMine = await ui.open(DEMO.admin.phone, byAgent);
-    await notMine.getByText('This payment is confirmed by the Branch Credit Manager.').waitFor();
+    await notMine.getByText(/To be checked on the bank statement/).waitFor();
     expect(await confirm(notMine).count()).toBe(0);
 
     for (const [who, path] of [[DEMO.admin.phone, byCredit], [DEMO.credit.phone, byAgent]] as const) {
       const p = await ui.open(who, path);
       await confirm(p).click();
-      await p.getByText('Confirmed', { exact: true }).waitFor();
+      await p.getByText(/Money received, checked/).waitFor();
       await p.context().close();
     }
   });

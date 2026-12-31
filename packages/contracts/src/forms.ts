@@ -79,6 +79,8 @@ export interface LoanCardView {
   emi_mode: string;
   paid_so_far: string;
   still_to_pay: string;
+  /** Days since the oldest unpaid due date; 0 when nothing is late (C-28). */
+  days_late: number;
   rows: CardRow[];
 }
 

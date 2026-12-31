@@ -34,7 +34,7 @@ export function DisbursementsPage() {
   const asked = params.get('tab');
   const tab: Tab = asked === 'paid' || asked === 'problem' ? asked : 'to_pay';
   const [q, setQ] = useState('');
-  const [branch, setBranch] = useState('');
+  const [branch, setBranch] = useState(params.get('branch_id') ?? '');
   const [center, setCenter] = useState('');
   const branches = useLoad(loadOpenBranches);
   const centers = useLoad(() => loadCenters(branch || undefined), [branch]);

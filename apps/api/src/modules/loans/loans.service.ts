@@ -166,7 +166,7 @@ export class LoansService {
         closure_type: l.closure_type,
         closed_at: l.closed_at,
         certificate: cert ?? null,
-        reason: cert ? null : active ? 'The certificate was not generated; generate it again from Documents' : 'Certificate template is a draft: activate it in Templates',
+        reason: cert ? null : active ? 'The certificate was not made. Make it again under Documents' : 'New Win has not approved the wording of the certificate yet',
       };
     }
     return {

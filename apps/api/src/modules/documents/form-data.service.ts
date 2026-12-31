@@ -333,6 +333,7 @@ export class FormDataService {
       while (some.length < ROWS_ON_A_CARD) some.push({ no: '', before: '', principal: '', interest: '', total: '', due_date: null, paid_on: null, day: '', note: '', part: null });
       pages.push({ page: pages.length + 1, rows: some });
     }
+    const late = rows.find((r) => r.due_date && r.due_date < todayIst(now) && Number(r.left) > 0);
     return {
       loan_id: m.loan_id,
       loan_no: m.loan_no,
@@ -341,6 +342,7 @@ export class FormDataService {
       emi_mode: PAY_WAYS[way].emi,
       paid_so_far: money(paid),
       still_to_pay: money(total.minus(paid)),
+      days_late: late?.due_date ? (Date.parse(todayIst(now)) - Date.parse(late.due_date)) / 86_400_000 : 0,
       rows,
       print: {
         document: { document_no: m.loan_no ?? '', printed_at: now.toISOString() },

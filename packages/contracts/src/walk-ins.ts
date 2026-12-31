@@ -87,6 +87,7 @@ export const walkInSubmitRequest = z.strictObject({ photo_matches: z.boolean().d
 
 export const walkInListQuery = z.strictObject({
   status: z.enum(WALK_IN_STATUSES).optional(),
+  branch_id: z.uuid().optional(),
   q: z.string().trim().max(100).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
 });

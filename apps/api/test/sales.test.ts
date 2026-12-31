@@ -306,7 +306,7 @@ describe('C-22, C-23: CGT, then GRT, then approval', () => {
     sale = await makeSale(h, manager, { productId: groupProduct, name: 'DUMMY Trained', photo: false, members: lines(who) });
     const g = (await get(manager, `/groups/${sale.groupId}`)).body.data;
     expect(g).toMatchObject({ stage: 'cgt_planned', leader: { full_name: 'DUMMY Trained Member 1' } });
-    const work = async () => Object.fromEntries((await get(manager, '/dashboard/widgets')).body.data.waiting.map((x: { key: string; count: number }) => [x.key, x.count]));
+    const work = async () => Object.fromEntries((await get(manager, '/dashboard/work')).body.data.other.map((x: { key: string; count: number }) => [x.key, x.count]));
     const before = await work();
     expect(before.cgt_due).toBeGreaterThan(0);
     expect((await get(admin, '/approvals/queue?limit=100')).body.data.map((a: { application_id: string }) => a.application_id)).not.toContain(sale.appId);

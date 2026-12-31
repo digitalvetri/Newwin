@@ -1,4 +1,4 @@
-import { rupees } from '@newwin/contracts';
+import { formName, rupees } from '@newwin/contracts';
 import { Inject, Injectable } from '@nestjs/common';
 import type { disbursementListQuery, loanRequestCreate, loanRequestDecision, loanRequestListQuery, payoutFailedRequest, payoutListQuery, payoutRequest } from '@newwin/contracts';
 import Decimal from 'decimal.js';
@@ -86,17 +86,17 @@ export class DisbursementsService {
        GROUP BY x.application_id, a.application_no, x.loan_type, x.group_id, g.id, ce.name, b.name, n.loans, n.paid
        ORDER BY ${q.tab === 'paid' ? sql`max(x.paid_at) DESC` : sql`min(x.sanctioned_at)`}, x.application_id
        LIMIT ${page.limit} OFFSET ${page.offset}`.execute(this.db);
-    const counts = await this.counts(principal);
+    const counts = await this.counts(principal, q.branch_id);
     return { ...pageResult(rows.rows.map(({ total: _t, ...r }) => r), page, Number(rows.rows[0]?.total ?? 0)), counts };
   }
 
   /** How many loans wait in "To pay" and "Problem"; the menu, the tabs and the dashboard use the same count. */
-  async counts(principal: Principal): Promise<{ to_pay: number; problem: number }> {
+  async counts(principal: Principal, branch?: string): Promise<{ to_pay: number; problem: number }> {
     const scope = this.scope.of(principal);
     const r = await sql<{ to_pay: number; problem: number }>`
       SELECT count(*) FILTER (WHERE d.status IS DISTINCT FROM 'failed')::int AS to_pay, count(*) FILTER (WHERE d.status = 'failed')::int AS problem
         FROM loans l LEFT JOIN LATERAL (SELECT d.status FROM disbursements d WHERE d.loan_id = l.id AND d.status <> 'reversed' ORDER BY d.created_at DESC LIMIT 1) d ON true
-       WHERE l.status = 'sanctioned' ${scope.all ? sql`` : sql`AND l.id IN (SELECT id FROM (${this.scope.loansOf(scope)}) s)`}`.execute(this.db);
+       WHERE l.status = 'sanctioned' ${branch ? sql`AND l.branch_id = ${branch}` : sql``} ${scope.all ? sql`` : sql`AND l.id IN (SELECT id FROM (${this.scope.loansOf(scope)}) s)`}`.execute(this.db);
     return r.rows[0]!;
   }
 
@@ -272,7 +272,7 @@ export class DisbursementsService {
     if (await this.openRequest(trx, l.id)) throw new AppError(409, 'request_open', { detail: 'This loan was sent back to the Admin. Wait for the answer' });
     if (!(await this.grtDone(trx, l.group_id))) throw new AppError(409, 'invalid_transition', { detail: 'The GRT of this group is not done yet' });
     const missing = await this.documents.unsigned(trx, l.id, await this.settings.get<string[]>('disbursement_required_signed_documents', trx));
-    if (missing.length) throw new AppError(409, 'documents_unsigned', { detail: 'Upload the signed papers of this member first', errors: missing.map((m) => ({ field: 'documents', message: m })) });
+    if (missing.length) throw new AppError(409, 'documents_unsigned', { detail: 'Upload the signed papers of this member first', errors: missing.map((m) => ({ field: 'documents', message: formName(m) })) });
     return { loan: l, approver: people.approver.id };
   }
 

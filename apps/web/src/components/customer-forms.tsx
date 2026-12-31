@@ -1,4 +1,4 @@
-import { cardStatusText, type ApplicationFormsView, type CardRow, type KeptForm, type LoanCardView, type MemberForms } from '@newwin/contracts';
+import { cardStatusText, counted, type ApplicationFormsView, type CardRow, type KeptForm, type LoanCardView, type MemberForms } from '@newwin/contracts';
 import { useEffect, useState, type ReactNode } from 'react';
 import { afterScan, api, openDownload, openFile, uploadFile } from '../api';
 import { useSession } from '../session';
@@ -253,6 +253,7 @@ export function LoanCard({ loanId }: { loanId: string }) {
         <dl className="flex flex-wrap gap-6 text-sm">
           <div><dt className="text-muted">Paid so far</dt><dd className="tabular text-lg font-semibold">{rupees(c.paid_so_far)}</dd></div>
           <div><dt className="text-muted">Still to pay</dt><dd className="tabular text-lg font-semibold">{rupees(c.still_to_pay)}</dd></div>
+          {c.days_late > 0 && <div><dt className="text-muted">Late</dt><dd className="text-lg font-semibold text-danger">{counted(c.days_late, 'day')} late</dd></div>}
         </dl>
         <PdfButtons url={`/api/v1/loans/${loanId}/documents/loan-card.pdf`} name={`loan-card-${c.loan_no ?? c.customer.customer_code}.pdf`} label="the loan card" download />
       </div>

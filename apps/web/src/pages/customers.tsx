@@ -365,7 +365,7 @@ function ActiveState({ p, onChanged }: { p: Profile; onChanged: () => void }) {
   );
 }
 
-interface History { applications: { id: string; application_no: string; status: string; created_at?: string }[]; loans: { id: string; loan_no: string; status: string; sanctioned_amount: string }[]; audit: { id: string; action: string; occurred_at: string; actor: string | null }[] }
+interface History { applications: { id: string; application_no: string; status: string; created_at?: string }[]; loans: { id: string; loan_no: string; status: string; sanctioned_amount: string; days_late: number | null }[]; audit: { id: string; action: string; occurred_at: string; actor: string | null }[] }
 function HistoryList({ h }: { h: ReturnType<typeof useLoad<History | null>> }) {
   const { can } = useSession();
   if (h.error) return <ErrorState error={h.error} onRetry={h.reload} />;
@@ -375,7 +375,7 @@ function HistoryList({ h }: { h: ReturnType<typeof useLoad<History | null>> }) {
   return (
     <div className="text-sm">
       {!loans.length && !applications.length && <p className="text-muted">No loan yet.</p>}
-      {loans.length > 0 && <ul className="mb-3">{loans.map((l) => row(l.id, can('loan.read') ? `/disbursement/loans/${l.id}` : null, l.loan_no, <span className="tabular">{rupees(l.sanctioned_amount)}</span>, l.status))}</ul>}
+      {loans.length > 0 && <ul className="mb-3">{loans.map((l) => row(l.id, can('loan.read') ? `/disbursement/loans/${l.id}` : null, l.loan_no, <><span className="tabular">{rupees(l.sanctioned_amount)}</span>{!!l.days_late && <span className="font-medium text-danger">{counted(l.days_late, 'day')} late</span>}</>, l.status))}</ul>}
       {applications.length > 0 && <><h3 className="text-sm font-semibold">Applications</h3><ul>{applications.map((a) => row(a.id, can('application.read') ? `/sales/applications/${a.id}` : null, a.application_no, null, a.status))}</ul></>}
       {audit.length > 0 && <details className="mt-2"><summary className="min-h-11 cursor-pointer py-3 font-medium text-primary">Who did what</summary><ul className="space-y-1">{audit.map((a) => <li key={a.id}>{fmtDateTime(a.occurred_at)} · {a.action.replace(/[._]/g, ' ')} · {a.actor ?? 'the app'}</li>)}</ul></details>}
     </div>

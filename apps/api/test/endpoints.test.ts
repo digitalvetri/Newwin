@@ -388,6 +388,7 @@ const CASES: Record<string, Case> = {
   'POST /api/v1/disbursements/requests/:id/decide': { admin: () => ({ path: `/api/v1/disbursements/requests/${NONE}/decide`, body: { decision: 'rejected' } }), adminStatus: 404, agent: () => ({ path: `/api/v1/disbursements/requests/${NONE}/decide`, body: { decision: 'rejected' } }), agentStatus: 403 },
   'GET /api/v1/collections/desk': { admin: () => ({ path: `/api/v1/collections/desk` }), adminStatus: 200, agent: () => ({ path: `/api/v1/collections/desk` }), agentStatus: 200 },
   'GET /api/v1/collections/desk/:tab': { admin: () => ({ path: `/api/v1/collections/desk/to_collect` }), adminStatus: 200, agent: () => ({ path: `/api/v1/collections/desk/to_collect` }), agentStatus: 200 },
+  'GET /api/v1/collections/desk/:tab/export': { admin: () => ({ path: `/api/v1/collections/desk/to_collect/export` }), adminStatus: 200, agent: () => ({ path: `/api/v1/collections/desk/to_collect/export` }), agentStatus: 200 },
   'GET /api/v1/collections/quote/:loanId': { by: 'credit', admin: () => ({ path: `/api/v1/collections/quote/${NONE}` }), adminStatus: 404, agent: () => ({ path: `/api/v1/collections/quote/${NONE}` }), agentStatus: 404 },
   'POST /api/v1/collections/not-paid': { by: 'credit', admin: () => ({ path: `/api/v1/collections/not-paid`, body: { loan_id: NONE, reason: 'not_available' } }), adminStatus: 404, agent: () => ({ path: `/api/v1/collections/not-paid`, body: { loan_id: NONE, reason: 'not_available' } }), agentStatus: 404 },
   'GET /api/v1/savings/loans/:id': { admin: () => ({ path: `/api/v1/savings/loans/${NONE}` }), adminStatus: 404, agent: () => ({ path: `/api/v1/savings/loans/${NONE}` }), agentStatus: 404 },
@@ -428,8 +429,7 @@ const CASES: Record<string, Case> = {
 
   // Slice 8: dashboards, reports, exports, jobs.
   'GET /api/v1/dashboard/summary': { admin: () => ({ path: '/api/v1/dashboard/summary' }), adminStatus: 200, agent: () => ({ path: '/api/v1/dashboard/summary' }), agentStatus: 200 },
-  'GET /api/v1/dashboard/widgets': { admin: () => ({ path: '/api/v1/dashboard/widgets' }), adminStatus: 200, agent: () => ({ path: '/api/v1/dashboard/widgets' }), agentStatus: 200 },
-  'GET /api/v1/dashboard/agent': { admin: () => ({ path: '/api/v1/dashboard/agent' }), adminStatus: 404, agent: () => ({ path: '/api/v1/dashboard/agent' }), agentStatus: 200 },
+  'GET /api/v1/dashboard/work': { admin: () => ({ path: '/api/v1/dashboard/work' }), adminStatus: 200, agent: () => ({ path: '/api/v1/dashboard/work' }), agentStatus: 200 },
   'GET /api/v1/reports/:code': { admin: () => ({ path: '/api/v1/reports/financial_summary' }), adminStatus: 200, agent: () => ({ path: '/api/v1/reports/sales' }), agentStatus: 200 },
   'POST /api/v1/reports/:code/export': { admin: () => ({ path: '/api/v1/reports/sales/export', body: { format: 'xlsx' } }), adminStatus: 202, agent: () => ({ path: '/api/v1/reports/sales/export', body: { format: 'xlsx' } }), agentStatus: 202 },
   'GET /api/v1/jobs/:id': { admin: () => ({ path: `/api/v1/jobs/${NONE}` }), adminStatus: 404, agent: () => ({ path: `/api/v1/jobs/${NONE}` }), agentStatus: 404 },
@@ -560,11 +560,11 @@ const EVERYONE = `
   GET loans | GET loans/:id | GET loans/:id/documents/loan-card.pdf | GET loans/:id/ledger | GET loans/:id/schedule | GET loans/:id/first-due | GET loans/:id/closure-quote
   POST documents/generate | GET documents/generated | POST documents/generated/:id/signed-copies
   GET loans/:id/card | GET applications/:id/forms | POST applications/:id/forms | GET applications/:id/forms/all.pdf | GET applications/:id/members/:memberId/loan-card.pdf | GET documents/generated/:id/paper.pdf
-  GET collections/desk | GET collections/desk/:tab | GET savings/loans/:id | GET savings/customers/:id | GET savings/returns
+  GET collections/desk | GET collections/desk/:tab | GET collections/desk/:tab/export | GET savings/loans/:id | GET savings/customers/:id | GET savings/returns
   GET collections | GET collections/due | GET collections/:id | GET collections/groups/:groupId/sheet | GET reversal-requests | GET receipts/:receiptNo
   GET overdue | GET overdue/summary | GET loans/:id/followups
   GET expenses | GET expense-categories | GET expenses/people | GET expenses/income | GET expenses/months | GET expense-repeats
-  GET dashboard/summary | GET dashboard/widgets | GET dashboard/agent | GET reports/:code | POST reports/:code/export | GET jobs/:id`;
+  GET dashboard/summary | GET dashboard/work | GET reports/:code | POST reports/:code/export | GET jobs/:id`;
 const MAY: Record<'BRANCH_MANAGER' | 'CREDIT_MANAGER', string> = {
   // Walk-in, Aadhaar and PAN; customers, groups and documents; applying for a loan.
   BRANCH_MANAGER: `

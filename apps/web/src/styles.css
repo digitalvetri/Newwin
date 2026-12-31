@@ -72,9 +72,6 @@ h3 { font-size: clamp(0.95rem, 0.75rem + 0.3vw, 1.1rem); font-weight: 600; }
 /* ---------- Card + button polish ---------- */
 .nw-card { background: var(--color-surface); border-radius: var(--radius-card); border: 1px solid var(--color-line); box-shadow: var(--shadow-card); }
 .nw-card-dark { background: var(--color-cherry); color: #fff; border-radius: var(--radius-card); box-shadow: var(--shadow-card); }
-.nw-kpi-pill { display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.15rem 0.55rem; border-radius: var(--radius-pill); font-size: 0.7rem; font-weight: 600; background: var(--color-primary-soft); color: var(--color-primary); }
-.nw-kpi-pill.up { background: rgba(22, 101, 52, 0.1); color: var(--color-success); }
-.nw-kpi-pill.down { background: rgba(180, 35, 24, 0.1); color: var(--color-danger); }
 
 /* Hatched fill for scheduled-but-not-yet-collected bars in the weekly chart. */
 .hatch { background-image: repeating-linear-gradient(135deg, var(--color-line) 0 2px, transparent 2px 7px); }

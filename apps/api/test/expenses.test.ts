@@ -164,9 +164,9 @@ describe('C-29: the OK of the Admin', () => {
     const [yes, no] = [await add('100'), await add('30')];
     const page = () => read(admin, '/expenses?month=2024-07');
     expect(await page()).toMatchObject({ expenses: { total: '0.00' }, waiting: { count: 2, total: '130.00' } });
-    const todo = async () => (await read(admin, '/dashboard/widgets')).waiting.find((x: { key: string }) => x.key === 'expenses_to_approve').count;
+    const todo = async () => (await read(admin, '/dashboard/work')).other.find((x: { key: string }) => x.key === 'expenses_to_approve').count;
     expect(await todo()).toBe(2);
-    expect((await read(credit, '/dashboard/widgets')).waiting.map((x: { key: string }) => x.key)).not.toContain('expenses_to_approve');
+    expect((await read(credit, '/dashboard/work')).other.map((x: { key: string }) => x.key)).not.toContain('expenses_to_approve');
     expect((await post(credit, `/api/v1/expenses/${yes}/decide`, { decision: 'approved' })).status).toBe(403);
     // Not counted yet, so there is nothing to correct.
     expect((await post(admin, `/api/v1/expenses/${yes}/reverse`, { reason: 'DUMMY early' })).body.code).toBe('expense_waiting');

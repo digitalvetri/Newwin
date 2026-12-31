@@ -172,24 +172,32 @@ describe('lists, dashboard and reports', () => {
   it('count only the customers the person sees', async () => {
     const mine = (await get(s.credit, '/dashboard/summary')).body.data;
     const all = (await get(s.admin, '/dashboard/summary')).body.data;
-    expect(mine.collected_today).toBe('500.00');
-    for (const k of ['principal_outstanding', 'total_overdue', 'collected_today', 'total_active_loans'] as const) expect(mine[k], k).toBe(all[k]);
+    expect(mine.day.collected).toBe('500.00');
+    for (const k of ['principal_outstanding', 'day', 'week', 'left', 'total_active_loans'] as const) expect(mine[k], k).toEqual(all[k]);
     for (const who of ['manager2', 'credit2'] as const) {
       const d = (await get(s[who], `/dashboard/summary?from=${addDays(today, -30)}&to=${today}`)).body.data;
       for (const k of ['total_active_loans', 'approved_loans', 'pending_approvals', 'total_active_groups']) expect(d[k], `${who} ${k}`).toBe(0);
-      for (const k of ['collected_today', 'collection_target_today', 'principal_outstanding', 'interest_outstanding', 'total_overdue', 'total_disbursed']) expect(d[k], `${who} ${k}`).toBe('0.00');
-      const w = (await get(s[who], '/dashboard/widgets')).body.data;
-      for (const [k, v] of Object.entries(w)) if (k !== 'waiting') expect(JSON.stringify(v), `${who} ${k}`).not.toMatch(/DUMMY (Branch One|G |Waiting|Agent A)/);
-      expect(w.waiting, who).toEqual([]);
+      for (const k of ['principal_outstanding', 'interest_outstanding', 'total_disbursed']) expect(d[k], `${who} ${k}`).toBe('0.00');
+      expect([d.day.collected, d.day.collection, d.week.total.overall, d.left.overdue, d.left.not_collected], who).toEqual(['0.00', '0.00', '0.00', { amount: '0.00', people: 0 }, { amount: '0.00', people: 0 }]);
+      const w = (await get(s[who], '/dashboard/work')).body.data;
+      expect(JSON.stringify(w), who).not.toMatch(/DUMMY (Branch One|G |Waiting|Agent A)/);
+      expect([...Object.values(w.tabs), w.sales, w.collected].filter(Boolean).map((t) => (t as { count: number }).count).filter(Boolean), who).toEqual([]);
+      // Their own customers only: what the customer list shows them.
+      const own = (await get(s[who], '/customers?limit=100')).body.data.map((c: { full_name: string }) => c.full_name);
+      for (const c of w.enrolment?.rows ?? []) expect(own, who).toContain(c.full_name);
+      expect(w.other.filter((x: { key: string; count: number }) => x.count > (x.key === 'customers_not_ready' ? own.length : 0)), who).toEqual([]);
       // Asking for a branch by its ID changes nothing.
       expect((await get(s[who], `/dashboard/summary?branch_id=${h.ids.branch1}`)).body.data?.principal_outstanding ?? '0.00').toBe('0.00');
     }
-    const waiting = Object.fromEntries((await get(s.credit, '/dashboard/widgets')).body.data.waiting.map((x: { key: string; count: number }) => [x.key, x.count]));
+    const work = async (who: 'admin' | 'manager' | 'credit') => {
+      const w = (await get(s[who], '/dashboard/work')).body.data as { tabs: Record<string, { count: number } | null>; other: { key: string; count: number }[] };
+      return { tabs: Object.fromEntries(Object.entries(w.tabs).map(([k, t]) => [k, t && t.count])), other: Object.fromEntries(w.other.map((x) => [x.key, x.count])) };
+    };
     // R-06: the Credit Manager recorded the UPI payment, so it waits for the Admin and not for them.
-    expect((await get(s.admin, '/dashboard/widgets')).body.data.waiting).toContainEqual({ key: 'payments_to_confirm', count: 1 });
+    expect((await work('admin')).other.payments_to_confirm).toBe(1);
     // One approved here and one the demo data brings.
-    expect(waiting).toEqual({ loans_to_pay: 2, payments_to_confirm: 0, loans_due_today: 0, loans_overdue: 6 });
-    expect((await get(s.manager, '/dashboard/widgets')).body.data.waiting).toEqual([{ key: 'applications_returned', count: 0 }, { key: 'applications_to_submit', count: 1 }, { key: 'cgt_due', count: 1 }, { key: 'grt_due', count: 0 }, { key: 'walk_ins_to_finish', count: 1 }, { key: 'walk_ins_to_register', count: 0 }, { key: 'customers_not_ready', count: 7 }]);
+    expect(await work('credit')).toEqual({ tabs: { approvals: null, verification: null, to_disburse: 2, overdue: 6, not_collected: 0 }, other: { payments_to_confirm: 0, payouts_failed: 0, savings_to_return: 0 } });
+    expect(await work('manager')).toEqual({ tabs: { approvals: null, verification: 1, to_disburse: null, overdue: 6, not_collected: 0 }, other: { applications_returned: 0, applications_to_submit: 1, cgt_due: 1, grt_due: 0, customers_not_ready: 7 } });
   });
 
   it('every report runs for the roles that may open its page, on the customers the person sees', async () => {
