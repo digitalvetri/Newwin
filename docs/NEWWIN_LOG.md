@@ -2,16 +2,16 @@
 
 The work order is [NEWWIN_FINAL.md](NEWWIN_FINAL.md). Branch `newwin-final`, started from `fix/new-win-dec31`.
 
-**Current phase:** 5 Sales
-**Next step:** C-18 to C-24 and the forms of C-26
+**Current phase:** 7 Overview
+**Next step:** Reports (C-30), then the look (C-32)
 
 ## Items
 
 | ID | What | Status | Files | Commit | Test | Screenshot |
 |---|---|---|---|---|---|---|
-| C-01 | Dashboard: new boxes at the top | not started | | | | |
-| C-02 | Weekly savings collected with the loan | not started | | | | |
-| C-03 | Dashboard: work and lists below the three rows | not started | | | | |
+| C-01 | Dashboard: new boxes at the top | done | dashboard.tsx, dashboard.service.ts, figures.service.ts | `1bfae83` | dashboard, screens-roles, screens-customers | phase-7/A7-dashboard-* |
+| C-02 | Weekly savings collected with the loan | done | savings.service.ts, figures.service.ts, 0025_money.sql | `1bfae83` | savings, money-check, screens-collection | phase-6/C-02-* |
+| C-03 | Dashboard: work and lists below the three rows | done | work-panel.tsx, dashboard.service.ts | `1bfae83` | dashboard, screens-roles | phase-7/A7-dashboard-* |
 | C-04 | Verification: scan the Aadhaar and everything fills in | done | walk-ins.tsx, qr-scan.tsx, aadhaar-card.tsx, walk-ins module | `b3e6d41` | screens-people, aadhaar-qr | phase-3/C-04-* |
 | C-05 | Verification step 2: ID card, credit score and bank statement | done | checks.tsx, people module, integrations.tsx, approval.tsx | `b3e6d41` | people, people-rules, screens-people | phase-3/C-05-* |
 | C-06 | Customers: a neat customer ID | done | 0020_people.sql, customers module | `b3e6d41` | people (50 at once), screens-people | phase-3/C-06-* |
@@ -26,20 +26,20 @@ The work order is [NEWWIN_FINAL.md](NEWWIN_FINAL.md). Branch `newwin-final`, sta
 | C-15 | Settings: what stays and what goes | part: page layout done, starting values with the items they belong to | settings | `4e4173f` | `pages.test.ts` |  |
 | C-16 | Profile: each person keeps their own details up to date | done | profile, photo-crop | `4e4173f` | `screens-base.test.ts`: photo with move and zoom, own details, reload | [phase-2](proof/phase-2) C-16 |
 | C-17 | The app's name | done | index.html, logo files | `4e4173f` | `pages.test.ts` | [phase-2](proof/phase-2) |
-| C-18 | Sales: group loan, first the group and the center | not started | | | | |
-| C-19 | Sales: group photo and members | not started | | | | |
-| C-20 | Branch, center, group, and their leaders | not started | | | | |
-| C-21 | Sales: amount, weeks and purpose for each member | not started | | | | |
-| C-22 | Sales: the whole group loan in one form | not started | | | | |
-| C-23 | GRT: a separate page before Loan Approval | not started | | | | |
-| C-24 | Sales: every form of the customer inside the application | not started | | | | |
-| C-25 | Loan Approval and Disbursement must really work from end to end | not started | | | | |
-| C-26 | New Win's own forms | not started | | | | |
-| C-27 | Disbursement: simple and complete | not started | | | | |
-| C-28 | Collection: everything on the first page | not started | | | | |
-| C-29 | Expenses: from A to Z | not started | | | | |
+| C-18 | Sales: group loan, first the group and the center | done | sales.tsx, sale-form.tsx, sales.service.ts, 0022_sales.sql | `1bfae83` | sales, screens-sales | phase-5/C18-* |
+| C-19 | Sales: group photo and members | done | sale-form.tsx, sales.service.ts | `1bfae83` | sales, screens-sales | phase-5/C19-* |
+| C-20 | Branch, center, group, and their leaders | done | sales.tsx, organization, groups | `1bfae83` | sales, screens-sales | phase-5/C20-* |
+| C-21 | Sales: amount, weeks and purpose for each member | done | sale-form.tsx, sales.service.ts | `1bfae83` | sales, screens-sales | phase-5/C21-* |
+| C-22 | Sales: the whole group loan in one form | done | sale-form.tsx, sales.service.ts | `1bfae83` | sales, screens-sales | phase-5/C22-* |
+| C-23 | GRT: a separate page before Loan Approval | done | grt.tsx, grt.service.ts | `1bfae83` | sales, screens-sales | phase-5/C23-* |
+| C-24 | Sales: every form of the customer inside the application | done | customer-forms.tsx, documents.service.ts | `1bfae83` | forms, screens-forms | phase-5/forms-* |
+| C-25 | Loan Approval and Disbursement must really work from end to end | done | approval.tsx, payouts.tsx, approvals.service.ts | `1bfae83` | lending-controls, screens-lending, screens-collection | phase-5/C25-* |
+| C-26 | New Win's own forms | done | form-data.service.ts, built-in forms, 0023_forms.sql | `1bfae83` | forms, screens-forms | phase-5 |
+| C-27 | Disbursement: simple and complete | done | payouts.tsx, disbursements.service.ts, 0025_money.sql | `1bfae83` | loans, screens-collection, screens-roles | phase-6/C-27-* |
+| C-28 | Collection: everything on the first page | done | collection.tsx, desk.service.ts, collections.service.ts | `1bfae83` | collections, savings, screens-collection | phase-6/C-28-* |
+| C-29 | Expenses: from A to Z | done | expenses.tsx, expenses module, 0026_expenses.sql | `1bfae83` | expenses, screens-expenses | phase-8/C-29-* |
 | C-30 | Reports: complete and good to look at | not started | | | | |
-| C-31 | Staff: check in at the top, attendance, salary and pay slip | part: check in bar and attendance done, salary in phase 8 | check-in-bar | `4e4173f` | `screens-base.test.ts` | [phase-2](proof/phase-2) C-31 |
+| C-31 | Staff: check in at the top, attendance, salary and pay slip | done | salary.tsx, salary module, attendance, 0024_salary.sql | `1bfae83` | salary, screens-salary | phase-8/C-31-* |
 | C-32 | New look: dark cherry and gold | part: colours, logo, menu done, login tree in phase 9 | styles, AppShell | `4e4173f` | `pages.test.ts` at 375, 768, 1440 | [phase-2](proof/phase-2) |
 | F-01 | The loan opens and says "This loan has no approved terms". Payment page, payment, closure quote and documents answer with the same reason (c | done before this run | see NEW_WIN_FIX_LOG.md | `87791e4` | `fix-list-money.test.ts`: 3 failed before, 3 pass after. loans 6, collections 13, templates 14 pass | |
 | F-02 | "Fix" on the income line opens "Confirm the income for this loan" with the last saved amounts and other loans, and one "Confirm" button, the | done before this run | see NEW_WIN_FIX_LOG.md | `429a584` | `screens-money.test.ts`: agent starts a repeat loan, Fix, Confirm, back at the loan with the line gone. Passes | |
@@ -107,6 +107,39 @@ The work order is [NEWWIN_FINAL.md](NEWWIN_FINAL.md). Branch `newwin-final`, sta
 | C-14, C-26 term 4 | Due dates move only for the holiday list. Weekly offs do not move them. Each date is counted from the payout, so one holiday never pushes the later ones |
 | C-14 | A sent application keeps its own terms, also when the product is changed or turned off afterwards |
 | C-05 | A loan can be tried out in Can they repay, before anybody applies. Nothing is saved |
+| C-22 | A form saves itself while it is filled in. Submitting it makes all numbered records in one step, or none |
+| C-18 | A group's name can be used again after the old group closed. The group ID (GRP-0012) is given when the form is opened; old groups keep their NWG numbers |
+| C-20 | The group leader and the CGT are needed at submit; the group photo is needed when the GRT is marked done |
+| C-19 | Members are fixed after submit. A person stays blocked for a new group while their old group still runs, also when their own loan is closed. An individual borrower with a running loan is not blocked in Sales, the approver sees it |
+| C-23 | A member added after the GRT means the GRT is held again. The person sent to a GRT can open that group until it is done. Late GRTs stay under Today |
+| C-25 | A product that was turned off can stay in a saved form but cannot be submitted. Whoever started the form counts as its maker, so they cannot approve it |
+| C-25 | Sending back is done from Loan Approval |
+| C-26 | The bank lines on the application stay blank. If the approved amount differs from the amount asked, a new Tamil page must be signed and the old one is kept |
+| C-26 | The Tamil page is marked SAMPLE for anything that is not a weekly group loan. In production a signed sample does not count |
+| C-26 | Plain spelling mistakes on the paper were corrected (Martial, natice, PRINCIPLE). The date of birth of the co-borrower and whose mobile it is print blank because the app does not ask |
+| C-26 | Guarantor on the paper is the co-borrower in the app |
+| C-27 | Charges are received at the payout, in cash or UPI, and never cut from the loan |
+| C-27 | A wrong payout entry puts the loan back to To pay under a new number. The old entry stays with a line through it. The same bank reference may be used again |
+| C-27 | The Admin can give the money only with a reason, which is kept. The payout date may be earlier, never later than now. The photo is optional, the signed papers are not |
+| C-27 | 7 days after the payout wins over the meeting day for the first payment |
+| C-28 | Money over what is due goes to savings, unless Next week too is chosen. Interest of a payment made ahead is counted with that payment |
+| C-28 | A payment by UPI that waits for a check hides the person from the late lists if it covers what is late, and is not asked for again |
+| C-28 | Kept promises stay in the list for 30 days. Someone who paid a part today is under Part paid, not under To collect |
+| C-28 | Not collected holds who said they cannot pay that day, or a past day without a payment |
+| C-02 | Savings are given back only after the loan is closed, the full amount. The Admin approves, another person pays. A payment whose cancelling would make the savings negative cannot be cancelled |
+| C-02 | A UPI payment confirmed after the loan closed goes to savings |
+| C-29 | Only an entry made by the Admin counts at once. Nobody can approve their own entry. A salary entry cannot be marked wrong under Expenses, only under Salary |
+| C-29 | A repeating expense starts at most 12 months back; a month can be skipped with a reason. A limit covers all branches together, with the waiting entries |
+| C-29 | The credit check expense is made only when a check was charged and a price is set, without the customer's name |
+| C-29 | Everyone except the Admin sees salaries as one amount for each day and branch |
+| C-31 | Leave is unpaid unless the Admin ticks Leave days are paid. New Win should confirm |
+| C-31 | The expense of a salary is the net pay plus the advance taken back. An advance makes no expense. PF, ESI and professional tax are typed, not worked out |
+| C-31 | A missing check-out stops the month from being paid. A paid month locks its attendance |
+| C-01 | One dashboard for every role, each for the customers they may see. The branch choice applies to the whole page |
+| C-03 | To disburse counts loans, not applications. Failed transfers are under Other work |
+| C-03 | A cancelled payment is not in the number of Collected today; on its page it stays with a line through it |
+| C-27 | The nightly check has no page. When it finds a difference the Admin sees it at the top of the dashboard |
+| C-12 | Signed-in people may send 1,000 requests a minute, because a page with photos needs more than 30. The login limits did not change |
 
 ## Needed from New Win
 
@@ -117,3 +150,7 @@ The work order is [NEWWIN_FINAL.md](NEWWIN_FINAL.md). Branch `newwin-final`, sta
 | Credit provider | Account, price and written confirmation; CRIF High Mark is prepared but cannot be switched on |
 | Map provider | Choice and key, if real streets are wanted on the customer map |
 | Extra days before the first payment (term 9 of the Tamil page) | The paper says extra interest is taken for extra days. The first payment is always 7, 14 or 30 days after the money, so the app charges nothing extra. New Win should confirm |
+| Whether leave days are paid | The salary treats them as unpaid until the Admin ticks the box |
+| A Tamil reader | To check the number words and the Tamil page |
+| Tamil wording for loans that are not weekly group loans | The paper covers weekly group loans only; the others print as SAMPLE |
+| Real product rates and charges | The products on the test site are DUMMY |
