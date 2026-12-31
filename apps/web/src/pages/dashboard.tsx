@@ -267,6 +267,7 @@ const WAITING: Record<string, { label: string; to: string }> = {
   checks_to_review: { label: 'Customer checks to review', to: '/verification/checks' },
   payments_to_confirm: { label: 'UPI and bank payments to confirm', to: '/collection' },
   reversals_to_decide: { label: 'Reversals to decide', to: '/collection' },
+  expenses_to_approve: { label: 'Expenses to approve', to: '/expenses' },
   cgt_due: { label: 'CGT to hold today', to: '/sales/groups?stage=cgt_planned' },
   grt_due: { label: 'GRT to hold today', to: '/grt' },
   applications_returned: { label: 'Applications sent back to correct', to: '/sales?stage=sent_back' },

@@ -1,13 +1,15 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { CREDIT_REPORT_FREE_DAYS, type ConsentPurpose, type creditPullRequest } from '@newwin/contracts';
+import { CREDIT_REPORT_FREE_DAYS, isMoneyAboveZero, type ConsentPurpose, type creditPullRequest } from '@newwin/contracts';
 import { sql } from 'kysely';
 import type { z } from 'zod';
 import type { Principal, RequestContext } from '../../common/access';
 import { AuditService } from '../../common/audit.service';
+import { todayIst } from '../../common/dates';
 import { AppError, isUniqueViolation } from '../../common/errors';
 import { CONFIG, type AppConfig } from '../../config/config';
 import { ScopeService } from '../../common/scope.service';
 import { DATABASE, type Database } from '../../db/database';
+import { addAutomaticExpense } from '../expenses/expenses.queries';
 import { columnOf, keyOf, type Subject } from '../people/subject';
 import { SettingsService, UnconfirmedSettingError } from '../settings/settings.service';
 
@@ -202,12 +204,25 @@ export class CreditBureauService {
             .executeTakeFirstOrThrow()
         : null;
       await trx.updateTable('paid_checks').set({ status: failed ? 'failed' : 'done', charged, message: said, credit_report_id: report?.id ?? null, finished_at: new Date() }).where('id', '=', check).execute();
+      // C-29: a paid check is an expense of the branch, once. Without a price from the Admin there is no amount to write.
+      const expense = charged && price && isMoneyAboveZero(price)
+        ? await addAutomaticExpense(trx, {
+            source: 'credit_check',
+            source_id: check,
+            branch_id: (await trx.selectFrom(s.kind === 'customer' ? 'customers' : 'walk_ins').select('branch_id').where('id', '=', s.id).executeTakeFirstOrThrow()).branch_id,
+            category_code: 'credit_check',
+            amount: price,
+            date: todayIst(),
+            note: 'Credit check. Settings, Integrations shows who it was for',
+            created_by: ctx.principal!.userId,
+          })
+        : null;
       // The score itself stays out of the audit log: it is restricted data with its own table.
       await this.audit.write(ctx, {
         action: `${s.kind}.credit_pull`,
         entityType: s.kind,
         entityId: s.id,
-        after: { provider: provider.name, bureau, price, charged, outcome: result.outcome, error_code: result.errorCode, score_received: typeof result.credit?.score === 'number', attempt_reference: check, bought_again: b.buy_new },
+        after: { provider: provider.name, bureau, price, charged, outcome: result.outcome, error_code: result.errorCode, score_received: typeof result.credit?.score === 'number', attempt_reference: check, bought_again: b.buy_new, expense_id: expense?.id ?? null },
       }, trx);
     });
     return { bought: !failed, failed, charged, message: said, report: await this.latest(ctx.principal!, s) };

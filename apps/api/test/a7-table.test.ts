@@ -182,10 +182,11 @@ describe('A7: every row of the table, on one loan from walk-in to closed', () =>
     expect(new Set(Object.values(loan.balances))).toEqual(new Set(['0.00']));
   });
 
-  it('Expenses: the Credit Manager adds, the Admin views and corrects, the Branch Manager views', async () => {
+  it('Expenses: the Credit Manager adds, the Admin views, gives the OK and corrects, the Branch Manager views', async () => {
     const c = await only(admin, [manager, credit], 'post', '/expense-categories', { name: 'DUMMY Travel' });
     const e = await only(credit, [admin, manager], 'post', '/expenses', { branch_id: h.ids.branch1, category_id: c.id, expense_date: daysAgo(0), amount: '10.00' });
     await sees([admin, manager, credit], `/expenses?month=${daysAgo(0).slice(0, 7)}`);
+    await only(admin, [manager, credit], 'post', `/expenses/${e.id}/decide`, { decision: 'approved' });
     await only(admin, [manager, credit], 'post', `/expenses/${e.id}/reverse`, { reason });
   });
 

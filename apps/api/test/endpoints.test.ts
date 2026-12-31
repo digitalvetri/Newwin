@@ -183,6 +183,16 @@ const CASES: Record<string, Case> = {
   'GET /api/v1/expense-categories': { admin: () => ({ path: '/api/v1/expense-categories' }), adminStatus: 200, agent: () => ({ path: '/api/v1/expense-categories' }), agentStatus: 403 },
   'POST /api/v1/expense-categories': { admin: () => ({ path: '/api/v1/expense-categories', body: { name: `DUMMY Cat ${unique()}` } }), adminStatus: 201, agent: () => ({ path: '/api/v1/expense-categories', body: { name: 'DUMMY X' } }), agentStatus: 403 },
   'PATCH /api/v1/expense-categories/:id': { admin: () => ({ path: `/api/v1/expense-categories/${made.expenseCategory}`, body: { is_active: true } }), adminStatus: 200, agent: () => ({ path: `/api/v1/expense-categories/${made.expenseCategory}`, body: { is_active: false } }), agentStatus: 403 },
+  'DELETE /api/v1/expense-categories/:id': { admin: () => ({ path: `/api/v1/expense-categories/${made.spareCategory}` }), adminStatus: 204, agent: () => ({ path: `/api/v1/expense-categories/${made.expenseCategory}` }), agentStatus: 403 },
+  'GET /api/v1/expenses/people': { admin: () => ({ path: '/api/v1/expenses/people' }), adminStatus: 200, agent: () => ({ path: '/api/v1/expenses/people' }), agentStatus: 403 },
+  'GET /api/v1/expenses/income': { admin: () => ({ path: '/api/v1/expenses/income?from=2027-01-01&to=2027-01-31' }), adminStatus: 200, agent: () => ({ path: '/api/v1/expenses/income?from=2027-01-01&to=2027-01-31' }), agentStatus: 403 },
+  'GET /api/v1/expenses/months': { admin: () => ({ path: '/api/v1/expenses/months?to=2027-01' }), adminStatus: 200, agent: () => ({ path: '/api/v1/expenses/months?to=2027-01' }), agentStatus: 403 },
+  'POST /api/v1/expenses/:id/decide': { admin: () => ({ path: `/api/v1/expenses/${made.waitingExpense}/decide`, body: { decision: 'approved' } }), adminStatus: 200, agent: () => ({ path: `/api/v1/expenses/${made.waitingExpense}/decide`, body: { decision: 'approved' } }), agentStatus: 403 },
+  'GET /api/v1/expense-repeats': { admin: () => ({ path: '/api/v1/expense-repeats' }), adminStatus: 200, agent: () => ({ path: '/api/v1/expense-repeats' }), agentStatus: 403 },
+  'POST /api/v1/expense-repeats': { admin: () => ({ path: '/api/v1/expense-repeats', body: { branch_id: h.ids.branch1, category_id: made.expenseCategory, amount: '10.00', payment_mode: 'cash', day_of_month: 1, first_month: new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 7) } }), adminStatus: 201, agent: () => ({ path: '/api/v1/expense-repeats', body: { branch_id: h.ids.branch1, category_id: made.expenseCategory, amount: '10.00', payment_mode: 'cash', day_of_month: 1, first_month: new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 7) } }), agentStatus: 403 },
+  'PATCH /api/v1/expense-repeats/:id': { admin: () => ({ path: `/api/v1/expense-repeats/${made.repeat}`, body: { amount: '11.00' } }), adminStatus: 200, agent: () => ({ path: `/api/v1/expense-repeats/${made.repeat}`, body: { amount: '1.00' } }), agentStatus: 403 },
+  'POST /api/v1/expense-repeats/:id/confirm': { admin: () => ({ path: `/api/v1/expense-repeats/${made.repeat}/confirm`, body: { month: '2026-11', expense_date: '2026-11-05', amount: '10.00', payment_mode: 'cash' } }), adminStatus: 201, agent: () => ({ path: `/api/v1/expense-repeats/${made.repeat}/confirm`, body: { month: '2026-11', expense_date: '2026-11-05', amount: '10.00', payment_mode: 'cash' } }), agentStatus: 403 },
+  'POST /api/v1/expense-repeats/:id/skip': { admin: () => ({ path: `/api/v1/expense-repeats/${made.repeat}/skip`, body: { month: '2026-12', reason: 'DUMMY not paid' } }), adminStatus: 201, agent: () => ({ path: `/api/v1/expense-repeats/${made.repeat}/skip`, body: { month: '2026-12', reason: 'DUMMY not paid' } }), agentStatus: 403 },
   'GET /api/v1/expenses': { admin: () => ({ path: '/api/v1/expenses?month=2027-01' }), adminStatus: 200, agent: () => ({ path: '/api/v1/expenses?month=2027-01' }), agentStatus: 403 },
   'POST /api/v1/expenses': { by: 'credit', admin: () => ({ path: '/api/v1/expenses', body: { branch_id: h.ids.branch1, category_id: made.expenseCategory, expense_date: '2027-01-02', amount: '10.00' } }), adminStatus: 201, agent: () => ({ path: '/api/v1/expenses', body: { branch_id: h.ids.branch1, category_id: made.expenseCategory, expense_date: '2027-01-02', amount: '10.00' } }), agentStatus: 403 },
   'POST /api/v1/expenses/:id/reverse': { admin: () => ({ path: `/api/v1/expenses/${made.expense}/reverse`, body: { reason: 'DUMMY mistake' } }), adminStatus: 201, agent: () => ({ path: `/api/v1/expenses/${made.expense}/reverse`, body: { reason: 'DUMMY mistake' } }), agentStatus: 403 },
@@ -431,7 +441,10 @@ beforeAll(async () => {
   made.groupProduct = (await ownerQuery(h, "SELECT id FROM loan_products WHERE code = 'DUMMY-GROUP'"))[0].id;
   made.businessProduct = (await ownerQuery(h, "SELECT id FROM loan_products WHERE code = 'BUSINESS'"))[0].id;
   made.expenseCategory = (await ownerQuery(h, "INSERT INTO expense_categories (name, created_by) VALUES ('DUMMY Endpoint category', $1) RETURNING id", [admin.userId]))[0].id;
-  made.expense = (await ownerQuery(h, "INSERT INTO expenses (branch_id, category_id, expense_date, amount, created_by) VALUES ($1, $2, '2027-01-01', 5, $3) RETURNING id", [h.ids.branch1, made.expenseCategory, admin.userId]))[0].id;
+  made.expense = (await ownerQuery(h, "INSERT INTO expenses (branch_id, category_id, expense_date, amount, needs_ok, created_by) VALUES ($1, $2, '2027-01-01', 5, false, $3) RETURNING id", [h.ids.branch1, made.expenseCategory, admin.userId]))[0].id;
+  made.waitingExpense = (await ownerQuery(h, "INSERT INTO expenses (branch_id, category_id, expense_date, amount, created_by) VALUES ($1, $2, '2027-01-01', 6, $3) RETURNING id", [h.ids.branch1, made.expenseCategory, office.credit.userId]))[0].id;
+  made.spareCategory = (await ownerQuery(h, "INSERT INTO expense_categories (name, created_by) VALUES ('DUMMY Never used', $1) RETURNING id", [admin.userId]))[0].id;
+  made.repeat = (await ownerQuery(h, "INSERT INTO expense_repeats (branch_id, category_id, amount, payment_mode, day_of_month, first_month, created_by) VALUES ($1, $2, 10, 'cash', 5, '2026-11-01', $3) RETURNING id", [h.ids.branch1, made.expenseCategory, admin.userId]))[0].id;
   made.panConsent = (
     await ownerQuery(h, "INSERT INTO consent_records (customer_id, purpose, notice_version, language, method, captured_by) VALUES ($1,'pan_verification','DUMMY-1','en','in_app',$2) RETURNING id", [h.ids.customers.nobody, h.ids.adminId])
   )[0].id;
@@ -525,7 +538,7 @@ const EVERYONE = `
   POST documents/generate | GET documents/generated | POST documents/generated/:id/signed-copies
   GET collections | GET collections/due | GET collections/:id | GET collections/groups/:groupId/sheet | GET reversal-requests | GET receipts/:receiptNo
   GET overdue | GET overdue/summary | GET loans/:id/followups
-  GET expenses | GET expense-categories
+  GET expenses | GET expense-categories | GET expenses/people | GET expenses/income | GET expenses/months | GET expense-repeats
   GET dashboard/summary | GET dashboard/widgets | GET dashboard/agent | GET reports/:code | POST reports/:code/export | GET jobs/:id`;
 const MAY: Record<'BRANCH_MANAGER' | 'CREDIT_MANAGER', string> = {
   // Walk-in, Aadhaar and PAN; customers, groups and documents; applying for a loan.

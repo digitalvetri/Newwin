@@ -280,11 +280,11 @@ describe('limited application user (migration 0002, §34.3)', () => {
 });
 
 describe('schema shape', () => {
-  it('has the 71 tables of §24.3, plus application_correction_items (0004), the two reconciliation tables (0005) and payment_confirmations (0006), the two report export tables (0007), walk_ins and walk_in_documents (0010), expense_categories and expenses (0012), attendance_days and attendance_rules (0019), the ID cards, statements, paid checks, house pins, co-borrowers and branch moves (0020), center leaders, the two GRT tables and the unfinished sales forms (0022), and the views', async () => {
+  it('has the 71 tables of §24.3, plus application_correction_items (0004), the two reconciliation tables (0005) and payment_confirmations (0006), the two report export tables (0007), walk_ins and walk_in_documents (0010), expense_categories and expenses (0012), attendance_days and attendance_rules (0019), the ID cards, statements, paid checks, house pins, co-borrowers and branch moves (0020), center leaders, the two GRT tables and the unfinished sales forms (0022), the decisions, repeating expenses and skipped months of expenses (0026), and the views', async () => {
     const t = await c.query(`SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'`);
     const v = await c.query(`SELECT count(*)::int AS n FROM information_schema.views WHERE table_schema='public'`);
-    expect(t.rows[0].n).toBe(94);
-    expect(v.rows[0].n).toBe(8);
+    expect(t.rows[0].n).toBe(97);
+    expect(v.rows[0].n).toBe(10);
     const added = await c.query(`SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='application_correction_items'`);
     expect(added.rowCount).toBe(1);
   });
@@ -597,6 +597,43 @@ describe('Expense rules (migration 0012): the database refuses each attempt', ()
   it('X-3. category names are unique, ignoring case and spaces', async () => {
     await category('DUMMY Rent X3');
     await blocked(() => category(' dummy rent x3 '), /ux_expense_category_name/);
+  });
+
+  it('X-4. a new expense waits; its answer comes from someone else, once, and is never changed (0026)', async () => {
+    const cat = await category('DUMMY X4');
+    const other = ids.agent === by() ? ids.agent2 ?? ids.admin : ids.agent;
+    const add = (extra = '') => one(`INSERT INTO expenses (branch_id, category_id, expense_date, amount, created_by${extra ? ', needs_ok' : ''}) VALUES ($1,$2,'2027-01-01',10,$3${extra}) RETURNING id`, [ids.branch, cat, by()]);
+    const status = async (id: string) => (await c.query('SELECT status, is_counted FROM v_expenses WHERE id = $1', [id])).rows[0];
+    const decide = (id: string, who: unknown, decision = 'approved', reason: string | null = null) => c.query('INSERT INTO expense_decisions (expense_id, decision, reason, decided_by) VALUES ($1,$2,$3,$4)', [id, decision, reason, who]);
+    const e = await add();
+    expect(await status(e)).toEqual({ status: 'waiting', is_counted: false });
+    await blocked(() => decide(e, by()), /does not wait for the OK of this person/);
+    await blocked(() => decide(e, other, 'rejected'), /expense_decisions_check/);
+    await decide(e, other);
+    expect(await status(e)).toEqual({ status: 'counted', is_counted: true });
+    await blocked(() => decide(e, other), /expense_decisions_pkey/);
+    await blocked(() => c.query(`UPDATE expense_decisions SET decision = 'rejected', reason = 'DUMMY' WHERE expense_id = $1`, [e]), /append-only/);
+    await blocked(() => c.query('DELETE FROM expense_decisions WHERE expense_id = $1', [e]), /append-only/);
+    const counted = await add(', false');
+    await blocked(() => decide(counted, other), /does not wait/);
+    // In use: hidden, not deleted.
+    await blocked(() => c.query('DELETE FROM expense_categories WHERE id = $1', [cat]), /foreign key/);
+  });
+
+  it('X-5. one salary or credit check, and one month of a repeating expense, comes in once (0026)', async () => {
+    const cat = await category('DUMMY X5');
+    const auto = (id: string) => c.query(`INSERT INTO expenses (branch_id, category_id, expense_date, amount, created_by, source, source_id) VALUES ($1,$2,'2027-01-01',10,$3,'salary',$4)`, [ids.branch, cat, by(), id]);
+    const paid = '00000000-0000-4000-8000-00000000c029';
+    await auto(paid);
+    await blocked(() => auto(paid), /expenses_source_once/);
+    const r = await one(`INSERT INTO expense_repeats (category_id, branch_id, amount, payment_mode, day_of_month, first_month, created_by) VALUES ($1,$2,500,'cash',31,'2026-11-01',$3) RETURNING id`, [cat, ids.branch, by()]);
+    const month = () => c.query(`INSERT INTO expenses (branch_id, category_id, expense_date, amount, created_by, repeat_id, repeat_month) VALUES ($1,$2,'2026-11-30',500,$3,$4,'2026-11-01')`, [ids.branch, cat, by(), r]);
+    expect((await c.query("SELECT due_on::text FROM v_expenses_prepared WHERE repeat_id = $1 AND month = '2026-11-01'", [r])).rows).toEqual([{ due_on: '2026-11-30' }]);
+    await month();
+    await blocked(month, /expenses_repeat_once/);
+    expect((await c.query("SELECT 1 FROM v_expenses_prepared WHERE repeat_id = $1 AND month = '2026-11-01'", [r])).rowCount).toBe(0);
+    await c.query(`INSERT INTO expense_repeat_skips (repeat_id, month, reason, skipped_by) VALUES ($1,'2026-12-01','DUMMY free',$2)`, [r, by()]);
+    await blocked(() => c.query('DELETE FROM expense_repeat_skips WHERE repeat_id = $1', [r]), /append-only/);
   });
 });
 

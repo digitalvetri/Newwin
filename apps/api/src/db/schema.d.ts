@@ -566,11 +566,56 @@ export interface DocumentTemplates {
 }
 
 export interface ExpenseCategories {
+  /**
+   * Set for the categories that are there from the start. The app finds "salary" and "credit_check" by it, whatever their name is.
+   */
+  code: string | null;
   created_at: Generated<Timestamp>;
-  created_by: string;
+  /**
+   * Empty for the categories that are there from the start.
+   */
+  created_by: string | null;
   id: Generated<string>;
   is_active: Generated<boolean>;
+  /**
+   * For the whole company in one month. Only a warning at 80% and 100%; nothing is refused.
+   */
+  monthly_limit: Numeric | null;
   name: string;
+}
+
+export interface ExpenseDecisions {
+  decided_at: Generated<Timestamp>;
+  decided_by: string;
+  decision: string;
+  expense_id: string;
+  reason: string | null;
+}
+
+export interface ExpenseRepeats {
+  amount: Numeric;
+  branch_id: string;
+  category_id: string;
+  created_at: Generated<Timestamp>;
+  created_by: string;
+  day_of_month: number;
+  /**
+   * The first month to prepare. Moved to the current month when a stopped one is started again, so the gap is not asked for.
+   */
+  first_month: string;
+  id: Generated<string>;
+  is_active: Generated<boolean>;
+  note: string | null;
+  paid_to: string | null;
+  payment_mode: string;
+}
+
+export interface ExpenseRepeatSkips {
+  month: string;
+  reason: string;
+  repeat_id: string;
+  skipped_at: Generated<Timestamp>;
+  skipped_by: string;
 }
 
 export interface Expenses {
@@ -581,9 +626,23 @@ export interface Expenses {
   created_by: string;
   expense_date: string;
   id: Generated<string>;
+  /**
+   * Entered by someone who is not the Admin: counted only after the Admin's OK in expense_decisions.
+   */
+  needs_ok: Generated<boolean>;
   note: string | null;
+  paid_to: string | null;
+  payment_mode: string | null;
   receipt_file_id: string | null;
+  repeat_id: string | null;
+  repeat_month: string | null;
   reverses_expense_id: string | null;
+  /**
+   * Written by the app itself, once: a paid salary or a paid credit check.
+   */
+  source: string | null;
+  source_id: string | null;
+  spent_by: string | null;
 }
 
 export interface FamilyMembers {
@@ -1472,6 +1531,44 @@ export interface Verifications {
   walk_in_id: string | null;
 }
 
+export interface VExpenses {
+  amount: Numeric | null;
+  branch_id: string | null;
+  category_id: string | null;
+  created_at: Timestamp | null;
+  created_by: string | null;
+  decided_at: Timestamp | null;
+  decided_by: string | null;
+  decision_reason: string | null;
+  expense_date: string | null;
+  id: string | null;
+  is_counted: boolean | null;
+  needs_ok: boolean | null;
+  note: string | null;
+  paid_to: string | null;
+  payment_mode: string | null;
+  receipt_file_id: string | null;
+  repeat_id: string | null;
+  repeat_month: string | null;
+  reverses_expense_id: string | null;
+  source: string | null;
+  source_id: string | null;
+  spent_by: string | null;
+  status: string | null;
+}
+
+export interface VExpensesPrepared {
+  amount: Numeric | null;
+  branch_id: string | null;
+  category_id: string | null;
+  due_on: string | null;
+  month: string | null;
+  note: string | null;
+  paid_to: string | null;
+  payment_mode: string | null;
+  repeat_id: string | null;
+}
+
 export interface VGroupMeeting {
   accuracy_m: Numeric | null;
   group_id: string | null;
@@ -1623,6 +1720,9 @@ export interface DB {
   disbursements: Disbursements;
   document_templates: DocumentTemplates;
   expense_categories: ExpenseCategories;
+  expense_decisions: ExpenseDecisions;
+  expense_repeat_skips: ExpenseRepeatSkips;
+  expense_repeats: ExpenseRepeats;
   expenses: Expenses;
   family_members: FamilyMembers;
   file_replicas: FileReplicas;
@@ -1680,6 +1780,8 @@ export interface DB {
   users: Users;
   v_application_stage: VApplicationStage;
   v_customer_ready: VCustomerReady;
+  v_expenses: VExpenses;
+  v_expenses_prepared: VExpensesPrepared;
   v_group_meeting: VGroupMeeting;
   v_group_stage: VGroupStage;
   v_live_members: VLiveMembers;

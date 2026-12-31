@@ -43,6 +43,7 @@ const DESCRIPTIONS: Record<ReportCode, string> = {
   overdue: 'Loans with an instalment unpaid after its due date, as of today, by ageing band.',
   sales: 'Applications created in the range and what became of them.',
   financial_summary: 'Opening, additions, reductions and closing per component, from the ledger.',
+  expenses: 'Money spent, by date, branch, category, person and mode. Opens the Expenses page, which has its own filters and export.',
 };
 
 export function ReportsPage() {
@@ -61,7 +62,7 @@ function ReportList() {
       <PageHeader title="Reports" crumbs={['Reports']}>Run a report on screen, then export it as PDF or Excel. Reports marked &ldquo;checked&rdquo; rebuild principal and compare it with the ledger.</PageHeader>
       <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
         {allowed(can, !ownOnly).map((c) => (
-          <Link key={c} to={`/reports/${c}`} className="block rounded-card border border-line bg-surface shadow-card p-3 hover:border-primary">
+          <Link key={c} to={c === 'expenses' ? '/expenses' : `/reports/${c}`} className="block rounded-card border border-line bg-surface shadow-card p-3 hover:border-primary">
             <span className="block font-semibold">{REPORT_TITLES[c]}</span>
             <span className="block text-sm text-muted">{DESCRIPTIONS[c]}</span>
             {RECONCILED_REPORTS.includes(c) && <span className="mt-1 inline-block rounded bg-primary/10 px-2 text-xs text-primary">checked against the ledger</span>}
@@ -180,7 +181,7 @@ function ReportBody({ report, filters }: { report: Report; filters: Record<strin
 }
 
 /** §22.4: exports are built after the request; the page asks for the result until it is ready. */
-function Exports({ report, filters }: { report: Report; filters: Record<string, string> }) {
+export function Exports({ report, filters }: { report: Pick<Report, 'code' | 'range' | 'reconciliation'>; filters: Record<string, string> }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const [status, setStatus] = useState<string | null>(null);
@@ -228,7 +229,7 @@ function Exports({ report, filters }: { report: Report; filters: Record<string, 
           <Button variant="ghost" busy={busy === 'xlsx-false'} disabled={!!busy} onClick={() => run('xlsx', false)}>Draft Excel</Button>
         </div>
       )}
-      <p className="mt-2 text-xs text-muted">{broken ? 'Final exports are blocked while the report does not reconcile.' : 'Every row is exported, with the filters and who made it.'}</p>
+      <p className="mt-2 text-xs text-muted">{broken ? 'Final exports are blocked while the report does not reconcile.' : report.code === 'expenses' && !filters.expense_status ? 'Only counted entries are exported. Choose a status to export others.' : 'Every row is exported, with the filters and who made it.'}</p>
       {status && <p className="mt-1 text-sm" role="status">{status}</p>}
       <FormError error={error} />
     </Card>

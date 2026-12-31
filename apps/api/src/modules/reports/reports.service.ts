@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { RECONCILED_REPORTS, REPORT_NEEDS, REPORT_TITLES, type ReportCode, type ReportFilters, dateWords } from '@newwin/contracts';
+import { EXPENSE_MODE_NAMES, EXPENSE_STATUS_NAMES, RECONCILED_REPORTS, REPORT_NEEDS, REPORT_TITLES, type ReportCode, type ReportFilters, dateWords } from '@newwin/contracts';
 import Decimal from 'decimal.js';
 import { sql } from 'kysely';
 import type { Principal } from '../../common/access';
@@ -7,6 +7,7 @@ import { AppError, forbidden } from '../../common/errors';
 import { ScopeService } from '../../common/scope.service';
 import { DATABASE, type Database } from '../../db/database';
 import { SettingsService } from '../settings/settings.service';
+import { countedTotal, expenseEntries } from '../expenses/expenses.queries';
 import { applicationWhere, dayBefore, istDate, loanWhere, rangeOf, type Range } from './filters';
 
 export type ColumnType = 'text' | 'money' | 'date' | 'int' | 'datetime';
@@ -46,6 +47,8 @@ export interface ReportResult {
   total_labels: Record<string, string>;
   reconciliation: Reconciliation | null;
   notes: string[];
+  /** The chosen filters in words for the exported file, where the plain values would be IDs. */
+  filter_words?: [string, string][];
 }
 
 /** Rows sent to the screen; exports carry every row (§22.4). */
@@ -100,6 +103,8 @@ export class ReportsService {
         return this.sales(principal, f, r);
       case 'financial_summary':
         return this.financialSummary(principal, f, r);
+      case 'expenses':
+        return this.expenses(f, r);
     }
   }
 
@@ -359,6 +364,36 @@ export class ReportsService {
       totals: { principal_closing: p.closing, opening: sum(out, 'opening'), closing: sum(out, 'closing') },
       total_labels: { principal_closing: 'Principal outstanding at the end date', opening: 'All components, opening', closing: 'All components, closing' },
       notes: ['Opening, additions, reductions and closing come from the ledger. The check below rebuilds principal from disbursements and payments.'],
+    };
+  }
+
+  // ---------- C-29 Expenses: the entries of the page, with its filters ----------
+
+  private async expenses(f: Partial<ReportFilters>, r: Range) {
+    const all = await expenseEntries(this.db, { from: r.from, to: r.to, branch_id: f.branch_id, category_id: f.category_id, spent_by: f.spent_by, payment_mode: f.payment_mode, expense_status: f.expense_status });
+    // Only counted rows, so the column adds up to the total. A chosen status shows its own rows.
+    const shown = f.expense_status ? all : all.filter((x) => x.is_counted);
+    const left = all.filter((x) => x.status === 'waiting');
+    const name = async (table: 'branches' | 'expense_categories', id?: string) => (id ? (await this.db.selectFrom(table).select('name').where('id', '=', id).executeTakeFirst())?.name : undefined);
+    const person = f.spent_by ? (await this.db.selectFrom('users').select('full_name').where('id', '=', f.spent_by).executeTakeFirst())?.full_name : undefined;
+    const mode = (v: string | null | undefined) => (v ? (EXPENSE_MODE_NAMES as Record<string, string>)[v] ?? v : null);
+    const words: [string, string | null | undefined][] = [
+      ['Branch', (await name('branches', f.branch_id)) ?? 'All'], ['Category', (await name('expense_categories', f.category_id)) ?? 'All'], ['Who spent it', person ?? 'All'],
+      ['Mode', mode(f.payment_mode) ?? 'All'], ['Status', f.expense_status ? EXPENSE_STATUS_NAMES[f.expense_status] : 'Counted'],
+    ];
+    return {
+      columns: [
+        col('date', 'Date', 'date'), col('category', 'Category'), col('paid_to', 'Paid to'), col('branch', 'Branch'), col('mode', 'Mode'), col('amount', 'Amount', 'money'), col('bill', 'Bill'), col('status', 'Status'),
+        col('spent_by', 'Who spent it'), col('entered_by', 'Entered by'), col('note', 'Note'),
+      ],
+      rows: shown.map((x): Row => ({
+        date: x.expense_date, category: x.category, paid_to: x.paid_to, branch: x.branch, mode: mode(x.payment_mode), amount: m(x.amount), bill: x.receipt_file_id ? 'Yes' : 'No', status: EXPENSE_STATUS_NAMES[x.status],
+        spent_by: x.spent_by_name, entered_by: x.source ? 'By itself' : x.entered_by, note: x.note,
+      })),
+      totals: { counted: countedTotal(shown).toFixed(2), waiting: left.reduce((t, x) => t.plus(x.amount), new Decimal(0)).toFixed(2) },
+      total_labels: { counted: 'Total expenses', waiting: 'Still waiting for OK, not in the total' },
+      notes: ['An entry is counted only after the Admin says OK. A wrong entry and its correction are both shown and come to nothing.'],
+      filter_words: words.map(([k, v]): [string, string] => [k, v ?? '']),
     };
   }
 }
