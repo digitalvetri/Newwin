@@ -30,24 +30,22 @@ export const approvalQueueQuery = z.strictObject({
 });
 
 export const approveRequest = z.strictObject({
-  tenure_weeks: z.number().int().min(1).max(520),
   members: z
     .array(
       z.discriminatedUnion('decision', [
-        z.strictObject({ application_member_id: uuid, decision: z.literal('approved'), sanctioned_amount: moneyString }),
+        z.strictObject({ application_member_id: uuid, decision: z.literal('approved'), sanctioned_amount: moneyString, tenure_weeks: z.number().int().min(1).max(520) }),
         z.strictObject({ application_member_id: uuid, decision: z.literal('rejected'), reason: text(500) }),
       ]),
     )
     .min(1)
-    .max(100),
+    .max(500),
   remarks: z.string().trim().max(2000).nullable().optional(),
   version,
 });
 
 /** The amounts and number of payments the approver is about to allow; the answer says what each borrower would pay. */
 export const approvePreviewRequest = z.strictObject({
-  tenure_weeks: z.number().int().min(1).max(520),
-  members: z.array(z.strictObject({ application_member_id: uuid, amount: moneyString.refine(isMoneyAboveZero, 'Enter an amount above zero') })).min(1).max(100),
+  members: z.array(z.strictObject({ application_member_id: uuid, tenure_weeks: z.number().int().min(1).max(520), amount: moneyString.refine(isMoneyAboveZero, 'Enter an amount above zero') })).min(1).max(500),
 });
 
 export const rejectRequest = z.strictObject({ reason: z.string().trim().max(500), version });

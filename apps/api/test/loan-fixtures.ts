@@ -137,6 +137,88 @@ export async function confirmIncome(s: Session, customerId: string, monthlyOblig
   expect(r.status, r.text).toBe(200);
 }
 
+// ---------- The loan form (C-22), CGT and GRT (C-23) ----------
+
+type Body = { status: number; text: string; body: any };
+export interface Sale {
+  kind?: 'group' | 'individual' | 'business';
+  productId: string;
+  /** Each with their own amount and number of payments; the first leads the group. */
+  members: { id: string; amount: string; times: number; purpose?: string }[];
+  /** Group name; the DUMMY center 1 unless said otherwise. */
+  name?: string;
+  center?: string;
+  branch?: string;
+  photo?: boolean;
+  over?: Record<string, unknown>;
+}
+
+export const saleMembers = (members: Sale['members']) => members.map((m) => ({ customer_id: m.id, amount: m.amount, times: m.times, purpose: 'Other', purpose_other: m.purpose ?? 'DUMMY working capital' }));
+
+/** Changes something in a form as it is now, the way the page saves it. */
+export async function saveSale(s: Session, id: string, change: Record<string, unknown> | ((data: any) => Record<string, unknown>)): Promise<Body> {
+  const now = await s.agent.get(`/api/v1/sales/${id}`);
+  if (now.status !== 200) return now;
+  const { data, version } = now.body.data;
+  return s.agent.put(`/api/v1/sales/${id}`).set(csrf(s)).send({ version, data: { ...data, ...(typeof change === 'function' ? change(data) : change) } });
+}
+
+/** Fills in the whole form. Not submitted yet. */
+export async function fillSale(h: Harness, s: Session, o: Sale): Promise<Body & { id: string }> {
+  const kind = o.kind ?? 'group';
+  const started = await s.agent.post('/api/v1/sales').set(csrf(s)).send({ kind });
+  expect(started.status, started.text).toBe(201);
+  const id = started.body.data.id as string;
+  const today = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+  const group = {
+    branch_id: o.branch ?? h.ids.branch1, center_id: o.center ?? h.ids.center1, name: o.name ?? `DUMMY Group ${id.slice(0, 6)}`, created_on: today, photo_file_id: o.photo === false ? null : await cleanFile(h, s.userId, 'photo'),
+    cgt: { user_id: null, name: 'DUMMY Trainer', date: today, time: '10:00' }, leader_id: o.members[0]?.id ?? null, center_leader_id: o.members[0]?.id ?? null,
+  };
+  const r = await saveSale(s, id, (data) => ({ product_id: o.productId, agent_id: data.agent_id ?? h.ids.agentA, members: saleMembers(o.members), ...(kind === 'group' ? group : {}), ...o.over }));
+  return Object.assign(r, { id });
+}
+
+/** "Submit application" on the form as it is now. */
+export async function sendSale(s: Session, id: string): Promise<Body> {
+  const now = await s.agent.get(`/api/v1/sales/${id}`);
+  if (now.status !== 200) return now;
+  return s.agent.post(`/api/v1/sales/${id}/submit`).set(csrf(s)).send({ version: now.body.data.version });
+}
+
+/** Filled in and submitted: the application, its group, and the state it is in. */
+export async function makeSale(h: Harness, s: Session, o: Sale): Promise<{ saleId: string; appId: string; groupId: string; status: string; memberIds: string[] }> {
+  const filled = await fillSale(h, s, o);
+  expect(filled.status, filled.text).toBe(200);
+  const sent = await sendSale(s, filled.id);
+  expect(sent.status, sent.text).toBe(200);
+  const { application_id: appId, group_id: groupId } = sent.body.data.result;
+  const [a] = await ownerQuery(h, 'SELECT status FROM loan_applications WHERE id = $1', [appId]);
+  const members = await ownerQuery(h, 'SELECT id FROM application_members WHERE application_id = $1 ORDER BY member_application_no', [appId]);
+  return { saleId: filled.id, appId, groupId, status: a.status, memberIds: members.map((m) => m.id as string) };
+}
+
+/** CGT and GRT of a group, both today, by the Branch Manager: everybody came, and the houses are not pinned for a written reason. */
+export async function holdTraining(h: Harness, groupId: string) {
+  const s = await officeSession(h, 'manager');
+  const ok = async (method: 'post' | 'put', path: string, body: object = {}) => {
+    const r = await s.agent[method](`/api/v1${path}`).set(csrf(s)).send(body);
+    expect(r.status, `${path} ${r.text}`).toBe(200);
+    return r.body.data;
+  };
+  const today = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+  await ok('post', `/groups/${groupId}/cgt-done`);
+  const g = await ok('post', `/grt/${groupId}/date`, { date: today, time: '10:00', reason: 'DUMMY: held on the same day' });
+  await ok('put', `/grt/${groupId}`, { members: g.members.map((m: { customer_id: string }) => ({ customer_id: m.customer_id, came: true, no_pin_reason: 'DUMMY: no signal there' })) });
+  await ok('post', `/grt/${groupId}/done`);
+}
+
+/** The review an approval needs first. */
+export async function startReview(h: Harness, admin: Session, appId: string) {
+  const [a] = await ownerQuery(h, 'SELECT version FROM loan_applications WHERE id = $1', [appId]);
+  const r = await admin.agent.post(`/api/v1/applications/${appId}/start-review`).set(csrf(admin)).send({ version: a.version });
+  expect(r.status, r.text).toBe(200);
+}
+
 export interface ActiveLoan {
   id: string;
   loan_no: string;
@@ -149,33 +231,15 @@ export async function activeGroupLoans(
   o: { names: string[]; amount: string; weeks: number; disbursedAt: string; groupName: string; prefix: string } & Variations,
 ): Promise<{ groupId: string; loans: ActiveLoan[]; applicationId: string }> {
   const { admin, agentA } = s;
-  const today = new Date().toISOString().slice(0, 10);
   const people = [];
   for (const n of o.names) people.push(await completeCustomer(h, n, o.prefix));
   await panChecks(h, agentA, people);
-  const g = await agentA.agent.post('/api/v1/groups').set(csrf(agentA)).send({ name: o.groupName, branch_id: h.ids.branch1, center_id: h.ids.center1, main_location: 'DUMMY Street', formed_on: today });
-  expect(g.status, JSON.stringify(g.body)).toBe(201);
-  const groupId = g.body.data.id as string;
-  const memberIds: string[] = [];
-  for (const p of people) {
-    const r = await agentA.agent.post(`/api/v1/groups/${groupId}/members`).set(csrf(agentA)).send({ customer_id: p.id, joined_on: today });
-    expect(r.status, JSON.stringify(r.body)).toBe(201);
-    memberIds.push(r.body.data.id);
-  }
-  const gv = await agentA.agent.get(`/api/v1/groups/${groupId}`);
-  expect((await agentA.agent.patch(`/api/v1/groups/${groupId}`).set(csrf(agentA)).send({ version: gv.body.data.version, photo_file_id: await cleanFile(h, agentA.userId, 'photo') })).status).toBe(200);
-  expect((await agentA.agent.put(`/api/v1/groups/${groupId}/leader`).set(csrf(agentA)).send({ group_member_id: memberIds[0] })).status).toBe(200);
   const product = (await ownerQuery(h, "SELECT id FROM loan_products WHERE code = 'DUMMY-GROUP'"))[0].id;
-  const amountOf = (i: number) => o.amounts?.[i] ?? o.amount;
-  const total = o.names.reduce((t, _n, i) => t + Number(amountOf(i)), 0).toFixed(2);
-  const created = await agentA.agent.post('/api/v1/applications').set(csrf(agentA)).send({ product_id: product, group_id: groupId, requested_total: total, tenure_weeks: o.weeks, purpose: 'DUMMY working capital' });
-  expect(created.status, JSON.stringify(created.body)).toBe(201);
-  const appId = created.body.data.id as string;
-  expect((await agentA.agent.put(`/api/v1/applications/${appId}/members`).set(csrf(agentA)).send({ members: people.map((p, i) => ({ customer_id: p.id, requested_amount: amountOf(i) })) })).status).toBe(200);
-  let app = (await agentA.agent.get(`/api/v1/applications/${appId}`)).body.data;
-  expect((await agentA.agent.post(`/api/v1/applications/${appId}/submit`).set(csrf(agentA)).send({ version: app.version })).body.data?.status).toBe('verification_completed');
-  app = (await admin.agent.get(`/api/v1/applications/${appId}`)).body.data;
-  expect((await admin.agent.post(`/api/v1/applications/${appId}/start-review`).set(csrf(admin)).send({ version: app.version })).status).toBe(200);
+  const sale = await makeSale(h, agentA, { productId: product, name: o.groupName, members: people.map((p, i) => ({ id: p.id, amount: o.amounts?.[i] ?? o.amount, times: o.weeks })) });
+  expect(sale.status).toBe('verification_completed');
+  const { groupId, appId } = sale;
+  await holdTraining(h, groupId);
+  await startReview(h, admin, appId);
   const loans = await approveAndDisburse(h, s, appId, o);
   return { groupId, loans, applicationId: appId };
 }
@@ -213,8 +277,7 @@ export async function approveAndDisburse(
     .post(`/api/v1/applications/${appId}/approve`)
     .set(csrf(admin))
     .send({
-      tenure_weeks: o.weeks,
-      members: members.map((id, i) => (o.reject?.includes(i) ? { application_member_id: id, decision: 'rejected', reason: 'DUMMY: income does not support the amount' } : { application_member_id: id, decision: 'approved', sanctioned_amount: amountOf(i) })),
+      members: members.map((id, i) => (o.reject?.includes(i) ? { application_member_id: id, decision: 'rejected', reason: 'DUMMY: income does not support the amount' } : { application_member_id: id, decision: 'approved', tenure_weeks: o.weeks, sanctioned_amount: amountOf(i) })),
       remarks: 'DUMMY fixture approval',
       version,
     });
@@ -267,15 +330,10 @@ export async function activeIndividualLoan(
     await panChecks(h, agentA, [p]);
   }
   const product = (await ownerQuery(h, "SELECT id FROM loan_products WHERE loan_type = 'individual' AND is_active"))[0].id;
-  const created = await agentA.agent.post('/api/v1/applications').set(csrf(agentA)).send({ product_id: product, customer_id: customerId, requested_total: o.amount, tenure_weeks: o.weeks, purpose: 'DUMMY working capital' });
-  expect(created.status, JSON.stringify(created.body)).toBe(201);
-  const appId = created.body.data.id as string;
-  let app = (await agentA.agent.get(`/api/v1/applications/${appId}`)).body.data;
-  const submit = await agentA.agent.post(`/api/v1/applications/${appId}/submit`).set(csrf(agentA)).send({ version: app.version });
-  expect(submit.status, JSON.stringify(submit.body)).toBe(200);
-  if (submit.body.data.status !== 'verification_completed') return { applicationId: appId, customerId, loan: null as unknown as ActiveLoan, submit: submit.body.data };
-  app = (await admin.agent.get(`/api/v1/applications/${appId}`)).body.data;
-  expect((await admin.agent.post(`/api/v1/applications/${appId}/start-review`).set(csrf(admin)).send({ version: app.version })).status).toBe(200);
+  const sale = await makeSale(h, agentA, { kind: 'individual', productId: product, members: [{ id: customerId, amount: o.amount, times: o.weeks }] });
+  const appId = sale.appId;
+  if (sale.status !== 'verification_completed') return { applicationId: appId, customerId, loan: null as unknown as ActiveLoan, submit: { status: sale.status } };
+  await startReview(h, admin, appId);
   const [loan] = await approveAndDisburse(h, s, appId, o);
-  return { applicationId: appId, customerId, loan: loan!, submit: submit.body.data };
+  return { applicationId: appId, customerId, loan: loan!, submit: { status: sale.status } };
 }

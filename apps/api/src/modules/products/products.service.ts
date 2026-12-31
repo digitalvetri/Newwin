@@ -117,6 +117,15 @@ export class ProductsService {
     });
   }
 
+  /** One loan on terms that are known already; null when the amount cannot be shared over so many payments. */
+  previewOf(policy: PolicyRow, amount: string, times: number): LoanPreview | null {
+    try {
+      return this.preview(policy, [{ amount, times }])[0]!;
+    } catch {
+      return null;
+    }
+  }
+
   async previewLoans(b: z.infer<typeof productPreviewRequest>): Promise<LoanPreview[]> {
     if (!('product_id' in b)) return this.preview({ ...this.terms(b, 'PREVIEW'), id: '', version: 0, status: 'draft', effective_from: null }, b.loans);
     const p = await this.db.selectFrom('loan_products').select(['name', 'default_interest_policy_id']).where('id', '=', b.product_id).executeTakeFirst();

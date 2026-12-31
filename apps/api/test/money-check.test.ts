@@ -175,8 +175,8 @@ describe('A4: the money check', () => {
     const pay = { client_uuid: randomUUID(), loan_id: loan.id, amount: '500.00', payment_mode: 'cash', collected_at: new Date().toISOString() };
     const steps: [string, Session[], string, object][] = [
       ['verify', [admin, cm], '/verifications', { customer_id: m.customer_id, verification_type: 'pan', consent_id: randomUUID() }],
-      ['submit', [admin, cm], `/applications/${m.application_id}/submit`, { version: 1 }],
-      ['approve', [bm, cm], `/applications/${m.application_id}/approve`, { tenure_weeks: 10, members: [{ application_member_id: m.id, decision: 'approved', sanctioned_amount: '10000.00' }], version: 1 }],
+      ['submit', [admin, cm], `/sales/${randomUUID()}/submit`, { version: 1 }],
+      ['approve', [bm, cm], `/applications/${m.application_id}/approve`, { members: [{ application_member_id: m.id, decision: 'approved', tenure_weeks: 10, sanctioned_amount: '10000.00' }], version: 1 }],
       ['pay', [bm, admin], '/disbursements', { loan_id: loan.id, net_amount: '10000.00', deductions: [], payment_method: 'cash', beneficiary_name: loan.name }],
       ['record the money given', [bm, admin], `/disbursements/${d.id}/result`, { result: 'successful', transaction_reference: 'DUMMY', evidence_file_id: randomUUID(), occurred_at: new Date().toISOString() }],
       ['collect', [bm, admin], '/collections', pay],

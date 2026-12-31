@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { AppConfig } from '../src/config/config';
 import { CONFIG } from '../src/config/config';
 import { adminSession, agentSession, ownerQuery, startHarness, type Harness, type Session } from './harness';
-import { approveAndDisburse, completeCustomer } from './loan-fixtures';
+import { approveAndDisburse, completeCustomer, fillSale, saveSale, sendSale } from './loan-fixtures';
 
 let h: Harness;
 let admin: Session;
@@ -27,15 +27,15 @@ beforeAll(async () => {
 }, 120_000);
 afterAll(async () => h?.close());
 
-/** From a new customer to a loan with its money given, on one product. */
-async function loanOn(product: string, prefix: string, given: string, o: { amount?: string; times?: number; extra?: object } = {}) {
+/** The loan form of a new customer on one product, filled in and not sent yet. */
+async function loanOn(product: string, prefix: string, given: string, o: { amount?: string; times?: number; kind?: 'individual' | 'business'; over?: Record<string, unknown> } = {}) {
   const c = await completeCustomer(h, `DUMMY ${prefix} Person`, prefix);
-  const r = await call(agent, 'post', '/applications', { product_id: product, customer_id: c.id, requested_total: o.amount ?? '12000', tenure_weeks: o.times, purpose: 'DUMMY stock', ...o.extra });
-  expect(r.status, r.text).toBe(201);
-  return { app: r.body.data.id as string, customer: c.id as string, given };
+  const r = await fillSale(h, agent, { kind: o.kind ?? 'individual', productId: product, members: [{ id: c.id, amount: o.amount ?? '12000', times: o.times! }], over: o.over });
+  expect(r.status, r.text).toBe(200);
+  return { sale: r.id, customer: c.id as string, given };
 }
 const version = async (app: string) => (await ownerQuery(h, 'SELECT version FROM loan_applications WHERE id = $1', [app]))[0].version as number;
-const submit = async (app: string) => { const r = await call(agent, 'post', `/applications/${app}/submit`, { version: await version(app) }); expect(r.status, r.text).toBe(200); };
+const submit = async (sale: string) => { const r = await sendSale(agent, sale); expect(r.status, r.text).toBe(200); return r.body.data.result.application_id as string; };
 async function pay(app: string, prefix: string, times: number, given: string, amount = '12000') {
   expect((await call(admin, 'post', `/applications/${app}/start-review`, { version: await version(app) })).status).toBe(200);
   const [loan] = await approveAndDisburse(h, { admin }, app, { amount, weeks: times, disbursedAt: `${given}T10:00:00+05:30`, prefix });
@@ -125,8 +125,8 @@ describe('done when: ₹12,000 at 12% flat, one product for each way of paying',
 describe('from the product to the last due date', () => {
   it('weekly: 7 days after the money, a day earlier for each holiday in the way, and the count of days never drifts', async () => {
     await ownerQuery(h, "INSERT INTO holidays (holiday_date, name) VALUES ('2026-12-22','DUMMY Holiday'), ('2026-12-28','DUMMY Holiday 2'), ('2026-12-29','DUMMY Holiday 3')");
-    const { app } = await loanOn(made.weekly!, 'PWA', '2026-12-15', { times: 12 });
-    await submit(app);
+    const { sale } = await loanOn(made.weekly!, 'PWA', '2026-12-15', { times: 12 });
+    const app = await submit(sale);
     const loan = await pay(app, 'PWA', 12, '2026-12-15');
     const rows = await schedule(loan);
     // 22 Dec is a holiday -> 21 Dec. 28 and 29 Dec are holidays -> 27 Dec. Then 5 Jan again, 21 days after the money.
@@ -137,8 +137,8 @@ describe('from the product to the last due date', () => {
   }, 60_000);
 
   it('every 2 weeks: 14 days apart', async () => {
-    const { app } = await loanOn(made.two!, 'PWB', '2026-12-15', { times: 6 });
-    await submit(app);
+    const { sale } = await loanOn(made.two!, 'PWB', '2026-12-15', { times: 6 });
+    const app = await submit(sale);
     const rows = await schedule(await pay(app, 'PWB', 6, '2026-12-15'));
     // The second falls on 12 Jan. The holiday of 29 Dec moves the first to 27 Dec.
     expect(rows.map((r) => r.due)).toEqual(['2026-12-27', '2027-01-12', '2027-01-26', '2027-02-09', '2027-02-23', '2027-03-09']);
@@ -147,14 +147,12 @@ describe('from the product to the last due date', () => {
   }, 60_000);
 
   it('monthly business loan: asks the business, same date each month, both charges kept with the loan', async () => {
-    const c = await completeCustomer(h, 'DUMMY PWC Shop Owner', 'PWC');
-    const ask = { product_id: made.monthly, customer_id: c.id, requested_total: '12000', tenure_weeks: 3, purpose: 'DUMMY stock' };
-    const none = await call(agent, 'post', '/applications', ask);
-    expect(field(none)).toEqual([422, 'business']);
-    const r = await call(agent, 'post', '/applications', { ...ask, business: { name: 'DUMMY Tea Shop', business_type: 'retail_shop', address: '12, DUMMY Street, Coimbatore' } });
-    expect(r.status, r.text).toBe(201);
-    const app = r.body.data.id as string;
-    await submit(app);
+    const { sale } = await loanOn(made.monthly!, 'PWC', '2026-11-30', { times: 3, kind: 'business' });
+    const none = await sendSale(agent, sale);
+    expect([none.status, none.body.errors.map((e: { message: string }) => e.message)], none.text).toEqual([422, ['Needed: the business name', 'Needed: the kind of business', 'Needed: the business address']]);
+    const told = await saveSale(agent, sale, { business: { name: 'DUMMY Tea Shop', business_type: 'retail_shop', address: '12, DUMMY Street, Coimbatore' } });
+    expect(told.status, told.text).toBe(200);
+    const app = await submit(sale);
     const loan = await pay(app, 'PWC', 3, '2026-11-30');
     const rows = await schedule(loan);
     // Given on 30 November: 30 December, 30 January, and February has no 30th, so its last day.
@@ -169,20 +167,20 @@ describe('an edit reaches only new loans', () => {
   it('a running loan and a sent application keep their terms; the next application gets the new ones', async () => {
     const before = JSON.stringify(await schedule(made.weeklyLoan!));
     const sent = await loanOn(made.weekly!, 'PWD', '2026-12-30', { times: 12 });
-    await submit(sent.app);
+    const sentApp = await submit(sent.sale);
     const draft = await loanOn(made.weekly!, 'PWE', '2026-12-30', { times: 12 });
     const r = await call(admin, 'put', `/products/${made.weekly}`, form({ name: 'DUMMY Weekly New', amounts: ['12000', '15000'], times: [12, 20], annual_rate_pct: '24' }));
     expect(r.status, r.text).toBe(200);
     expect(await one(made.weekly!)).toMatchObject({ name: 'DUMMY Weekly New', amounts: ['12000.00', '15000.00'], times: [12, 20], annual_rate_pct: '24', used: true });
     expect(JSON.stringify(await schedule(made.weeklyLoan!))).toBe(before);
     const rate = async (app: string) => (await admin.agent.get(`/api/v1/approvals/${app}`)).body.data.terms.annual_rate_pct;
-    expect(await rate(sent.app)).toBe('12');
-    const sentLoan = await pay(sent.app, 'PWD', 12, '2026-12-30');
+    expect(await rate(sentApp)).toBe('12');
+    const sentLoan = await pay(sentApp, 'PWD', 12, '2026-12-30');
     expect(cents((await schedule(sentLoan)).map((x) => x.i))).toBe(33_200n);
     // The draft was never sent, so it goes out on today's terms: 12,000 x 24% x 12/52 = 664.61 -> 664.
-    await submit(draft.app);
-    expect(await rate(draft.app)).toBe('24');
-    const draftLoan = await pay(draft.app, 'PWE', 12, '2026-12-30');
+    const draftApp = await submit(draft.sale);
+    expect(await rate(draftApp)).toBe('24');
+    const draftLoan = await pay(draftApp, 'PWE', 12, '2026-12-30');
     expect(cents((await schedule(draftLoan)).map((x) => x.i))).toBe(66_400n);
   }, 90_000);
 
@@ -199,13 +197,14 @@ describe('an edit reaches only new loans', () => {
 
   it('the switch hides it from new sales; a sent application goes on', async () => {
     const sent = await loanOn(made.weekly!, 'PWF', '2026-12-30', { times: 12 });
-    await submit(sent.app);
+    const sentApp = await submit(sent.sale);
     expect((await call(admin, 'patch', `/products/${made.weekly}`, { is_active: false })).body.data).toEqual({ id: made.weekly, is_active: false });
     expect((await all(agent)).data.map((p) => p.id)).not.toContain(made.weekly);
     const c = await completeCustomer(h, 'DUMMY PWG Person', 'PWG');
-    const r = await call(agent, 'post', '/applications', { product_id: made.weekly, customer_id: c.id, requested_total: '12000', tenure_weeks: 12, purpose: 'x' });
-    expect([r.status, r.body.code]).toEqual([422, 'product_inactive']);
-    await pay(sent.app, 'PWF', 12, '2026-12-30');
+    const r = await fillSale(h, agent, { kind: 'individual', productId: made.weekly!, members: [{ id: c.id, amount: '12000', times: 12 }] });
+    expect(r.body.data?.needs, r.text).toEqual([expect.objectContaining({ field: 'product_id', text: 'This product is turned off', wrong: true })]);
+    expect(field(await sendSale(agent, r.id))).toEqual([422, 'product_id']);
+    await pay(sentApp, 'PWF', 12, '2026-12-30');
     expect((await call(admin, 'patch', `/products/${made.weekly}`, { is_active: true })).body.data.is_active).toBe(true);
   }, 60_000);
 
@@ -221,13 +220,16 @@ describe('an edit reaches only new loans', () => {
     const env = config.env;
     const c = await completeCustomer(h, 'DUMMY PWH Person', 'PWH');
     const dummy = (await all(admin)).data.find((p) => p.code === 'DUMMY-IND')!;
+    await ownerQuery(h, "UPDATE settings SET is_confirmed = true WHERE key = 'minimum_customer_age_years'"); // so only the product stands in the way
     try {
       config.env = 'production';
       expect((await all(agent)).data.map((p) => p.code)).not.toContain('DUMMY-IND');
-      const r = await call(agent, 'post', '/applications', { product_id: dummy.id, customer_id: c.id, requested_total: '10000', tenure_weeks: 10, purpose: 'x' });
-      expect([r.status, r.body.code]).toEqual([422, 'product_inactive']);
+      const r = await fillSale(h, agent, { kind: 'individual', productId: dummy.id, members: [{ id: c.id, amount: '10000', times: 10 }] });
+      expect(r.body.data?.needs.map((n: { field: string }) => n.field), r.text).toContain('product_id');
+      expect((await sendSale(agent, r.id)).status).toBe(422);
     } finally {
       config.env = env;
+      await ownerQuery(h, "UPDATE settings SET is_confirmed = false WHERE key = 'minimum_customer_age_years'");
     }
   });
 

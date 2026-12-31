@@ -9,7 +9,7 @@ import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { VerificationsService } from '../src/modules/verifications/verifications.service';
 import { adminSession, agentSession, officeSession, ownerQuery, startHarness, type Harness, type Session } from './harness';
-import { cleanFile, reauth, familyIncome } from './loan-fixtures';
+import { cleanFile, familyIncome, reauth, saleMembers } from './loan-fixtures';
 import { cardBack, dummySigner, secureQrText } from './secure-qr';
 
 const signer = dummySigner();
@@ -89,8 +89,8 @@ describe('A7: every row of the table, on one loan from walk-in to closed', () =>
     await only(manager, [admin, credit], 'put', `/customers/${me.customer}/co-borrower`, { full_name: 'DUMMY Selvam', relationship: 'Husband', age: 42, phone: '9820000044', agreed: true, id_type: 'voter_id', id_file_id: await cleanFile(h, manager.userId, 'identity'), signature_file_id: await cleanFile(h, manager.userId, 'signed_document'), is_nominee: true });
     await only(manager, [admin, credit], 'put', `/customers/${me.customer}/family-income`, familyIncome());
     await only(manager, [admin, credit], 'post', `/customers/${me.customer}/documents`, { document_type: 'other', name: 'DUMMY electricity bill', file_id: await cleanFile(h, manager.userId, 'identity') });
-    const group = await only(manager, [admin, credit], 'post', '/groups', { name: 'DUMMY Roles Group', branch_id: h.ids.branch1, center_id: h.ids.center1, main_location: 'DUMMY', formed_on: daysAgo(1), agent_id: h.ids.agentA });
-    await only(manager, [admin, credit], 'patch', `/groups/${group.id}`, { version: await version('groups', group.id), main_location: 'DUMMY renamed' });
+    const [group] = await ownerQuery(h, "SELECT id FROM groups WHERE group_code = 'DUMMY-GR-0001'");
+    await only(manager, [admin, credit], 'patch', `/groups/${group.id}`, { version: await version('groups', group.id), name: 'DUMMY Group Lotus Two' });
     await sees([admin, credit], `/customers/${me.customer}`);
     await sees([admin, credit], `/customers/${me.customer}/documents`);
     await sees([admin, credit], `/groups/${group.id}`);
@@ -99,10 +99,14 @@ describe('A7: every row of the table, on one loan from walk-in to closed', () =>
   it('Loan application: the Branch Manager creates and submits; the others view', async () => {
     const [product] = await ownerQuery(h, "SELECT id FROM loan_products WHERE loan_type = 'individual' AND is_active");
     await only(manager, [admin, credit], 'post', '/consents', { customer_id: me.customer, purpose: 'loan_processing', notice_version: 'DUMMY-v1', language: 'ta', method: 'in_app' });
-    me.app = (await only(manager, [admin, credit], 'post', '/applications', { product_id: product.id, customer_id: me.customer, requested_total: '10000', tenure_weeks: 10, purpose: 'DUMMY loan' })).id;
     await ownerQuery(h, "UPDATE files SET scan_status = 'clean' WHERE scan_status = 'pending'"); // the worker's virus scan does not run here
-    const sent = await only(manager, [admin, credit], 'post', `/applications/${me.app}/submit`, { version: await version('loan_applications', me.app) });
-    expect(sent.status).toBe('verification_completed');
+    const { id: saleId } = await only(manager, [admin, credit], 'post', '/sales', { kind: 'individual' });
+    const sale = (await call(manager, 'get', `/sales/${saleId}`)).body.data;
+    await sees([admin, credit], `/sales/${saleId}`);
+    const filled = await only(manager, [admin, credit], 'put', `/sales/${sale.id}`, { version: sale.version, data: { ...sale.data, product_id: product.id, agent_id: h.ids.agentA, members: saleMembers([{ id: me.customer!, amount: '10,000', times: 10 }]) } });
+    const sent = await only(manager, [admin, credit], 'post', `/sales/${sale.id}/submit`, { version: filled.version });
+    me.app = sent.result.application_id;
+    expect((await ownerQuery(h, 'SELECT status FROM loan_applications WHERE id = $1', [me.app]))[0].status).toBe('verification_completed');
     await sees([admin, credit], `/applications/${me.app}`);
   });
 
@@ -111,7 +115,7 @@ describe('A7: every row of the table, on one loan from walk-in to closed', () =>
     for (const s of [manager, credit]) expect((await call(s, 'post', `/applications/${me.app}/reject`, { reason, version: await version('loan_applications', me.app) })).status).toBe(403);
     const [m] = await ownerQuery(h, 'SELECT id FROM application_members WHERE application_id = $1', [me.app]);
     await reauth(admin);
-    await only(admin, [manager, credit], 'post', `/applications/${me.app}/approve`, { tenure_weeks: 10, members: [{ application_member_id: m.id, decision: 'approved', sanctioned_amount: '10000.00' }], version: await version('loan_applications', me.app) });
+    await only(admin, [manager, credit], 'post', `/applications/${me.app}/approve`, { members: [{ application_member_id: m.id, decision: 'approved', tenure_weeks: 10, sanctioned_amount: '10000.00' }], version: await version('loan_applications', me.app) });
     me.loan = (await ownerQuery(h, 'SELECT id FROM loans WHERE application_id = $1', [me.app]))[0].id;
   });
 

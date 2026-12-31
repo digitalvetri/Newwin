@@ -480,6 +480,22 @@ export class CustomersService {
     return pins.filter((p) => !q.state || p.state === q.state);
   }
 
+  /**
+   * C-08: a returning borrower said that address, income and other loans are as they were. The last assessment is
+   * written again with today's date and who asked, so the next loan rests on an answer given for it.
+   */
+  async nothingChanged(ctx: RequestContext, id: string) {
+    return this.db.transaction().execute(async (trx) => {
+      await this.editable(ctx.principal!, id, trx);
+      const last = await trx.selectFrom('income_assessments').selectAll().where('customer_id', '=', id).orderBy('assessed_at', 'desc').executeTakeFirst();
+      if (!last) throw conflict('not_editable', 'There is no income on record yet. Fill it in on the customer page');
+      const { id: _id, assessed_at: _at, assessed_by: _by, existing_loans, ...same } = last;
+      const row = await trx.insertInto('income_assessments').values({ ...same, existing_loans: JSON.stringify(existing_loans), assessed_by: ctx.principal!.userId }).returning('id').executeTakeFirstOrThrow();
+      await this.audit.write(ctx, { action: 'customer.nothing_changed', entityType: 'customer', entityId: id, after: { income_assessment_id: row.id } }, trx);
+      return { id: row.id };
+    });
+  }
+
   /** Only the Admin, with a reason (C-07). The ID, loans and savings stay; past collections stay with the old branch. */
   async moveBranch(ctx: RequestContext, id: string, b: z.infer<typeof branchMoveRequest>) {
     return this.db.transaction().execute(async (trx) => {

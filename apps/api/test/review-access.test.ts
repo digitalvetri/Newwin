@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { adminSession, officeSession, ownerQuery, startHarness, type Harness, type Session } from './harness';
-import { cleanFile, completeCustomer, csrf, reauth } from './loan-fixtures';
+import { cleanFile, completeCustomer, csrf, makeSale, reauth, startReview } from './loan-fixtures';
 
 let h: Harness;
 let admin: Session;
@@ -41,16 +41,11 @@ afterAll(async () => { await h?.close(); });
 
 async function underReview(name: string, prefix: string) {
   const c = await completeCustomer(h, name, prefix);
-  const made = await post(manager, '/applications', { product_id: productId, customer_id: c.id, requested_total: '10000', tenure_weeks: 10, purpose: 'DUMMY loan' });
-  expect(made.status, made.text).toBe(201);
-  const app = made.body.data.id as string;
-  const sent = await post(manager, `/applications/${app}/submit`, { version: await version(app) });
-  expect(sent.status, sent.text).toBe(200);
-  const started = await post(admin, `/applications/${app}/start-review`, { version: await version(app) });
-  expect(started.status, started.text).toBe(200);
+  const { appId: app } = await makeSale(h, manager, { kind: 'individual', productId, members: [{ id: c.id, amount: '10000', times: 10 }] });
+  await startReview(h, admin, app);
   const [m] = await ownerQuery(h, 'SELECT id FROM application_members WHERE application_id = $1', [app]);
   const approve = async () => {
-    return post(admin, `/applications/${app}/approve`, { tenure_weeks: 10, members: [{ application_member_id: m!.id, decision: 'approved', sanctioned_amount: '10000' }], remarks: 'DUMMY', version: await version(app) });
+    return post(admin, `/applications/${app}/approve`, { members: [{ application_member_id: m!.id, decision: 'approved', tenure_weeks: 10, sanctioned_amount: '10000' }], remarks: 'DUMMY', version: await version(app) });
   };
   return { customerId: c.id as string, app, approve };
 }

@@ -81,6 +81,12 @@ export class CustomersController {
     return { data: await this.customers.pinHouse(ctx, id, b) };
   }
 
+  @Post(':id/nothing-changed')
+  @RequirePermission('customer.write')
+  async nothingChanged(@Ctx() ctx: RequestContext, @Param('id', UuidParam) id: string) {
+    return { data: await this.customers.nothingChanged(ctx, id) };
+  }
+
   @Post(':id/branch')
   @RequirePermission('customer.branch')
   async branch(@Ctx() ctx: RequestContext, @Param('id', UuidParam) id: string, @Body(new ZodPipe(branchMoveRequest)) b: z.infer<typeof branchMoveRequest>) {

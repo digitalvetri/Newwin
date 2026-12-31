@@ -263,14 +263,15 @@ export class UsersService {
     const r = await sql<GivenWork>`SELECT
       (SELECT count(*)::int FROM agent_assignments WHERE agent_id = ${id} AND effective_to IS NULL) AS assignments,
       (SELECT count(*)::int FROM collection_assignments WHERE agent_id = ${id} AND effective_to IS NULL) AS collections,
-      (SELECT count(*)::int FROM loan_applications WHERE agent_id = ${id} AND status IN ('draft','correction_required')) AS drafts`.execute(db);
+      (SELECT count(*)::int FROM sales_drafts d LEFT JOIN loan_applications a ON a.id = d.application_id WHERE d.status = 'open' AND (d.version > 1 OR d.application_id IS NOT NULL) AND (d.created_by = ${id} OR a.agent_id = ${id}))
+        + (SELECT count(*)::int FROM groups g JOIN v_group_stage s ON s.group_id = g.id WHERE s.stage = 'grt' AND g.grt_by = ${id}) AS drafts`.execute(db);
     return r.rows[0]!;
   }
 
   private async refuseGivenWork(db: Executor, id: string) {
     const g = await this.givenWork(db, id);
     if (g.assignments + g.collections + g.drafts > 0) {
-      throw new AppError(409, 'work_to_hand_over', { detail: `Choose who takes over: centers, groups and customers ${g.assignments}, loans to collect ${g.collections}, unfinished applications ${g.drafts}` });
+      throw new AppError(409, 'work_to_hand_over', { detail: `Choose who takes over: centers, groups and customers ${g.assignments}, loans to collect ${g.collections}, unfinished applications and GRT visits ${g.drafts}` });
     }
   }
 
@@ -294,6 +295,10 @@ export class UsersService {
       await trx.insertInto('collection_assignments').values({ loan_id: c.loan_id, agent_id: to, effective_from: today, assigned_by: by, reason }).execute();
     }
     await trx.updateTable('loan_applications').set({ agent_id: to }).where('agent_id', '=', from).where('status', 'in', ['draft', 'correction_required']).execute();
+    // Unfinished loan forms, with the name in them, and the GRT visits still to come.
+    await trx.updateTable('sales_drafts').set({ created_by: to }).where('created_by', '=', from).where('status', '=', 'open').execute();
+    await sql`UPDATE sales_drafts SET data = jsonb_set(data, '{agent_id}', to_jsonb(${to}::text)) WHERE status = 'open' AND data ->> 'agent_id' = ${from}`.execute(trx);
+    await sql`UPDATE groups g SET grt_by = ${to} FROM v_group_stage s WHERE s.group_id = g.id AND s.stage IN ('cgt_planned','grt') AND g.grt_by = ${from}`.execute(trx);
     return { assignments: open.length, collections: loans.length };
   }
 

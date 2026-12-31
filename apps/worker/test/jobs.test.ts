@@ -47,7 +47,7 @@ async function books(prefix: string): Promise<Books> {
     [product, branch, agent],
   );
   const member = await one(
-    `INSERT INTO application_members (application_id, customer_id, member_application_no, requested_amount, sanctioned_amount, member_status, cycle_type) VALUES ($1,$2,'A-W-1',10000.00,10000.00,'approved','first') RETURNING id`,
+    `INSERT INTO application_members (application_id, customer_id, member_application_no, requested_amount, sanctioned_amount, member_status, cycle_type, tenure_weeks, purpose) VALUES ($1,$2,'A-W-1',10000.00,10000.00,'approved','first',10,'DUMMY purpose') RETURNING id`,
     [appId, customer],
   );
   const evidence = await one(`INSERT INTO files (storage_key, original_name, mime_type, size_bytes, sha256, classification, scan_status) VALUES ('k-w','dummy.pdf','application/pdf',10,repeat('a',64),'financial','clean') RETURNING id`);

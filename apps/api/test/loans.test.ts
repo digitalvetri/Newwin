@@ -18,7 +18,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { AppConfig } from '../src/config/config';
 import { DocumentsService } from '../src/modules/documents/documents.service';
 import { adminSession, agentSession, DEMO, DEMO_PASSWORD, loadShippedTemplates, officeSession, ownerQuery, startHarness, startPdfService, type Harness, type Session } from './harness';
-import { askPanCheck, makeReady, panChecks } from './loan-fixtures';
+import { askPanCheck, holdTraining, makeReady, makeSale, panChecks, startReview } from './loan-fixtures';
 
 const csrf = (s: Session) => ({ 'X-CSRF-Token': s.csrf });
 const today = new Date().toISOString().slice(0, 10);
@@ -68,30 +68,13 @@ async function groupUnderReview(amounts: string[], weeks: number) {
   const people = [];
   for (let i = 0; i < amounts.length; i++) people.push(await completeCustomer(`DUMMY Gate6 Member ${i + 1}`));
   await panChecks(h, agentA, people);
-  const g = await agentA.agent.post('/api/v1/groups').set(csrf(agentA)).send({ name: 'DUMMY Gate6 Group', branch_id: h.ids.branch1, center_id: h.ids.center1, main_location: 'DUMMY Street', formed_on: today });
-  expect(g.status, JSON.stringify(g.body)).toBe(201);
-  const groupId = g.body.data.id as string;
-  const memberIds: string[] = [];
-  for (const p of people) {
-    const r = await agentA.agent.post(`/api/v1/groups/${groupId}/members`).set(csrf(agentA)).send({ customer_id: p.id, joined_on: today });
-    expect(r.status, JSON.stringify(r.body)).toBe(201);
-    memberIds.push(r.body.data.id);
-  }
-  const gv = await agentA.agent.get(`/api/v1/groups/${groupId}`);
-  expect((await agentA.agent.patch(`/api/v1/groups/${groupId}`).set(csrf(agentA)).send({ version: gv.body.data.version, photo_file_id: await cleanFile(agentA.userId, 'photo') })).status).toBe(200);
-  expect((await agentA.agent.put(`/api/v1/groups/${groupId}/leader`).set(csrf(agentA)).send({ group_member_id: memberIds[0] })).status).toBe(200);
-  const total = amounts.reduce((s, a) => s + Number(a), 0).toFixed(2);
   const product = (await ownerQuery(h, "SELECT id FROM loan_products WHERE code = 'DUMMY-GROUP'"))[0].id;
-  const created = await agentA.agent.post('/api/v1/applications').set(csrf(agentA)).send({ product_id: product, group_id: groupId, requested_total: total, tenure_weeks: weeks, purpose: 'DUMMY working capital' });
-  expect(created.status, JSON.stringify(created.body)).toBe(201);
-  const appId = created.body.data.id as string;
-  expect((await agentA.agent.put(`/api/v1/applications/${appId}/members`).set(csrf(agentA)).send({ members: people.map((p, i) => ({ customer_id: p.id, requested_amount: amounts[i] })) })).status).toBe(200);
-  let app = (await agentA.agent.get(`/api/v1/applications/${appId}`)).body.data;
-  const sub = await agentA.agent.post(`/api/v1/applications/${appId}/submit`).set(csrf(agentA)).send({ version: app.version });
-  expect(sub.body.data?.status, JSON.stringify(sub.body)).toBe('verification_completed');
-  app = (await admin.agent.get(`/api/v1/applications/${appId}`)).body.data;
-  expect((await admin.agent.post(`/api/v1/applications/${appId}/start-review`).set(csrf(admin)).send({ version: app.version })).status).toBe(200);
-  const members = (await ownerQuery(h, 'SELECT id FROM application_members WHERE application_id = $1 ORDER BY member_application_no', [appId])).map((r) => r.id as string);
+  const sale = await makeSale(h, agentA, { productId: product, name: 'DUMMY Gate6 Group', members: people.map((p, i) => ({ id: p.id, amount: amounts[i]!, times: weeks })) });
+  expect(sale.status).toBe('verification_completed');
+  await holdTraining(h, sale.groupId);
+  const { appId, memberIds: members } = sale;
+  await startReview(h, admin, appId);
+  const [app] = await ownerQuery(h, 'SELECT application_no FROM loan_applications WHERE id = $1', [appId]);
   return { appId, members, application_no: app.application_no as string };
 }
 
@@ -150,8 +133,7 @@ afterAll(async () => {
 });
 
 const approveBody = async () => ({
-  tenure_weeks: 10,
-  members: state.members!.map((id, i) => (i === 4 ? { application_member_id: id, decision: 'rejected', reason: 'DUMMY: income proof unclear' } : { application_member_id: id, decision: 'approved', sanctioned_amount: '10000.00' })),
+  members: state.members!.map((id, i) => (i === 4 ? { application_member_id: id, decision: 'rejected', reason: 'DUMMY: income proof unclear' } : { application_member_id: id, decision: 'approved', tenure_weeks: 10, sanctioned_amount: '10000.00' })),
   remarks: 'DUMMY gate approval',
   version: await version(state.appId!),
 });
@@ -186,7 +168,7 @@ describe('gate 2: five borrowers, one rejected → four sanctioned loans and no 
     expect(ws.body.data.members).toHaveLength(5);
     expect(ws.body.data.members[0].checks.find((c: { verification_type: string }) => c.verification_type === 'pan').is_mock).toBe(true);
 
-    const tooHigh = await admin.agent.post(`/api/v1/applications/${state.appId}/approve`).set(csrf(admin)).send({ ...(await approveBody()), members: state.members!.map((id) => ({ application_member_id: id, decision: 'approved', sanctioned_amount: '10000.01' })) });
+    const tooHigh = await admin.agent.post(`/api/v1/applications/${state.appId}/approve`).set(csrf(admin)).send({ ...(await approveBody()), members: state.members!.map((id) => ({ application_member_id: id, decision: 'approved', tenure_weeks: 10, sanctioned_amount: '10000.01' })) });
     expect([tooHigh.status, tooHigh.body.code]).toEqual([422, 'amount_too_high']);
 
     const r = await admin.agent.post(`/api/v1/applications/${state.appId}/approve`).set(csrf(admin)).send(await approveBody());

@@ -124,15 +124,18 @@ export class DashboardService {
     const only = (column: RawBuilder<unknown>, ids: (who: Limited) => RawBuilder<{ id: string }>) => (s.all ? sql`` : sql`AND ${column} IN (SELECT id FROM (${ids(s)}) mine)`);
     const loans = only(sql`l.id`, (w) => this.scope.loansOf(w));
     const applications = only(sql`a.id`, (w) => this.scope.applicationsOf(w));
+    const groups = only(sql`g.id`, (w) => this.scope.groupsOf(w));
     const walkIns = only(sql`w.id`, (w) => this.scope.walkInsOf(w));
     const toConfirm = sql`SELECT count(*)::int AS v FROM payments p JOIN loans l ON l.id = p.loan_id WHERE p.status = 'pending_confirmation' AND ${confirmerOf} = ${confirms(principal)} AND p.collected_by <> ${principal.userId} ${loans}`;
     const customers = only(sql`v.customer_id`, (w) => this.scope.customersFull(w));
     const work: [PermissionCode, string, RawBuilder<unknown>][] = [
-      ['approval.decide', 'loans_to_approve', sql`SELECT count(*)::int AS v FROM loan_applications a WHERE a.status IN ('verification_completed','under_review') ${applications}`],
+      ['approval.decide', 'loans_to_approve', sql`SELECT count(*)::int AS v FROM loan_applications a JOIN v_application_stage st ON st.application_id = a.id WHERE st.stage = 'approval' AND a.status IN ('verification_completed','under_review') ${applications}`],
       ['verification.review', 'aadhaar_to_check', sql`SELECT count(*)::int AS v FROM walk_ins w WHERE w.status = 'in_review' ${walkIns}`],
       ['verification.review', 'checks_to_review', sql`SELECT count(*)::int AS v FROM verifications v WHERE v.status = 'manual_review' AND v.customer_id IS NOT NULL`],
       ['application.write', 'applications_returned', sql`SELECT count(*)::int AS v FROM loan_applications a WHERE a.status = 'correction_required' ${applications}`],
-      ['application.write', 'applications_to_submit', sql`SELECT count(*)::int AS v FROM loan_applications a WHERE a.status = 'draft' ${applications}`],
+      ['application.write', 'applications_to_submit', sql`SELECT count(*)::int AS v FROM sales_drafts d WHERE d.status = 'open' AND (d.version > 1 OR d.group_id IS NOT NULL OR d.application_id IS NOT NULL) AND NOT EXISTS (SELECT 1 FROM loan_applications a WHERE a.id = d.application_id AND a.status = 'correction_required') ${s.all ? sql`` : sql`AND d.created_by = ${principal.userId}`}`],
+      ['grt.write', 'cgt_due', sql`SELECT count(*)::int AS v FROM groups g JOIN v_group_stage st ON st.group_id = g.id WHERE st.stage = 'cgt_planned' AND g.cgt_on <= ${rangeOf({}).today} ${groups}`],
+      ['grt.write', 'grt_due', sql`SELECT count(*)::int AS v FROM groups g JOIN v_group_stage st ON st.group_id = g.id WHERE st.stage = 'grt' AND g.grt_on <= ${rangeOf({}).today} ${groups}`],
       ['verification.initiate', 'walk_ins_to_finish', sql`SELECT count(*)::int AS v FROM walk_ins w WHERE w.status IN ('new','rejected') ${walkIns}`],
       ['customer.write', 'walk_ins_to_register', sql`SELECT count(*)::int AS v FROM walk_ins w WHERE w.status = 'verified' ${walkIns}`],
       ['customer.write', 'customers_not_ready', sql`SELECT count(*)::int AS v FROM v_customer_ready v JOIN customers c ON c.id = v.customer_id WHERE NOT v.is_ready AND c.status = 'active' ${customers}`],

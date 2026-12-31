@@ -8,7 +8,7 @@ import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { statementPages, SAMPLE } from './dummy-statement';
 import { adminSession, agentSession, officeSession, ownerQuery, startHarness, uploadFile, type Harness, type Session } from './harness';
-import { activeIndividualLoan, cleanFile, completeCustomer, familyIncome, register } from './loan-fixtures';
+import { activeIndividualLoan, cleanFile, completeCustomer, familyIncome, fillSale, register, sendSale } from './loan-fixtures';
 import { cardBack, dummySigner, OLD_XML_QR, secureQrText } from './secure-qr';
 
 const signer = dummySigner();
@@ -155,12 +155,12 @@ describe('C-05: the second ID', () => {
   });
   it('a loan is sent for approval with a Voter ID and no PAN; a product that needs a PAN asks for one', async () => {
     const c = await completeCustomer(h, 'DUMMY Voter Only', 'PV');
+    const [product] = await ownerQuery(h, "SELECT id FROM loan_products WHERE code = 'DUMMY-IND'");
+    const made = await fillSale(h, agentA, { kind: 'individual', productId: product.id, members: [{ id: c.id, amount: '10000', times: 10 }] });
+    expect(made.status, made.text).toBe(200);
     await ownerQuery(h, "DELETE FROM customer_identifiers WHERE customer_id = $1 AND id_type = 'pan'", [c.id]);
     await ownerQuery(h, "DELETE FROM customer_documents WHERE customer_id = $1 AND document_type = 'pan'", [c.id]);
-    const [product] = await ownerQuery(h, "SELECT id FROM loan_products WHERE code = 'DUMMY-IND'");
-    const made = await send(agentA, 'post', '/applications', { product_id: product.id, customer_id: c.id, requested_total: '10000', tenure_weeks: 10, purpose: 'DUMMY tailoring' });
-    expect(made.status, made.text).toBe(201);
-    const submit = async () => send(agentA, 'post', `/applications/${made.body.data.id}/submit`, { version: (await ownerQuery(h, 'SELECT version FROM loan_applications WHERE id = $1', [made.body.data.id]))[0].version });
+    const submit = () => sendSale(agentA, made.id);
     expect((await submit()).status).toBe(422);
     expect((await send(agentA, 'put', `/customers/${c.id}/id-card`, { id_type: 'voter_id', number: 'DUM1234567', name_on_card: 'DUMMY Voter Only', file_id: await cleanFile(h, agentA.userId, 'identity') })).status).toBe(200);
     await ownerQuery(h, 'UPDATE loan_products SET pan_needed = true WHERE id = $1', [product.id]);
@@ -168,7 +168,7 @@ describe('C-05: the second ID', () => {
     expect([no.status, JSON.stringify(no.body.errors)]).toEqual([422, expect.stringMatching(/PAN/)]);
     await ownerQuery(h, 'UPDATE loan_products SET pan_needed = false WHERE id = $1', [product.id]);
     const yes = await submit();
-    expect(yes.body.data?.status, yes.text).toBe('verification_completed');
+    expect(yes.body.data?.status, yes.text).toBe('sent');
   });
 });
 

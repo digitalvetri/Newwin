@@ -192,8 +192,8 @@ export async function loadDemo(client: pg.ClientBase, env: string, log: (m: stri
       [product, b[0], c1, agentB],
     )).id;
     const member = (await one<{ id: string }>(
-      `INSERT INTO application_members (application_id, customer_id, member_application_no, requested_amount, sanctioned_amount, member_status, cycle_type)
-       VALUES ($1,$2,'DUMMY-APP-0001-01',10000.00,10000.00,'approved','first') RETURNING id`,
+      `INSERT INTO application_members (application_id, customer_id, member_application_no, requested_amount, sanctioned_amount, member_status, cycle_type, tenure_weeks, purpose)
+       VALUES ($1,$2,'DUMMY-APP-0001-01',10000.00,10000.00,'approved','first',10,'DUMMY purpose') RETURNING id`,
       [app, customers.viaLoan],
     )).id;
     const loan = (await one<{ id: string }>(

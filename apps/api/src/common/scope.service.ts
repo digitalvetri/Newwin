@@ -44,6 +44,9 @@ export class ScopeService {
         JOIN agent_assignments a ON a.group_id = gm.group_id AND a.agent_id = ${agentId} AND a.effective_to IS NULL
        WHERE gm.left_on IS NULL
       UNION
+      SELECT gm.customer_id FROM group_members gm JOIN groups g ON g.id = gm.group_id
+       WHERE gm.left_on IS NULL AND g.grt_by = ${agentId} AND g.grt_done_at IS NULL AND g.cgt_done_at IS NOT NULL
+      UNION
       SELECT c.id FROM customers c
         JOIN agent_assignments a ON a.center_id = c.center_id AND a.agent_id = ${agentId} AND a.effective_to IS NULL
       UNION
@@ -95,13 +98,16 @@ export class ScopeService {
 
   /**
    * Groups an agent serves: assigned to them, in a center assigned to them, or created by them
-   * while no agent is assigned to the group (the same shape as customer rules 1, 3 and 4).
+   * while no agent is assigned to the group (the same shape as customer rules 1, 3 and 4). Someone sent to
+   * the GRT of a group reaches it, and its members, until the GRT is done (C-23).
    */
   groupsOf(who: Who): RawBuilder<{ id: string }> {
     const agentId = agentOf(who);
     return sql<{ id: string }>`
       SELECT a.group_id AS id FROM agent_assignments a
        WHERE a.agent_id = ${agentId} AND a.effective_to IS NULL AND a.group_id IS NOT NULL
+      UNION
+      SELECT g.id FROM groups g WHERE g.grt_by = ${agentId} AND g.grt_done_at IS NULL AND g.cgt_done_at IS NOT NULL
       UNION
       SELECT g.id FROM groups g
         JOIN agent_assignments a ON a.center_id = g.center_id AND a.agent_id = ${agentId} AND a.effective_to IS NULL

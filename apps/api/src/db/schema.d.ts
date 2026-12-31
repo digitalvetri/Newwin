@@ -84,12 +84,18 @@ export interface ApplicationMembers {
   member_status: Generated<string>;
   nominee_id: string | null;
   profile_snapshot: Json | null;
+  purpose: string;
   /**
    * The advice the approver saw (C-05): the result, its reasons and figures at the moment of the decision.
    */
   repayment_check: Json | null;
   requested_amount: Numeric;
   sanctioned_amount: Numeric | null;
+  sanctioned_tenure_weeks: number | null;
+  /**
+   * Number of payments this member asks for. The one of loan_applications is the longest of the group, for showing.
+   */
+  tenure_weeks: number;
 }
 
 export interface ApprovalHistory {
@@ -273,6 +279,15 @@ export interface CashHandovers {
   variance: Generated<Numeric | null>;
 }
 
+export interface CenterLeaders {
+  appointed_by: string | null;
+  center_id: string;
+  customer_id: string;
+  effective_from: string;
+  effective_to: string | null;
+  id: Generated<string>;
+}
+
 export interface Centers {
   branch_id: string;
   code: string;
@@ -281,10 +296,6 @@ export interface Centers {
   first_meeting_on: string | null;
   id: Generated<string>;
   latitude: Numeric | null;
-  /**
-   * The center leader: one member for the whole center (C-20).
-   */
-  leader_customer_id: string | null;
   location_accuracy_m: Numeric | null;
   location_address: string | null;
   location_at: Timestamp | null;
@@ -699,14 +710,43 @@ export interface GroupMembers {
 }
 
 export interface Groups {
+  /**
+   * The loan was already waiting or running when CGT and GRT came into the app. It is not sent back.
+   */
+  before_grt: Generated<boolean>;
   branch_id: string;
   center_id: string;
+  cgt_by: string | null;
+  cgt_done_at: Timestamp | null;
+  cgt_done_by: string | null;
+  cgt_name: string | null;
+  cgt_on: string | null;
+  cgt_time: string | null;
   created_at: Generated<Timestamp>;
   created_by: string;
   formed_on: string;
   group_code: string;
+  grt_by: string | null;
+  grt_done_at: Timestamp | null;
+  grt_done_by: string | null;
+  grt_notes: string | null;
+  grt_on: string | null;
+  grt_photo_file_id: string | null;
+  grt_time: string | null;
   id: Generated<string>;
-  main_location: string;
+  main_location: string | null;
+  meets_accuracy_m: Numeric | null;
+  /**
+   * Where the group meets: the house of the leader or of meets_customer_id (their own pin), or another place with its own pin.
+   */
+  meets_at: Generated<string>;
+  meets_customer_id: string | null;
+  meets_latitude: Numeric | null;
+  meets_longitude: Numeric | null;
+  meets_no_pin_reason: string | null;
+  meets_pinned_at: Timestamp | null;
+  meets_pinned_by: string | null;
+  meets_words: string | null;
   name: string;
   photo_file_id: string | null;
   rc_no: string | null;
@@ -714,6 +754,27 @@ export interface Groups {
   updated_at: Generated<Timestamp>;
   vc_no: string | null;
   version: Generated<number>;
+}
+
+export interface GrtDates {
+  changed_at: Generated<Timestamp>;
+  changed_by: string;
+  group_id: string;
+  id: Generated<Int8>;
+  new_on: string;
+  new_time: string | null;
+  old_on: string;
+  old_time: string | null;
+  reason: string;
+}
+
+export interface GrtMembers {
+  came: Generated<boolean>;
+  customer_id: string;
+  group_id: string;
+  no_pin_reason: string | null;
+  updated_at: Generated<Timestamp>;
+  updated_by: string;
 }
 
 export interface Guarantors {
@@ -1279,6 +1340,21 @@ export interface Roles {
   sees_all: Generated<boolean>;
 }
 
+export interface SalesDrafts {
+  application_id: string | null;
+  created_at: Generated<Timestamp>;
+  created_by: string;
+  data: Generated<Json>;
+  group_code: string | null;
+  group_id: string | null;
+  id: Generated<string>;
+  kind: string;
+  sent_at: Timestamp | null;
+  status: Generated<string>;
+  updated_at: Generated<Timestamp>;
+  version: Generated<number>;
+}
+
 export interface Settings {
   is_confirmed: Generated<boolean>;
   key: string;
@@ -1350,6 +1426,12 @@ export interface UserSessions {
   user_id: string;
 }
 
+export interface VApplicationStage {
+  application_id: string | null;
+  group_id: string | null;
+  stage: string | null;
+}
+
 export interface VCustomerReady {
   customer_id: string | null;
   is_ready: boolean | null;
@@ -1388,6 +1470,29 @@ export interface Verifications {
   valid_until: string | null;
   verification_type: string;
   walk_in_id: string | null;
+}
+
+export interface VGroupMeeting {
+  accuracy_m: Numeric | null;
+  group_id: string | null;
+  latitude: Numeric | null;
+  longitude: Numeric | null;
+  no_pin_reason: string | null;
+  place: string | null;
+}
+
+export interface VGroupStage {
+  application_id: string | null;
+  group_id: string | null;
+  stage: string | null;
+}
+
+export interface VLiveMembers {
+  center_id: string | null;
+  customer_id: string | null;
+  group_id: string | null;
+  group_member_id: string | null;
+  stage: string | null;
 }
 
 export interface VLoanBalances {
@@ -1500,6 +1605,7 @@ export interface DB {
   business_financial_profiles: BusinessFinancialProfiles;
   businesses: Businesses;
   cash_handovers: CashHandovers;
+  center_leaders: CenterLeaders;
   centers: Centers;
   co_borrowers: CoBorrowers;
   collection_assignments: CollectionAssignments;
@@ -1527,6 +1633,8 @@ export interface DB {
   group_leaders: GroupLeaders;
   group_members: GroupMembers;
   groups: Groups;
+  grt_dates: GrtDates;
+  grt_members: GrtMembers;
   guarantors: Guarantors;
   holidays: Holidays;
   house_pins: HousePins;
@@ -1564,12 +1672,17 @@ export interface DB {
   role_covers: RoleCovers;
   role_permissions: RolePermissions;
   roles: Roles;
+  sales_drafts: SalesDrafts;
   settings: Settings;
   signed_documents: SignedDocuments;
   user_roles: UserRoles;
   user_sessions: UserSessions;
   users: Users;
+  v_application_stage: VApplicationStage;
   v_customer_ready: VCustomerReady;
+  v_group_meeting: VGroupMeeting;
+  v_group_stage: VGroupStage;
+  v_live_members: VLiveMembers;
   v_loan_balances: VLoanBalances;
   v_overdue_loans: VOverdueLoans;
   v_user_access: VUserAccess;

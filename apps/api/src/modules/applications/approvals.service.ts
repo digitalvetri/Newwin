@@ -24,6 +24,8 @@ import { SettingsService } from '../settings/settings.service';
 import { isMockResult, refusesMock, shownAs } from '../verifications/shown';
 import { minimumAge } from '../../common/age';
 import { reopened } from './checks';
+import { afterGrt } from './applications.service';
+import { meetingPlace } from '../groups/groups.service';
 
 const AADHAAR_RE = /\b\d{4}[ -]?\d{4}[ -]?\d{4}\b/;
 const REVIEWABLE = ['verification_completed', 'under_review'] as const;
@@ -72,25 +74,25 @@ export class ApprovalsService {
   }
 
   /** What each borrower would pay on these terms, with the money given today. */
-  private async costs(policy: PolicyRow | null, branchId: string, times: number, wanted: { application_member_id: string; amount: string }[]) {
+  private async costs(policy: PolicyRow | null, branchId: string, wanted: { application_member_id: string; tenure_weeks: number; amount: string }[]) {
     if (!policy || termsIssue(policy, this.config.env)) return [];
     const calendar = await workingCalendar(this.db, this.settings, branchId, policy.holiday_rule);
     return wanted.map((m) => {
       const amount = new Decimal(m.amount).toFixed(2);
-      const t = build(policy, amount, times, todayIst(), calendar);
+      const t = build(policy, amount, m.tenure_weeks, todayIst(), calendar);
       return {
-        application_member_id: m.application_member_id, amount, each: t.schedule.regularInstalment, last: t.schedule.instalments.at(-1)!.total, interest: t.schedule.totalInterest, total: t.schedule.totalPayable,
+        application_member_id: m.application_member_id, tenure_weeks: m.tenure_weeks, amount, each: t.schedule.regularInstalment, last: t.schedule.instalments.at(-1)!.total, interest: t.schedule.totalInterest, total: t.schedule.totalPayable,
         processing_charge: t.processingFee, document_charge: new Decimal(policy.document_charge).toFixed(2), effective_annual_rate_pct: t.effectiveAnnualRatePct,
       };
     });
   }
 
-  /** The same, for the amounts and number of payments the approver is about to allow. Saves nothing. */
+  /** The same, for the amounts and numbers of payments the approver is about to allow. Saves nothing. */
   async preview(ctx: RequestContext, id: string, b: z.infer<typeof approvePreviewRequest>) {
     if (!(await this.scope.applicationVisible(ctx.principal!, id))) throw notFound();
     const a = await this.db.selectFrom('loan_applications as a').innerJoin('loan_products as p', 'p.id', 'a.product_id').select(['a.branch_id', 'a.interest_policy_id', 'p.default_interest_policy_id']).where('a.id', '=', id).executeTakeFirst();
     if (!a) throw notFound();
-    return this.costs(await this.termsOf(this.db, a), a.branch_id, b.tenure_weeks, b.members);
+    return this.costs(await this.termsOf(this.db, a), a.branch_id, b.members);
   }
 
   // ---------- Queue ----------
@@ -102,7 +104,12 @@ export class ApprovalsService {
       .innerJoin('loan_products as p', 'p.id', 'a.product_id')
       .leftJoin('groups as g', 'g.id', 'a.group_id')
       .leftJoin('users as u', 'u.id', 'a.agent_id')
+      // C-22, C-23: a group comes here by itself when its CGT and GRT are done.
+      .innerJoin('v_application_stage as st', 'st.application_id', 'a.id')
+      .where('st.stage', '=', 'approval')
       .where('a.status', 'in', q.status ? [q.status] : [...REVIEWABLE]);
+    const scope = this.scope.of(principal);
+    if (!scope.all) base = base.where('a.id', 'in', sql<string>`(SELECT id FROM (${this.scope.applicationsOf(scope)}) s)`);
     if (q.branch_id) base = base.where('a.branch_id', '=', q.branch_id);
     if (q.loan_type) base = base.where('a.loan_type', '=', q.loan_type);
     const total = Number((await base.select((eb) => eb.fn.countAll<number>().as('n')).executeTakeFirst())?.n ?? 0);
@@ -118,6 +125,7 @@ export class ApprovalsService {
         'a.submitted_at',
         'p.name as product_name',
         'g.name as group_name',
+        'g.group_code',
         'u.full_name as agent_name',
         sql<number>`GREATEST(0, business_today() - (a.submitted_at AT TIME ZONE 'Asia/Kolkata')::date)`.as('waiting_days'),
         sql<number>`(SELECT count(*)::int FROM application_members m WHERE m.application_id = a.id AND m.member_status <> 'removed')`.as('members'),
@@ -142,6 +150,7 @@ export class ApprovalsService {
    */
   async workspace(ctx: RequestContext, id: string) {
     const principal = ctx.principal!;
+    if (!(await this.scope.applicationVisible(principal, id))) throw notFound();
     const a = await this.db
       .selectFrom('loan_applications as a')
       .innerJoin('loan_products as p', 'p.id', 'a.product_id')
@@ -163,6 +172,7 @@ export class ApprovalsService {
         'a.version',
         'a.branch_id',
         'a.product_id',
+        'a.group_id',
         'p.name as product_name',
         'p.code as product_code',
         'p.default_interest_policy_id',
@@ -190,7 +200,10 @@ export class ApprovalsService {
         'm.id as application_member_id',
         'm.member_application_no',
         'm.requested_amount',
+        'm.tenure_weeks',
+        'm.purpose',
         'm.sanctioned_amount',
+        'm.sanctioned_tenure_weeks',
         'm.member_status',
         'm.cycle_type',
         'm.repayment_check',
@@ -262,18 +275,20 @@ export class ApprovalsService {
     };
     // The advice shown is for the terms asked for; a decided loan keeps the advice its approver saw.
     const policy = await this.termsOf(this.db, a);
-    const loans = await this.costs(policy, a.branch_id, a.tenure_weeks, members.map((m) => ({ application_member_id: m.application_member_id, amount: m.sanctioned_amount ?? m.requested_amount })));
+    const loans = await this.costs(policy, a.branch_id, members.map((m) => ({ application_member_id: m.application_member_id, tenure_weeks: m.sanctioned_tenure_weeks ?? m.tenure_weeks, amount: m.sanctioned_amount ?? m.requested_amount })));
     const checked = new Map<string, { repayment: unknown; credit: unknown }>();
     if (principal.permissions.has('verification.read')) {
       for (const m of members) {
         checked.set(m.application_member_id, {
-          repayment: m.repayment_check ?? (await this.advice(this.db, a.branch_id, policy, a.tenure_weeks, { id: m.application_member_id, customer_id: m.customer_id, amount: m.requested_amount })),
+          repayment: m.repayment_check ?? (await this.advice(this.db, a.branch_id, policy, m.tenure_weeks, { id: m.application_member_id, customer_id: m.customer_id, amount: m.requested_amount })),
           credit: await this.credit.overview(ctx, { kind: 'customer', id: m.customer_id }),
         });
       }
     }
     return {
       ...a,
+      stage: (await this.db.selectFrom('v_application_stage').select('stage').where('application_id', '=', id).executeTakeFirstOrThrow()).stage,
+      group: a.group_id ? await this.groupOf(a.group_id) : null,
       members: members.map(({ repayment_check: _saved, ...m }) => ({
         ...m,
         repayment: checked.get(m.application_member_id)?.repayment ?? null,
@@ -293,12 +308,38 @@ export class ApprovalsService {
     };
   }
 
+  /** What the approver sees of a group (C-19, C-23): photo, leaders, CGT and GRT, who was there, and the pins that are missing. */
+  private async groupOf(groupId: string) {
+    const g = await this.db
+      .selectFrom('groups as g')
+      .innerJoin('centers as ct', 'ct.id', 'g.center_id')
+      .leftJoin('users as gb', 'gb.id', 'g.grt_by')
+      .leftJoin('users as cd', 'cd.id', 'g.cgt_done_by')
+      .leftJoin('users as gd', 'gd.id', 'g.grt_done_by')
+      .select([
+        'g.id', 'g.group_code', 'g.name', 'g.formed_on', 'g.photo_file_id', 'g.before_grt', 'g.cgt_on', 'g.cgt_name', 'g.cgt_done_at', 'cd.full_name as cgt_done_by', 'g.grt_on', 'g.grt_done_at', 'gb.full_name as grt_by', 'gd.full_name as grt_done_by', 'g.grt_notes', 'g.grt_photo_file_id', 'ct.name as center_name',
+        sql<string | null>`(SELECT c.full_name FROM group_leaders l JOIN group_members gm ON gm.id = l.group_member_id JOIN customers c ON c.id = gm.customer_id WHERE l.group_id = g.id AND l.effective_to IS NULL)`.as('leader'),
+        sql<string | null>`(SELECT c.full_name FROM center_leaders l JOIN customers c ON c.id = l.customer_id WHERE l.center_id = g.center_id AND l.effective_to IS NULL)`.as('center_leader'),
+      ])
+      .where('g.id', '=', groupId)
+      .executeTakeFirstOrThrow();
+    const houses = await this.db
+      .selectFrom('group_members as m')
+      .leftJoin('house_pins as h', (j) => j.onRef('h.customer_id', '=', 'm.customer_id').on('h.is_current', '=', true))
+      .leftJoin('grt_members as v', (j) => j.onRef('v.customer_id', '=', 'm.customer_id').on('v.group_id', '=', groupId))
+      .select(['m.customer_id', 'h.latitude', 'h.longitude', 'v.no_pin_reason', sql<boolean>`coalesce(v.came, false)`.as('came')])
+      .where('m.group_id', '=', groupId)
+      .where('m.left_on', 'is', null)
+      .execute();
+    return { ...g, houses, meeting: await meetingPlace(this.db, groupId) };
+  }
+
   /**
    * §16.3. With a policy and duration, the obligation ratio uses the proposed instalment for each
    * borrower: (existing monthly obligations + active loans in this CRM + instalment × periods ÷ 12)
    * ÷ monthly household income.
    */
-  async warnings(db: Executor, appId: string, principal: Principal, proposal: { policy: PolicyRow; weeks: number; amounts: Map<string, string> } | null): Promise<Warning[]> {
+  async warnings(db: Executor, appId: string, principal: Principal, proposal: { policy: PolicyRow; loans: Map<string, { amount: string; weeks: number }> } | null): Promise<Warning[]> {
     const out: Warning[] = [];
     const app = await db.selectFrom('loan_applications as a').innerJoin('loan_products as p', 'p.id', 'a.product_id').select(['a.id', 'a.branch_id', 'a.status']).where('a.id', '=', appId).executeTakeFirstOrThrow();
     const members = await db
@@ -326,10 +367,10 @@ export class ApprovalsService {
     const limit = await this.settings.getOrNull<number>('obligation_ratio_limit_pct');
     if (proposal && limit !== null) {
       for (const m of members) {
-        const amount = proposal.amounts.get(m.id);
-        if (!amount || !m.household_annual_income || new Decimal(m.household_annual_income).isZero()) continue;
+        const asked = proposal.loans.get(m.id);
+        if (!asked || !m.household_annual_income || new Decimal(m.household_annual_income).isZero()) continue;
         const cal = await workingCalendar(db, this.settings, app.branch_id, proposal.policy.holiday_rule);
-        const t = build(proposal.policy, amount, proposal.weeks, todayIst(), cal);
+        const t = build(proposal.policy, asked.amount, asked.weeks, todayIst(), cal);
         const monthly = new Decimal(t.schedule.regularInstalment).mul(proposal.policy.periods_per_year).div(12);
         const ratio = new Decimal(m.existing_monthly_obligations ?? 0).plus(monthlyTotal(others(own, m.customer_id, m.id))).plus(monthly).div(new Decimal(m.household_annual_income).div(12)).mul(100);
         if (ratio.gt(limit)) out.push({ code: 'obligation_ratio_high', message: `${m.full_name}: obligation ratio ${ratio.toFixed(1)}% is above ${limit}%`, member_id: m.id });
@@ -359,7 +400,8 @@ export class ApprovalsService {
 
   // ---------- Decisions ----------
 
-  private async locked(trx: Executor, id: string) {
+  private async locked(ctx: RequestContext, trx: Executor, id: string) {
+    if (!(await this.scope.applicationVisible(ctx.principal!, id, trx))) throw notFound();
     const a = await trx
       .selectFrom('loan_applications')
       .select(['id', 'application_no', 'status', 'version', 'loan_type', 'group_id', 'business_id', 'branch_id', 'product_id', 'agent_id', 'interest_policy_id', 'tenure_weeks'])
@@ -383,13 +425,14 @@ export class ApprovalsService {
     const limit = await this.settings.getOrNull<string>('approval_amount_limit');
 
     const result = await this.db.transaction().execute(async (trx) => {
-      const a = await this.locked(trx, id);
+      const a = await this.locked(ctx, trx, id);
       await this.mustBeAnother(trx, id, principal.userId);
       if (a.version !== b.version) throw conflict('version_conflict');
       if (a.status !== 'under_review') throw new AppError(409, 'invalid_transition', { detail: `A ${a.status.replace(/_/g, ' ')} application cannot be approved; start the review first` });
+      await afterGrt(trx, id);
       const live = await trx
         .selectFrom('application_members')
-        .select(['id', 'customer_id', 'requested_amount', 'member_application_no'])
+        .select(['id', 'customer_id', 'requested_amount', 'tenure_weeks', 'member_application_no'])
         .where('application_id', '=', id)
         .where('member_status', '!=', 'removed')
         .orderBy('member_application_no')
@@ -413,10 +456,16 @@ export class ApprovalsService {
       if (errors.length) throw new AppError(422, 'validation_failed', { errors });
 
       const tenures = await trx.selectFrom('loan_product_options').select('value').where('product_id', '=', a.product_id).where('option_set', '=', 'product').where('option_type', '=', 'tenure_weeks').where('is_active', '=', true).execute();
-      if (b.tenure_weeks !== a.tenure_weeks && !tenures.some((t) => Number(t.value) === b.tenure_weeks)) throw new AppError(422, 'option_not_allowed', { errors: [{ field: 'tenure_weeks', message: 'Choose one of the listed numbers' }] });
+      // Each member has their own number of payments (C-21); the one asked for stays possible, whatever the product became.
+      const unlisted = live.filter((l) => {
+        const d = decided.get(l.id)!;
+        return d.decision === 'approved' && d.tenure_weeks !== l.tenure_weeks && !tenures.some((t) => Number(t.value) === d.tenure_weeks);
+      });
+      if (unlisted.length) throw new AppError(422, 'option_not_allowed', { errors: unlisted.map((l) => ({ field: 'tenure_weeks', message: 'Choose one of the listed numbers', member_id: l.id })) });
 
       const tooHigh: FieldError[] = [];
       let total = new Decimal(0);
+      let longest = 0;
       for (const l of live) {
         const d = decided.get(l.id)!;
         if (d.decision !== 'approved') continue;
@@ -424,6 +473,7 @@ export class ApprovalsService {
         if (amt.lte(0)) tooHigh.push({ field: 'sanctioned_amount', message: 'Must be above zero', member_id: l.id });
         if (amt.gt(l.requested_amount)) tooHigh.push({ field: 'sanctioned_amount', message: `Above the ${rupees(new Decimal(l.requested_amount).toFixed(2))} requested; the Field Executive must submit a corrected application`, member_id: l.id });
         total = total.plus(amt);
+        longest = Math.max(longest, d.tenure_weeks);
       }
       if (tooHigh.length) throw new AppError(422, 'amount_too_high', { errors: tooHigh });
       if (total.isZero()) throw new AppError(422, 'validation_failed', { errors: [{ field: 'members', message: 'Approve at least one borrower, or reject the application' }] });
@@ -436,7 +486,7 @@ export class ApprovalsService {
       const advice = new Map<string, Repayment>();
       for (const l of live) {
         const d = decided.get(l.id)!;
-        if (d.decision === 'approved') advice.set(l.id, await this.advice(trx, a.branch_id, policy, b.tenure_weeks, { id: l.id, customer_id: l.customer_id, amount: new Decimal(d.sanctioned_amount).toFixed(2) }));
+        if (d.decision === 'approved') advice.set(l.id, await this.advice(trx, a.branch_id, policy, d.tenure_weeks, { id: l.id, customer_id: l.customer_id, amount: new Decimal(d.sanctioned_amount).toFixed(2) }));
       }
       if (!b.remarks?.trim() && [...advice.values()].some((x) => x.result === 'high')) throw new AppError(422, 'reason_required', { errors: [{ field: 'remarks', message: 'The check says High risk. Write why the loan is approved all the same' }] });
       const loans: { id: string; loan_no: string; status: string; application_member_id: string; sanctioned_amount: string }[] = [];
@@ -448,11 +498,11 @@ export class ApprovalsService {
           continue;
         }
         const amount = new Decimal(d.sanctioned_amount).toFixed(2);
-        await trx.updateTable('application_members').set({ member_status: 'approved', sanctioned_amount: amount, repayment_check: JSON.stringify(advice.get(l.id)) }).where('id', '=', l.id).execute();
-        await trx.insertInto('approval_history').values({ application_id: id, application_member_id: l.id, action: 'member_approved', reason: `Sanctioned ${rupees(amount)}`, actor_id: principal.userId }).execute();
+        await trx.updateTable('application_members').set({ member_status: 'approved', sanctioned_amount: amount, sanctioned_tenure_weeks: d.tenure_weeks, repayment_check: JSON.stringify(advice.get(l.id)) }).where('id', '=', l.id).execute();
+        await trx.insertInto('approval_history').values({ application_id: id, application_member_id: l.id, action: 'member_approved', reason: `Sanctioned ${rupees(amount)} in ${counted(d.tenure_weeks, 'payment')}`, actor_id: principal.userId }).execute();
         // Terms are frozen now; the schedule itself is built when the money goes (§17.1), from that day.
         // Today stands in for it here, for the yearly cost only.
-        const t = build(policy, amount, b.tenure_weeks, today, calendar);
+        const t = build(policy, amount, d.tenure_weeks, today, calendar);
         const loanNo = await nextYearlyNumber(trx, 'loan', 'NWL');
         const loan = await trx
           .insertInto('loans')
@@ -480,7 +530,7 @@ export class ApprovalsService {
             method: policy.method,
             annual_rate_pct: policy.annual_rate_pct,
             periods_per_year: policy.periods_per_year,
-            tenure_weeks: b.tenure_weeks,
+            tenure_weeks: d.tenure_weeks,
             processing_fee: t.processingFee,
             document_charge: policy.document_charge,
             effective_annual_rate_pct: t.effectiveAnnualRatePct,
@@ -499,7 +549,7 @@ export class ApprovalsService {
         loans.push({ ...loan, application_member_id: l.id, sanctioned_amount: amount });
       }
       const approval = await trx.selectFrom('approvals').select('id').where('application_id', '=', id).executeTakeFirst();
-      const decision = { decision: 'approved', sanctioned_total: total.toFixed(2), sanctioned_tenure_weeks: b.tenure_weeks, interest_policy_id: policy.id, decided_by: principal.userId, decided_at: now, remarks: b.remarks ?? null };
+      const decision = { decision: 'approved', sanctioned_total: total.toFixed(2), sanctioned_tenure_weeks: longest, interest_policy_id: policy.id, decided_by: principal.userId, decided_at: now, remarks: b.remarks ?? null };
       if (approval) await trx.updateTable('approvals').set(decision).where('id', '=', approval.id).execute();
       else await trx.insertInto('approvals').values({ application_id: id, assigned_to: principal.userId, ...decision }).execute();
       const after = await trx
@@ -511,7 +561,7 @@ export class ApprovalsService {
       await trx.insertInto('approval_history').values({ application_id: id, action: 'approved', from_status: a.status, to_status: 'approved', reason: b.remarks ?? null, actor_id: principal.userId }).execute();
       await this.audit.write(
         ctx,
-        { action: 'application.approve', entityType: 'application', entityId: id, before: { status: a.status }, after: { status: 'approved', policy: `${policy.code} v${policy.version}`, tenure_weeks: b.tenure_weeks, sanctioned_total: total.toFixed(2), loans: loans.map((x) => x.loan_no) } },
+        { action: 'application.approve', entityType: 'application', entityId: id, before: { status: a.status }, after: { status: 'approved', policy: `${policy.code} v${policy.version}`, longest, sanctioned_total: total.toFixed(2), loans: loans.map((x) => x.loan_no) } },
         trx,
       );
       // §16.2: the sanction letter is queued in the same transaction and rendered after it commits.
@@ -527,10 +577,11 @@ export class ApprovalsService {
     if (!b.reason.trim()) throw new AppError(422, 'reason_required', { errors: [{ field: 'reason', message: 'Give the reason for rejecting' }] });
     if (AADHAAR_RE.test(b.reason)) throw new AppError(422, 'full_aadhaar_refused');
     return this.db.transaction().execute(async (trx) => {
-      const a = await this.locked(trx, id);
+      const a = await this.locked(ctx, trx, id);
       await this.mustBeAnother(trx, id, ctx.principal!.userId);
       if (a.version !== b.version) throw conflict('version_conflict');
       if (a.status !== 'under_review') throw new AppError(409, 'invalid_transition', { detail: `A ${a.status.replace(/_/g, ' ')} application cannot be rejected; start the review first` });
+      await afterGrt(trx, id);
       const now = new Date();
       await trx.updateTable('application_members').set({ member_status: 'rejected' }).where('application_id', '=', id).where('member_status', '!=', 'removed').execute();
       const approval = await trx.selectFrom('approvals').select('id').where('application_id', '=', id).executeTakeFirst();
@@ -548,7 +599,7 @@ export class ApprovalsService {
   async remark(ctx: RequestContext, id: string, text: string) {
     if (AADHAAR_RE.test(text)) throw new AppError(422, 'full_aadhaar_refused');
     return this.db.transaction().execute(async (trx) => {
-      const a = await this.locked(trx, id);
+      const a = await this.locked(ctx, trx, id);
       if (a.status === 'draft') throw new AppError(409, 'invalid_transition', { detail: 'A draft has no review yet' });
       await trx.insertInto('approval_history').values({ application_id: id, action: 'remark_added', from_status: a.status, to_status: a.status, reason: text, actor_id: ctx.principal!.userId }).execute();
       await this.audit.write(ctx, { action: 'application.remark', entityType: 'application', entityId: id, after: { remark: text } }, trx);

@@ -2,7 +2,7 @@ import { rupees, dateWords } from '@newwin/contracts';
 import { Inject, Injectable } from '@nestjs/common';
 import type { collectionDueQuery, confirmPaymentRequest, groupCollectionRequest, paymentListQuery, paymentRequest, printLinkRequest, reversalDecisionRequest, reversalListQuery, reversalRequest } from '@newwin/contracts';
 import Decimal from 'decimal.js';
-import { sql } from 'kysely';
+import { sql, type RawBuilder } from 'kysely';
 import { randomUUID } from 'node:crypto';
 import type { z } from 'zod';
 import type { Principal, RequestContext } from '../../common/access';
@@ -69,6 +69,13 @@ interface Instalment {
 
 const owed = (i: Instalment) => new Decimal(i.principal_due).minus(i.principal_paid).plus(i.interest_due).minus(i.interest_paid);
 
+export type Leader = { customer_id: string; full_name: string; mobile: string };
+/** C-20: who leads a group and a center today, with the number to call. */
+const leaderOf = (from: RawBuilder<unknown>) => sql<Leader | null>`(SELECT json_build_object('customer_id', lc.id, 'full_name', lc.full_name, 'mobile', lc.primary_mobile) ${from} LIMIT 1)`;
+const groupLeaderOf = (group: RawBuilder<unknown>) => leaderOf(sql`FROM group_leaders gl JOIN group_members gm ON gm.id = gl.group_member_id JOIN customers lc ON lc.id = gm.customer_id WHERE gl.group_id = ${group} AND gl.effective_to IS NULL`);
+const centerLeaderOf = (center: RawBuilder<unknown>) => leaderOf(sql`FROM center_leaders cl JOIN customers lc ON lc.id = cl.customer_id WHERE cl.center_id = ${center} AND cl.effective_to IS NULL`);
+const called = (p: Principal, l: Leader | null): Leader | null => l && { ...l, mobile: mobileFor(p, l.mobile) };
+
 /**
  * §19 collection. One payment per member (never a lump sum); cash posts at once, UPI and bank
  * transfers wait for an admin who has seen the money (§19.5). Posting follows §19.2 in one
@@ -115,7 +122,7 @@ export class CollectionsService {
       WHERE l.status = 'active' AND i.due_date <= ${date} AND i.principal_paid + i.interest_paid < i.total_due ${filters}`;
     const total = await sql<{ n: string }>`SELECT count(DISTINCT l.id) AS n ${base}`.execute(this.db);
     const rows = await sql<Record<string, unknown>>`
-      SELECT l.id AS loan_id, l.loan_no, l.loan_type, c.id AS customer_id, c.customer_code, c.full_name AS customer, c.primary_mobile, g.id AS group_id, g.name AS "group",
+      SELECT l.id AS loan_id, l.loan_no, l.loan_type, c.id AS customer_id, c.customer_code, c.full_name AS customer, c.primary_mobile, g.id AS group_id, g.name AS "group", ${groupLeaderOf(sql`g.id`)} AS group_leader,
              sum(CASE WHEN i.due_date = ${date} THEN i.total_due - i.principal_paid - i.interest_paid ELSE 0 END)::text AS due_today,
              sum(CASE WHEN i.due_date < ${date} THEN i.total_due - i.principal_paid - i.interest_paid ELSE 0 END)::text AS arrears,
              max(i.instalment_no) AS instalment_no, min(i.due_date)::text AS oldest_due_date,
@@ -125,7 +132,7 @@ export class CollectionsService {
       ORDER BY g.name NULLS LAST, c.full_name, l.loan_no
       LIMIT ${page.limit} OFFSET ${page.offset}`.execute(this.db);
     return pageResult(
-      rows.rows.map((r) => ({ ...r, primary_mobile: mobileFor(principal, String(r.primary_mobile)), due_today: money(r.due_today), arrears: money(r.arrears), pending_confirmation: money(r.pending_confirmation), total_due: money(new Decimal(String(r.due_today)).plus(String(r.arrears))) })),
+      rows.rows.map((r) => ({ ...r, group_leader: called(principal, r.group_leader as Leader | null), primary_mobile: mobileFor(principal, String(r.primary_mobile)), due_today: money(r.due_today), arrears: money(r.arrears), pending_confirmation: money(r.pending_confirmation), total_due: money(new Decimal(String(r.due_today)).plus(String(r.arrears))) })),
       page,
       Number(total.rows[0]?.n ?? 0),
     );
@@ -138,10 +145,8 @@ export class CollectionsService {
       .selectFrom('groups as g')
       .innerJoin('branches as b', 'b.id', 'g.branch_id')
       .innerJoin('centers as ce', 'ce.id', 'g.center_id')
-      .leftJoin('group_leaders as gl', (j) => j.onRef('gl.group_id', '=', 'g.id').on('gl.effective_to', 'is', null))
-      .leftJoin('group_members as gm', 'gm.id', 'gl.group_member_id')
-      .leftJoin('customers as lc', 'lc.id', 'gm.customer_id')
-      .select(['g.id', 'g.name', 'g.group_code', 'g.main_location', 'g.photo_file_id', 'b.name as branch', 'ce.name as center', 'lc.full_name as leader'])
+      .innerJoin('v_group_meeting as mt', 'mt.group_id', 'g.id')
+      .select(['g.id', 'g.name', 'g.group_code', 'g.photo_file_id', 'b.name as branch', 'ce.name as center', 'mt.place', 'mt.latitude', 'mt.longitude', groupLeaderOf(sql`g.id`).as('leader'), centerLeaderOf(sql`g.center_id`).as('center_leader')])
       .where('g.id', '=', groupId)
       .executeTakeFirstOrThrow();
     const agent = await sql<{ full_name: string }>`
@@ -201,8 +206,9 @@ export class CollectionsService {
       name: g.name,
       branch: g.branch,
       center: g.center,
-      leader: g.leader,
-      main_location: g.main_location,
+      leader: called(principal, g.leader),
+      center_leader: called(principal, g.center_leader),
+      meeting: { place: g.place, latitude: g.latitude, longitude: g.longitude },
       agent: agent.rows[0]?.full_name ?? null,
       has_photo: Boolean(g.photo_file_id),
       date,

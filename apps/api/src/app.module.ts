@@ -41,9 +41,12 @@ import { RepaymentService } from './modules/people/repayment.service';
 import { StatementsService } from './modules/people/statements.service';
 import { ProductsController } from './modules/products/products.controller';
 import { ProductsService } from './modules/products/products.service';
-import { GroupsController } from './modules/groups/groups.controller';
+import { GroupsController, GrtController } from './modules/groups/groups.controller';
+import { GrtService } from './modules/groups/grt.service';
 import { GroupsService } from './modules/groups/groups.service';
 import { ApplicationsController } from './modules/applications/applications.controller';
+import { SalesController } from './modules/applications/sales.controller';
+import { SalesService } from './modules/applications/sales.service';
 import { ApplicationsService } from './modules/applications/applications.service';
 import { ApprovalsController } from './modules/applications/approvals.controller';
 import { ApprovalsService } from './modules/applications/approvals.service';
@@ -112,14 +115,14 @@ class ConsentsModule {}
 @Module({ imports: [FilesModule], controllers: [TemplatesController], providers: [TemplatesService, PdfClient] })
 class TemplatesModule {}
 
-@Module({ imports: [FilesModule], controllers: [GroupsController], providers: [GroupsService] })
+@Module({ imports: [FilesModule, CustomersModule], controllers: [GroupsController, GrtController], providers: [GroupsService, GrtService], exports: [GroupsService] })
 class GroupsModule {}
 
 /** Modular monolith (§26.1, §26.3). Slice 1: auth, users, organization, agents, settings, audit. Slice 3: files, customers, consents. Slice 4: templates. Slice 5: groups, applications, verifications. Slice 6: approvals, loans, disbursements, documents, reconciliation. */
 @Module({ imports: [FilesModule, OrganizationModule], controllers: [DocumentsController], providers: [DocumentsService, PdfClient], exports: [DocumentsService] })
 class DocumentsModule {}
 
-@Module({ imports: [DocumentsModule], controllers: [ApplicationsController], providers: [ApplicationsService], exports: [ApplicationsService] })
+@Module({ imports: [DocumentsModule, GroupsModule, ProductsModule, FilesModule], controllers: [ApplicationsController, SalesController], providers: [ApplicationsService, SalesService], exports: [ApplicationsService] })
 class ApplicationsModule {}
 
 /** Slice 5: checks on registered customers (§8, §27.17). Walk-in checks belong to WalkInsModule. */

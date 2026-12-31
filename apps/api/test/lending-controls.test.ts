@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { adminSession, agentSession, officeSession, ownerQuery, startHarness, type Harness, type Session } from './harness';
-import { activeIndividualLoan, approveAndDisburse, completeCustomer, confirmIncome, csrf } from './loan-fixtures';
+import { activeIndividualLoan, approveAndDisburse, completeCustomer, confirmIncome, csrf, fillSale, sendSale, startReview } from './loan-fixtures';
 
 let h: Harness;
 let admin: Session;
@@ -24,15 +24,16 @@ async function borrower(name: string, prefix: string) {
 
 /** Created by one person, submitted by another, then under review. */
 async function underReview(customerId: string, creates: Session, submits: Session, declared = '0.00'): Promise<string> {
-  const made = await creates.agent.post('/api/v1/applications').set(csrf(creates)).send({ product_id: product, customer_id: customerId, requested_total: '10000', tenure_weeks: 10, purpose: 'DUMMY working capital' });
-  expect(made.status, made.text).toBe(201);
-  const id = made.body.data.id as string;
   const repeat = (await ownerQuery(h, 'SELECT 1 FROM loans WHERE customer_id = $1', [customerId])).length > 0;
+  const sale = await fillSale(h, creates, { kind: 'individual', productId: product, members: [{ id: customerId, amount: '10,000', times: 10 }], over: { agent_id: h.ids.agentA } });
+  expect(sale.status, sale.text).toBe(200);
+  // A returning borrower is asked once whether anything is changed (C-08).
+  expect(sale.body.data.members[0].ask_changed).toBe(repeat);
   if (repeat) await confirmIncome(submits, customerId, declared);
-  const version = async () => (await ownerQuery(h, 'SELECT version FROM loan_applications WHERE id = $1', [id]))[0]!.version;
-  const sent = await submits.agent.post(`/api/v1/applications/${id}/submit`).set(csrf(submits)).send({ version: await version() });
-  expect(sent.body.data?.status, sent.text).toBe('verification_completed');
-  expect((await admin.agent.post(`/api/v1/applications/${id}/start-review`).set(csrf(admin)).send({ version: await version() })).status).toBe(200);
+  const sent = await sendSale(submits, sale.id);
+  expect(sent.status, sent.text).toBe(200);
+  const id = sent.body.data.result.application_id as string;
+  await startReview(h, admin, id);
   return id;
 }
 
@@ -45,7 +46,7 @@ describe('R-02: nobody approves a loan they created or submitted', () => {
     const [cover] = await ownerQuery(h, "INSERT INTO role_covers (user_id, role_id, from_date, to_date, reason, granted_by) SELECT $1, id, (now() AT TIME ZONE 'Asia/Kolkata')::date, (now() AT TIME ZONE 'Asia/Kolkata')::date, 'DUMMY leave', $2 FROM roles WHERE code = 'ADMIN' RETURNING id", [manager.userId, admin.userId]);
     const seen = (await manager.agent.get(`/api/v1/approvals/${id}`)).body.data;
     expect(seen.cannot_decide).toBe(why);
-    const approve = await manager.agent.post(`/api/v1/applications/${id}/approve`).set(csrf(manager)).send({ tenure_weeks: 10, members: [{ application_member_id: seen.members[0].application_member_id, decision: 'approved', sanctioned_amount: '10000' }], version: seen.version });
+    const approve = await manager.agent.post(`/api/v1/applications/${id}/approve`).set(csrf(manager)).send({ members: [{ application_member_id: seen.members[0].application_member_id, decision: 'approved', tenure_weeks: 10, sanctioned_amount: '10000' }], version: seen.version });
     const reject = await manager.agent.post(`/api/v1/applications/${id}/reject`).set(csrf(manager)).send({ reason: 'DUMMY', version: seen.version });
     await ownerQuery(h, 'UPDATE role_covers SET ended_at = now(), ended_by = $2 WHERE id = $1', [cover!.id, admin.userId]);
     for (const x of [approve, reject]) expect([x.status, x.body.code, x.body.detail]).toEqual([403, 'same_person', why]);

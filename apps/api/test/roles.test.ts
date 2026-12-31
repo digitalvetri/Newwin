@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { REPORT_CODES, REPORT_NEEDS } from '@newwin/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { adminSession, agentSession, officeSession, ownerQuery, startHarness, type Harness, type Session } from './harness';
-import { activeGroupLoans, activeIndividualLoan, cleanFile, reauth } from './loan-fixtures';
+import { activeGroupLoans, activeIndividualLoan, cleanFile, completeCustomer, fillSale, makeSale, reauth } from './loan-fixtures';
 
 const today = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
 const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
@@ -15,7 +15,7 @@ const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) 
 let h: Harness;
 let s: Record<'admin' | 'agentA' | 'manager' | 'credit' | 'manager2' | 'credit2', Session>;
 /** One record of each kind, none of them given to the two people of the 'own' roles. */
-let r: Record<'customer' | 'group' | 'application' | 'draft' | 'loan' | 'groupLoan' | 'waiting' | 'disbursement' | 'cash' | 'upi' | 'walkIn' | 'verification' | 'receiptNo' | 'member' | 'photo' | 'product' | 'category', string>;
+let r: Record<'customer' | 'group' | 'application' | 'draft' | 'training' | 'trainee' | 'loan' | 'groupLoan' | 'waiting' | 'disbursement' | 'cash' | 'upi' | 'walkIn' | 'verification' | 'receiptNo' | 'member' | 'photo' | 'product' | 'category', string>;
 
 const post = (who: Session, path: string, body: object = {}) => who.agent.post(`/api/v1${path}`).set({ 'X-CSRF-Token': who.csrf, 'Idempotency-Key': randomUUID() }).send(body);
 const get = (who: Session, path: string) => who.agent.get(`/api/v1${path}`);
@@ -42,11 +42,16 @@ beforeAll(async () => {
   const category = (await post(s.admin, '/expense-categories', { name: 'DUMMY Rent' })).body.data.id;
   expect((await post(s.credit, '/expenses', { branch_id: h.ids.branch1, category_id: category, expense_date: today, amount: '700.00' })).status).toBe(201);
   const product = (await ownerQuery(h, "SELECT id FROM loan_products WHERE loan_type = 'individual' AND is_active"))[0]!.id;
-  const draft = await post(s.manager, '/applications', { product_id: product, customer_id: one.customerId, requested_total: '10000', tenure_weeks: 10, purpose: 'DUMMY repeat loan' });
-  expect(draft.status, draft.text).toBe(201);
+  const draft = await fillSale(h, s.manager, { kind: 'individual', productId: product, members: [{ id: one.customerId, amount: '10000', times: 10 }] });
+  expect(draft.status, draft.text).toBe(200);
+  const again = await completeCustomer(h, 'DUMMY In Training', 'RT');
+  const others = [];
+  for (let i = 0; i < 4; i++) others.push(await completeCustomer(h, `DUMMY In Training ${i + 2}`, 'RT'));
+  const groupProduct = (await ownerQuery(h, "SELECT id FROM loan_products WHERE code = 'DUMMY-GROUP'"))[0]!.id;
+  const training = await makeSale(h, s.manager, { productId: groupProduct, name: 'DUMMY Group In Training', members: [again, ...others].map((c) => ({ id: c.id, amount: '10000', times: 10 })) });
   const id = async (q: string, p: unknown[] = []) => (await ownerQuery<{ v: string }>(h, q, p))[0]!.v;
   r = {
-    customer: one.customerId, group: g.groupId, application: one.applicationId, draft: draft.body.data.id, loan: one.loan.id, groupLoan: g.loans[0]!.id, waiting: waiting.loan.id,
+    customer: one.customerId, group: g.groupId, application: one.applicationId, draft: draft.id, training: training.groupId, trainee: again.id, loan: one.loan.id, groupLoan: g.loans[0]!.id, waiting: waiting.loan.id,
     disbursement: await id('SELECT id AS v FROM disbursements WHERE loan_id = $1', [one.loan.id]),
     cash: cash.body.data.payment_id, upi: upi.body.data.payment_id, walkIn: w.body.data.id,
     verification: await id('SELECT id AS v FROM verifications WHERE customer_id = $1 LIMIT 1', [one.customerId]),
@@ -61,7 +66,7 @@ afterAll(async () => { await h?.close(); });
 /** Pages both branch roles open, and pages of one role. */
 const reads = () => [
   `/customers/${r.customer}`, `/customers/${r.customer}/history`, `/customers/${r.customer}/documents`, `/customers/${r.customer}/documents/application-form.pdf`,
-  `/groups/${r.group}`, `/applications/${r.application}`, `/applications/${r.application}/history`, `/walk-ins/${r.walkIn}`, `/verifications/${r.verification}`,
+  `/groups/${r.group}`, `/groups/${r.training}`, `/sales/${r.draft}`, `/applications/${r.application}`, `/applications/${r.application}/history`, `/walk-ins/${r.walkIn}`, `/verifications/${r.verification}`,
   `/loans/${r.loan}`, `/loans/${r.loan}/ledger`, `/loans/${r.loan}/schedule`, `/loans/${r.loan}/closure-quote`, `/loans/${r.loan}/followups`, `/loans/${r.loan}/documents/loan-card.pdf`,
   `/collections/${r.cash}`, `/receipts/${r.receiptNo}`, `/branches/${h.ids.branch1}`, `/centers/${h.ids.center1}`,
 ];
@@ -105,18 +110,21 @@ describe('one record that is not given to a person', () => {
     const person = { full_name: 'DUMMY Nobody', relationship: 'spouse', age: 40, phone: '9000000066', agreed: true, is_nominee: true };
     const file2 = await cleanFile(h, s.credit2.userId, 'financial');
     const version = (await ownerQuery(h, 'SELECT version FROM customers WHERE id = $1', [r.customer]))[0]!.version;
-    const draftVersion = (await ownerQuery(h, 'SELECT version FROM loan_applications WHERE id = $1', [r.draft]))[0]!.version;
+    const { version: draftVersion, data: draftData } = (await ownerQuery(h, 'SELECT version, data FROM sales_drafts WHERE id = $1', [r.draft]))[0]!;
+    const draftNow = async () => ownerQuery(h, 'SELECT version, status FROM sales_drafts ORDER BY id');
+    const drafts = await draftNow();
     const byManager: [string, string, object][] = [
       ['patch', `/customers/${r.customer}`, { version, full_name: 'DUMMY Changed' }],
       ['put', `/customers/${r.customer}/co-borrower`, person],
       ['post', `/walk-ins/${r.walkIn}/aadhaar/submit`, { photo_matches: true }],
       ['put', `/walk-ins/${r.walkIn}/id-card`, { id_type: 'pan', number: 'ABCDE1234F' }],
-      ['post', `/groups/${r.group}/members/${r.member}/leave`, { left_on: today, reason: 'DUMMY' }],
-      ['put', `/groups/${r.group}/leader`, { group_member_id: r.member }],
-      ['patch', `/applications/${r.draft}`, { version: draftVersion, purpose: 'DUMMY changed' }],
-      ['post', `/applications/${r.draft}/submit`, { version: draftVersion }],
-      ['delete', `/applications/${r.draft}`, {}],
-      ['post', '/applications', { product_id: r.product, customer_id: r.customer, requested_total: '10000', tenure_weeks: 10, purpose: 'DUMMY' }],
+      ['put', `/groups/${r.group}/leader`, { customer_id: r.customer }],
+      ['put', `/groups/${r.training}/cgt`, { user_id: null, name: 'DUMMY Trainer', date: today, time: '10:00' }],
+      ['post', `/groups/${r.training}/cgt-done`, {}],
+      ['put', `/sales/${r.draft}`, { version: draftVersion, data: draftData }],
+      ['post', `/sales/${r.draft}/submit`, { version: draftVersion }],
+      ['delete', `/sales/${r.draft}`, {}],
+      ['post', `/customers/${r.customer}/nothing-changed`, {}],
       ['post', '/documents/generate', { template_code: 'INCOME_GEN_APPLICATION', loan_id: r.loan }],
     ];
     const byCredit: [string, string, object][] = [
@@ -137,15 +145,16 @@ describe('one record that is not given to a person', () => {
     }
     expect(wrong).toEqual([]);
     expect(await counts()).toEqual(before);
+    expect(await draftNow()).toEqual(drafts);
   });
 });
 
 describe('lists, dashboard and reports', () => {
-  const lists = () => ['/customers', '/groups', '/applications', '/loans', '/walk-ins', '/verifications', '/collections', `/collections/due?date=${today}`, '/overdue', '/reversal-requests', '/centers'];
+  const lists = () => ['/customers', '/groups', '/sales', '/applications', '/loans', '/walk-ins', '/verifications', '/collections', `/collections/due?date=${today}`, '/overdue', '/reversal-requests', '/centers'];
 
   it('hold nothing that is not theirs, and both managers find it there', async () => {
     const wrong: string[] = [];
-    const ours = new Set([r.customer, r.group, r.application, r.draft, r.loan, r.groupLoan, r.waiting, r.cash, r.upi, r.walkIn, r.verification, h.ids.agentA, h.ids.center1]);
+    const ours = new Set([r.customer, r.group, r.training, r.application, r.draft, r.loan, r.groupLoan, r.waiting, r.cash, r.upi, r.walkIn, r.verification, h.ids.agentA, h.ids.center1]);
     const found = (rows: Record<string, unknown>[]) => rows.some((x) => Object.values(x).some((v) => typeof v === 'string' && ours.has(v)));
     for (const path of lists()) {
       for (const who of ['manager2', 'credit2', 'manager', 'credit'] as const) {
@@ -178,7 +187,7 @@ describe('lists, dashboard and reports', () => {
     expect((await get(s.admin, '/dashboard/widgets')).body.data.waiting).toContainEqual({ key: 'payments_to_confirm', count: 1 });
     // One approved here and one the demo data brings.
     expect(waiting).toEqual({ loans_to_pay: 2, payments_to_confirm: 0, loans_due_today: 0, loans_overdue: 6 });
-    expect((await get(s.manager, '/dashboard/widgets')).body.data.waiting).toEqual([{ key: 'applications_returned', count: 0 }, { key: 'applications_to_submit', count: 1 }, { key: 'walk_ins_to_finish', count: 1 }, { key: 'walk_ins_to_register', count: 0 }, { key: 'customers_not_ready', count: 7 }]);
+    expect((await get(s.manager, '/dashboard/widgets')).body.data.waiting).toEqual([{ key: 'applications_returned', count: 0 }, { key: 'applications_to_submit', count: 1 }, { key: 'cgt_due', count: 1 }, { key: 'grt_due', count: 0 }, { key: 'walk_ins_to_finish', count: 1 }, { key: 'walk_ins_to_register', count: 0 }, { key: 'customers_not_ready', count: 7 }]);
   });
 
   it('every report runs for the roles that may open its page, on the customers the person sees', async () => {

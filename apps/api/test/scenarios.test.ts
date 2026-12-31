@@ -16,7 +16,7 @@ import { type AppConfig } from '../src/config/config';
 import { DocumentsService } from '../src/modules/documents/documents.service';
 import { VerificationsService } from '../src/modules/verifications/verifications.service';
 import { adminSession, agentSession, DEMO, DEMO_PASSWORD, loadShippedTemplates, login, officeSession, ownerQuery, startHarness, startPdfService, type Harness, type Session } from './harness';
-import { askPanCheck, activeGroupLoans, activeIndividualLoan, completeCustomer, reauth, type ActiveLoan } from './loan-fixtures';
+import { activeGroupLoans, activeIndividualLoan, approveAndDisburse, askPanCheck, completeCustomer, fillSale, makeSale, reauth, saveSale, sendSale, startReview, type ActiveLoan } from './loan-fixtures';
 
 const csrf = (s: Session) => ({ 'X-CSRF-Token': s.csrf });
 const istToday = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
@@ -194,9 +194,11 @@ describe('E3: the same customer takes a repeat loan', () => {
     // Repeat borrowers confirm income again (§11.3).
     await ownerQuery(h, "INSERT INTO income_assessments (customer_id, area_type, family_size, earning_members, dependent_members, customer_monthly_income, household_monthly_income, household_annual_income, assessed_by, assessed_at) VALUES ($1,'rural',4,2,2,9000,11000,132000,$2, now() + interval '1 minute')", [e2.customerId, h.ids.agentA]);
     const product = (await ownerQuery(h, "SELECT id FROM loan_products WHERE loan_type = 'individual' AND is_active"))[0].id;
-    const created = await agentA.agent.post('/api/v1/applications').set(csrf(agentA)).send({ product_id: product, customer_id: e2.customerId, requested_total: '15000.00', tenure_weeks: 10, purpose: 'DUMMY repeat working capital' });
-    expect(created.status, JSON.stringify(created.body)).toBe(201);
-    const appId = created.body.data.id;
+    const open = await fillSale(h, agentA, { kind: 'individual', productId: product, members: [{ id: e2.customerId, amount: '15000.00', times: 10 }] });
+    expect(open.status, open.text).toBe(200);
+    const expired = await sendSale(agentA, open.id);
+    expect(expired.status, expired.text).toBe(200);
+    const appId = expired.body.data.result.application_id as string;
     let app = (await agentA.agent.get(`/api/v1/applications/${appId}`)).body.data;
     expect(app.members[0]).toMatchObject({ customer_code: before.customer_code, cycle_type: 'repeat' });
     expect(app.members[0].checks).toEqual([{ type: 'aadhaar', status: 'verified', shown: 'checked_by_hand' }, { type: 'pan', status: 'expired', shown: 'expired' }]);
@@ -209,11 +211,8 @@ describe('E3: the same customer takes a repeat loan', () => {
     await h.built.app.get(VerificationsService).drain();
     app = (await agentA.agent.get(`/api/v1/applications/${appId}`)).body.data;
     expect(app.members[0].checks).toEqual([{ type: 'aadhaar', status: 'verified', shown: 'checked_by_hand' }, { type: 'pan', status: 'verified', shown: 'not_checked' }]);
-    const sub = await agentA.agent.post(`/api/v1/applications/${appId}/submit`).set(csrf(agentA)).send({ version: app.version });
-    expect(sub.body.data?.status, JSON.stringify(sub.body)).toBe('verification_completed');
-    app = (await admin.agent.get(`/api/v1/applications/${appId}`)).body.data;
-    expect((await admin.agent.post(`/api/v1/applications/${appId}/start-review`).set(csrf(admin)).send({ version: app.version })).status).toBe(200);
-    const { approveAndDisburse } = await import('./loan-fixtures');
+    expect(app).toMatchObject({ status: 'verification_completed', stage: 'approval' });
+    await startReview(h, admin, appId);
     const first = addDays(istToday(), 7);
     const [loan] = await approveAndDisburse(h, { admin }, appId, { amount: '15000.00', weeks: 10, disbursedAt: new Date().toISOString(), prefix: 'E3' });
     const cycles = await ownerQuery(h, 'SELECT c.cycle_no, l.loan_no, l.status, cu.customer_code FROM loan_cycles c JOIN loans l ON l.id = c.loan_id JOIN customers cu ON cu.id = c.customer_id WHERE c.customer_id = $1 ORDER BY c.cycle_no', [e2.customerId]);
@@ -233,12 +232,9 @@ describe('E5: application returned and resubmitted', () => {
     expect((await agentA.agent.post('/api/v1/verifications').set(csrf(agentA)).send({ customer_id: p.id, verification_type: 'pan', consent_id: p.panConsent })).status).toBe(202);
     await h.built.app.get(VerificationsService).drain();
     const product = (await ownerQuery(h, "SELECT id FROM loan_products WHERE loan_type = 'individual' AND is_active"))[0].id;
-    const created = await agentA.agent.post('/api/v1/applications').set(csrf(agentA)).send({ product_id: product, customer_id: p.id, requested_total: '20000.00', tenure_weeks: 10, purpose: 'DUMMY working capital' });
-    const appId = created.body.data.id;
-    let app = (await agentA.agent.get(`/api/v1/applications/${appId}`)).body.data;
-    const v1 = await agentA.agent.post(`/api/v1/applications/${appId}/submit`).set(csrf(agentA)).send({ version: app.version });
-    expect(v1.body.data.application_forms).toHaveLength(1);
-    app = (await admin.agent.get(`/api/v1/applications/${appId}`)).body.data;
+    const sale = await makeSale(h, agentA, { kind: 'individual', productId: product, members: [{ id: p.id, amount: '20000.00', times: 10 }] });
+    const appId = sale.appId;
+    let app = (await admin.agent.get(`/api/v1/applications/${appId}`)).body.data;
     const review = await admin.agent.post(`/api/v1/applications/${appId}/start-review`).set(csrf(admin)).send({ version: app.version });
     const ret = await admin.agent
       .post(`/api/v1/applications/${appId}/request-correction`)
@@ -247,15 +243,19 @@ describe('E5: application returned and resubmitted', () => {
     expect(ret.body.data?.status, JSON.stringify(ret.body)).toBe('correction_required');
 
     app = (await agentA.agent.get(`/api/v1/applications/${appId}`)).body.data;
-    console.log('[gate] E5 editable after return:', JSON.stringify(app.editable));
-    const tenure = await agentA.agent.patch(`/api/v1/applications/${appId}`).set(csrf(agentA)).send({ version: app.version, tenure_weeks: 15 });
-    const purpose = await agentA.agent.patch(`/api/v1/applications/${appId}`).set(csrf(agentA)).send({ version: app.version, purpose: 'DUMMY changed' });
+    expect(app).toMatchObject({ stage: 'sent_back', sale_id: sale.saleId });
+    const form = (await agentA.agent.get(`/api/v1/sales/${sale.saleId}`)).body.data;
+    console.log('[gate] E5 open after return:', JSON.stringify(form.correction));
+    const change = (over: object) => saveSale(agentA, sale.saleId, (d) => ({ members: [{ ...d.members[0], ...over }] }));
+    const [tenure, purpose] = [await change({ times: 15 }), await change({ purpose_other: 'DUMMY changed' })];
     console.log('[gate] E5 unflagged fields:', tenure.status, tenure.body.code, purpose.status, purpose.body.code);
     expect([tenure.status, tenure.body.code, purpose.status, purpose.body.code]).toEqual([409, 'not_editable', 409, 'not_editable']);
-    const fixed = await agentA.agent.patch(`/api/v1/applications/${appId}`).set(csrf(agentA)).send({ version: app.version, requested_total: '10000.00' });
-    expect(fixed.status, JSON.stringify(fixed.body)).toBe(200);
-    const v2 = await agentA.agent.post(`/api/v1/applications/${appId}/submit`).set(csrf(agentA)).send({ version: fixed.body.data.version });
-    expect(v2.body.data?.status, JSON.stringify(v2.body)).toBe('verification_completed');
+    const fixed = await change({ amount: '10,000' });
+    expect(fixed.status, fixed.text).toBe(200);
+    const v2 = await sendSale(agentA, sale.saleId);
+    expect(v2.status, v2.text).toBe(200);
+    expect(v2.body.data.result.application_id).toBe(appId);
+    expect((await agentA.agent.get(`/api/v1/applications/${appId}`)).body.data.status).toBe('verification_completed');
     await drainDocs();
 
     const list = await agentA.agent.get(`/api/v1/documents/generated?application_id=${appId}`);

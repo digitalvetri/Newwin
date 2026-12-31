@@ -8,7 +8,7 @@ import { CONFIG, type AppConfig } from '../src/config/config';
 import { shownAs } from '../src/modules/verifications/shown';
 import { VerificationsService } from '../src/modules/verifications/verifications.service';
 import { adminSession, officeSession, ownerQuery, startHarness, type Harness, type Session } from './harness';
-import { askPanCheck, aadhaarByHand, cleanFile, completeCustomer, reauth } from './loan-fixtures';
+import { aadhaarByHand, askPanCheck, cleanFile, completeCustomer, fillSale, makeSale, reauth, sendSale } from './loan-fixtures';
 import { cardBack, dummySigner, secureQrText } from './secure-qr';
 
 const signer = dummySigner();
@@ -104,21 +104,18 @@ describe('Aadhaar first: no loan is submitted without a checked Aadhaar', () => 
   /** A borrower with everything else in place; only the Aadhaar check is taken away. */
   async function borrower(name: string) {
     const c = await completeCustomer(h, name, 'AF');
+    const [product] = await ownerQuery(h, "SELECT id FROM loan_products WHERE loan_type = 'individual' AND is_active");
+    const made = await fillSale(h, manager, { kind: 'individual', productId: product.id, members: [{ id: c.id, amount: '10000', times: 10 }] });
+    expect(made.status, made.text).toBe(200);
     await ownerQuery(h, "DELETE FROM verifications WHERE customer_id = $1 AND verification_type = 'aadhaar'", [c.id]);
     await ownerQuery(h, "DELETE FROM customer_identifiers WHERE customer_id = $1 AND id_type = 'aadhaar'", [c.id]);
-    const [product] = await ownerQuery(h, "SELECT id FROM loan_products WHERE loan_type = 'individual' AND is_active");
-    const made = await post(manager, '/applications', { product_id: product.id, customer_id: c.id, requested_total: '10000', tenure_weeks: 10, purpose: 'DUMMY loan' });
-    expect(made.status, made.text).toBe(201);
-    return { id: c.id, app: made.body.data.id as string };
+    return { id: c.id, app: made.id };
   }
-  const submit = async (app: string) => {
-    const [a] = await ownerQuery(h, 'SELECT version FROM loan_applications WHERE id = $1', [app]);
-    return post(manager, `/applications/${app}/submit`, { version: a.version });
-  };
+  const submit = (sale: string) => sendSale(manager, sale);
   const problem = async (app: string) => {
     const r = await submit(app);
     expect([r.status, r.body.code]).toEqual([422, 'submission_incomplete']);
-    return r.body.errors.filter((e: { field: string }) => e.field === 'aadhaar').map((e: { message: string }) => e.message);
+    return r.body.errors.map((e: { message: string }) => e.message.replace('Needed: ', '')).filter((m: string) => /aadhaar/i.test(m));
   };
   const profile = async (id: string) => (await manager.agent.get(`/api/v1/customers/${id}`)).body.data;
 
@@ -212,20 +209,21 @@ describe('R-04: a MOCK result is "Not checked", and production refuses it', () =
     const c = await completeCustomer(h, 'DUMMY Mock Pan', 'AF');
     customer = c.id;
     const [product] = await ownerQuery(h, "SELECT id FROM loan_products WHERE loan_type = 'individual' AND is_active");
-    app = (await post(manager, '/applications', { product_id: product.id, customer_id: c.id, requested_total: '10000', tenure_weeks: 10, purpose: 'DUMMY loan' })).body.data.id;
     const start = await post(manager, '/verifications', { customer_id: c.id, verification_type: 'pan', consent_id: c.panConsent });
     expect(start.status, start.text).toBe(202);
     check = start.body.data.id;
     await drain();
-    const [v] = await ownerQuery(h, 'SELECT v.status, a.version FROM verifications v, loan_applications a WHERE v.id = $1 AND a.id = $2', [check, app]);
+    const [v] = await ownerQuery(h, 'SELECT status FROM verifications WHERE id = $1', [check]);
     expect(v.status).toBe('verified');
+    const sale = await makeSale(h, manager, { kind: 'individual', productId: product.id, members: [{ id: c.id, amount: '10000', times: 10 }] });
+    app = sale.appId;
     expect((await manager.agent.get(`/api/v1/verifications/${check}`)).body.data.shown).toBe('not_checked');
     expect((await manager.agent.get(`/api/v1/verifications?customer_id=${c.id}&type=pan`)).body.data[0].shown).toBe('not_checked');
     expect((await manager.agent.get(`/api/v1/applications/${app}`)).body.data.members[0].checks).toEqual([
       { type: 'aadhaar', status: 'verified', shown: 'checked_by_hand' },
       { type: 'pan', status: 'verified', shown: 'not_checked' },
     ]);
-    expect((await post(manager, `/applications/${app}/submit`, { version: v.version })).body.data.status).toBe('verification_completed');
+    expect(sale.status).toBe('verification_completed');
     const checks = (await admin.agent.get(`/api/v1/approvals/${app}`)).body.data.members[0].checks;
     expect(checks.find((x: { verification_type: string }) => x.verification_type === 'pan').shown).toBe('not_checked');
   });
@@ -238,7 +236,7 @@ describe('R-04: a MOCK result is "Not checked", and production refuses it', () =
     await reauth(admin);
     await inProduction(async () => {
       expect((await manager.agent.get(`/api/v1/applications/${app}`)).body.data.members[0].checks[1]).toEqual({ type: 'pan', status: 'not_submitted', shown: 'not_checked' });
-      const no = await post(admin, `/applications/${app}/approve`, { version: a.version, tenure_weeks: 10, members: [{ application_member_id: m.id, decision: 'approved', sanctioned_amount: '10000' }] });
+      const no = await post(admin, `/applications/${app}/approve`, { version: a.version, members: [{ application_member_id: m.id, decision: 'approved', tenure_weeks: 10, sanctioned_amount: '10000' }] });
       expect([no.status, no.body.code, no.body.errors?.[0]?.message]).toEqual([422, 'submission_incomplete', 'DUMMY Mock Pan: the pan check was a MOCK and does not count']);
       // The MOCK itself does not run in production either: the check may start again, but only with a real provider.
       const [consent] = await ownerQuery(h, "SELECT id FROM consent_records WHERE customer_id = $1 AND purpose = 'pan_verification'", [customer]);

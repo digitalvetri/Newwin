@@ -6,6 +6,7 @@ import type { Principal, RequestContext } from '../../common/access';
 import { AuditService } from '../../common/audit.service';
 import { AppError, conflict, invalid, isUniqueViolation, notFound } from '../../common/errors';
 import { decodeOffsetCursor, pageResult } from '../../common/pagination';
+import { mobileFor } from '../../common/mobile';
 import { ScopeService } from '../../common/scope.service';
 import { DATABASE, type Database, type Executor } from '../../db/database';
 import { AgentsService } from '../agents/agents.service';
@@ -73,9 +74,9 @@ export class OrganizationService {
     const r = await sql`
       SELECT ct.id, ct.code, ct.name, ct.meeting_weekday, ct.meeting_time, ct.status,
              (SELECT count(*)::int FROM customers c WHERE c.center_id = ct.id AND c.status <> 'merged') AS customers,
-             (SELECT full_name FROM customers WHERE id = ct.leader_customer_id) AS center_leader,
+             (SELECT c.full_name FROM center_leaders l JOIN customers c ON c.id = l.customer_id WHERE l.center_id = ct.id AND l.effective_to IS NULL) AS center_leader,
              ${this.executiveOf()} AS executives,
-             (SELECT coalesce(json_agg(json_build_object('id', g.id, 'group_code', g.group_code, 'name', g.name, 'status', g.status,
+             (SELECT coalesce(json_agg(json_build_object('id', g.id, 'group_code', g.group_code, 'name', g.name, 'stage', (SELECT s.stage FROM v_group_stage s WHERE s.group_id = g.id),
                 'leader', (SELECT c.full_name FROM group_leaders gl JOIN group_members gm ON gm.id = gl.group_member_id JOIN customers c ON c.id = gm.customer_id WHERE gl.group_id = g.id AND gl.effective_to IS NULL),
                 'members', (SELECT coalesce(json_agg(json_build_object('customer_id', c.id, 'customer_code', c.customer_code, 'full_name', c.full_name) ORDER BY c.full_name), '[]')
                               FROM group_members gm JOIN customers c ON c.id = gm.customer_id WHERE gm.group_id = g.id AND gm.left_on IS NULL)) ORDER BY g.name), '[]')
@@ -123,9 +124,11 @@ export class OrganizationService {
       .select([
         'b.name as branch_name',
         this.executiveOf().as('executives'),
-        sql<string | null>`(SELECT full_name FROM customers WHERE id = ct.leader_customer_id)`.as('center_leader'),
+        sql<{ customer_id: string; full_name: string; mobile: string; gone: boolean } | null>`(SELECT json_build_object('customer_id', c.id, 'full_name', c.full_name, 'mobile', c.primary_mobile,
+            'gone', NOT EXISTS (SELECT 1 FROM v_live_members v WHERE v.center_id = ct.id AND v.customer_id = c.id)) FROM center_leaders l JOIN customers c ON c.id = l.customer_id WHERE l.center_id = ct.id AND l.effective_to IS NULL)`.as('center_leader'),
+        sql<number>`(SELECT count(*)::int FROM v_live_members v WHERE v.center_id = ct.id)`.as('members'),
         sql<string | null>`(SELECT full_name FROM users WHERE id = ct.location_by)`.as('location_by_name'),
-        sql<number>`(SELECT count(*)::int FROM groups g WHERE g.center_id = ct.id)`.as('groups'),
+        sql<number>`(SELECT count(DISTINCT v.group_id)::int FROM v_live_members v WHERE v.center_id = ct.id)`.as('groups'),
         sql<number>`(SELECT count(*)::int FROM customers c WHERE c.center_id = ct.id AND c.status <> 'merged')`.as('customers'),
       ]);
   }
@@ -138,14 +141,15 @@ export class OrganizationService {
     if (q.branch_id) base = base.where('ct.branch_id', '=', q.branch_id);
     if (q.status) base = base.where('ct.status', '=', q.status);
     const total = Number((await base.clearSelect().select((eb) => eb.fn.countAll().as('n')).executeTakeFirstOrThrow()).n);
-    return pageResult(await base.orderBy('ct.name').orderBy('ct.id').limit(page.limit).offset(page.offset).execute(), page, total);
+    const rows = await base.orderBy('ct.name').orderBy('ct.id').limit(page.limit).offset(page.offset).execute();
+    return pageResult(rows.map((r) => ({ ...r, center_leader: r.center_leader && { ...r.center_leader, mobile: mobileFor(p, r.center_leader.mobile) } })), page, total);
   }
 
   async getCenter(p: Principal, id: string) {
     ScopeService.require(await this.scope.centerIds(p), id);
     const row = await this.centers(this.db).where('ct.id', '=', id).executeTakeFirst();
     if (!row) throw notFound();
-    return row;
+    return { ...row, center_leader: row.center_leader && { ...row.center_leader, mobile: mobileFor(p, row.center_leader.mobile) } };
   }
 
   /** The next free number after the ones the app or a person gave: CEN-0005. */

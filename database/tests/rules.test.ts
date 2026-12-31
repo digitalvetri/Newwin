@@ -82,7 +82,7 @@ beforeAll(async () => {
 
   ids.product = await one(`INSERT INTO loan_products (organization_id, code, name, loan_type) VALUES ($1,'P-T','DUMMY','individual') RETURNING id`, [ids.org]);
   ids.app = await one(`INSERT INTO loan_applications (application_no, product_id, loan_type, branch_id, agent_id, requested_total, tenure_weeks, purpose, status) VALUES ('A-T',$1,'individual',$2,$3,10000.00,10,'DUMMY','approved') RETURNING id`, [ids.product, ids.branch, ids.agent]);
-  ids.appMember = await one(`INSERT INTO application_members (application_id, customer_id, member_application_no, requested_amount, sanctioned_amount, member_status, cycle_type) VALUES ($1,$2,'A-T-1',10000.00,10000.00,'approved','first') RETURNING id`, [ids.app, ids.cust1]);
+  ids.appMember = await one(`INSERT INTO application_members (application_id, customer_id, member_application_no, requested_amount, sanctioned_amount, member_status, cycle_type, tenure_weeks, purpose) VALUES ($1,$2,'A-T-1',10000.00,10000.00,'approved','first',10,'DUMMY purpose') RETURNING id`, [ids.app, ids.cust1]);
   ids.loan = await one(`INSERT INTO loans (loan_no, application_id, application_member_id, customer_id, branch_id, loan_type, sanctioned_amount, disbursed_amount, status, sanctioned_at, activated_at) VALUES ('L-T',$1,$2,$3,$4,'individual',10000.00,10000.00,'active',now(),now()) RETURNING id`, [ids.app, ids.appMember, ids.cust1, ids.branch]);
   ids.schedule = await one(`INSERT INTO repayment_schedules (loan_id, version_no, principal_total, interest_total, instalment_count, reason, engine_version, created_by) VALUES ($1,1,10000.00,0,1,'DUMMY','test',$2) RETURNING id`, [ids.loan, ids.admin]);
   ids.instalment = await one(`INSERT INTO repayment_instalments (schedule_id, loan_id, instalment_no, due_date, principal_due, interest_due) VALUES ($1,$2,1,'2027-01-04',10000.00,100.00) RETURNING id`, [ids.schedule, ids.loan]);
@@ -280,11 +280,11 @@ describe('limited application user (migration 0002, §34.3)', () => {
 });
 
 describe('schema shape', () => {
-  it('has the 71 tables of §24.3, plus application_correction_items (0004), the two reconciliation tables (0005) and payment_confirmations (0006), the two report export tables (0007), walk_ins and walk_in_documents (0010), expense_categories and expenses (0012), attendance_days and attendance_rules (0019), the ID cards, statements, paid checks, house pins, co-borrowers and branch moves (0020), and the views', async () => {
+  it('has the 71 tables of §24.3, plus application_correction_items (0004), the two reconciliation tables (0005) and payment_confirmations (0006), the two report export tables (0007), walk_ins and walk_in_documents (0010), expense_categories and expenses (0012), attendance_days and attendance_rules (0019), the ID cards, statements, paid checks, house pins, co-borrowers and branch moves (0020), center leaders, the two GRT tables and the unfinished sales forms (0022), and the views', async () => {
     const t = await c.query(`SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'`);
     const v = await c.query(`SELECT count(*)::int AS n FROM information_schema.views WHERE table_schema='public'`);
-    expect(t.rows[0].n).toBe(90);
-    expect(v.rows[0].n).toBe(4);
+    expect(t.rows[0].n).toBe(94);
+    expect(v.rows[0].n).toBe(8);
     const added = await c.query(`SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='application_correction_items'`);
     expect(added.rowCount).toBe(1);
   });
@@ -597,5 +597,17 @@ describe('Expense rules (migration 0012): the database refuses each attempt', ()
   it('X-3. category names are unique, ignoring case and spaces', async () => {
     await category('DUMMY Rent X3');
     await blocked(() => category(' dummy rent x3 '), /ux_expense_category_name/);
+  });
+});
+
+describe('sales (migration 0022): the database refuses each attempt', () => {
+  it('a second leader of one center at the same time', async () => {
+    const lead = (customer: string) => c.query(`INSERT INTO center_leaders (center_id, customer_id, effective_from, appointed_by) VALUES ($1,$2,'2026-12-01',$3)`, [ids.center, customer, ids.admin]);
+    await blocked(async () => { await lead(ids.cust1!); await lead(ids.cust2!); }, /duplicate key/);
+  });
+  it('changing or removing the history of the GRT dates', async () => {
+    const add = () => one(`INSERT INTO grt_dates (group_id, old_on, new_on, reason, changed_by) VALUES ($1,'2026-12-02','2026-12-03','DUMMY',$2) RETURNING id`, [ids.group1, ids.admin]);
+    await blocked(async () => c.query(`UPDATE grt_dates SET reason = 'x' WHERE id = $1`, [await add()]), /grt_dates is append-only/);
+    await blocked(async () => c.query(`DELETE FROM grt_dates WHERE id = $1`, [await add()]), /grt_dates is append-only/);
   });
 });

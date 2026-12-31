@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import Decimal from 'decimal.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { adminSession, agentSession, DEMO, loadShippedTemplates, officeSession, ownerQuery, startHarness, type Harness, type Session } from './harness';
-import { activeIndividualLoan, cleanFile, reauth } from './loan-fixtures';
+import { activeIndividualLoan, cleanFile, completeCustomer, fillSale, reauth, sendSale } from './loan-fixtures';
 
 let h: Harness;
 let admin: Session;
@@ -89,9 +89,12 @@ describe('F-06: a product that is on has an approved interest policy', () => {
     const ind = products.find((p) => p.loan_type === 'individual' && p.is_active)!;
     const [kept] = await ownerQuery(h, 'SELECT default_interest_policy_id AS id FROM loan_products WHERE id = $1', [ind.id]);
     await ownerQuery(h, 'UPDATE loan_products SET default_interest_policy_id = NULL WHERE id = $1', [ind.id]);
-    const r = await post(manager, '/applications', { product_id: ind.id, customer_id: h.ids.customers.direct, agent_id: h.ids.agentA, requested_total: '10000', tenure_weeks: 10, purpose: 'DUMMY' });
-    expect(r.status, r.text).toBe(422);
-    expect(r.body).toMatchObject({ code: 'product_inactive', detail: expect.stringContaining('An Admin must do this under Settings, Loan products') });
+    const c = await completeCustomer(h, 'DUMMY No Terms', 'FP');
+    const r = await fillSale(h, manager, { kind: 'individual', productId: ind.id, members: [{ id: c.id, amount: '10000', times: 10 }] });
+    expect(r.status, r.text).toBe(200);
+    expect(r.body.data.needs).toEqual([expect.objectContaining({ field: 'product_id', wrong: true })]);
+    const no = await sendSale(manager, r.id);
+    expect([no.status, no.body.errors?.[0]?.field], no.text).toEqual([422, 'product_id']);
     await ownerQuery(h, 'UPDATE loan_products SET default_interest_policy_id = $2 WHERE id = $1', [ind.id, kept!.id]);
   });
 

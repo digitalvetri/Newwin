@@ -217,7 +217,7 @@ export class FilesService {
       UNION ALL SELECT 'paper', l.customer_id, NULL, l.id, NULL, NULL FROM signed_documents s JOIN generated_documents g ON g.id = s.generated_document_id JOIN loans l ON l.id = g.loan_id WHERE s.file_id = ${fileId}
       UNION ALL SELECT 'paper', m.customer_id, NULL, NULL, NULL, NULL FROM signed_documents s JOIN generated_documents g ON g.id = s.generated_document_id JOIN application_members m ON m.id = g.application_member_id WHERE s.file_id = ${fileId}
       UNION ALL SELECT 'application', m.customer_id, NULL, NULL, NULL, NULL FROM application_documents d JOIN application_members m ON m.application_id = d.application_id WHERE d.file_id = ${fileId}
-      UNION ALL SELECT 'group', NULL, NULL, NULL, id, NULL FROM groups WHERE photo_file_id = ${fileId}
+      UNION ALL SELECT 'group', NULL, NULL, NULL, id, NULL FROM groups WHERE ${fileId}::uuid IN (photo_file_id, grt_photo_file_id)
       UNION ALL SELECT 'walk_in', NULL, walk_in_id, NULL, NULL, NULL FROM walk_in_documents WHERE file_id = ${fileId} OR photo_file_id = ${fileId}
       UNION ALL SELECT 'walk_in', NULL, id, NULL, NULL, NULL FROM walk_ins WHERE pan_file_id = ${fileId}
       UNION ALL SELECT 'expense', NULL, NULL, NULL, NULL, NULL FROM expenses WHERE receipt_file_id = ${fileId}

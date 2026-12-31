@@ -2,7 +2,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { completedYears } from '../src/common/age';
 import { adminSession, agentSession, ownerQuery, startHarness, type Harness, type Session, setSetting } from './harness';
-import { completeCustomer, register } from './loan-fixtures';
+import { completeCustomer, fillSale, register, sendSale } from './loan-fixtures';
 
 const today = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
 /** The date `years` years before today, moved by `days`. */
@@ -72,14 +72,18 @@ describe('F-19: the server refuses a child', () => {
   });
   it('at loan submission, for a child registered before this rule', async () => {
     const c = await completeCustomer(h, 'DUMMY Old Record', 'MA');
-    await ownerQuery(h, 'UPDATE customers SET date_of_birth = $2 WHERE id = $1', [c.id, born(18, 1)]);
     const product = (await ownerQuery(h, "SELECT id FROM loan_products WHERE code = 'DUMMY-IND'"))[0]!.id;
-    const made = await send(agentA, 'post', '/applications', { product_id: product, customer_id: c.id, requested_total: '10000', tenure_weeks: 10, purpose: 'DUMMY age' });
-    expect(made.status, made.text).toBe(201);
-    const submit = () => send(agentA, 'post', `/applications/${made.body.data.id}/submit`, { version: 1 });
+    const sale = { kind: 'individual' as const, productId: product, members: [{ id: c.id, amount: '10000', times: 10 }] };
+    const made = await fillSale(h, agentA, sale);
+    expect(made.status, made.text).toBe(200);
+    await ownerQuery(h, 'UPDATE customers SET date_of_birth = $2 WHERE id = $1', [c.id, born(18, 1)]);
+    const submit = () => sendSale(agentA, made.id);
     const no = await submit();
     expect(no.status, no.text).toBe(422);
-    expect(no.body.errors).toContainEqual(expect.objectContaining({ field: 'date_of_birth', message: expect.stringMatching(TOO_YOUNG) }));
+    expect(no.body.errors).toContainEqual(expect.objectContaining({ field: 'member', message: expect.stringMatching(TOO_YOUNG), member_id: c.id }));
+    // Nor can such a person be put on a new form, also not by calling the API directly.
+    const again = await fillSale(h, agentA, sale);
+    expect([again.status, again.body.errors?.[0]?.message], again.text).toEqual([422, expect.stringMatching(TOO_YOUNG)]);
     await ownerQuery(h, 'UPDATE customers SET date_of_birth = $2 WHERE id = $1', [c.id, born(18)]);
     expect((await submit()).text).not.toMatch(TOO_YOUNG);
   });
