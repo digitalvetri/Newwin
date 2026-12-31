@@ -33,7 +33,7 @@ afterAll(async () => {
 });
 
 describe('F-07: the application page offers the same form as the customer page', () => {
-  it('lists the borrower's form with a download, and names no menu that does not exist', async () => {
+  it('lists the borrower’s form with a download, and names no menu that does not exist', async () => {
     for (const [name, width] of sizes) {
       const p = await ui.open(DEMO.admin.phone, `/sales/applications/${applicationId}`, width);
       const form = p.getByText(formName('INCOME_GEN_APPLICATION'), { exact: false }).locator('visible=true').first();
