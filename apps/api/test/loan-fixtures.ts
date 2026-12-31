@@ -54,6 +54,13 @@ export async function completeCustomer(h: Harness, name: string, prefix: string)
   return { id, panConsent: await consent(h, id, 'pan_verification') };
 }
 
+/** A repeat borrower's income is confirmed again after the application is made (§11.3). DUMMY figures, no other loans. */
+export async function confirmIncome(s: Session, customerId: string, monthlyObligations = '0.00') {
+  const none = monthlyObligations === '0.00';
+  const r = await s.agent.post(`/api/v1/customers/${customerId}/income-assessments`).set(csrf(s)).send({ area_type: 'rural', family_size: 4, earning_members: 2, dependent_members: 2, customer_monthly_income: '9000.00', household_annual_income: '180000.00', existing_loans: none ? [] : [{ lender: 'DUMMY Bank', outstanding: '20000.00', instalment: monthlyObligations }], no_existing_loans: none, existing_monthly_obligations: monthlyObligations });
+  expect(r.status, r.text).toBe(201);
+}
+
 export interface ActiveLoan {
   id: string;
   loan_no: string;

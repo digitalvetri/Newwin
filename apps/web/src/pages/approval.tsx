@@ -45,7 +45,7 @@ export function ApprovalQueuePage() {
 interface Check { id: string; verification_type: string; status: string; method: string | null; is_mock: boolean; valid_until: string | null }
 interface Member {
   application_member_id: string; member_application_no: string; requested_amount: string; sanctioned_amount: string | null; member_status: string; cycle_type: string;
-  customer_id: string; customer_code: string; full_name: string; date_of_birth: string; monthly_household_income: string | null; existing_monthly_obligations: string | null;
+  customer_id: string; customer_code: string; full_name: string; date_of_birth: string; monthly_household_income: string | null; existing_monthly_obligations: string | null; crm_monthly_obligations: string; total_monthly_obligations: string;
   other_loans: number; closed_loans: number; loan_id: string | null; loan_no: string | null; loan_status: string | null; checks: Check[];
 }
 interface Policy { id: string; code: string; version: number; method: string; annual_rate_pct: string; periods_per_year: number; usable: boolean; is_dummy: boolean }
@@ -131,7 +131,7 @@ export function ApprovalWorkspacePage() {
                 <p className="font-medium">{m.full_name} <span className="font-mono text-xs text-muted">{m.customer_code} · {m.member_application_no}</span></p>
                 <p className="text-sm">Requested <span className="tabular font-medium">{rupees(m.requested_amount)}</span> · {m.cycle_type === 'first' ? 'First cycle' : 'Repeat cycle'}{m.loan_no && <> · <Link className="font-mono text-primary underline" to={`/disbursement/loans/${m.loan_id}`}>{m.loan_no}</Link> <StatusBadge status={m.loan_status!} /></>}</p>
               </div>
-              <p className="mt-1 text-sm text-muted">Household income {m.monthly_household_income ? `${rupees(m.monthly_household_income)} a month` : 'not recorded'} · existing obligations {rupees(m.existing_monthly_obligations ?? 0)} a month · other loans {m.other_loans} · closed {m.closed_loans}</p>
+              <p className="mt-1 text-sm text-muted">Household income {m.monthly_household_income ? `${rupees(m.monthly_household_income)} a month` : 'not recorded'} · existing obligations {rupees(m.total_monthly_obligations)} a month ({rupees(m.existing_monthly_obligations ?? 0)} told by the borrower, {rupees(m.crm_monthly_obligations)} for loans in this CRM) · other loans in this CRM {m.other_loans} · closed {m.closed_loans}</p>
               <p className="mt-1 flex flex-wrap gap-1 text-sm">
                 {m.checks.length === 0 ? <span className="text-muted">No checks</span> : m.checks.map((c) => (
                   <span key={c.id} className="inline-flex items-center gap-1">

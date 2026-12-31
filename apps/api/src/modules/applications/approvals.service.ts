@@ -1,11 +1,12 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { approvalQueueQuery, approveRequest, FieldError, rejectRequest } from '@newwin/contracts';
+import { counted, type approvalQueueQuery, type approveRequest, type FieldError, type rejectRequest } from '@newwin/contracts';
 import Decimal from 'decimal.js';
 import { sql } from 'kysely';
 import type { z } from 'zod';
 import type { Principal, RequestContext } from '../../common/access';
 import { AuditService } from '../../common/audit.service';
 import { todayIst } from '../../common/dates';
+import { crmLoans, monthlyTotal, type CrmLoan } from '../loans/obligations';
 import { loanPeople, whyNotDecide } from '../loans/people';
 import { firstDueOn } from '../loans/terms';
 import { AppError, conflict, notFound } from '../../common/errors';
@@ -21,6 +22,9 @@ import { evaluate } from './checks';
 
 const AADHAAR_RE = /\b\d{4}[ -]?\d{4}[ -]?\d{4}\b/;
 const REVIEWABLE = ['verification_completed', 'under_review'] as const;
+
+/** A customer's loans in this CRM, leaving out the one this application itself became. */
+const others = (loans: CrmLoan[], customerId: string, memberId: string) => loans.filter((l) => l.customer_id === customerId && l.application_member_id !== memberId);
 
 export interface Warning {
   code: string;
@@ -79,7 +83,7 @@ export class ApprovalsService {
       .offset(page.offset)
       .execute();
     const data = [];
-    for (const r of rows) data.push({ ...r, warnings: (await this.warnings(this.db, r.application_id, principal, null)).map((w) => w.code) });
+    for (const r of rows) data.push({ ...r, warnings: [...new Set((await this.warnings(this.db, r.application_id, principal, null)).map((w) => w.code))] });
     return pageResult(data, page, total);
   }
 
@@ -208,10 +212,16 @@ export class ApprovalsService {
       return [...seen.values()];
     };
     const ratioLimit = await this.settings.getOrNull<number>('obligation_ratio_limit_pct');
+    const own = await crmLoans(this.db, customerIds);
+    const obligations = (m: { customer_id: string; application_member_id: string; existing_monthly_obligations: string | null }) => {
+      const crm = monthlyTotal(others(own, m.customer_id, m.application_member_id));
+      return { crm_monthly_obligations: crm.toFixed(2), total_monthly_obligations: crm.plus(m.existing_monthly_obligations ?? 0).toFixed(2) };
+    };
     return {
       ...a,
       members: members.map((m) => ({
         ...m,
+        ...obligations(m),
         monthly_household_income: m.household_annual_income ? new Decimal(m.household_annual_income).div(12).toFixed(2) : null,
         checks: latest(m.customer_id),
       })),
@@ -226,7 +236,8 @@ export class ApprovalsService {
 
   /**
    * §16.3. With a policy and duration, the obligation ratio uses the proposed instalment for each
-   * borrower: (existing monthly obligations + instalment × periods ÷ 12) ÷ monthly household income.
+   * borrower: (existing monthly obligations + active loans in this CRM + instalment × periods ÷ 12)
+   * ÷ monthly household income.
    */
   async warnings(db: Executor, appId: string, principal: Principal, proposal: { policy: PolicyRow; weeks: number; amounts: Map<string, string> } | null): Promise<Warning[]> {
     const out: Warning[] = [];
@@ -239,15 +250,15 @@ export class ApprovalsService {
       .where('m.application_id', '=', appId)
       .where('m.member_status', '!=', 'removed')
       .execute();
+    const own = await crmLoans(db, members.map((m) => m.customer_id));
+    // A6 R-03: lateness first, because it matters most to the decision.
     for (const m of members) {
-      const other = await db
-        .selectFrom('loans')
-        .select(['loan_no', 'status'])
-        .where('customer_id', '=', m.customer_id)
-        .where('status', 'in', ['sanctioned', 'active'])
-        .where('application_member_id', '!=', m.id)
-        .executeTakeFirst();
-      if (other) out.push({ code: 'existing_loan', message: `${m.full_name} already has loan ${other.loan_no} (${other.status})`, member_id: m.id });
+      for (const l of others(own, m.customer_id, m.id)) {
+        if (l.days_overdue > 0) out.push({ code: 'overdue', message: `${m.full_name} is ${counted(l.days_overdue, 'day')} late on loan ${l.loan_no}: ₹${l.overdue_amount} unpaid`, member_id: m.id });
+      }
+    }
+    for (const m of members) {
+      for (const l of others(own, m.customer_id, m.id)) out.push({ code: 'existing_loan', message: `${m.full_name} already has loan ${l.loan_no} (${l.status === 'active' ? `₹${l.monthly} a month` : 'approved, money not given yet'})`, member_id: m.id });
     }
     // Ratio: only when a proposal is known; the limit only when the company has set one (Q-28).
     const limit = await this.settings.getOrNull<number>('obligation_ratio_limit_pct');
@@ -258,7 +269,7 @@ export class ApprovalsService {
         const cal = await workingCalendar(db, this.settings, app.branch_id, proposal.policy.holiday_rule);
         const t = build(proposal.policy, amount, proposal.weeks, todayIst(), cal);
         const monthly = new Decimal(t.schedule.regularInstalment).mul(proposal.policy.periods_per_year).div(12);
-        const ratio = new Decimal(m.existing_monthly_obligations ?? 0).plus(monthly).div(new Decimal(m.household_annual_income).div(12)).mul(100);
+        const ratio = new Decimal(m.existing_monthly_obligations ?? 0).plus(monthlyTotal(others(own, m.customer_id, m.id))).plus(monthly).div(new Decimal(m.household_annual_income).div(12)).mul(100);
         if (ratio.gt(limit)) out.push({ code: 'obligation_ratio_high', message: `${m.full_name}: obligation ratio ${ratio.toFixed(1)}% is above ${limit}%`, member_id: m.id });
       }
     }
@@ -275,8 +286,8 @@ export class ApprovalsService {
     for (const ids of byKey.values()) {
       if (ids.length > 1) out.push({ code: 'shared_address', message: `${ids.length} borrowers give the same address: ${members.filter((m) => ids.includes(m.customer_id)).map((m) => m.full_name).join(', ')}` });
     }
-    const own = whyNotDecide(await loanPeople(db, appId), principal.userId);
-    if (own) out.push({ code: 'own_application', message: own });
+    const mine = whyNotDecide(await loanPeople(db, appId), principal.userId);
+    if (mine) out.push({ code: 'own_application', message: mine });
     return out;
   }
 

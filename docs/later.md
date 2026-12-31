@@ -236,3 +236,4 @@ Each line says where it came from.
 - The quick form takes one existing loan; several are added up by the agent.
 - Manual results record the provider as `uidai-secure-qr` even when the check was off or no QR was read.
 - The System settings page is 87 px too wide on a 360 px phone (older than decision 0022).
+- The approval page does not show the obligation ratio (§16.3), and `obligation_ratio_limit_pct` (Q-28) has no effect yet: the code that works it out is never called with the proposed terms. Found on 31 December 2026 while fixing R-03.
