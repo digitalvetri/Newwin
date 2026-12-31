@@ -142,6 +142,9 @@ The work order is [NEWWIN_FINAL.md](NEWWIN_FINAL.md). Branch `newwin-final`, sta
 | C-12 | Signed-in people may send 1,000 requests a minute, because a page with photos needs more than 30. The login limits did not change |
 | C-32 tablet | Below 1024 px lists show as cards, two beside each other, because a fixed status column covered amounts |
 | C-32 amber | Amber labels are written on white with an amber line, so the words reach 4.5 to 1 |
+| C-02, C-10 | Payment and payout receipts are the app's own papers: figures and the company's details, no legal wording. They are always on |
+| C-14 | New login code asks first, because it signs the person out everywhere |
+| C-30 | R-05 of the report list is replaced by C-15: there is no settings page |
 
 ## Needed from New Win
 
