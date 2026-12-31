@@ -13,15 +13,20 @@ export function useLoad<T>(load: () => Promise<T>, deps: unknown[] = []) {
   const [loading, setLoading] = useState(true);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const run = useCallback(load, deps);
+  // Only the newest question may fill the screen: a slow answer to the one before is dropped.
+  const newest = useRef(0);
   const reload = useCallback(async () => {
+    const mine = ++newest.current;
     setLoading(true);
     try {
-      setData(await run());
+      const answer = await run();
+      if (mine !== newest.current) return;
+      setData(answer);
       setError(null);
     } catch (e) {
-      setError(e instanceof ApiError ? e : new ApiError({ code: 'client', title: (e as Error).message, status: 0 }));
+      if (mine === newest.current) setError(e instanceof ApiError ? e : new ApiError({ code: 'client', title: (e as Error).message, status: 0 }));
     } finally {
-      setLoading(false);
+      if (mine === newest.current) setLoading(false);
     }
   }, [run]);
   useEffect(() => {
