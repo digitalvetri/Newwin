@@ -34,7 +34,7 @@ const reason = 'Slice 1 endpoint test';
 const NONE = '00000000-0000-4000-8000-000000000000';
 const productBody = { name: 'DUMMY Endpoint Product', loan_type: 'business', amounts: ['10000'], times: [10], annual_rate_pct: '12', way: 'weekly', processing_charge: '0', document_charge: '0' };
 const previewBody = { annual_rate_pct: '12', way: 'weekly', processing_charge: '0', document_charge: '0', loans: [{ amount: '10000', times: 10 }] };
-const prepareBody = { loan_id: NONE, net_amount: '100.00', deductions: [], payment_method: 'cash', beneficiary_name: 'DUMMY' };
+const payBody = { loan_id: NONE, payment_method: 'cash' };
 const signedBody = { signer_role: 'borrower', signer_name: 'DUMMY', signature_method: 'ink', file_id: NONE, signed_on: '2026-01-01' };
 const paymentBody = { client_uuid: NONE, loan_id: NONE, amount: '100.00', payment_mode: 'cash', collected_at: '2026-01-05T10:00:00+05:30' };
 const groupBody = { batch_id: NONE, group_id: NONE, collected_at: '2026-01-05T10:00:00+05:30', confirmed_total: '100.00', lines: [{ client_uuid: NONE, loan_id: NONE, amount: '100.00', payment_mode: 'cash' }] };
@@ -346,24 +346,36 @@ const CASES: Record<string, Case> = {
   'GET /api/v1/loans': { admin: () => ({ path: '/api/v1/loans' }), adminStatus: 200, agent: () => ({ path: '/api/v1/loans' }), agentStatus: 200 },
   'GET /api/v1/loans/:id': { admin: () => ({ path: `/api/v1/loans/${NONE}` }), adminStatus: 404, agent: () => ({ path: `/api/v1/loans/${NONE}` }), agentStatus: 404 },
   'GET /api/v1/loans/:id/documents/loan-card.pdf': { admin: () => ({ path: `/api/v1/loans/${NONE}/documents/loan-card.pdf` }), adminStatus: 404, agent: () => ({ path: `/api/v1/loans/${NONE}/documents/loan-card.pdf` }), agentStatus: 404 },
+  'GET /api/v1/loans/:id/card': { admin: () => ({ path: `/api/v1/loans/${NONE}/card` }), adminStatus: 404, agent: () => ({ path: `/api/v1/loans/${NONE}/card` }), agentStatus: 404 },
+  'GET /api/v1/applications/:id/forms': { admin: () => ({ path: `/api/v1/applications/${NONE}/forms` }), adminStatus: 404, agent: () => ({ path: `/api/v1/applications/${NONE}/forms` }), agentStatus: 404 },
+  'POST /api/v1/applications/:id/forms': { admin: () => ({ path: `/api/v1/applications/${NONE}/forms`, body: {} }), adminStatus: 404, agent: () => ({ path: `/api/v1/applications/${NONE}/forms`, body: {} }), agentStatus: 404 },
+  'GET /api/v1/applications/:id/forms/all.pdf': { admin: () => ({ path: `/api/v1/applications/${NONE}/forms/all.pdf` }), adminStatus: 404, agent: () => ({ path: `/api/v1/applications/${NONE}/forms/all.pdf` }), agentStatus: 404 },
+  'GET /api/v1/applications/:id/members/:memberId/loan-card.pdf': { admin: () => ({ path: `/api/v1/applications/${NONE}/members/${NONE}/loan-card.pdf` }), adminStatus: 404, agent: () => ({ path: `/api/v1/applications/${NONE}/members/${NONE}/loan-card.pdf` }), agentStatus: 404 },
+  'GET /api/v1/documents/generated/:id/paper.pdf': { admin: () => ({ path: `/api/v1/documents/generated/${NONE}/paper.pdf` }), adminStatus: 404, agent: () => ({ path: `/api/v1/documents/generated/${NONE}/paper.pdf` }), agentStatus: 404 },
   'GET /api/v1/loans/:id/ledger': { admin: () => ({ path: `/api/v1/loans/${NONE}/ledger` }), adminStatus: 404, agent: () => ({ path: `/api/v1/loans/${NONE}/ledger` }), agentStatus: 404 },
   'GET /api/v1/loans/:id/first-due': { admin: () => ({ path: `/api/v1/loans/${NONE}/first-due?given_on=2026-12-15` }), adminStatus: 404, agent: () => ({ path: `/api/v1/loans/${NONE}/first-due?given_on=2026-12-15` }), agentStatus: 404 },
   'GET /api/v1/loans/:id/schedule': { admin: () => ({ path: `/api/v1/loans/${NONE}/schedule` }), adminStatus: 404, agent: () => ({ path: `/api/v1/loans/${NONE}/schedule` }), agentStatus: 404 },
   'GET /api/v1/loans/:id/closure-quote': { admin: () => ({ path: `/api/v1/loans/${NONE}/closure-quote` }), adminStatus: 404, agent: () => ({ path: `/api/v1/loans/${NONE}/closure-quote` }), agentStatus: 404 },
   'GET /api/v1/disbursements': { admin: () => ({ path: '/api/v1/disbursements' }), adminStatus: 200, agent: () => ({ path: '/api/v1/disbursements' }), agentStatus: 403 },
   'GET /api/v1/disbursements/readiness': { admin: () => ({ path: `/api/v1/disbursements/readiness?loan_id=${NONE}` }), adminStatus: 404, agent: () => ({ path: `/api/v1/disbursements/readiness?loan_id=${NONE}` }), agentStatus: 403 },
-  'GET /api/v1/disbursements/:id': { admin: () => ({ path: `/api/v1/disbursements/${NONE}` }), adminStatus: 404, agent: () => ({ path: `/api/v1/disbursements/${NONE}` }), agentStatus: 403 },
-  'POST /api/v1/disbursements': { by: 'credit', admin: () => ({ path: '/api/v1/disbursements', body: prepareBody }), adminStatus: 404, agent: () => ({ path: '/api/v1/disbursements', body: prepareBody }), agentStatus: 403 },
-  // Money endpoint without an Idempotency-Key header.
-  'POST /api/v1/disbursements/:id/result': { by: 'credit',
-    admin: () => ({ path: `/api/v1/disbursements/${NONE}/result`, body: { result: 'failed', failure_reason: 'DUMMY', occurred_at: '2026-01-01T00:00:00Z' } }),
-    adminStatus: 400,
-    agent: () => ({ path: `/api/v1/disbursements/${NONE}/result`, body: { result: 'failed', failure_reason: 'DUMMY', occurred_at: '2026-01-01T00:00:00Z' } }),
-    agentStatus: 403,
-  },
-  // No fresh password in this session.
-  'POST /api/v1/disbursements/:id/retry': { by: 'credit', admin: () => ({ path: `/api/v1/disbursements/${NONE}/retry`, body: { reason } }), adminStatus: 403, agent: () => ({ path: `/api/v1/disbursements/${NONE}/retry`, body: { reason } }), agentStatus: 403 },
-  'POST /api/v1/disbursements/:id/reverse': { admin: () => ({ path: `/api/v1/disbursements/${NONE}/reverse`, body: { reason, evidence_file_id: NONE } }), adminStatus: 403, agent: () => ({ path: `/api/v1/disbursements/${NONE}/reverse`, body: { reason, evidence_file_id: NONE } }), agentStatus: 403 },
+  'GET /api/v1/disbursements/desk': { admin: () => ({ path: `/api/v1/disbursements/desk` }), adminStatus: 200, agent: () => ({ path: `/api/v1/disbursements/desk` }), agentStatus: 403 },
+  'GET /api/v1/disbursements/applications/:id': { admin: () => ({ path: `/api/v1/disbursements/applications/${NONE}` }), adminStatus: 404, agent: () => ({ path: `/api/v1/disbursements/applications/${NONE}` }), agentStatus: 403 },
+  // Money endpoints without an Idempotency-Key header.
+  'POST /api/v1/disbursements': { admin: () => ({ path: `/api/v1/disbursements`, body: payBody }), adminStatus: 400, agent: () => ({ path: `/api/v1/disbursements`, body: payBody }), agentStatus: 403 },
+  'POST /api/v1/disbursements/failed': { admin: () => ({ path: `/api/v1/disbursements/failed`, body: { loan_id: NONE, payment_method: 'upi', upi_id: 'dummy@upi', reason } }), adminStatus: 400, agent: () => ({ path: `/api/v1/disbursements/failed`, body: { loan_id: NONE, payment_method: 'upi', upi_id: 'dummy@upi', reason } }), agentStatus: 403 },
+  'GET /api/v1/disbursements/requests': { admin: () => ({ path: `/api/v1/disbursements/requests` }), adminStatus: 200, agent: () => ({ path: `/api/v1/disbursements/requests` }), agentStatus: 403 },
+  'POST /api/v1/disbursements/requests': { admin: () => ({ path: `/api/v1/disbursements/requests`, body: { kind: 'send_back', loan_id: NONE, reason } }), adminStatus: 404, agent: () => ({ path: `/api/v1/disbursements/requests`, body: { kind: 'send_back', loan_id: NONE, reason } }), agentStatus: 403 },
+  'POST /api/v1/disbursements/requests/:id/decide': { admin: () => ({ path: `/api/v1/disbursements/requests/${NONE}/decide`, body: { decision: 'rejected' } }), adminStatus: 404, agent: () => ({ path: `/api/v1/disbursements/requests/${NONE}/decide`, body: { decision: 'rejected' } }), agentStatus: 403 },
+  'GET /api/v1/collections/desk': { admin: () => ({ path: `/api/v1/collections/desk` }), adminStatus: 200, agent: () => ({ path: `/api/v1/collections/desk` }), agentStatus: 200 },
+  'GET /api/v1/collections/desk/:tab': { admin: () => ({ path: `/api/v1/collections/desk/to_collect` }), adminStatus: 200, agent: () => ({ path: `/api/v1/collections/desk/to_collect` }), agentStatus: 200 },
+  'GET /api/v1/collections/quote/:loanId': { by: 'credit', admin: () => ({ path: `/api/v1/collections/quote/${NONE}` }), adminStatus: 404, agent: () => ({ path: `/api/v1/collections/quote/${NONE}` }), agentStatus: 404 },
+  'POST /api/v1/collections/not-paid': { by: 'credit', admin: () => ({ path: `/api/v1/collections/not-paid`, body: { loan_id: NONE, reason: 'not_available' } }), adminStatus: 404, agent: () => ({ path: `/api/v1/collections/not-paid`, body: { loan_id: NONE, reason: 'not_available' } }), agentStatus: 404 },
+  'GET /api/v1/savings/loans/:id': { admin: () => ({ path: `/api/v1/savings/loans/${NONE}` }), adminStatus: 404, agent: () => ({ path: `/api/v1/savings/loans/${NONE}` }), agentStatus: 404 },
+  'GET /api/v1/savings/customers/:id': { admin: () => ({ path: `/api/v1/savings/customers/${NONE}` }), adminStatus: 404, agent: () => ({ path: `/api/v1/savings/customers/${NONE}` }), agentStatus: 404 },
+  'GET /api/v1/savings/returns': { admin: () => ({ path: `/api/v1/savings/returns` }), adminStatus: 200, agent: () => ({ path: `/api/v1/savings/returns` }), agentStatus: 200 },
+  'POST /api/v1/savings/returns': { by: 'credit', admin: () => ({ path: `/api/v1/savings/returns`, body: { loan_id: NONE } }), adminStatus: 404, agent: () => ({ path: `/api/v1/savings/returns`, body: { loan_id: NONE } }), agentStatus: 403 },
+  'POST /api/v1/savings/returns/:id/decide': { admin: () => ({ path: `/api/v1/savings/returns/${NONE}/decide`, body: { decision: 'approved' } }), adminStatus: 404, agent: () => ({ path: `/api/v1/savings/returns/${NONE}/decide`, body: { decision: 'approved' } }), agentStatus: 403 },
+  'POST /api/v1/savings/returns/:id/pay': { by: 'credit', admin: () => ({ path: `/api/v1/savings/returns/${NONE}/pay`, body: { payment_mode: 'cash' } }), adminStatus: 400, agent: () => ({ path: `/api/v1/savings/returns/${NONE}/pay`, body: { payment_mode: 'cash' } }), agentStatus: 403 },
   'POST /api/v1/documents/generate': { admin: () => ({ path: '/api/v1/documents/generate', body: { template_code: 'SANCTION_LETTER', loan_id: NONE } }), adminStatus: 404, agent: () => ({ path: '/api/v1/documents/generate', body: { template_code: 'SANCTION_LETTER', loan_id: NONE } }), agentStatus: 404 },
   'GET /api/v1/documents/generated': { admin: () => ({ path: `/api/v1/documents/generated?loan_id=${NONE}` }), adminStatus: 404, agent: () => ({ path: `/api/v1/documents/generated?loan_id=${NONE}` }), agentStatus: 404 },
   'POST /api/v1/documents/generated/:id/signed-copies': {
@@ -523,6 +535,8 @@ const EVERYONE = `
   GET products | POST products/preview | GET groups | GET groups/:id | GET sales | GET sales/:id | GET grt | GET grt/:groupId | GET applications | GET applications/:id | GET applications/:id/history
   GET loans | GET loans/:id | GET loans/:id/documents/loan-card.pdf | GET loans/:id/ledger | GET loans/:id/schedule | GET loans/:id/first-due | GET loans/:id/closure-quote
   POST documents/generate | GET documents/generated | POST documents/generated/:id/signed-copies
+  GET loans/:id/card | GET applications/:id/forms | POST applications/:id/forms | GET applications/:id/forms/all.pdf | GET applications/:id/members/:memberId/loan-card.pdf | GET documents/generated/:id/paper.pdf
+  GET collections/desk | GET collections/desk/:tab | GET savings/loans/:id | GET savings/customers/:id | GET savings/returns
   GET collections | GET collections/due | GET collections/:id | GET collections/groups/:groupId/sheet | GET reversal-requests | GET receipts/:receiptNo
   GET overdue | GET overdue/summary | GET loans/:id/followups
   GET expenses | GET expense-categories
@@ -541,7 +555,8 @@ const MAY: Record<'BRANCH_MANAGER' | 'CREDIT_MANAGER', string> = {
   POST sales | GET sales/:id/people | PUT sales/:id | POST sales/:id/submit | DELETE sales/:id | POST customers/:id/nothing-changed`,
   // Giving money; collecting, confirming and asking for a reversal; follow-up; adding expenses.
   CREDIT_MANAGER: `
-  GET disbursements | GET disbursements/readiness | GET disbursements/:id | POST disbursements | POST disbursements/:id/result | POST disbursements/:id/retry
+  GET disbursements | GET disbursements/desk | GET disbursements/readiness | GET disbursements/applications/:id | POST disbursements | POST disbursements/failed | GET disbursements/requests | POST disbursements/requests
+  GET collections/quote/:loanId | POST collections/not-paid | POST savings/returns | POST savings/returns/:id/pay
   POST collections | POST collections/group | POST collections/:id/reversal-requests | POST receipts/:receiptNo/print-link
   POST followups | POST expenses`,
 };

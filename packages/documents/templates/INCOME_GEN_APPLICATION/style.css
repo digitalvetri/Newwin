@@ -1,50 +1,12 @@
-body { font-family: 'Inter', Arial, sans-serif; color: #111; font-size: 8.5pt; line-height: 1.25; }
-.app-sheet { border: 0.5mm solid #000; padding: 2.5mm; }
-.app-head { display: grid; grid-template-columns: 22mm 1fr 30mm; align-items: center; gap: 3mm; border-bottom: 0.4mm solid #000; padding-bottom: 2mm; margin-bottom: 2mm; }
-.brand-mark { width: 20mm; height: 22mm; display: flex; align-items: center; justify-content: center; font-size: 7pt; color: #444; text-align: center; }
-.brand-name { font-size: 14pt; font-weight: 800; letter-spacing: 0.4mm; text-align: center; margin: 0; }
-.brand-tag { text-align: center; font-size: 7pt; letter-spacing: 0.6mm; margin: 0.5mm 0 1mm; color: #333; }
-.brand-sub { text-align: center; font-size: 10pt; font-weight: 700; margin: 0; }
-.photo-slot { width: 28mm; height: 32mm; border: 0.3mm solid #000; display: flex; align-items: center; justify-content: center; font-size: 7pt; color: #666; }
-.photo-slot .nw-photo { width: 100%; height: 100%; object-fit: cover; }
-.photo-slot .nw-photo-empty { font-size: 7pt; color: #666; }
-.band { background: #000; color: #fff; text-align: center; font-weight: 700; padding: 0.8mm 0; margin: 1.5mm 0 0.6mm; letter-spacing: 0.5mm; font-size: 8pt; text-transform: uppercase; }
-.band.audit { background: #444; }
-.row { display: grid; gap: 2mm; margin: 0.8mm 0; align-items: end; }
-.row.c3 { grid-template-columns: repeat(3, 1fr); }
-.row.c2 { grid-template-columns: 1fr 1fr; }
-.row.c4 { grid-template-columns: repeat(4, 1fr); }
-.row.c5 { grid-template-columns: repeat(5, 1fr); }
-.row.c6 { grid-template-columns: repeat(6, 1fr); }
-.lbl { font-size: 7.5pt; color: #222; display: flex; gap: 1mm; align-items: baseline; border-bottom: 0.2mm solid #000; padding: 1.5mm 0 0.3mm; flex-wrap: wrap; }
-.lbl .k { font-weight: 600; white-space: nowrap; }
-.lbl .v { flex: 1; min-width: 20mm; min-height: 3mm; padding-left: 1mm; font-weight: 500; color: #000; }
-.inline { display: flex; gap: 2.5mm; flex-wrap: wrap; align-items: center; }
-.chip { display: inline-flex; gap: 0.8mm; align-items: center; font-size: 7.5pt; }
-.nw-cb { width: 2.6mm; height: 2.6mm; border: 0.25mm solid #000; display: inline-block; vertical-align: middle; background: #fff; }
-.nw-cb-on { background: #000; position: relative; }
-.nw-cb-on::after { content: ''; position: absolute; left: 0.5mm; top: 0.1mm; width: 1mm; height: 1.6mm; border: solid #fff; border-width: 0 0.3mm 0.3mm 0; transform: rotate(45deg); }
-.grid-table { width: 100%; border-collapse: collapse; font-size: 7.5pt; margin: 0.6mm 0; }
-.grid-table th, .grid-table td { border: 0.2mm solid #000; padding: 0.6mm 1mm; text-align: left; height: 4.5mm; vertical-align: middle; }
-.grid-table th { background: #e9e9e9; font-weight: 600; text-align: center; }
-.cols-two { display: grid; grid-template-columns: 1fr 1fr; gap: 3mm; }
-.checklist { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 0.6mm 2mm; }
-.checklist li { display: flex; gap: 1mm; align-items: center; font-size: 7.5pt; }
-.loan-amounts { display: flex; gap: 3mm; justify-content: flex-start; flex-wrap: wrap; margin: 1mm 0; }
-.loan-amounts .chip { border: 0.2mm solid #000; padding: 0.8mm 2mm; }
-.terms-page { page-break-before: always; }
-.terms-head { text-align: center; font-weight: 700; border: 0.3mm solid #000; padding: 1mm; margin-bottom: 2mm; }
-.terms-list { padding-left: 6mm; }
-.terms-list li { margin: 1.3mm 0; font-size: 8pt; line-height: 1.35; }
-.undertaking { border-top: 0.3mm dashed #000; margin-top: 3mm; padding-top: 2mm; }
-.undertaking p { margin: 1mm 0; }
-.signs-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6mm; margin-top: 10mm; }
-.sign-block { text-align: center; font-size: 7.5pt; }
-.officers-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6mm; margin-top: 12mm; }
-.nw-sign { display: inline-flex; flex-direction: column; align-items: center; min-width: 50mm; }
-.nw-sign-space { display: block; width: 100%; height: 10mm; border-bottom: 0.3mm solid #000; }
-.nw-sign-label { font-size: 7.5pt; margin-top: 0.5mm; }
-.foot { margin-top: 2mm; font-size: 7pt; color: #555; text-align: right; }
-.brand-mark { flex-direction: column; gap: 0.5mm; }
-.brand-word { font-family: Georgia, serif; font-weight: 700; color: #4a2a6a; font-size: 8pt; letter-spacing: 0.3mm; }
-.terms-page { page-break-before: always; break-before: page; }
+.nw-sheet{font-family:"NW Condensed","NW Rupee","NW Tamil",sans-serif;font-weight:700;color:#111;line-height:1}
+.t{white-space:nowrap}.wide{font-family:"NW Sans";font-weight:700}.hand{font-family:"NW Hand"}.rs{font-family:"NW Rupee"}
+.r,.c{border:1px solid #222}.r{border-width:1.2px}.h{height:1.3px;background:#222}.v{width:1.3px;background:#222}
+.band{background:#e6e7e8}.dots{border-top:2.4px dotted #222}
+.f{height:20px;overflow:visible;white-space:nowrap;font:400 16px/20px "NW Sans","NW Rupee","NW Tamil",sans-serif;color:#000}.f .nw-fit{line-height:20px}.mid{text-align:center}
+.d{text-align:center;font:400 16px/22px "NW Sans",sans-serif}.d.w{line-height:17px}
+.photo .nw-photo{left:0;top:0;width:100%;height:100%;border:1.2px solid #222;object-fit:contain;background:#fff}.photo{border:1.2px solid #222}
+.fam{left:82px;top:1082px;width:912px}.fr{left:0;height:25px;width:912px;font:400 15px/25px "NW Sans","NW Tamil",sans-serif}
+.fr:nth-child(2){top:25px}.fr:nth-child(3){top:50px}.fr:nth-child(4){top:75px}
+.fr>span{top:0;white-space:nowrap}.fr>span:nth-child(1){left:0;width:62px;text-align:center}.fr>span:nth-child(2){left:69px}.fr>span:nth-child(3){left:381px;width:55px;text-align:center}.fr>span:nth-child(4){left:442px}.fr>span:nth-child(5){left:566px}.fr>span:nth-child(6){left:688px}
+.no{text-align:right;font:400 12px/14px "NW Sans",sans-serif;color:#444}
+.more{padding:12mm;font-family:"NW Sans","NW Tamil",sans-serif}.more h1{font-size:13pt}.more .end{font-size:8pt;text-align:right}

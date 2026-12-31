@@ -4,6 +4,7 @@ import ExcelJS from 'exceljs';
 import { createHash, randomUUID } from 'node:crypto';
 import type { z } from 'zod';
 import type { Principal, RequestContext } from '../../common/access';
+import { safeCell } from '../../common/sheet';
 import { AuditService } from '../../common/audit.service';
 import { AppError, notFound } from '../../common/errors';
 import { CONFIG, type AppConfig } from '../../config/config';
@@ -20,8 +21,7 @@ const RETRY_EVERY_MS = 30_000;
 const GIVE_UP_AFTER_MS = 60 * 60_000;
 
 const esc = (v: unknown) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
-/** §22.4: a text cell that starts with = + - or @ is escaped so a spreadsheet never runs it. */
-export const safeCell = (v: string) => (/^[=+\-@\t\r]/.test(v) ? `'${v}` : v);
+export { safeCell };
 const inr = (v: unknown) => Number(v).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 interface ExportRow {

@@ -22,7 +22,7 @@ export const UPLOAD_LINK_SECONDS = 300;
 export const VIEW_LINK_SECONDS = 60;
 /** Classifications that must be images: they are shown on screen and, for identity, OCR-checked. */
 // Identity documents are photos only, so the Aadhaar masking check can read them (rule 5).
-const IMAGE_ONLY = new Set(['photo', 'signed_document', 'identity']);
+const IMAGE_ONLY = new Set(['photo', 'identity']);
 /** Kept encrypted on disk (C-05). */
 const ENCRYPTED = new Set(['identity', 'financial', 'credit']);
 const AADHAAR_TYPES = new Set(['aadhaar_front', 'aadhaar_back']);

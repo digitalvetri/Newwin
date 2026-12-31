@@ -54,17 +54,21 @@ import { DisbursementsController } from './modules/disbursements/disbursements.c
 import { DisbursementsService } from './modules/disbursements/disbursements.service';
 import { DocumentsController } from './modules/documents/documents.controller';
 import { DocumentsService } from './modules/documents/documents.service';
+import { FormDataService } from './modules/documents/form-data.service';
 import { LoansController } from './modules/loans/loans.controller';
 import { LoansService } from './modules/loans/loans.service';
 import { ReconciliationController } from './modules/reconciliation/reconciliation.controller';
 import { IdempotencyService } from './common/idempotency.service';
-import { CollectionsController, OverdueController, ReceiptsController, ReversalsController } from './modules/collections/collections.controller';
+import { CollectionsController, SavingsController, OverdueController, ReceiptsController, ReversalsController } from './modules/collections/collections.controller';
 import { CollectionsService } from './modules/collections/collections.service';
 import { DashboardController, JobsController, ReportsController } from './modules/reports/reports.controller';
 import { DashboardService } from './modules/reports/dashboard.service';
 import { ExportsService } from './modules/reports/exports.service';
 import { ReportsService } from './modules/reports/reports.service';
 import { OverdueService } from './modules/collections/overdue.service';
+import { DeskService } from './modules/collections/desk.service';
+import { FiguresService } from './modules/collections/figures.service';
+import { SavingsService } from './modules/collections/savings.service';
 import { VerificationsController } from './modules/verifications/verifications.controller';
 import { VerificationsService } from './modules/verifications/verifications.service';
 
@@ -119,7 +123,7 @@ class TemplatesModule {}
 class GroupsModule {}
 
 /** Modular monolith (§26.1, §26.3). Slice 1: auth, users, organization, agents, settings, audit. Slice 3: files, customers, consents. Slice 4: templates. Slice 5: groups, applications, verifications. Slice 6: approvals, loans, disbursements, documents, reconciliation. */
-@Module({ imports: [FilesModule, OrganizationModule], controllers: [DocumentsController], providers: [DocumentsService, PdfClient], exports: [DocumentsService] })
+@Module({ imports: [FilesModule, OrganizationModule], controllers: [DocumentsController], providers: [DocumentsService, FormDataService, PdfClient], exports: [DocumentsService] })
 class DocumentsModule {}
 
 @Module({ imports: [DocumentsModule, GroupsModule, ProductsModule, FilesModule], controllers: [ApplicationsController, SalesController], providers: [ApplicationsService, SalesService], exports: [ApplicationsService] })
@@ -139,7 +143,11 @@ class LoansModule {}
 class DisbursementsModule {}
 
 /** Slice 7: collection, receipts, reversals, overdue and follow-ups. */
-@Module({ imports: [FilesModule, DocumentsModule], controllers: [CollectionsController, ReversalsController, ReceiptsController, OverdueController], providers: [CollectionsService, OverdueService, IdempotencyService] })
+@Module({ imports: [FilesModule, DocumentsModule], controllers: [SavingsController,
+        CollectionsController, ReversalsController, ReceiptsController, OverdueController], providers: [CollectionsService, DeskService,
+        FiguresService,
+        SavingsService,
+        OverdueService, IdempotencyService] })
 class CollectionsModule {}
 
 /** Slice 8: dashboards, reports with reconciliation, PDF and Excel exports. */

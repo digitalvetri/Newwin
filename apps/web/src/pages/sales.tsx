@@ -1,4 +1,5 @@
 import { counted, howLong, payWay, PRODUCT_TYPES, rupees, STAGES, type ProductType, type Stage } from '@newwin/contracts';
+import { ApplicationForms } from '../components/customer-forms';
 import { useState, type ReactNode } from 'react';
 import { Link, Navigate, NavLink, useParams, useSearchParams } from 'react-router';
 import { api, type ApiError, type List } from '../api';
@@ -186,6 +187,7 @@ export function ApplicationPage() {
           )}
         </Card>
       </div>
+      <div className="mt-4"><ApplicationForms applicationId={d.id} /></div>
     </>
   );
 }

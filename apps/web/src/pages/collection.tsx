@@ -1,806 +1,299 @@
-import { addMoney, counted, isMoneyAboveZero, parseMoney, typedMoney } from '@newwin/contracts';
-import { useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router';
-import { api, ApiError, openReceipt, type List } from '../api';
+import { addMoney, counted } from '@newwin/contracts';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Link, Navigate, useParams, useSearchParams } from 'react-router';
+import { api, openDownload, type List } from '../api';
+import { loadCenters } from '../components/center-box';
+import { CollectBox, FollowupBox, NotPaidBox, reasonName, WrongEntryBox, type Person, type Saved } from '../components/collect-box';
+import { FiveBoxes, type Figures } from '../components/figures';
+import { rupees, toApiError } from '../components/loan-ui';
 import { Mobile } from '../components/mobile';
-import { istToday, rupees, Tabs, toApiError, useSensitive } from '../components/loan-ui';
-import { fmtDate, Button, Card, cx, DataTable, EmptyState, ErrorState, Field, fieldErrors, fmtDateTime, FormError, Input, PageHeader, Select, Skeleton, StatusBadge, useLoad } from '../components/ui';
+import { SavingsToReturn } from '../components/savings';
+import { Button, cx, EmptyState, ErrorState, Field, fmtDate, FormError, Input, PageHeader, Select, Skeleton, StatusBadge, useLoad, useSubmit } from '../components/ui';
 import { useSession } from '../session';
-import { Directions, Leader } from './sales';
+import { loadOpenBranches } from './organization';
+import { HOW, ReceiptButtons } from './payment';
+import { clock } from './payouts';
+import { Directions } from './sales';
 
-/** A v4 UUID even where crypto.randomUUID is missing (plain-http LAN address). */
-export function uuid(): string {
-  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
-  const b = crypto.getRandomValues(new Uint8Array(16));
-  b[6] = (b[6]! & 0x0f) | 0x40;
-  b[8] = (b[8]! & 0x3f) | 0x80;
-  const h = [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
-  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+/** C-28: Collection. The boxes, then everyone to collect from; each other tab is one question about the same people. */
+
+const TABS = { to_collect: 'To collect', collected: 'Collected', not_collected: 'Not collected', part_paid: 'Part paid', promises: 'Promise to pay', overdue: 'Overdue', advance: 'Advance', unpaid: 'Due and unpaid' } as const;
+type Tab = keyof typeof TABS;
+const SHOWN: Tab[] = ['to_collect', 'collected', 'not_collected', 'part_paid', 'promises', 'overdue', 'advance'];
+const PROMISE = { coming: 'Coming', today: 'Today', kept: 'Kept', broken: 'Broken' } as const;
+type Promised = keyof typeof PROMISE;
+const FILTERS = ['date', 'branch_id', 'center_id', 'group_id', 'agent_id', 'loan_type', 'pin_code', 'q', 'from', 'to', 'delay'] as const;
+type Filter = (typeof FILTERS)[number];
+
+interface Row extends Person {
+  loan_no: string; loan_type: string; customer_id: string; primary_mobile: string; group_id: string | null; group_code: string | null; group_name: string | null; center: string | null; meeting_time: string | null; place: string | null; latitude: string | null; longitude: string | null;
+  instalment_no: number | null; payments: number; periods_per_year: number | null; due_today: string; arrears: string; to_collect: string; to_be_checked: string; days_late: number; missed: number; overdue: string;
+  part_paid: string; part_left: string; last_paid: string | null; ahead: string; ahead_from: number | null; ahead_to: number | null; next_due: string | null; said: string | null; last_outcome: string | null; last_contacted_at: string | null; last_by: string | null;
+  promise: Promised | null; promised_amount: string | null; promised_date: string | null; taken_by: string | null; field_executive: string | null;
 }
+interface Paid {
+  payment_id: string; payment_no: string; amount: string; to_loan: string; to_savings: string; payment_mode: string; transaction_reference: string | null; status: string; collected_at: string; receipt_no: string | null; paid_by_name: string | null; loan_id: string; loan_no: string; customer_id: string; customer: string; customer_code: string; primary_mobile: string; group_code: string | null; center: string | null;
+  taken_by: string; mine: boolean; wrong_entry: { id: string; reason: string; by_name: string; mine: boolean } | null; cancelled_because: string | null;
+}
+interface Head { date: string; today: string; boxes: Figures; left: { overdue: { amount: string; people: number } }; counts: Record<Tab, number>; promises: Record<Promised, number>; late: { days: string; people: number; amount: string }[] }
 
-type Lead = { customer_id: string; full_name: string; mobile: string } | null;
-const PAY_TONE: Record<string, 'grey' | 'blue' | 'green' | 'amber' | 'red'> = { posted: 'green', pending_confirmation: 'amber', rejected: 'grey', reversed: 'red', requested: 'amber', approved: 'green' };
-export const PayStatus = ({ status }: { status: string }) => <StatusBadge status={status.replace('_', ' ')} tone={PAY_TONE[status]} />;
-const MEMBER_TONE: Record<string, 'grey' | 'blue' | 'green' | 'amber' | 'red'> = { paid: 'green', partially_paid: 'amber', due_today: 'blue', overdue: 'red', nothing_due: 'grey' };
-const MODES = [
-  { v: 'cash', l: 'Cash' },
-  { v: 'upi', l: 'UPI' },
-  { v: 'bank_transfer', l: 'Bank transfer' },
-] as const;
-const UNPAID = [
-  { v: 'not_available', l: 'Not available' },
-  { v: 'promise_to_pay', l: 'Promised to pay' },
-  { v: 'hardship', l: 'Hardship' },
-  { v: 'dispute', l: 'Dispute' },
-  { v: 'other', l: 'Other' },
-] as const;
-/** Now as a local datetime-local value in IST. */
-const nowIstLocal = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 16);
-const istToIso = (local: string) => `${local}:00+05:30`;
+const days = (n: number) => `${counted(n, 'day')} late`;
+const lastPart = (r: Row) => `${r.periods_per_year === 52 ? 'Week' : r.periods_per_year === 12 ? 'Month' : 'Payment'} ${r.instalment_no ?? 1} of ${r.payments}`;
+const time12 = (t: string) => { const h = Number(t.slice(0, 2)); return `${h % 12 || 12}:${t.slice(3, 5)} ${h < 12 ? 'am' : 'pm'}`; };
 
-/** Typed as nothing owed ("0", "0.00"), as opposed to something that cannot be read, which must not be dropped. */
-const isZero = (typed: string) => parseMoney(typed) === '0.00';
-
-// ---------- Collection home: one page, role-aware (§15.2) ----------
+type Box = { kind: 'collect' | 'not_paid' | 'followup'; who: Person } | { kind: 'wrong'; p: Paid } | null;
 
 export function CollectionPage() {
-  const { session } = useSession();
-  if (session?.sees_all === false) return <AgentCollectionHome />;
-  return <OfficeCollectionHome />;
-}
+  const { can } = useSession();
+  const [params, setParams] = useSearchParams();
+  const asked = params.get('tab') as Tab | null;
+  const tab: Tab = asked && asked in TABS ? asked : 'to_collect';
+  const filters = Object.fromEntries(FILTERS.map((k) => [k, params.get(k) ?? ''])) as Record<Filter, string>;
+  const promise = params.get('promise') ?? '';
+  const [q, setQ] = useState(filters.q);
+  const [more, setMore] = useState(['group_id', 'agent_id', 'loan_type', 'pin_code', 'from', 'to'].some((k) => filters[k as Filter]));
+  const [box, setBox] = useState<Box>(null);
+  const [saved, setSaved] = useState<Saved | null>(null);
+  const [exporting, setExporting] = useState(false);
+  const [problem, setProblem] = useState<ReturnType<typeof toApiError> | null>(null);
 
-/** The totals add up the rows on the page, so a longer list must say so. */
-const MoreThanShown = () => <p role="status" className="mb-3 rounded-card border border-warning/40 bg-warning/10 p-3 text-sm">Only the first rows are listed and added up here. The dashboard shows the full totals.</p>;
+  const change = (next: Partial<Record<Filter | 'tab' | 'promise', string>>) => setParams((old) => {
+    const p = new URLSearchParams(old);
+    for (const [k, v] of Object.entries(next)) { if (v) p.set(k, v); else p.delete(k); }
+    return p;
+  }, { replace: true });
+  useEffect(() => {
+    if (q.trim() === filters.q) return;
+    const t = setTimeout(() => change({ q: q.trim() }), 300);
+    return () => clearTimeout(t);
+  }, [q]); // eslint-disable-line react-hooks/exhaustive-deps
 
-function AgentCollectionHome() {
-  const [date, setDate] = useState(istToday());
-  const due = useLoad(() => api<List<DueRow>>('GET', `/collections/due?date=${date}&limit=100`), [date]);
-  const mine = useLoad(() => api<List<PaymentRow>>('GET', `/collections?limit=100&from=${date}`), [date]);
-  const rows = due.data?.data ?? [];
-  const groups = new Map<string, { id: string; name: string; rows: DueRow[] }>();
-  for (const r of rows.filter((x) => x.group_id)) {
-    const g = groups.get(r.group_id!) ?? { id: r.group_id!, name: r.group ?? '', rows: [] };
-    g.rows.push(r);
-    groups.set(r.group_id!, g);
-  }
-  const singles = rows.filter((x) => !x.group_id);
-  const expected = addMoney(rows.map((r) => r.total_due));
-  const collected = addMoney((mine.data?.data ?? []).filter((p) => p.status === 'posted').map((p) => p.amount));
+  const query = new URLSearchParams(FILTERS.filter((k) => filters[k] && (k !== 'pin_code' || /^\d{6}$/.test(filters.pin_code))).map((k) => [k, filters[k]])).toString();
+  const listQuery = `${query}${tab === 'promises' && promise ? `${query ? '&' : ''}promise=${promise}` : ''}`;
+  const head = useLoad(() => api<{ data: Head }>('GET', `/collections/desk?${query}`).then((r) => r.data), [query]);
+  const list = useLoad(() => api<List<Row | Paid>>('GET', `/collections/desk/${tab}?${listQuery}${listQuery ? '&' : ''}limit=300`).then((r) => ({ tab, ...r })), [tab, listQuery]);
+  const reload = () => Promise.all([head.reload(), list.reload()]);
+  const branches = useLoad(loadOpenBranches);
+  const centers = useLoad(() => loadCenters(filters.branch_id || undefined), [filters.branch_id]);
+
+  // A link from another page can open the box of one person: ?collect= or ?followup=.
+  const [wanted, wantedFor] = params.get('collect') ? (['collect', params.get('collect')!] as const) : params.get('followup') ? (['followup', params.get('followup')!] as const) : [null, ''];
+  useEffect(() => {
+    if (!wanted) return;
+    api<{ data: { id: string; full_name: string; customer_code: string } }>('GET', `/loans/${wantedFor}`).then(({ data: l }) => { setBox({ kind: wanted, who: { loan_id: l.id, customer: l.full_name, customer_code: l.customer_code } }); }, (e) => { setProblem(toApiError(e)); });
+    setParams((old) => { const p = new URLSearchParams(old); p.delete('collect'); p.delete('followup'); return p; }, { replace: true });
+  }, [wanted, wantedFor]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const link = (t: Tab) => `/collection?${new URLSearchParams([...(FILTERS.filter((k) => filters[k]).map((k) => [k, filters[k]] as [string, string])), ['tab', t]])}`;
+  const exportList = async () => {
+    setExporting(true);
+    setProblem(null);
+    try {
+      const a = document.createElement('a');
+      a.href = await openDownload(`/api/v1/collections/desk/${tab}/export?${listQuery}`);
+      a.download = `collection-${tab.replace('_', '-')}.xlsx`;
+      a.click();
+    } catch (e) {
+      setProblem(toApiError(e));
+    } finally {
+      setExporting(false);
+    }
+  };
+  const h = head.data;
+  const today = !h || h.date === h.today;
+  const word = today ? 'Today' : fmtDate(h.date);
+  const names: [string, string, string, string, string] = [today ? 'Today collection' : `Collection ${word}`, `${word} collected`, `${word} savings collection`, `${word} savings collected`, today ? 'Overall collected today' : `Overall collected ${word}`];
+  const filtered = FILTERS.some((k) => filters[k]);
   return (
     <>
       <PageHeader title="Collection" crumbs={['Collection']} />
-      <Card className="mb-4">
-        <div className="flex flex-wrap items-center gap-4">
-          <Field label="Date">
-            <Input type="date" value={date} onChange={(e) => setDate(e.target.value || istToday())} />
-          </Field>
-          <div className="grid min-w-64 flex-1 grid-cols-3 gap-4 text-sm">
-            <div><p className="text-muted">Loans due</p><p className="text-lg font-semibold tabular">{rows.length}</p></div>
-            <div><p className="text-muted">Expected</p><p className="text-lg font-semibold tabular">{rupees(expected)}</p></div>
-            <div><p className="text-muted">Collected today</p><p className="text-lg font-semibold tabular text-success">{rupees(collected)}</p></div>
-          </div>
-        </div>
-      </Card>
-
-      <h2 className="mb-2 text-base font-semibold">Due today</h2>
-      {(due.data?.meta.next_cursor || mine.data?.meta.next_cursor) && <MoreThanShown />}
-      {due.loading && !due.data ? <Skeleton rows={3} /> : due.error ? <ErrorState error={due.error} onRetry={due.reload} /> : rows.length === 0 ? (
-        <EmptyState title="Nothing due">No assigned loan has an instalment due on or before this date.</EmptyState>
-      ) : (
-        <div className="mb-6 space-y-2">
-          {[...groups.values()].map((g) => {
-            const gdue = addMoney(g.rows.map((r) => r.total_due));
-            return (
-              <Card key={g.id} className="py-3">
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <p className="font-semibold">{g.name}</p>
-                    <p className="text-sm text-muted">{counted(g.rows.length, 'member')} · <span className="tabular">{rupees(gdue)}</span></p>
-                    {g.rows[0]!.group_leader && <p className="text-sm">Group leader: <Leader name={g.rows[0]!.group_leader.full_name} mobile={g.rows[0]!.group_leader.mobile} /></p>}
-                  </div>
-                  <Link className="inline-flex min-h-11 items-center rounded-[8px] bg-primary px-4 text-sm font-medium text-white" to={`/collection/groups/${g.id}?date=${date}`}>
-                    Open sheet
-                  </Link>
-                </div>
-              </Card>
-            );
-          })}
-          {singles.map((r) => (
-            <Card key={r.loan_id} className="py-3">
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <p className="font-semibold">{r.customer} <Mobile n={r.primary_mobile} className="ml-2 text-sm font-normal" /></p>
-                  <p className="text-sm text-muted">
-                    <span className="font-mono">{r.loan_no}</span> · due <span className="tabular">{rupees(r.due_today)}</span>
-                    {Number(r.arrears) > 0 && <span className="text-danger"> + arrears {rupees(r.arrears)}</span>}
-                  </p>
-                </div>
-                <Link className="inline-flex min-h-11 items-center rounded-[8px] bg-primary px-4 text-sm font-medium text-white" to={`/collection/loans/${r.loan_id}`}>
-                  Collect
-                </Link>
-              </div>
-            </Card>
-          ))}
-        </div>
-      )}
-
-      <h2 className="mb-2 text-base font-semibold">My recent payments</h2>
-      {mine.loading && !mine.data ? <Skeleton rows={3} /> : mine.error ? <ErrorState error={mine.error} onRetry={mine.reload} /> : (
-        <DataTable
-          rows={(mine.data?.data ?? []).slice(0, 15)}
-          rowKey={(r) => r.id}
-          empty={<EmptyState title="No payments yet today">Payments you record appear here.</EmptyState>}
-          columns={[
-            { key: 'no', label: 'Payment', render: (r) => <Link className="font-mono text-primary underline" to={`/collection/payments/${r.id}`}>{r.payment_no}</Link> },
-            { key: 'who', label: 'Borrower', render: (r) => <>{r.customer} <span className="block font-mono text-xs text-muted">{r.loan_no}</span></> },
-            { key: 'amt', label: 'Amount', align: 'right', render: (r) => rupees(r.amount) },
-            { key: 'status', label: 'Status', render: (r) => <PayStatus status={r.status} /> },
-            { key: 'when', label: 'When', render: (r) => fmtDateTime(r.collected_at) },
-          ]}
-        />
-      )}
-    </>
-  );
-}
-
-function OfficeCollectionHome() {
-  const { can } = useSession();
-  const [from, setFrom] = useState(istToday());
-  const pending = useLoad(() => api<List<PaymentRow>>('GET', '/collections?limit=50&status=pending_confirmation'));
-  const payments = useLoad(() => api<List<PaymentRow>>('GET', `/collections?limit=100&from=${from}`), [from]);
-  const reversals = useLoad(() => api<List<ReversalRow>>('GET', '/reversal-requests?limit=50&status=requested'));
-  const posted = (payments.data?.data ?? []).filter((p) => p.status === 'posted');
-  const collectedToday = addMoney(posted.filter((p) => p.value_date === istToday()).map((p) => p.amount));
-  const nPending = pending.data?.data.length ?? 0;
-  const nReversals = reversals.data?.data.length ?? 0;
-  return (
-    <>
-      <PageHeader title="Collection" crumbs={['Collection']} actions={can('collection.record') ? <Link className="text-sm text-primary underline" to="/collection/today">Who is due</Link> : undefined}>
-        Each payment is one member’s money. Cash posts at once; UPI and bank transfers post when another person confirms them against the statement.
-      </PageHeader>
-      <Card className="mb-4">
-        <div className="grid grid-cols-2 gap-4 text-sm md:grid-cols-4">
-          <div><p className="text-muted">Collected today</p><p className="text-lg font-semibold tabular text-success">{rupees(collectedToday)}</p></div>
-          <div><p className="text-muted">Payments today</p><p className="text-lg font-semibold tabular">{posted.filter((p) => p.value_date === istToday()).length}</p></div>
-          <div><p className="text-muted">Needs confirmation</p><p className={cx('text-xl font-semibold tabular', nPending > 0 && 'text-warning')}>{nPending}</p></div>
-          <div><p className="text-muted">Reversal requests</p><p className={cx('text-xl font-semibold tabular', nReversals > 0 && 'text-warning')}>{nReversals}</p></div>
-        </div>
-      </Card>
-      {(payments.data?.meta.next_cursor || pending.data?.meta.next_cursor) && <MoreThanShown />}
-
-      {nPending > 0 && (
-        <>
-          <h2 className="mb-2 text-base font-semibold">Needs confirmation ({nPending})</h2>
-          <div className="mb-6">
-            <DataTable
-              rows={pending.data?.data ?? []}
-              rowKey={(r) => r.id}
-              empty={<EmptyState title="Nothing waiting">All non-cash payments are confirmed.</EmptyState>}
-              columns={[
-                { key: 'no', label: 'Payment', render: (r) => <Link className="font-mono text-primary underline" to={`/collection/payments/${r.id}`}>{r.payment_no}</Link> },
-                { key: 'who', label: 'Borrower', render: (r) => <>{r.customer} <span className="block font-mono text-xs text-muted">{r.loan_no}</span></> },
-                { key: 'amt', label: 'Amount', align: 'right', render: (r) => rupees(r.amount) },
-                { key: 'mode', label: 'Mode', render: (r) => <>{r.payment_mode.replace('_', ' ')}{r.transaction_reference && <span className="block font-mono text-xs text-muted">{r.transaction_reference}</span>}</> },
-                { key: 'by', label: 'Collected by', render: (r) => r.collected_by_name },
-                { key: 'go', label: '', render: (r) => <Link className="text-primary underline" to={`/collection/payments/${r.id}`}>{can('collection.confirm') && !r.cannot_confirm ? 'Confirm' : 'Open'}</Link> },
-              ]}
-            />
-          </div>
-        </>
-      )}
-
-      {nReversals > 0 && (
-        <>
-          <h2 className="mb-2 text-base font-semibold">Reversal requests ({nReversals})</h2>
-          <div className="mb-6">
-            <DataTable
-              rows={reversals.data?.data ?? []}
-              rowKey={(r) => r.id}
-              empty={<EmptyState title="No reversal requests" />}
-              columns={[
-                { key: 'pay', label: 'Payment', render: (r) => <Link className="font-mono text-primary underline" to={`/collection/payments/${r.payment_id}`}>{r.payment_no}</Link> },
-                { key: 'who', label: 'Borrower', render: (r) => <>{r.customer} <span className="block font-mono text-xs text-muted">{r.loan_no}</span></> },
-                { key: 'amt', label: 'Amount', align: 'right', render: (r) => rupees(r.amount) },
-                { key: 'reason', label: 'Reason', render: (r) => r.reason },
-                { key: 'asked', label: 'Asked by', render: (r) => <>{r.requested_by}<span className="block text-xs text-muted">{fmtDateTime(r.requested_at)}</span></> },
-              ]}
-            />
-          </div>
-        </>
-      )}
-
-      <h2 className="mb-2 flex items-end gap-3 text-base font-semibold">
-        All payments
-        <span className="ml-auto max-w-48"><Field label="From date"><Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></Field></span>
-      </h2>
-      {payments.loading && !payments.data ? <Skeleton /> : payments.error ? <ErrorState error={payments.error} onRetry={payments.reload} /> : (
-        <DataTable
-          rows={payments.data?.data ?? []}
-          rowKey={(r) => r.id}
-          empty={<EmptyState title="No payments">No payment matches.</EmptyState>}
-          columns={[
-            { key: 'no', label: 'Payment', render: (r) => <Link className="font-mono text-primary underline" to={`/collection/payments/${r.id}`}>{r.payment_no}</Link> },
-            { key: 'who', label: 'Borrower', render: (r) => <>{r.customer} <span className="block font-mono text-xs text-muted">{r.loan_no}</span></> },
-            { key: 'amt', label: 'Amount', align: 'right', render: (r) => rupees(r.amount) },
-            { key: 'mode', label: 'Mode', render: (r) => r.payment_mode.replace('_', ' ') },
-            { key: 'date', label: 'Date', render: (r) => fmtDate(r.value_date) },
-            { key: 'by', label: 'By', render: (r) => r.collected_by_name },
-            { key: 'status', label: 'Status', render: (r) => <PayStatus status={r.status} /> },
-          ]}
-        />
-      )}
-    </>
-  );
-}
-
-interface DueRow { primary_mobile: string; loan_id: string; loan_no: string; loan_type: string; customer: string; customer_code: string; group_id: string | null; group: string | null; group_leader: Lead; due_today: string; arrears: string; total_due: string; pending_confirmation: string; instalment_no: number; oldest_due_date: string }
-
-export function TodayPage() {
-  const [date, setDate] = useState(istToday());
-  const l = useLoad(() => api<List<DueRow>>('GET', `/collections/due?date=${date}&limit=100`), [date]);
-  const rows = l.data?.data ?? [];
-  const groups = new Map<string, { id: string; name: string; rows: DueRow[] }>();
-  for (const r of rows.filter((x) => x.group_id)) {
-    const g = groups.get(r.group_id!) ?? { id: r.group_id!, name: r.group ?? '', rows: [] };
-    g.rows.push(r);
-    groups.set(r.group_id!, g);
-  }
-  const singles = rows.filter((x) => !x.group_id);
-  const total = addMoney(rows.map((r) => r.total_due));
-  return (
-    <>
-      <PageHeader title="Today’s collection" crumbs={['Collection']}>
-        Who is due on the day, with arrears. Group sheets are for your screen only; do not show or share them.
-      </PageHeader>
-      <div className="mb-3 flex items-end gap-2">
-        <Field label="Date">
-          <Input type="date" value={date} onChange={(e) => setDate(e.target.value || istToday())} />
-        </Field>
-        <p className="pb-3 text-sm text-muted">
-          {counted(rows.length, 'loan')} · <span className="tabular font-semibold text-ink">{rupees(total)}</span> due
-        </p>
+      <div className="mb-3 grid grid-cols-2 gap-2 lg:grid-cols-[10rem_1fr_1fr_1.4fr]">
+        <Input type="date" aria-label="Date" value={filters.date || h?.today || ''} onChange={(e) => change({ date: e.target.value === h?.today ? '' : e.target.value })} />
+        <Select aria-label="Branch" value={filters.branch_id} onChange={(e) => change({ branch_id: e.target.value, center_id: '', group_id: '' })}><option value="">All branches</option>{branches.data?.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</Select>
+        <Select aria-label="Center" value={filters.center_id} onChange={(e) => change({ center_id: e.target.value, group_id: '' })}><option value="">All centers</option>{centers.data?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select>
+        <Input type="search" aria-label="Name, ID or mobile" placeholder="Name, ID or mobile" value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
-      {l.data?.meta.next_cursor && <MoreThanShown />}
-      {l.loading && !l.data ? <Skeleton /> : l.error ? <ErrorState error={l.error} onRetry={l.reload} /> : rows.length === 0 ? (
-        <EmptyState title="Nothing due">No assigned loan has an instalment due on or before this date.</EmptyState>
-      ) : (
-        <div className="space-y-3">
-          {[...groups.values()].map((g) => {
-            const due = addMoney(g.rows.map((r) => r.total_due));
-            return (
-              <Card key={g.id}>
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <p className="font-semibold">{g.name}</p>
-                    <p className="text-sm text-muted">{counted(g.rows.length, 'member')} · <span className="tabular">{rupees(due)}</span></p>
-                    {g.rows[0]!.group_leader && <p className="text-sm">Group leader: <Leader name={g.rows[0]!.group_leader.full_name} mobile={g.rows[0]!.group_leader.mobile} /></p>}
-                  </div>
-                  <Link className="inline-flex min-h-11 items-center rounded-card bg-primary px-4 text-sm font-medium text-white" to={`/collection/groups/${g.id}?date=${date}`}>
-                    Open sheet
-                  </Link>
-                </div>
-              </Card>
-            );
-          })}
-          {singles.map((r) => (
-            <Card key={r.loan_id}>
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <p className="font-semibold">{r.customer}</p>
-                  <p className="text-sm text-muted">
-                    <span className="font-mono">{r.loan_no}</span> · {r.loan_type} · due <span className="tabular">{rupees(r.due_today)}</span>
-                    {Number(r.arrears) > 0 && <span className="text-danger"> + arrears {rupees(r.arrears)}</span>}
-                  </p>
-                </div>
-                <Link className="inline-flex min-h-11 items-center rounded-card bg-primary px-4 text-sm font-medium text-white" to={`/collection/loans/${r.loan_id}`}>
-                  Collect
-                </Link>
-              </div>
-            </Card>
-          ))}
+      {head.error ? <ErrorState error={head.error} onRetry={head.reload} /> : !h ? <Skeleton rows={2} /> : <FiveBoxes f={h.boxes} label={today ? 'Today' : word} names={names} to={(k) => link(k === 'collection' || k === 'savings_collection' ? 'to_collect' : 'collected')} />}
+
+      <div role="tablist" aria-label="Collection" className="mb-3 mt-5 flex gap-1 overflow-x-auto border-b border-line">
+        {(tab === 'unpaid' ? [...SHOWN, 'unpaid' as const] : SHOWN).map((t) => <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => { setSaved(null); change({ tab: t === 'to_collect' ? '' : t, promise: '' }); }} className={cx('-mb-px min-h-11 shrink-0 border-b-2 px-3 text-sm', tab === t ? 'border-primary font-semibold text-primary' : 'border-transparent text-muted hover:text-ink')}>{TABS[t]} {h && <span className="tabular">{h.counts[t]}</span>}</button>)}
+      </div>
+
+      <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
+        <Button variant="ghost" aria-expanded={more} onClick={() => setMore(!more)}>{more ? 'Fewer filters' : 'More filters'}</Button>
+        {filtered && <Button variant="ghost" onClick={() => { setQ(''); change(Object.fromEntries(FILTERS.map((k) => [k, '']))); }}>Clear</Button>}
+        <Button variant="ghost" busy={exporting} onClick={() => void exportList()}>Export</Button>
+      </div>
+      {more && <MoreFilters f={filters} change={change} late={h?.late.map((l) => l.days) ?? []} />}
+      {tab === 'promises' && h && <Chips label="Promises" all={h.promises.coming + h.promises.today + h.promises.kept + h.promises.broken} items={(Object.keys(PROMISE) as Promised[]).map((k) => ({ key: k, text: PROMISE[k], n: h.promises[k] }))} value={promise} onChange={(v) => change({ promise: v })} />}
+      {tab === 'overdue' && h && <Chips label="Delay" all={h.late.reduce((n, l) => n + l.people, 0)} items={h.late.map((l) => ({ key: l.days, text: `${l.days} days`, n: l.people, sub: rupees(l.amount) }))} value={filters.delay} onChange={(v) => change({ delay: v })} />}
+      <FormError error={problem} />
+      {saved && <SavedStrip s={saved} onClose={() => setSaved(null)} />}
+
+      {list.error ? <ErrorState error={list.error} onRetry={list.reload} /> : !list.data || list.data.tab !== tab ? <Skeleton /> : list.data.data.length === 0 ? <Empty tab={tab} filtered={filtered} /> : (
+        <div aria-busy={list.loading}>
+          {tab === 'collected' ? <ul className="grid gap-2">{(list.data.data as Paid[]).map((p) => <PaidRow key={p.payment_id} p={p} onWrong={() => setBox({ kind: 'wrong', p })} onChanged={reload} />)}</ul> : <People tab={tab} rows={list.data.data as Row[]} open={(kind, who) => setBox({ kind, who })} />}
+          {(list.data.meta.total ?? 0) > list.data.data.length && <p role="status" className="mt-3 text-sm text-muted">The first {list.data.data.length} of {list.data.meta.total}. Choose a center or search to see the others, or use Export.</p>}
         </div>
       )}
+      {(can('disbursement.prepare') || can('disbursement.authorise')) && <SavingsToReturn />}
+
+      {box?.kind === 'collect' && <CollectBox who={box.who} onClose={() => setBox(null)} onSaved={(s) => { setBox(null); setSaved(s); void reload(); }} />}
+      {box?.kind === 'not_paid' && <NotPaidBox who={box.who} onClose={() => setBox(null)} onDone={() => { setBox(null); setSaved(null); void reload(); }} />}
+      {box?.kind === 'followup' && <FollowupBox who={box.who} onClose={() => setBox(null)} onDone={() => void reload()} />}
+      {box?.kind === 'wrong' && <WrongEntryBox paymentId={box.p.payment_id} title={`Wrong entry: ${box.p.customer}, ${rupees(box.p.amount)}`} onClose={() => setBox(null)} onDone={() => { setBox(null); void reload(); }} />}
     </>
   );
 }
 
-// ---------- Group sheet (§19.3) ----------
-
-interface SheetMember { primary_mobile: string; loan_id: string; loan_no: string; customer_code: string; name: string; payment_no: number | null; due: string; principal_due: string; interest_due: string; arrears: string; paid: string; pending_confirmation: string; remaining: string; outstanding: string; status: string }
-interface Sheet {
-  group_id: string; group_code: string; name: string; branch: string; center: string; leader: Lead; center_leader: Lead; meeting: { place: string | null; latitude: string | null; longitude: string | null } | null; agent: string | null; date: string; payment_no: number | null; payments: number | null;
-  total_members: number; total_sanctioned: string; total_disbursed: string; principal_due: string; interest_due: string; total_due: string; collected: string; short: string; outstanding: string; paid_through_leader_allowed: boolean; members: SheetMember[];
-}
-interface Line { amount: string; mode: string; reference: string; reason: string; promised: string; leader: boolean }
-interface GroupResult { posted: number; pending_confirmation: number; failed: number; results: { loan_id: string; status: string; receipt_no?: string | null; payment_no?: string; code?: string; detail?: string }[]; unpaid: { loan_id: string; status: string; code?: string; detail?: string }[] }
-
-export function GroupSheetPage() {
-  const { id } = useParams();
-  const [params] = useSearchParams();
-  const date = params.get('date') ?? istToday();
-  const s = useLoad(() => api<{ data: Sheet }>('GET', `/collections/groups/${id}/sheet?date=${date}`).then((r) => r.data), [id, date]);
-  const [lines, setLines] = useState<Record<string, Line>>({});
-  const [counted, setCounted] = useState('');
-  const [batch] = useState(uuid);
-  const [clientIds] = useState<Record<string, string>>({});
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<ApiError | null>(null);
-  const [result, setResult] = useState<GroupResult | null>(null);
-  if (s.loading && !s.data) return <Skeleton />;
-  if (s.error) return <ErrorState error={s.error} onRetry={s.reload} />;
-  const x = s.data!;
-  const open = x.members.filter((m) => Number(m.remaining) > 0 && m.status !== 'paid');
-  const line = (m: SheetMember): Line => lines[m.loan_id] ?? { amount: '', mode: 'cash', reference: '', reason: 'not_available', promised: '', leader: false };
-  const set = (m: SheetMember, patch: Partial<Line>) => setLines((p) => ({ ...p, [m.loan_id]: { ...line(m), ...patch } }));
-  const entered = addMoney(open.map((m) => line(m).amount));
-  const markAll = () => setLines(Object.fromEntries(open.map((m) => [m.loan_id, { ...line(m), amount: m.remaining }])));
-  const save = async () => {
-    setError(null);
-    setBusy(true);
-    try {
-      const paying = open.filter((m) => line(m).amount.trim() && !isZero(line(m).amount));
-      const body = {
-        batch_id: batch,
-        group_id: x.group_id,
-        collected_at: new Date().toISOString(),
-        confirmed_total: typedMoney(counted),
-        lines: paying.map((m) => {
-          const l = line(m);
-          clientIds[m.loan_id] ??= uuid();
-          return { client_uuid: clientIds[m.loan_id], loan_id: m.loan_id, amount: typedMoney(l.amount), payment_mode: l.mode, ...(l.mode !== 'cash' ? { transaction_reference: l.reference } : {}), paid_through_leader: l.leader };
-        }),
-        unpaid: open.filter((m) => !line(m).amount.trim() || isZero(line(m).amount)).map((m) => ({ loan_id: m.loan_id, reason: line(m).reason, ...(line(m).reason === 'promise_to_pay' ? { promised_date: line(m).promised } : {}) })),
-      };
-      const r = await api<{ data: GroupResult }>('POST', '/collections/group', body);
-      setResult(r.data);
-      setLines({});
-      setCounted('');
-      await s.reload();
-    } catch (e) {
-      setError(toApiError(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-  const name = (loanId: string) => x.members.find((m) => m.loan_id === loanId)?.name ?? loanId;
-  return (
-    <>
-      <PageHeader title={x.name} crumbs={['Collection', 'Group sheet']}>
-        <span className="font-mono">{x.group_code}</span> · {x.center} · payment {x.payment_no ?? 0}{x.payments ? ` of ${x.payments}` : ''} · {fmtDate(x.date)}
-      </PageHeader>
-      <Card className="mb-3">
-        <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-sm">
-          <dt className="text-muted">Group leader</dt><dd>{x.leader ? <Leader name={x.leader.full_name} mobile={x.leader.mobile} /> : '—'}</dd>
-          {x.meeting?.latitude && <><dt className="text-muted">Meeting place</dt><dd>{x.meeting.place} <Directions lat={x.meeting.latitude} lng={x.meeting.longitude!} /></dd></>}
-          <dt className="text-muted">Center leader</dt><dd>{x.center_leader ? <Leader name={x.center_leader.full_name} mobile={x.center_leader.mobile} /> : '—'}</dd>
-          <dt className="text-muted">Field Executive</dt><dd>{x.agent ?? '—'}</dd>
-          <dt className="text-muted">Members</dt><dd>{x.total_members}</dd>
-          <dt className="text-muted">Due today</dt><dd className="tabular font-semibold">{rupees(x.total_due)}</dd>
-          <dt className="text-muted">Principal · interest</dt><dd className="tabular">{rupees(x.principal_due)} · {rupees(x.interest_due)}</dd>
-          <dt className="text-muted">Collected</dt><dd className="tabular">{rupees(x.collected)}</dd>
-          <dt className="text-muted">Short</dt><dd className={cx('tabular', Number(x.short) > 0 && 'text-danger')}>{rupees(x.short)}</dd>
-          <dt className="text-muted">Left to pay, to the end</dt><dd className="tabular">{rupees(x.outstanding)}</dd>
-        </dl>
-      </Card>
-      {result && (
-        <Card className="mb-3">
-          <h2 className="font-semibold" role="status">
-            Saved: {result.posted} posted{result.pending_confirmation ? `, ${result.pending_confirmation} waiting confirmation` : ''}{result.failed ? `, ${result.failed} failed` : ''}
-          </h2>
-          <ul className="mt-2 space-y-1 text-sm">
-            {result.results.map((r) => (
-              <li key={r.loan_id} className={cx(r.status === 'failed' && 'text-danger')}>
-                {name(r.loan_id)}: {r.status === 'failed' ? `${r.code} – ${r.detail}` : r.receipt_no ? <Link className="font-mono text-primary underline" to={`/collection/receipts/${r.receipt_no}`}>{r.receipt_no}</Link> : r.status.replace('_', ' ')}
-              </li>
-            ))}
-            {result.unpaid.map((u) => (
-              <li key={u.loan_id} className={cx(u.status === 'failed' && 'text-danger')}>
-                {name(u.loan_id)}: no payment, {u.status === 'failed' ? `${u.code} – ${u.detail}` : 'reason recorded'}
-              </li>
-            ))}
-          </ul>
-        </Card>
-      )}
-      <div className="space-y-2">
-        {x.members.map((m) => {
-          const l = line(m);
-          const editable = open.includes(m);
-          return (
-            <Card key={m.loan_id}>
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <p className="font-semibold">{m.name} <Mobile n={m.primary_mobile} className="ml-2 text-sm font-normal" /></p>
-                  <p className="text-xs text-muted"><span className="font-mono">{m.loan_no}</span> · due <span className="tabular">{rupees(m.due)}</span>{Number(m.arrears) > 0 && <> incl. arrears <span className="tabular">{rupees(m.arrears)}</span></>}</p>
-                </div>
-                <StatusBadge status={m.status.replace('_', ' ')} tone={MEMBER_TONE[m.status]} />
-              </div>
-              {Number(m.paid) > 0 && <p className="mt-1 text-sm">Paid today <span className="tabular">{rupees(m.paid)}</span>{Number(m.pending_confirmation) > 0 && <span className="text-warning"> ({rupees(m.pending_confirmation)} waiting confirmation)</span>}</p>}
-              {editable && (
-                <div className="mt-2 grid grid-cols-2 gap-2">
-                  <Field label={`Amount for ${m.name}`}>
-                    <Input inputMode="decimal" placeholder="0.00" value={l.amount} onChange={(e) => set(m, { amount: e.target.value })} aria-label={`Amount ${m.name}`} />
-                  </Field>
-                  <Field label="Mode">
-                    <Select value={l.mode} onChange={(e) => set(m, { mode: e.target.value })} aria-label={`Mode ${m.name}`}>
-                      {MODES.map((o) => <option key={o.v} value={o.v}>{o.l}</option>)}
-                    </Select>
-                  </Field>
-                  {l.mode !== 'cash' && isMoneyAboveZero(l.amount) && (
-                    <div className="col-span-2">
-                      <Field label="UTR or reference" required><Input value={l.reference} onChange={(e) => set(m, { reference: e.target.value })} /></Field>
-                    </div>
-                  )}
-                  {l.amount.trim() && !parseMoney(l.amount) && <p role="alert" className="col-span-2 text-sm text-danger">Enter an amount such as 1500 or 1,500.00</p>}
-                  {(!l.amount.trim() || isZero(l.amount)) && (
-                    <div className="col-span-2">
-                      <Field label="Why no payment?">
-                        <Select value={l.reason} onChange={(e) => set(m, { reason: e.target.value })} aria-label={`Reason ${m.name}`}>
-                          {UNPAID.map((o) => <option key={o.v} value={o.v}>{o.l}</option>)}
-                        </Select>
-                      </Field>
-                      {l.reason === 'promise_to_pay' && <Field label="Promised date" required><Input type="date" value={l.promised} onChange={(e) => set(m, { promised: e.target.value })} /></Field>}
-                    </div>
-                  )}
-                  {x.paid_through_leader_allowed && isMoneyAboveZero(l.amount) && (
-                    <label className="col-span-2 flex items-center gap-2 text-sm"><input type="checkbox" checked={l.leader} onChange={(e) => set(m, { leader: e.target.checked })} /> Brought by the group leader</label>
-                  )}
-                </div>
-              )}
-            </Card>
-          );
-        })}
-      </div>
-      {open.length > 0 && (
-        <Card className="sticky bottom-16 mt-3 md:bottom-2">
-          <div className="flex flex-wrap items-end gap-2">
-            <Button type="button" onClick={markAll}>Mark all as paid</Button>
-            <p className="text-sm">Entered <span className="tabular font-semibold">{rupees(entered)}</span></p>
-          </div>
-          <Field label="Counted cash and transfers, total" required hint="Count the money and type the total; it must match the lines." error={fieldErrors(error).confirmed_total}>
-            <Input inputMode="decimal" value={counted} onChange={(e) => setCounted(e.target.value)} aria-label="Counted total" />
-          </Field>
-          <FormError error={error} />
-          <Button variant="primary" className="w-full" busy={busy} disabled={!parseMoney(counted)} onClick={save}>Save sheet</Button>
-        </Card>
-      )}
-    </>
-  );
-}
-
-// ---------- Single payment (§19.4) ----------
-
-/** The loan's balance right after a payment, in the same words on every screen (F-03). */
-interface BalanceAfter { principal: string; interest_due: string; fees_and_penalties: string; total: string }
-function BalanceLines({ b }: { b: BalanceAfter }) {
-  return (
-    <section className="mt-3 border-t border-line pt-2 text-sm">
-      <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1">
-        <dt className="text-muted">Principal outstanding</dt><dd className="text-right tabular">{rupees(b.principal)}</dd>
-        <dt className="text-muted">Interest due, unpaid</dt><dd className="text-right tabular">{rupees(b.interest_due)}</dd>
-        {Number(b.fees_and_penalties) !== 0 && (<><dt className="text-muted">Fees and penalties, unpaid</dt><dd className="text-right tabular">{rupees(b.fees_and_penalties)}</dd></>)}
-        <dt className="font-semibold">Total balance after this payment</dt><dd className="text-right font-semibold tabular">{rupees(b.total)}</dd>
-      </dl>
-      <p className="mt-1 text-xs text-muted">Interest of payments that are not due yet is not in this total.</p>
-    </section>
-  );
-}
-
-interface LoanInfo { id: string; loan_no: string; loan_type: string; full_name: string; customer_code: string; group_name: string | null; status: string; balances: { principal_outstanding: string; interest_due_unpaid: string }; next_due: { instalment_no: number; due_date: string; amount: string } | null }
-interface PaymentResult { payment_id: string; payment_no: string; status: string; value_date: string; receipt_no: string | null; allocations: { instalment_no: number | null; component: string; amount: string }[]; principal_outstanding: string; balance_after: BalanceAfter | null; replayed: boolean }
-
-export function CollectPage() {
-  const { id } = useParams();
-  const loan = useLoad(() => api<{ data: LoanInfo }>('GET', `/loans/${id}`).then((r) => r.data), [id]);
-  const dues = useLoad(() => api<List<DueRow>>('GET', `/collections/due?loan_id=${id}`).then((r) => r.data[0] ?? null), [id]);
-  const [form, setForm] = useState({ amount: '', mode: 'cash', reference: '', paid_by: '', at: nowIstLocal(), remarks: '' });
-  const [key] = useState(uuid);
-  const [client] = useState(uuid);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<ApiError | null>(null);
-  const [done, setDone] = useState<PaymentResult | null>(null);
-  if (loan.loading && !loan.data) return <Skeleton />;
-  if (loan.error && !loan.data) return <ErrorState error={loan.error} onRetry={loan.reload} />;
-  if (dues.error && !done) return <ErrorState error={dues.error} onRetry={dues.reload} />;
-  const l = loan.data!;
-  // No row means nothing is due on this loan today.
-  const dueNow = dues.loading && !dues.data ? null : (dues.data ?? { due_today: '0.00', arrears: '0.00' });
-  const errs = fieldErrors(error);
-  const submit = async () => {
-    setError(null);
-    setBusy(true);
-    try {
-      const r = await api<{ data: PaymentResult }>(
-        'POST',
-        '/collections',
-        { client_uuid: client, loan_id: l.id, amount: typedMoney(form.amount), payment_mode: form.mode, collected_at: istToIso(form.at), ...(form.mode !== 'cash' ? { transaction_reference: form.reference } : {}), ...(form.paid_by ? { paid_by_name: form.paid_by } : {}), ...(form.remarks ? { remarks: form.remarks } : {}) },
-        { 'Idempotency-Key': key },
-      );
-      setDone(r.data);
-      // The card above must show the loan as it is now, not as it was before the payment.
-      await Promise.all([loan.reload(), dues.reload()]);
-    } catch (e) {
-      setError(toApiError(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <>
-      <PageHeader title={`Collect from ${l.full_name}`} crumbs={['Collection', l.loan_no]}>
-        <span className="font-mono">{l.loan_no}</span> · {l.loan_type}{l.group_name ? ` · ${l.group_name}` : ''}
-      </PageHeader>
-      <Card className="mb-3">
-        <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-sm">
-          <dt className="text-muted">Due today</dt><dd className="tabular font-semibold">{dueNow ? rupees(dueNow.due_today) : '—'}</dd>
-          <dt className="text-muted">Arrears</dt><dd className={cx('tabular', Number(dueNow?.arrears ?? 0) > 0 && 'text-danger')}>{dueNow ? rupees(dueNow.arrears) : '—'}</dd>
-          <dt className="text-muted">Next instalment</dt><dd>{l.next_due ? `#${l.next_due.instalment_no} on ${fmtDate(l.next_due.due_date)}` : '—'}</dd>
-          <dt className="text-muted">Principal outstanding</dt><dd className="tabular">{rupees(l.balances.principal_outstanding)}</dd>
-          {dues.data && Number(dues.data.pending_confirmation) > 0 && (<><dt className="text-muted">Waiting confirmation</dt><dd className="tabular text-warning">{rupees(dues.data.pending_confirmation)}</dd></>)}
-        </dl>
-        {done && (loan.error || dues.error) && <p role="alert" className="mt-2 text-sm text-warning">These figures are from before the payment and could not be refreshed: {(loan.error ?? dues.error)!.message}</p>}
-      </Card>
-      {done ? (
-        <Card>
-          <h2 className="text-lg font-semibold" role="status">{done.status === 'posted' ? 'Payment posted' : 'Saved, waiting for the transfer to be confirmed'}</h2>
-          <p className="text-sm text-muted">{done.payment_no} · business date {fmtDate(done.value_date)}{done.replayed ? ' · already saved earlier' : ''}</p>
-          {done.receipt_no && <ReceiptButtons receiptNo={done.receipt_no} />}
-          {done.allocations.length > 0 && (
-            <ul className="mt-2 text-sm">
-              {done.allocations.map((a, i) => <li key={i}>Instalment {a.instalment_no} {a.component}: <span className="tabular">{rupees(a.amount)}</span></li>)}
-            </ul>
-          )}
-          {done.balance_after ? <BalanceLines b={done.balance_after} /> : <p className="mt-2 text-sm text-muted">The balance changes only when the transfer is confirmed.</p>}
-          <Link className="mt-3 inline-block text-primary underline" to="/collection">Back to today’s list</Link>
-        </Card>
-      ) : (
-        <Card>
-          <div className="grid gap-3">
-            <Field label="Amount received" required error={errs.amount}>
-              <Input inputMode="decimal" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} />
-            </Field>
-            <Field label="Mode" required>
-              <Select value={form.mode} onChange={(e) => setForm({ ...form, mode: e.target.value })}>{MODES.map((o) => <option key={o.v} value={o.v}>{o.l}</option>)}</Select>
-            </Field>
-            {form.mode !== 'cash' && (
-              <Field label="UTR or reference" required error={errs.transaction_reference} hint="It is posted after the money is seen on the bank statement. A screenshot alone is not proof.">
-                <Input value={form.reference} onChange={(e) => setForm({ ...form, reference: e.target.value })} />
-              </Field>
-            )}
-            <Field label="Collected at (IST)" required error={errs.collected_at}>
-              <Input type="datetime-local" value={form.at} onChange={(e) => setForm({ ...form, at: e.target.value })} />
-            </Field>
-            <Field label="Paid by (if not the borrower)"><Input value={form.paid_by} onChange={(e) => setForm({ ...form, paid_by: e.target.value })} /></Field>
-            <Field label="Remarks"><Input value={form.remarks} onChange={(e) => setForm({ ...form, remarks: e.target.value })} /></Field>
-            <FormError error={error} />
-            <Button variant="primary" busy={busy} disabled={!isMoneyAboveZero(form.amount)} onClick={submit}>Save payment</Button>
-          </div>
-        </Card>
-      )}
-    </>
-  );
-}
-
-function ReceiptButtons({ receiptNo, voided }: { receiptNo: string; voided?: boolean }) {
-  const [err, setErr] = useState<string | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
+function MoreFilters({ f, change, late }: { f: Record<Filter, string>; change: (n: Partial<Record<Filter, string>>) => void; late: string[] }) {
   const { can } = useSession();
-  const open = async (duplicate: boolean) => {
-    setErr(null);
-    setBusy(duplicate ? 'dup' : 'orig');
-    try {
-      window.open(await openReceipt(receiptNo, duplicate), '_blank');
-    } catch (e) {
-      const x = toApiError(e);
-      setErr(x.problem.detail ?? x.problem.title);
-    } finally {
-      setBusy(null);
-    }
-  };
+  const groups = useLoad(() => (can('group.read') ? api<List<{ id: string; name: string; group_code: string }>>('GET', `/groups?limit=100${f.center_id ? `&center_id=${f.center_id}` : ''}${f.branch_id ? `&branch_id=${f.branch_id}` : ''}`).then((r) => r.data) : Promise.resolve([])), [f.center_id, f.branch_id]);
+  const people = useLoad(() => api<List<{ id: string; full_name: string }>>('GET', '/agents?status=active&limit=200').then((r) => r.data));
+  const [pin, setPin] = useState(f.pin_code);
+  useEffect(() => setPin(f.pin_code), [f.pin_code]);
   return (
-    <div className="mt-2">
-      <p className="text-sm">Receipt <Link className="font-mono text-primary underline" to={`/collection/receipts/${receiptNo}`}>{receiptNo}</Link>{voided && <span className="ml-2 font-bold text-danger">VOID</span>}</p>
-      {/* A7: whoever records collections prints the receipts. */}
-      {can('collection.record') && <div className="mt-1 flex flex-wrap gap-2">
-        <Button busy={busy === 'orig'} onClick={() => open(false)}>{voided ? 'Print (VOID)' : 'Print receipt'}</Button>
-        {!voided && <Button variant="ghost" busy={busy === 'dup'} onClick={() => open(true)}>Reprint (DUPLICATE)</Button>}
-      </div>}
-      {err && <p className="mt-1 text-sm text-danger" role="alert">{err}</p>}
+    <div className="mb-4 grid grid-cols-2 gap-3 rounded-card border border-line bg-surface p-3 md:grid-cols-4">
+      <Field label="Group"><Select value={f.group_id} onChange={(e) => change({ group_id: e.target.value })}><option value="">All</option>{groups.data?.map((g) => <option key={g.id} value={g.id}>{g.group_code} {g.name}</option>)}</Select></Field>
+      <Field label="PIN code"><Input inputMode="numeric" maxLength={6} value={pin} onChange={(e) => { const v = e.target.value.replace(/\D/g, ''); setPin(v); if (v.length === 6 || !v) change({ pin_code: v }); }} /></Field>
+      <Field label="Field Executive"><Select value={f.agent_id} onChange={(e) => change({ agent_id: e.target.value })}><option value="">All</option>{people.data?.map((p) => <option key={p.id} value={p.id}>{p.full_name}</option>)}</Select></Field>
+      <Field label="Loan type"><Select value={f.loan_type} onChange={(e) => change({ loan_type: e.target.value })}><option value="">All</option><option value="group">Group</option><option value="individual">Individual</option><option value="business">Business</option></Select></Field>
+      <Field label="Date from"><Input type="date" value={f.from} max={f.to || undefined} onChange={(e) => change({ from: e.target.value })} /></Field>
+      <Field label="Date to"><Input type="date" value={f.to} min={f.from || undefined} onChange={(e) => change({ to: e.target.value })} /></Field>
+      <Field label="Delay days"><Select value={f.delay} onChange={(e) => change({ delay: e.target.value })}><option value="">All</option>{late.map((d) => <option key={d} value={d}>{d}</option>)}</Select></Field>
     </div>
   );
 }
 
-// ---------- Payments, confirmation and reversal requests (admin) ----------
+function Chips({ label, all, items, value, onChange }: { label: string; all: number; items: { key: string; text: string; n: number; sub?: string }[]; value: string; onChange: (v: string) => void }) {
+  const chip = (key: string, text: string, n: number, sub?: string) => <button key={key} type="button" aria-pressed={value === key} onClick={() => onChange(key)} className={cx('min-h-11 rounded-[var(--radius-control)] border px-3 py-1 text-left text-sm', value === key ? 'border-primary bg-primary-soft font-semibold text-primary' : 'border-line bg-surface')}>{text} <span className="tabular">{n}</span>{sub && <span className="tabular block text-xs text-muted">{sub}</span>}</button>;
+  return <div role="group" aria-label={label} className="mb-3 flex flex-wrap gap-2">{chip('', 'All', all)}{items.map((i) => chip(i.key, i.text, i.n, i.sub))}</div>;
+}
 
-interface PaymentRow { id: string; payment_no: string; amount: string; payment_mode: string; transaction_reference: string | null; status: string; collected_at: string; value_date: string; loan_id: string; loan_no: string; customer: string; customer_code: string; group: string | null; collected_by_name: string; collected_by: string; receipt_no: string | null; voided_at: string | null; open_reversal_id: string | null; /** Why this user may not confirm it; null when they may, or when nothing waits. */ cannot_confirm: string | null; same_reference: { count: number; total: string } | null }
-interface ReversalRow { id: string; status: string; reason: string; requested_at: string; requested_by_id: string; requested_by: string; decided_by: string | null; decided_at: string | null; payment_id: string; payment_no: string; amount: string; loan_no: string; customer: string; payment_status: string }
-
-const PAY_TABS = [
-  { key: 'all', label: 'All' },
-  { key: 'pending', label: 'Waiting confirmation' },
-  { key: 'reversals', label: 'Reversal requests' },
-] as const;
-
-export function PaymentsPage() {
-  const { session, can } = useSession();
-  const [params, setParams] = useSearchParams();
-  const tab = (params.get('tab') as (typeof PAY_TABS)[number]['key'] | null) ?? 'all';
-  const ownOnly = session?.sees_all === false;
+function SavedStrip({ s, onClose }: { s: Saved; onClose: () => void }) {
   return (
-    <>
-      <PageHeader title="Payments" crumbs={['Collection']} actions={!ownOnly && can('collection.record') ? <Link className="text-sm text-primary underline" to="/collection/today">Who is due</Link> : undefined}>
-        Each payment is one member’s money. Cash posts at once; UPI and bank transfers post when they are confirmed against the statement.
-      </PageHeader>
-      <Tabs label="Payments" tabs={PAY_TABS} value={tab} onChange={(t) => setParams({ tab: t })} />
-      {tab === 'reversals' ? <ReversalList /> : <PaymentList status={tab === 'pending' ? 'pending_confirmation' : undefined} />}
-    </>
+    <div role="status" className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-card border border-success/40 bg-success/5 p-3 text-sm">
+      <span><span className="font-semibold">{s.person} paid <span className="tabular">{rupees(s.amount)}</span></span>{s.status === 'posted' ? <span className="block text-muted">Loan <span className="tabular">{rupees(s.split.loan)}</span>, savings <span className="tabular">{rupees(s.split.savings)}</span>, savings total <span className="tabular">{rupees(s.split.savings_total)}</span></span> : <span className="block text-warning">To be checked. It is counted when the money is seen on the bank statement.</span>}</span>
+      <span className="flex flex-wrap items-center gap-2">{s.receipt_no && <ReceiptButtons receiptNo={s.receipt_no} name={false} />}<Button variant="ghost" onClick={onClose}>Close</Button></span>
+    </div>
   );
 }
 
-function PaymentList({ status }: { status?: string }) {
-  const [from, setFrom] = useState('');
-  const l = useLoad(() => api<List<PaymentRow>>('GET', `/collections?limit=100${status ? `&status=${status}` : ''}${from ? `&from=${from}` : ''}`), [status, from]);
-  return (
-    <>
-      <div className="mb-2 max-w-48"><Field label="From date"><Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></Field></div>
-      {l.loading && !l.data ? <Skeleton /> : l.error ? <ErrorState error={l.error} onRetry={l.reload} /> : (
-        <DataTable
-          rows={l.data?.data ?? []}
-          rowKey={(r) => r.id}
-          empty={<EmptyState title="No payments">{status ? 'Nothing is waiting for confirmation.' : 'No payment matches.'}</EmptyState>}
-          columns={[
-            { key: 'no', label: 'Payment', render: (r) => <Link className="font-mono text-primary underline" to={`/collection/payments/${r.id}`}>{r.payment_no}</Link> },
-            { key: 'who', label: 'Borrower', render: (r) => <>{r.customer} <span className="block font-mono text-xs text-muted">{r.loan_no}</span></> },
-            { key: 'amt', label: 'Amount', align: 'right', render: (r) => rupees(r.amount) },
-            { key: 'mode', label: 'Mode', render: (r) => <>{r.payment_mode.replace('_', ' ')}{r.transaction_reference && <span className="block font-mono text-xs text-muted">{r.transaction_reference}{r.same_reference && r.same_reference.count > 1 ? ` · ${counted(r.same_reference.count, 'payment')}, ${rupees(r.same_reference.total)}` : ''}</span>}</> },
-            { key: 'date', label: 'Business date', render: (r) => fmtDate(r.value_date) },
-            { key: 'by', label: 'Collected by', render: (r) => r.collected_by_name },
-            { key: 'receipt', label: 'Receipt', render: (r) => (r.receipt_no ? <Link className="font-mono text-xs text-primary underline" to={`/collection/receipts/${r.receipt_no}`}>{r.receipt_no}</Link> : '—') },
-            { key: 'status', label: 'Status', render: (r) => <><PayStatus status={r.status} />{r.open_reversal_id && <span className="block text-xs text-warning">reversal asked</span>}</> },
-          ]}
-        />
-      )}
-    </>
-  );
+function Empty({ tab, filtered }: { tab: Tab; filtered: boolean }) {
+  const words: Record<Tab, [string, string]> = {
+    to_collect: ['Nobody left to collect from', 'Everyone due on this day has paid, or is in another tab.'], collected: ['Nothing collected yet', 'Payments of this day show here.'], not_collected: ['Nobody missed a payment', 'People marked "Did not pay" show here.'],
+    part_paid: ['No part payments', 'People who paid less than their payment show here.'], promises: ['No promises', 'People who gave a date to pay show here.'], overdue: ['Nobody is late', 'People with an unpaid payment after its due date show here.'], advance: ['Nobody paid in advance', 'People who chose "Next week too" show here.'], unpaid: ['Everyone paid', 'People due on this day who have not paid show here.'],
+  };
+  return <EmptyState title={filtered ? 'Nobody found' : words[tab][0]}>{filtered ? 'Change the filters, or press Clear.' : words[tab][1]}</EmptyState>;
 }
 
-function ReversalList() {
-  const l = useLoad(() => api<List<ReversalRow>>('GET', '/reversal-requests?limit=100'), []);
-  if (l.loading && !l.data) return <Skeleton />;
-  if (l.error) return <ErrorState error={l.error} onRetry={l.reload} />;
+/** People under their meeting: center, time, group and the sum to collect. The other tabs are one plain list. */
+function People({ tab, rows, open }: { tab: Tab; rows: Row[]; open: (kind: 'collect' | 'not_paid' | 'followup', who: Person) => void }) {
+  if (tab !== 'to_collect' && tab !== 'unpaid') return <ul className="grid gap-2">{rows.map((r) => <PersonRow key={r.loan_id} tab={tab} r={r} open={open} />)}</ul>;
+  const parts = new Map<string, Row[]>();
+  for (const r of rows) {
+    const key = `${Number(r.due_today) > 0 ? 'due' : 'late'}:${r.group_id ?? ''}`;
+    parts.set(key, [...(parts.get(key) ?? []), r]);
+  }
   return (
-    <DataTable
-      rows={l.data?.data ?? []}
-      rowKey={(r) => r.id}
-      empty={<EmptyState title="No reversal requests">A request to correct a payment appears here for the Admin to decide.</EmptyState>}
-      columns={[
-        { key: 'pay', label: 'Payment', render: (r) => <Link className="font-mono text-primary underline" to={`/collection/payments/${r.payment_id}`}>{r.payment_no}</Link> },
-        { key: 'who', label: 'Borrower', render: (r) => <>{r.customer} <span className="block font-mono text-xs text-muted">{r.loan_no}</span></> },
-        { key: 'amt', label: 'Amount', align: 'right', render: (r) => rupees(r.amount) },
-        { key: 'reason', label: 'Reason', render: (r) => r.reason },
-        { key: 'asked', label: 'Asked by', render: (r) => <>{r.requested_by}<span className="block text-xs text-muted">{fmtDateTime(r.requested_at)}</span></> },
-        { key: 'status', label: 'Status', render: (r) => <><PayStatus status={r.status} />{r.decided_by && <span className="block text-xs text-muted">by {r.decided_by}</span>}</> },
-      ]}
-    />
-  );
-}
-
-interface PaymentDetail extends PaymentRow {
-  allocations: { instalment_no: number | null; component: string; amount: string }[];
-  principal_outstanding: string;
-  balance_after: BalanceAfter | null;
-  reversals: { id: string; status: string; reason: string; requested_at: string; requested_by: string; decided_at: string | null; decided_by: string | null; decision_remarks: string | null }[];
-  confirmation: { decision: string; remarks: string | null; decided_at: string; decided_by: string } | null;
-}
-
-export function PaymentDetailPage() {
-  const { id } = useParams();
-  const { session, can } = useSession();
-  const p = useLoad(() => api<{ data: PaymentDetail }>('GET', `/collections/${id}`).then((r) => r.data), [id]);
-  const [remarks, setRemarks] = useState('');
-  const [reason, setReason] = useState('');
-  const act = useSensitive();
-  if (p.loading && !p.data) return <Skeleton />;
-  if (p.error) return <ErrorState error={p.error} onRetry={p.reload} />;
-  const x = p.data!;
-  const open = x.reversals.find((r) => r.status === 'requested');
-  const mineOpen = open && x.reversals.length > 0 && open.requested_by === session?.full_name;
-  return (
-    <>
-      <PageHeader title={`Payment ${x.payment_no}`} crumbs={['Collection', 'Payments', x.payment_no]}>
-        <PayStatus status={x.status} /> · {x.customer} · <span className="font-mono">{x.loan_no}</span>
-      </PageHeader>
-      <div className="grid gap-4 md:grid-cols-2">
-        <Card>
-          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-            <dt className="text-muted">Amount</dt><dd className="tabular font-semibold">{rupees(x.amount)}</dd>
-            <dt className="text-muted">Mode</dt><dd>{x.payment_mode.replace('_', ' ')}{x.transaction_reference && <> · <span className="font-mono">{x.transaction_reference}</span></>}</dd>
-            {x.same_reference && x.same_reference.count > 1 && (<><dt className="text-muted">Same reference</dt><dd className="text-warning">{counted(x.same_reference.count, 'payment')} share it, total {rupees(x.same_reference.total)}. Check the statement shows that total.</dd></>)}
-            <dt className="text-muted">Collected</dt><dd>{fmtDateTime(x.collected_at)} by {x.collected_by_name}</dd>
-            <dt className="text-muted">Business date</dt><dd>{fmtDate(x.value_date)}</dd>
-            <dt className="text-muted">Principal outstanding now</dt><dd className="tabular">{rupees(x.principal_outstanding)}</dd>
-            {x.confirmation && (<><dt className="text-muted">{x.confirmation.decision === 'posted' ? 'Confirmed' : 'Rejected'}</dt><dd>{x.confirmation.decided_by}, {fmtDateTime(x.confirmation.decided_at)}{x.confirmation.remarks ? ` – ${x.confirmation.remarks}` : ''}</dd></>)}
-          </dl>
-          {x.allocations.length > 0 && (
-            <ul className="mt-2 text-sm">{x.allocations.map((a, i) => <li key={i}>Instalment {a.instalment_no} {a.component}: <span className="tabular">{rupees(a.amount)}</span></li>)}</ul>
-          )}
-          {x.receipt_no && <ReceiptButtons receiptNo={x.receipt_no} voided={!!x.voided_at} />}
-        </Card>
-        <Card>
-          {x.status === 'pending_confirmation' && x.cannot_confirm && (
-            <p className="mb-4 text-sm text-warning">Waiting for confirmation against the bank statement. {x.cannot_confirm}.</p>
-          )}
-          {x.status === 'pending_confirmation' && can('collection.confirm') && !x.cannot_confirm && (
-            <div className="mb-4">
-              <h2 className="mb-2 font-semibold">Confirm against the bank statement</h2>
-              <Field label="Remarks"><Input value={remarks} onChange={(e) => setRemarks(e.target.value)} /></Field>
-              <div className="mt-2 flex gap-2">
-                <Button variant="primary" busy={act.busy} onClick={() => act.run(async () => { await api('POST', `/collections/${x.id}/confirm`, { decision: 'posted', ...(remarks ? { remarks } : {}) }); await p.reload(); })}>Money received: post</Button>
-                <Button variant="danger" busy={act.busy} onClick={() => act.run(async () => { await api('POST', `/collections/${x.id}/confirm`, { decision: 'rejected', ...(remarks ? { remarks } : {}) }); await p.reload(); })}>Not received: reject</Button>
-              </div>
+    <div className="grid gap-5">
+      {[...parts].map(([key, list]) => {
+        const g = list[0]!;
+        const late = key.startsWith('late');
+        return (
+          <section key={key} aria-label={g.group_id ? g.group_code! : late ? 'Late loans without a group' : 'Individual and business loans'}>
+            <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+              <h2 className="text-base font-semibold">{g.group_id ? g.center : 'Individual and business loans'}</h2>
+              {g.group_id && <><span>{g.group_code}{g.group_name && g.group_name !== g.group_code ? `, ${g.group_name}` : ''}</span>{!late && g.meeting_time && <span>{time12(g.meeting_time)}</span>}</>}
+              {late && <StatusBadge status="Late from earlier days" tone="red" />}
+              <span className="text-muted">{counted(list.length, g.group_id ? 'member' : 'person', g.group_id ? undefined : 'people')}</span>
+              <span className="tabular font-semibold">{rupees(addMoney(list.map((r) => r.to_collect)))}</span>
+              {g.group_id && g.latitude && <Directions lat={g.latitude} lng={g.longitude!} />}
             </div>
-          )}
-          <h2 className="mb-2 font-semibold">Corrections</h2>
-          {x.reversals.length === 0 && <p className="text-sm text-muted">None asked.</p>}
-          <ol className="space-y-2 text-sm">
-            {x.reversals.map((r) => (
-              <li key={r.id} className="rounded-card border border-line p-2">
-                <p><PayStatus status={r.status} /> {r.reason}</p>
-                <p className="text-muted">Asked by {r.requested_by}, {fmtDateTime(r.requested_at)}{r.decided_by && ` · decided by ${r.decided_by}`}{r.decision_remarks ? ` – ${r.decision_remarks}` : ''}</p>
-                {r.status === 'requested' && can('reversal.decide') && (
-                  mineOpen ? <p className="text-warning">You asked for this reversal. Another person must decide it.</p> : (
-                    <div className="mt-2 flex gap-2">
-                      <Button variant="danger" busy={act.busy} onClick={() => act.run(async () => { await api('POST', `/reversal-requests/${r.id}/decide`, { decision: 'approved' }); await p.reload(); })}>Approve reversal</Button>
-                      <Button busy={act.busy} onClick={() => act.run(async () => { await api('POST', `/reversal-requests/${r.id}/decide`, { decision: 'rejected' }); await p.reload(); })}>Reject</Button>
-                    </div>
-                  )
-                )}
-              </li>
-            ))}
-          </ol>
-          {x.status === 'posted' && !open && can('reversal.request') && (
-            <div className="mt-3">
-              <Field label="Reason for a reversal" required hint="The payment stays on record; on approval equal and opposite entries are written and the receipt is voided. Enter the correct payment as a new one."><Input value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
-              <Button className="mt-2" disabled={!reason.trim()} busy={act.busy} onClick={() => act.run(async () => { await api('POST', `/collections/${x.id}/reversal-requests`, { reason }); setReason(''); await p.reload(); })}>Ask for a reversal</Button>
-            </div>
-          )}
-          <FormError error={act.error} />
-          {act.prompt}
-        </Card>
+            <ul className="grid gap-2">{list.map((r) => <PersonRow key={r.loan_id} tab={tab} r={r} open={open} />)}</ul>
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
+const line = 'grid gap-x-4 gap-y-2 rounded-card border border-line bg-surface p-3 text-sm shadow-card md:grid-cols-[minmax(12rem,1.2fr)_minmax(10rem,1fr)_minmax(9rem,.8fr)_auto] md:items-center';
+
+const Who = ({ r }: { r: { customer: string; customer_code: string; customer_id: string; primary_mobile: string; group_code?: string | null } }) => (
+  <div className="flex flex-wrap items-center gap-x-4 md:block"><span><Link className="font-semibold text-primary underline" to={`/customers/${r.customer_id}`}>{r.customer}</Link><span className="block font-mono text-xs text-muted">{r.customer_code}</span></span><Mobile n={r.primary_mobile} /></div>
+);
+
+function PersonRow({ tab, r, open }: { tab: Tab; r: Row; open: (kind: 'collect' | 'not_paid' | 'followup', who: Person) => void }) {
+  const { can } = useSession();
+  const grouped = tab === 'to_collect' || tab === 'unpaid';
+  const late = r.days_late > 0 && <span className="font-medium text-danger">{days(r.days_late)}</span>;
+  const about: Record<Exclude<Tab, 'collected'>, ReactNode> = {
+    to_collect: lastPart(r), unpaid: lastPart(r),
+    not_collected: <>{r.said ? reasonName(r.said) : 'No reason given'}{r.promised_date && r.promise !== 'kept' && <span className="block text-muted">Promised for {fmtDate(r.promised_date)}</span>}</>,
+    part_paid: <>Paid <span className="tabular font-medium">{rupees(r.part_paid)}</span>{r.last_paid && ` on ${fmtDate(r.last_paid)}`}{r.promised_date && r.promise !== 'kept' && <span className="block text-muted">Promised for {fmtDate(r.promised_date)}</span>}</>,
+    promises: <><StatusBadge status={r.promise ? PROMISE[r.promise] : ''} tone={r.promise === 'kept' ? 'green' : r.promise === 'broken' ? 'red' : r.promise === 'today' ? 'amber' : 'blue'} /><span className="block">{fmtDate(r.promised_date)}, told {r.taken_by}</span></>,
+    overdue: <>{counted(r.missed, 'payment')} missed{r.field_executive && <span className="block text-muted">Field Executive {r.field_executive}</span>}</>,
+    advance: <>{r.ahead_from === r.ahead_to ? `Payment ${r.ahead_from}` : `Payments ${r.ahead_from} to ${r.ahead_to}`} of {r.payments}<span className="block text-muted">Next due {fmtDate(r.next_due)}</span></>,
+  };
+  const sum: Record<Exclude<Tab, 'collected'>, [string, string]> = { to_collect: ['To collect', r.to_collect], unpaid: ['To collect', r.to_collect], not_collected: ['To collect', r.to_collect], part_paid: ['Still to pay', r.part_left], promises: ['Promised', r.promised_amount ?? r.to_collect], overdue: ['Overdue', r.overdue], advance: ['In advance', r.ahead] };
+  const [name, amount] = sum[tab as Exclude<Tab, 'collected'>];
+  const followup = tab !== 'to_collect' && tab !== 'unpaid' && can('overdue.read');
+  const collect = can('collection.record') && tab !== 'advance' && !(tab === 'promises' && r.promise === 'kept');
+  return (
+    <li className={line} aria-label={r.customer}>
+      <Who r={r} />
+      <div>
+        {!grouped && r.group_code && <span className="block text-xs text-muted">{r.group_code}, {r.center}</span>}
+        {about[tab as Exclude<Tab, 'collected'>]}
+        {late && <span className="block">{late}</span>}
+        {Number(r.to_be_checked) > 0 && <span className="block text-warning"><span className="tabular">{rupees(r.to_be_checked)}</span> to be checked</span>}
+        {followup && r.last_contacted_at && <button type="button" className="block min-h-11 text-left text-muted underline md:min-h-0" onClick={() => open('followup', r)}>Last follow-up {fmtDate(r.last_contacted_at)}, {r.last_by}</button>}
       </div>
-    </>
+      <div className="flex items-baseline justify-between gap-2 md:block md:text-right"><span className="text-xs text-muted">{name}</span><span className="tabular block text-lg font-semibold">{rupees(amount)}</span></div>
+      <div className="flex flex-wrap gap-2 md:w-72 md:justify-end">
+        {collect && <Button variant="primary" className="!min-h-12 grow md:!min-h-11 md:grow-0" onClick={() => open('collect', r)}>Collect</Button>}
+        {can('collection.record') && grouped && <Button onClick={() => open('not_paid', r)}>Did not pay</Button>}
+        {followup && can('followup.write') && <Button onClick={() => open('followup', r)}>Add follow-up</Button>}
+      </div>
+    </li>
   );
 }
 
-// ---------- Receipt (§23.6) ----------
-
-interface ReceiptDetail { receipt_no: string; issued_at: string; amount: string; balance_after: BalanceAfter; voided_at: string | null; void_reason: string | null; payment_id: string; payment_no: string; payment_mode: string; transaction_reference: string | null; payment_status: string; loan_no: string; customer: string; customer_code: string; group: string | null; collected_by: string; value_date: string; document_status: string | null; allocations: { instalment_no: number | null; component: string; amount: string }[] }
-
-export function ReceiptPage() {
-  const { no } = useParams();
-  const r = useLoad(() => api<{ data: ReceiptDetail }>('GET', `/receipts/${encodeURIComponent(no ?? '')}`).then((x) => x.data), [no]);
-  if (r.loading && !r.data) return <Skeleton />;
-  if (r.error) return <ErrorState error={r.error} onRetry={r.reload} />;
-  const x = r.data!;
+function PaidRow({ p, onWrong, onChanged }: { p: Paid; onWrong: () => void; onChanged: () => Promise<unknown> }) {
+  const { can } = useSession();
+  const [decision, setDecision] = useState('');
+  const check = useSubmit(() => api('POST', `/collections/${p.payment_id}/confirm`, { decision }), () => void onChanged());
+  const answer = useSubmit(() => api('POST', `/reversal-requests/${p.wrong_entry!.id}/decide`, { decision }), () => void onChanged());
+  const gone = p.status === 'reversed' || p.status === 'rejected';
+  const waits = p.status === 'pending_confirmation';
+  const cut = (v: ReactNode) => (gone ? <s className="text-muted">{v}</s> : v);
   return (
-    <>
-      <PageHeader title={`Receipt ${x.receipt_no}`} crumbs={['Collection', 'Receipt']}>
-        {x.voided_at ? <span className="font-bold text-danger">VOID – {x.void_reason}</span> : <PayStatus status={x.payment_status} />}
-      </PageHeader>
-      <Card>
-        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-          <dt className="text-muted">Borrower</dt><dd>{x.customer} <span className="font-mono text-xs">{x.customer_code}</span></dd>
-          <dt className="text-muted">Loan</dt><dd className="font-mono">{x.loan_no}{x.group ? ` · ${x.group}` : ''}</dd>
-          <dt className="text-muted">Amount</dt><dd className="tabular font-semibold">{rupees(x.amount)}</dd>
-          <dt className="text-muted">Mode</dt><dd>{x.payment_mode.replace('_', ' ')}{x.transaction_reference ? ` · ${x.transaction_reference}` : ''}</dd>
-          <dt className="text-muted">Business date</dt><dd>{fmtDate(x.value_date)}</dd>
-          <dt className="text-muted">Collected by</dt><dd>{x.collected_by}</dd>
-          <dt className="text-muted">PDF</dt><dd>{x.document_status ?? 'not generated'}</dd>
-        </dl>
-        <ul className="mt-2 text-sm">{x.allocations.map((a, i) => <li key={i}>Instalment {a.instalment_no} {a.component}: <span className="tabular">{rupees(a.amount)}</span></li>)}</ul>
-        <BalanceLines b={x.balance_after} />
-        <ReceiptButtons receiptNo={x.receipt_no} voided={!!x.voided_at} />
-        <Link className="mt-3 inline-block text-sm text-primary underline" to={`/collection/payments/${x.payment_id}`}>Payment {x.payment_no}</Link>
-      </Card>
-    </>
+    <li className={line} aria-label={`${p.customer} ${p.payment_no}`}>
+      <Who r={p} />
+      <div>
+        <Link className="underline" to={`/collection/payments/${p.payment_id}`}>{cut(<>{HOW[p.payment_mode]}, {clock(p.collected_at)}</>)}</Link>
+        {p.transaction_reference && <span className="block break-all font-mono text-xs text-muted">{p.transaction_reference}</span>}
+        <span className="block text-muted">{p.taken_by}{p.paid_by_name && `. Paid by ${p.paid_by_name}`}</span>
+        {waits && <StatusBadge status="To be checked" tone="amber" />}
+        {p.status === 'reversed' && <span className="block text-danger">Cancelled: {p.cancelled_because}</span>}
+        {p.status === 'rejected' && <span className="block text-danger">Not received</span>}
+        {p.wrong_entry && <span className="block text-warning">Wrong entry, with the Admin: {p.wrong_entry.reason} ({p.wrong_entry.by_name})</span>}
+      </div>
+      <div className="flex items-baseline justify-between gap-2 md:block md:text-right"><span className="tabular block text-lg font-semibold">{cut(rupees(p.amount))}</span>{p.status === 'posted' && <span className="text-xs text-muted">Loan {rupees(p.to_loan)}, savings {rupees(p.to_savings)}</span>}</div>
+      <div className="flex flex-wrap items-center gap-2 md:w-72 md:justify-end">
+        {waits && can('collection.confirm') && <form className="contents" onSubmit={check.submit}><Button type="submit" variant="primary" busy={check.busy && decision === 'posted'} disabled={check.busy} onClick={() => setDecision('posted')}>Money received</Button><Button type="submit" busy={check.busy && decision === 'rejected'} disabled={check.busy} onClick={() => setDecision('rejected')}>Not received</Button></form>}
+        {p.wrong_entry && can('reversal.decide') && !p.wrong_entry.mine && <form className="contents" onSubmit={answer.submit}><Button type="submit" variant="danger" busy={answer.busy && decision === 'approved'} disabled={answer.busy} onClick={() => setDecision('approved')}>Cancel this payment</Button><Button type="submit" busy={answer.busy && decision === 'rejected'} disabled={answer.busy} onClick={() => setDecision('rejected')}>Keep it</Button></form>}
+        {p.receipt_no && p.status === 'posted' && <ReceiptButtons receiptNo={p.receipt_no} name={false} />}
+        {p.status === 'posted' && !p.wrong_entry && can('reversal.request') && <Button variant="ghost" onClick={onWrong}>Wrong entry</Button>}
+        <FormError error={check.error ?? answer.error} />
+      </div>
+    </li>
   );
+}
+
+/** Old addresses of one loan or one group open the same thing on the one page. */
+export function OldCollectionLink({ as, tab }: { as: 'collect' | 'followup' | 'group_id'; tab?: Tab }) {
+  const { id = '' } = useParams();
+  return <Navigate to={`/collection?${new URLSearchParams({ ...(tab ? { tab } : {}), [as]: id })}`} replace />;
 }

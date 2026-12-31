@@ -15,7 +15,7 @@ const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) 
 let h: Harness;
 let s: Record<'admin' | 'agentA' | 'manager' | 'credit' | 'manager2' | 'credit2', Session>;
 /** One record of each kind, none of them given to the two people of the 'own' roles. */
-let r: Record<'customer' | 'group' | 'application' | 'draft' | 'training' | 'trainee' | 'loan' | 'groupLoan' | 'waiting' | 'disbursement' | 'cash' | 'upi' | 'walkIn' | 'verification' | 'receiptNo' | 'member' | 'photo' | 'product' | 'category', string>;
+let r: Record<'customer' | 'group' | 'application' | 'draft' | 'training' | 'trainee' | 'loan' | 'groupLoan' | 'waiting' | 'cash' | 'upi' | 'walkIn' | 'verification' | 'receiptNo' | 'member' | 'photo' | 'product' | 'category', string>;
 
 const post = (who: Session, path: string, body: object = {}) => who.agent.post(`/api/v1${path}`).set({ 'X-CSRF-Token': who.csrf, 'Idempotency-Key': randomUUID() }).send(body);
 const get = (who: Session, path: string) => who.agent.get(`/api/v1${path}`);
@@ -52,7 +52,7 @@ beforeAll(async () => {
   const id = async (q: string, p: unknown[] = []) => (await ownerQuery<{ v: string }>(h, q, p))[0]!.v;
   r = {
     customer: one.customerId, group: g.groupId, application: one.applicationId, draft: draft.id, training: training.groupId, trainee: again.id, loan: one.loan.id, groupLoan: g.loans[0]!.id, waiting: waiting.loan.id,
-    disbursement: await id('SELECT id AS v FROM disbursements WHERE loan_id = $1', [one.loan.id]),
+    
     cash: cash.body.data.payment_id, upi: upi.body.data.payment_id, walkIn: w.body.data.id,
     verification: await id('SELECT id AS v FROM verifications WHERE customer_id = $1 LIMIT 1', [one.customerId]),
     receiptNo: await id('SELECT receipt_no AS v FROM collection_receipts WHERE payment_id = $1', [cash.body.data.payment_id]),
@@ -68,9 +68,9 @@ const reads = () => [
   `/customers/${r.customer}`, `/customers/${r.customer}/history`, `/customers/${r.customer}/documents`, `/customers/${r.customer}/documents/application-form.pdf`,
   `/groups/${r.group}`, `/groups/${r.training}`, `/sales/${r.draft}`, `/applications/${r.application}`, `/applications/${r.application}/history`, `/walk-ins/${r.walkIn}`, `/verifications/${r.verification}`,
   `/loans/${r.loan}`, `/loans/${r.loan}/ledger`, `/loans/${r.loan}/schedule`, `/loans/${r.loan}/closure-quote`, `/loans/${r.loan}/followups`, `/loans/${r.loan}/documents/loan-card.pdf`,
-  `/collections/${r.cash}`, `/receipts/${r.receiptNo}`, `/branches/${h.ids.branch1}`, `/centers/${h.ids.center1}`,
+  `/savings/loans/${r.loan}`, `/savings/customers/${r.customer}`, `/collections/${r.cash}`, `/receipts/${r.receiptNo}`, `/branches/${h.ids.branch1}`, `/centers/${h.ids.center1}`,
 ];
-const readsOfCredit = () => [`/disbursements/${r.disbursement}`, `/disbursements/readiness?loan_id=${r.waiting}`];
+const readsOfCredit = () => [`/disbursements/applications/${r.application}`, `/disbursements/readiness?loan_id=${r.waiting}`];
 
 const counts = async () => (await ownerQuery(h, `SELECT ${['customers', 'groups', 'group_members', 'loan_applications', 'loans', 'disbursements', 'disbursement_transactions', 'payments', 'payment_reversals', 'followups', 'expenses', 'walk_ins', 'loan_ledger', 'consent_records', 'verifications', 'income_assessments', 'nominees', 'generated_documents'].map((t) => `(SELECT count(*)::int FROM ${t}) AS ${t}`).join(', ')}, (SELECT md5(string_agg(c::text, '' ORDER BY id)) FROM customers c) AS c, (SELECT md5(string_agg(a::text, '' ORDER BY id)) FROM loan_applications a) AS a, (SELECT md5(string_agg(p::text, '' ORDER BY id)) FROM payments p) AS p`))[0];
 
@@ -128,8 +128,10 @@ describe('one record that is not given to a person', () => {
       ['post', '/documents/generate', { template_code: 'INCOME_GEN_APPLICATION', loan_id: r.loan }],
     ];
     const byCredit: [string, string, object][] = [
-      ['post', '/disbursements', { loan_id: r.waiting, net_amount: '20000.00', deductions: [], payment_method: 'cash', beneficiary_name: 'DUMMY' }],
-      ['post', `/disbursements/${r.disbursement}/retry`, { reason: 'DUMMY' }],
+      ['post', '/disbursements', { loan_id: r.waiting, payment_method: 'cash' }],
+      ['post', '/disbursements/failed', { loan_id: r.waiting, payment_method: 'upi', upi_id: 'dummy@upi', reason: 'DUMMY' }],
+      ['post', '/disbursements/requests', { kind: 'send_back', loan_id: r.waiting, reason: 'DUMMY' }],
+      ['post', '/savings/returns', { loan_id: r.loan }],
       ['post', '/collections', { client_uuid: randomUUID(), loan_id: r.loan, amount: '100.00', payment_mode: 'cash', collected_at: new Date().toISOString() }],
       ['post', `/collections/${r.cash}/reversal-requests`, { reason: 'DUMMY', evidence_file_id: file2 }],
       ['post', '/followups', { loan_id: r.loan, channel: 'phone', outcome: 'other', contacted_at: new Date().toISOString() }],

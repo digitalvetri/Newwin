@@ -1,85 +1,56 @@
-<div class="card">
-  <header class="card-head">
-    <div class="brand-mark">{{logo}}<span class="brand-word">NEWWIN WOMEN FOUNDATION</span></div>
-    <div class="brand">
-      <h1>NEWWIN MICROFINANCE</h1>
-      <div class="branch">BRANCH OFFICE : {{branch.address}}</div>
-      <div class="contact">Contact : {{lender.contact_phones}}</div>
-    </div>
-    <div class="photo-slot">{{photo customer.photo}}</div>
-  </header>
-
-  <div class="strip">
-    <div><span class="k">{{branch.code}}</span></div>
-    <div><span class="k">{{branch.name}} BRANCH</span></div>
-    <div><span class="k">GROUP ID:</span><span class="v">{{group.group_code}}</span></div>
-    <div><span class="k">GROUP NAME:</span><span class="v">{{group.name}}</span></div>
-    <div><span class="k">CUS.ID:</span><span class="v">{{customer.customer_code}}</span></div>
-    <div><span class="k">NO.OF CUS:</span><span class="v">{{group.member_count}}</span></div>
-  </div>
-
-  <div class="info">
-    <div class="row"><div class="k">CUSTOMER NAME:</div><div class="v">{{customer.full_name}}</div></div>
-    <div class="row"><div class="k">MEETING DAY/TIME:</div><div class="v">{{center.meeting_day}} {{center.meeting_time}}</div></div>
-    <div class="row"><div class="k">CONTACT NUMBER:</div><div class="v">{{customer.primary_mobile}}</div></div>
-    <div class="row"><div class="k">EMI MODE:</div><div class="v">{{loan.emi_mode}}</div></div>
-    <div class="row"><div class="k">GUARANTOR NAME:</div><div class="v">{{guarantor.full_name}}</div></div>
-    <div class="row"><div class="k">LOAN DISBURSEMENT DATE:</div><div class="v">{{date loan.disbursed_on}}</div></div>
-    <div class="row"><div class="k">CONTACT NUMBER:</div><div class="v">{{guarantor.phone}}</div></div>
-    <div class="row"><div class="k">1st EMI DATE:</div><div class="v">{{date loan.first_emi_date}}</div></div>
-    <div class="row"><div class="k">ALTERNATE NUMBER: S(D):</div><div class="v">{{customer.alternate_mobile}}</div></div>
-    <div class="row"><div class="k">END EMI DATE:</div><div class="v">{{date loan.end_emi_date}}</div></div>
-    <div class="row"><div class="k">LOAN AMOUNT:</div><div class="v">{{inr loan.amount}}</div></div>
-    <div class="row"><div class="k">LOAN PROCESSING CHARGES:</div><div class="v">{{inr loan.processing_charges}}</div></div>
-    <div class="row"><div class="k">TOTAL WEEKS:</div><div class="v">{{loan.tenure_weeks}}</div></div>
-    <div class="row"><div class="k">DOCUMENT CHARGES:</div><div class="v">{{inr loan.document_charges}}</div></div>
-  </div>
-
-  <h2 class="rep">REPAYMENT SHEET</h2>
-  <table class="grid">
-    <thead>
-      <tr>
-        <th>NO.OF WEEK</th>
-        <th>LOAN AMOUNT</th>
-        <th>PRINCIPLE</th>
-        <th>INTEREST</th>
-        <th>TOTAL EMI</th>
-        <th>COLLECTION DATE</th>
-        <th>COLLECTION DAY</th>
-        <th>CUSTOMER SIGN</th>
-        <th>LOAN OFFICER SIGN</th>
-        <th>BM/AM SIGN</th>
-      </tr>
-    </thead>
-    <tbody>
-      {{#each schedule}}
-      <tr>
-        <td>{{instalment_no}}</td>
-        <td class="num">{{inr outstanding_before}}</td>
-        <td class="num">{{inr principal}}</td>
-        <td class="num">{{inr interest}}</td>
-        <td class="num">{{inr total}}</td>
-        <td>{{date due_date}}</td>
-        <td>{{due_day}}</td>
-        <td></td><td></td><td></td>
-      </tr>
-      {{/each}}
-    </tbody>
-  </table>
-
-  <div class="foot-grid">
-    <div class="qr-cell">
-      <div class="scan">SCAN HERE TO PAY</div>
-      <div class="scan">NEWWIN MICROFINANCE</div>
-      <div class="qr-empty">UPI code not supplied yet</div>
-    </div>
-    <div class="note">
-      <b>NOTE:</b>
-      I Accepted to Take This Loan with Above Mentioned Interest Rate and Charges.
-      <div class="cust-sign">Customer signature</div>
-    </div>
-    <div class="auth-sign"><span>For Authorised Signature :</span><span class="corner-logo">{{logo}}</span></div>
-  </div>
-
-  <div class="foot">{{lender.legal_name}} · Document {{document.document_no}} · Template {{document.template_label}}</div>
-</div>
+{{! Layout: docs/forms/loan-card.jpg, 958 units across. The rows come from the loan's schedule and its payments, 20 to a page (C-26). }}
+{{#each pages}}<div class="nw-page"><div class="nw-sheet lc">
+<div class="x " style="left:1px;top:1px;width:189px;height:154px"><div class="i" style="left:14px;top:2px;width:162px;height:132px">{{logo_print}}</div><div class="i" style="left:20px;top:133px;width:150px;height:12px">{{wordmark "foundation_purple"}}</div></div>
+<div class="x " style="left:191px;top:1px;width:584px;height:154px"><div class="i" style="left:17px;top:7px;width:552px;height:58px">{{wordmark "microfinance"}}</div><div class="office"><div class="ad">BRANCH OFFICE : {{fit ../branch.address 830 20}}</div><div class="ct">Contact : {{fit ../company.contact 460 16}}</div></div></div>
+<div class="x pic" style="left:776px;top:1px;width:182px;height:154px">{{#if ../customer.photo}}{{photo ../customer.photo}}{{/if}}{{#unless ../customer.photo}}<span class="ph">PHOTO</span>{{/unless}}</div>
+<div class="x mid" style="left:1px;top:157px;width:63px;height:47px"><span><b class="lg">{{../branch.code}}</b></span></div>
+<div class="x mid" style="left:65px;top:157px;width:125px;height:47px"><span><b class="br">{{../branch.label}}</b></span></div>
+<div class="x mid" style="left:191px;top:157px;width:133px;height:47px"><span>GROUP ID:<br><b>{{../group.code}}</b></span></div>
+<div class="x mid" style="left:325px;top:157px;width:324px;height:47px"><span>GROUP NAME: <b>{{../group.name}}</b></span></div>
+<div class="x mid" style="left:650px;top:157px;width:188px;height:47px"><span>CUS.ID: <b>{{../customer.customer_code}}</b></span></div>
+<div class="x mid" style="left:839px;top:157px;width:119px;height:47px"><span><b>NO.OF CUS : {{../group.count}}</b></span></div>
+<div class="x " style="left:1px;top:205px;width:189px;height:21px"><b>CUSTOMER NAME :</b></div>
+<div class="x " style="left:191px;top:205px;width:332px;height:21px">{{fit ../customer.full_name 322 16}}</div>
+<div class="x k" style="left:524px;top:205px;width:188px;height:21px"><b>MEETING DAY/TIME :</b></div>
+<div class="x " style="left:713px;top:205px;width:245px;height:21px">{{fit ../center.meeting 236 16}}</div>
+<div class="x " style="left:1px;top:227px;width:189px;height:21px"><b>CONTACT NUMBER :</b></div>
+<div class="x " style="left:191px;top:227px;width:332px;height:21px">{{fit ../customer.primary_mobile 322 16}}</div>
+<div class="x k" style="left:524px;top:227px;width:188px;height:21px"><b>EMI MODE&nbsp; :</b></div>
+<div class="x " style="left:713px;top:227px;width:245px;height:21px">{{fit ../loan.emi_mode 236 16}}</div>
+<div class="x " style="left:1px;top:249px;width:189px;height:21px"><b>GUARANTOR NAME :</b></div>
+<div class="x " style="left:191px;top:249px;width:332px;height:21px">{{fit ../guarantor.full_name 322 16}}</div>
+<div class="x k" style="left:524px;top:249px;width:188px;height:21px"><b>LOAN DISBURSEMENT DATE :</b></div>
+<div class="x " style="left:713px;top:249px;width:245px;height:21px">{{fit (date ../loan.disbursed_on) 236 16}}</div>
+<div class="x " style="left:1px;top:271px;width:189px;height:21px"><b>CONTACT NUMBER :</b></div>
+<div class="x " style="left:191px;top:271px;width:332px;height:21px">{{fit ../guarantor.phone 322 16}}</div>
+<div class="x k" style="left:524px;top:271px;width:188px;height:21px"><b>1st EMI DATE :</b></div>
+<div class="x " style="left:713px;top:271px;width:245px;height:21px">{{fit (date ../loan.first_emi_date) 236 16}}</div>
+<div class="x " style="left:1px;top:293px;width:189px;height:21px"><b>ALTERNATE NUMBER :{{#if ../customer.alternate_whose}} {{../customer.alternate_whose}}{{/if}}</b></div>
+<div class="x " style="left:191px;top:293px;width:332px;height:21px">{{fit ../customer.alternate_mobile 322 16}}</div>
+<div class="x k" style="left:524px;top:293px;width:188px;height:21px"><b>END EMI DATE:</b></div>
+<div class="x " style="left:713px;top:293px;width:245px;height:21px">{{fit (date ../loan.end_emi_date) 236 16}}</div>
+<div class="x " style="left:1px;top:315px;width:189px;height:21px"><b>LOAN AMOUNT :</b></div>
+<div class="x " style="left:191px;top:315px;width:332px;height:21px">{{fit ../loan.amount 322 16}}</div>
+<div class="x k" style="left:524px;top:315px;width:188px;height:21px"><b>LOAN PROCESSING CHARGES :</b></div>
+<div class="x " style="left:713px;top:315px;width:245px;height:21px">{{fit ../loan.processing_charges 236 16}}</div>
+<div class="x " style="left:1px;top:337px;width:189px;height:21px"><b>TOTAL {{../loan.periods_name}} :</b></div>
+<div class="x " style="left:191px;top:337px;width:332px;height:21px">{{fit ../loan.count 322 16}}</div>
+<div class="x k" style="left:524px;top:337px;width:188px;height:21px"><b>DOCUMENT CHARGES :</b></div>
+<div class="x " style="left:713px;top:337px;width:245px;height:21px">{{fit ../loan.document_charges 236 16}}</div>
+<div class="x mid" style="left:1px;top:359px;width:957px;height:39px"><b>REPAYMENT SHEET</b></div>
+<div class="x mid sm" style="left:1px;top:399px;width:63px;height:39px"><b>{{../loan.number_name}}</b></div>
+<div class="x mid sm" style="left:65px;top:399px;width:125px;height:39px"><b>LOAN AMOUNT</b></div>
+<div class="x mid sm" style="left:191px;top:399px;width:69px;height:39px"><b>PRINCIPAL</b></div>
+<div class="x mid sm" style="left:261px;top:399px;width:63px;height:39px"><b>INTEREST</b></div>
+<div class="x mid sm" style="left:325px;top:399px;width:72px;height:39px"><b>TOTAL EMI</b></div>
+<div class="x mid sm" style="left:398px;top:399px;width:125px;height:39px"><b>COLLECTION DATE</b></div>
+<div class="x mid sm" style="left:524px;top:399px;width:125px;height:39px"><b>COLLECTION DAY</b></div>
+<div class="x mid sm" style="left:650px;top:399px;width:125px;height:39px"><b>CUSTOMER SIGN</b></div>
+<div class="x mid sm" style="left:776px;top:399px;width:125px;height:39px"><b>LOAN OFFICER SIGN</b></div>
+<div class="x mid sm" style="left:902px;top:399px;width:56px;height:39px"><b>BM/AM SIGN</b></div>
+<div class="rows">{{#each rows}}<div class="row"><b class="k1">{{no}}</b><i class="k2">{{amount before}}</i><i class="k3">{{amount principal}}</i><i class="k4">{{amount interest}}</i><i class="k5">{{amount total}}</i><i class="k6">{{#if paid_on}}{{date paid_on}}{{/if}}{{#unless paid_on}}<em>{{date due_date}}</em>{{/unless}}</i><i class="k7">{{#if paid_on}}{{day}}{{/if}}{{#unless paid_on}}<em>{{day}}</em>{{/unless}}</i><i class="k8"></i><i class="k9">{{#if part}}<small>{{note}}</small><small>{{part}}</small>{{/if}}{{#unless part}}{{fit note 120 14}}{{/unless}}</i><i class="k10"></i></div>{{/each}}</div>
+<div class="x foot q" style="left:1px;top:879px;width:127px;height:162px"><u><b>SCAN HERE TO PAY</b></u><div class="scan"><span class="lg2">{{logo_print}}</span>NEWWIN MICROFINANCE</div><div class="qr">{{#if ../qr}}{{picture ../qr}}{{/if}}</div></div>
+<div class="x foot" style="left:129px;top:879px;width:583px;height:162px"><u><b class="note">NOTE:</b></u><b class="acc">I Accepted to Take This Loan with Above Mentioned Interest Rate and Charges.</b><b class="cs">Customer signature</b></div>
+<div class="x foot" style="left:713px;top:879px;width:245px;height:162px"><b class="as">For Authorised Signature :</b><div class="i" style="left:182px;top:100px;width:56px;height:46px">{{logo_print}}</div><div class="i" style="left:180px;top:147px;width:60px;height:6px">{{wordmark "foundation_purple"}}</div></div>
+<div class="no" style="left:1px;top:1046px;width:956px">{{../document.document_no}} &nbsp; Printed {{datetime ../document.printed_at}} &nbsp; Page {{page}} of {{../page_count}}</div>
+</div></div>{{/each}}

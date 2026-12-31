@@ -1,0 +1,19 @@
+{
+  "document": {
+    "document_no": "NWD-DUMMY-000002",
+    "printed_at": "2027-01-07T10:30:00Z"
+  },
+  "customer": {
+    "customer_code": "NWC-1001"
+  },
+  "form": {
+    "name": "DUMMY Lakshmi Sundaram",
+    "amount": "10000.00",
+    "amount_words": "பத்தாயிரம்",
+    "instalment": "523.00",
+    "count": 20,
+    "leader": "DUMMY Lakshmi Sundaram",
+    "executive": "DUMMY Priya",
+    "sample": false
+  }
+}

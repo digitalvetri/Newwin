@@ -7,6 +7,7 @@
  *   Interest 10,000 x 12% x 10/52 = 230.77, rounded down to 230. Total 10,230. Ten weeks of 1,023 = 1,000 + 23.
  *   The money was given 8 days ago, so week 1 was due yesterday and is in arrears.
  *   ₹500 cash pays the 23 interest first, then 477 principal. ₹523 UPI pays the 523 principal left of week 1.
+ *   While that UPI waits to be checked it is not added, and the person is not shown as late (C-28).
  */
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
@@ -20,13 +21,13 @@ const istToday = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0
 const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 const inr = (v: string) => `₹${v.replace(/^(\d+)(\d{3})\./, '$1,$2.').replace(/\.00$/, '')}`;
 
-interface Figures { principal: string; interestDue: string; arrears: string; left: string; interestLeft: string; collectedToday: string; waiting: string }
+interface Figures { principal: string; interestDue: string; arrears: string; late: string; left: string; interestLeft: string; collectedToday: string; waiting: string; collect: string }
 const EXPECTED: Record<string, Figures> = {
-  'money given': { principal: '10000.00', interestDue: '23.00', arrears: '1023.00', left: '10230.00', interestLeft: '230.00', collectedToday: '0.00', waiting: '0.00' },
-  '₹500 cash collected': { principal: '9523.00', interestDue: '0.00', arrears: '523.00', left: '9730.00', interestLeft: '207.00', collectedToday: '500.00', waiting: '0.00' },
-  '₹523 UPI recorded': { principal: '9523.00', interestDue: '0.00', arrears: '523.00', left: '9730.00', interestLeft: '207.00', collectedToday: '500.00', waiting: '523.00' },
-  '₹523 UPI confirmed': { principal: '9000.00', interestDue: '0.00', arrears: '0.00', left: '9207.00', interestLeft: '207.00', collectedToday: '1023.00', waiting: '0.00' },
-  'UPI payment reversed': { principal: '9523.00', interestDue: '0.00', arrears: '523.00', left: '9730.00', interestLeft: '207.00', collectedToday: '500.00', waiting: '0.00' },
+  'money given': { principal: '10000.00', interestDue: '23.00', arrears: '1023.00', late: '1023.00', left: '10230.00', interestLeft: '230.00', collectedToday: '0.00', waiting: '0.00', collect: '1023.00' },
+  '₹500 cash collected': { principal: '9523.00', interestDue: '0.00', arrears: '523.00', late: '523.00', left: '9730.00', interestLeft: '207.00', collectedToday: '500.00', waiting: '0.00', collect: '523.00' },
+  '₹523 UPI recorded': { principal: '9523.00', interestDue: '0.00', arrears: '523.00', late: '0.00', left: '9730.00', interestLeft: '207.00', collectedToday: '500.00', waiting: '523.00', collect: '' },
+  '₹523 UPI confirmed': { principal: '9000.00', interestDue: '0.00', arrears: '0.00', late: '0.00', left: '9207.00', interestLeft: '207.00', collectedToday: '1023.00', waiting: '0.00', collect: '' },
+  'UPI payment reversed': { principal: '9523.00', interestDue: '0.00', arrears: '523.00', late: '523.00', left: '9730.00', interestLeft: '207.00', collectedToday: '500.00', waiting: '0.00', collect: '523.00' },
 };
 
 let h: Harness;
@@ -57,7 +58,7 @@ afterAll(async () => {
 /** Reads every place that shows the loan's money and compares it with the hand-worked figures. */
 async function sameEverywhere(step: string, receiptNo?: string, receiptTotal?: { principal: string; interest_due: string; total: string }) {
   const e = EXPECTED[step]!;
-  const late = e.arrears !== '0.00';
+  const late = e.late !== '0.00';
   const s = who.reads;
   const today = istToday();
   const given = addDays(today, -8);
@@ -77,15 +78,15 @@ async function sameEverywhere(step: string, receiptNo?: string, receiptTotal?: {
     'collection screen: waiting': [due?.pending_confirmation ?? e.waiting, e.waiting],
     'dashboard: principal': [dash.principal_outstanding, e.principal],
     'dashboard: interest due': [dash.interest_outstanding_due, e.interestDue],
-    'dashboard: overdue': [dash.total_overdue, e.arrears],
+    'dashboard: overdue': [dash.total_overdue, e.late],
     'dashboard: collected today': [dash.collected_today, e.collectedToday],
-    'dashboard: overdue card': [widgets.overdue[0]?.amount ?? '0.00', e.arrears],
-    'overdue list: arrears': [list?.overdue_amount ?? '0.00', e.arrears],
+    'dashboard: overdue card': [widgets.overdue[0]?.amount ?? '0.00', e.late],
+    'overdue list: arrears': [list?.overdue_amount ?? '0.00', e.late],
     'overdue list: left, all weeks': [late ? list?.outstanding : e.left, e.left],
     'report Active Loan: principal': [row?.principal_outstanding, e.principal],
     'report Active Loan: interest left': [row?.interest_outstanding, e.interestLeft],
     'report Active Loan: interest due': [row?.interest_due_part, e.interestDue],
-    'report Overdue: arrears': [late12.totals.overdue_amount, e.arrears],
+    'report Overdue: arrears': [late12.totals.overdue_amount, e.late],
     'report Daily Collection: net': [daily.totals.net_collected, e.collectedToday],
     'report Daily Collection: waiting': [daily.totals.pending_confirmation, e.waiting],
     'report Financial Summary: principal': [money.totals.principal_closing, e.principal],
@@ -111,12 +112,14 @@ async function sameEverywhere(step: string, receiptNo?: string, receiptTotal?: {
   expect(await text(`/disbursement/loans/${loan.id}`, 'Principal outstanding')).toContain(inr(e.principal));
   const board = await text('/', 'Principal outstanding');
   expect(board).toContain(inr(e.principal));
-  if (late) expect(board).toContain(inr(e.arrears));
-  const collect = await text(`/collection/loans/${loan.id}`, 'Arrears');
-  expect(collect).toMatch(new RegExp(`Arrears\\s+${inr(e.arrears)}`));
-  expect(collect).toMatch(new RegExp(`Principal outstanding\\s+${inr(e.principal)}`));
+  if (late) expect(board).toContain(inr(e.late));
+  // The old address of the loan opens the one Collection page with the box of this person.
+  const box = await ui.open(who.paysPhone, `/collection/loans/${loan.id}`);
+  const dialog = box.getByRole('dialog', { name: `Collect from ${loan.name}` });
+  await expect.poll(() => dialog.getByRole('textbox', { name: /^Amount/ }).inputValue()).toBe(e.collect);
+  await box.context().close();
   const od = late ? await text('/overdue', loan.name) : '';
-  if (late) expect(od).toContain(inr(e.arrears));
+  if (late) expect(od).toContain(inr(e.late));
   if (receiptNo) expect(await text(`/collection/receipts/${receiptNo}`, 'Total balance after this payment')).toContain(inr(receiptTotal!.total));
 }
 
@@ -177,8 +180,9 @@ describe('A4: the money check', () => {
       ['verify', [admin, cm], '/verifications', { customer_id: m.customer_id, verification_type: 'pan', consent_id: randomUUID() }],
       ['submit', [admin, cm], `/sales/${randomUUID()}/submit`, { version: 1 }],
       ['approve', [bm, cm], `/applications/${m.application_id}/approve`, { members: [{ application_member_id: m.id, decision: 'approved', tenure_weeks: 10, sanctioned_amount: '10000.00' }], version: 1 }],
-      ['pay', [bm, admin], '/disbursements', { loan_id: loan.id, net_amount: '10000.00', deductions: [], payment_method: 'cash', beneficiary_name: loan.name }],
-      ['record the money given', [bm, admin], `/disbursements/${d.id}/result`, { result: 'successful', transaction_reference: 'DUMMY', evidence_file_id: randomUUID(), occurred_at: new Date().toISOString() }],
+      ['pay', [bm], '/disbursements', { loan_id: loan.id, payment_method: 'cash' }],
+      ['say that a payout is wrong', [bm], '/disbursements/requests', { kind: 'wrong_payout', loan_id: loan.id, reason: 'DUMMY: money check' }],
+      ['cancel a payout', [bm, cm], `/disbursements/requests/${d.id}/decide`, { decision: 'approved' }],
       ['collect', [bm, admin], '/collections', pay],
       ['confirm the UPI payment', [bm, cm], `/collections/${upi}/confirm`, { decision: 'posted' }],
       ['ask for a reversal', [bm, admin], `/collections/${upi}/reversal-requests`, { reason: 'DUMMY: money check' }],

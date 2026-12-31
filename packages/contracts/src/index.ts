@@ -7,6 +7,7 @@ export * from './navigation.js';
 export * from './customers.js';
 export * from './templates.js';
 export * from './sales.js';
+export * from './forms.js';
 export * from './loans.js';
 export * from './collections.js';
 export * from './reports.js';

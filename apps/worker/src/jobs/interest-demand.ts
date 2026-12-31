@@ -35,6 +35,8 @@ export async function runInterestDemand(pool: pg.Pool, asOf: string): Promise<In
          JOIN repayment_schedules s ON s.id = i.schedule_id AND s.is_current
          JOIN loans l ON l.id = i.loan_id AND l.status = 'active'
         WHERE i.due_date <= $1 AND i.interest_due > 0
+          -- Paid before its day: its interest was charged with that payment (C-28).
+          AND NOT EXISTS (SELECT 1 FROM loan_ledger e WHERE e.instalment_id = i.id AND e.entry_type = 'interest_early' AND NOT EXISTS (SELECT 1 FROM loan_ledger r WHERE r.reverses_entry_id = e.id))
         ORDER BY i.loan_id, i.instalment_no
        ON CONFLICT (instalment_id) WHERE entry_type = 'interest_demand' DO NOTHING`,
       [asOf],

@@ -275,8 +275,8 @@ const WAITING: Record<string, { label: string; to: string }> = {
   walk_ins_to_register: { label: 'Aadhaar checked, ready to register', to: '/verification?status=verified' },
   customers_not_ready: { label: 'Customers not ready for a loan', to: '/customers?ready=no' },
   loans_to_pay: { label: 'Approved loans to pay', to: '/disbursement' },
-  loans_due_today: { label: 'Loans due today', to: '/collection/today' },
-  loans_overdue: { label: 'Overdue loans to follow up', to: '/overdue' },
+  loans_due_today: { label: 'Loans due today', to: '/collection' },
+  loans_overdue: { label: 'Overdue loans to follow up', to: '/collection?tab=overdue' },
 };
 
 /** A7 rule 6: the work waiting for this role comes first. */
@@ -327,7 +327,7 @@ function OfficeDashboard() {
           <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
             <Kpi big label="Due today" value={rupees(s.collection_target_today)} title={exact(s.collection_target_today)} to={rq('daily_collection', { from: today, to: today })} hint={Number(s.collection_target_today) === 0 ? 'Nothing is due today' : 'Scheduled dues on active loans'} />
             <Kpi big label="Collected today" value={rupees(s.collected_today)} title={exact(s.collected_today)} to={rq('daily_collection', { from: today, to: today })} hint={Number(s.collected_today) === 0 ? 'No payments yet today' : 'Net of reversals'} delta={Number(s.collection_target_today) > 0 ? { pct: (Number(s.collected_today) / Number(s.collection_target_today)) * 100, up: Number(s.collected_today) > 0 } : undefined} />
-            <Kpi big label="Overdue" value={rupees(s.total_overdue)} title={exact(s.total_overdue)} to="/overdue" hint={Number(s.total_overdue) === 0 ? 'No unpaid instalments past due' : 'Unpaid instalments past due'} />
+            <Kpi big label="Overdue" value={rupees(s.total_overdue)} title={exact(s.total_overdue)} to="/collection?tab=overdue" hint={Number(s.total_overdue) === 0 ? 'No unpaid instalments past due' : 'Unpaid instalments past due'} />
             <Kpi big label="Principal outstanding" value={rupees(s.principal_outstanding)} title={exact(s.principal_outstanding)} to={rq('active_loan')} hint={`At ${fmtDate(s.range.to)}`} />
           </div>
 
@@ -365,7 +365,7 @@ function OfficeDashboard() {
       )}
       {widgets.loading && !widgets.data ? <Skeleton rows={4} /> : widgets.error ? <ErrorState error={widgets.error} onRetry={widgets.reload} /> : widgets.data && (
         <div className="grid gap-4 2xl:grid-cols-2">
-          <Widget title="Today's due collections" to="/collection/payments" empty="Nothing is due today" rows={widgets.data.due_today} columns={[
+          <Widget title="Today's due collections" to="/collection?tab=collected" empty="Nothing is due today" rows={widgets.data.due_today} columns={[
             { key: 'b', label: 'Borrower', render: (r) => <>{r.borrower}<span className="block font-mono text-xs text-muted">{r.loan_no}</span></> },
             { key: 'g', label: 'Group', render: (r) => r.group ?? '—' },
             { key: 'd', label: 'Due', align: 'right', render: (r) => rupees(r.due) },
@@ -377,8 +377,8 @@ function OfficeDashboard() {
             { key: 'a', label: 'Amount', align: 'right', render: (r) => rupees(r.amount) },
             { key: 'm', label: 'Mode', render: (r) => words(r.mode) },
           ]} />
-          <Widget title="Overdue accounts" to="/overdue" empty="No overdue loans" rows={widgets.data.overdue} columns={[
-            { key: 'b', label: 'Borrower', render: (r) => <Link className="text-primary underline" to={`/overdue/loans/${r.loan_id}`}>{r.borrower}<span className="block font-mono text-xs text-muted">{r.loan_no}</span></Link> },
+          <Widget title="Overdue accounts" to="/collection?tab=overdue" empty="No overdue loans" rows={widgets.data.overdue} columns={[
+            { key: 'b', label: 'Borrower', render: (r) => <Link className="text-primary underline" to={`/collection?tab=overdue&followup=${r.loan_id}`}>{r.borrower}<span className="block font-mono text-xs text-muted">{r.loan_no}</span></Link> },
             { key: 'd', label: 'Days', align: 'right', render: (r) => r.days },
             { key: 'a', label: 'Overdue', align: 'right', render: (r) => rupees(r.amount) },
           ]} />
@@ -454,7 +454,7 @@ function AgentDashboard() {
       </Card>
       <div className="grid grid-cols-2 gap-3">
         <Link to="/sales" className="flex min-h-14 items-center justify-center rounded-[var(--radius-control)] border border-line bg-surface text-base font-semibold shadow-card">+ New sale</Link>
-        <Link to="/collection/today" className="flex min-h-14 items-center justify-center rounded-[var(--radius-control)] bg-primary text-base font-semibold text-white shadow-card">Collect</Link>
+        <Link to="/collection" className="flex min-h-14 items-center justify-center rounded-[var(--radius-control)] bg-primary text-base font-semibold text-white shadow-card">Collect</Link>
       </div>
       <Card className="p-5">
         <h2 className="mb-4 text-lg font-semibold">My collections this week</h2>
@@ -468,7 +468,7 @@ function AgentDashboard() {
           <ul className="divide-y divide-line">
             {[...groups.values()].map((g) => (
               <li key={g.id ?? g.loanId}>
-                <Link className="flex min-h-11 items-center justify-between py-2" to={g.id ? `/collection/groups/${g.id}` : `/collection/loans/${g.loanId}`}>
+                <Link className="flex min-h-11 items-center justify-between py-2" to={g.id ? `/collection?group_id=${g.id}` : `/collection?collect=${g.loanId}`}>
                   <span>{g.name}<span className="block text-xs text-muted">{g.id ? counted(g.n, 'member') : 'Individual'}{isMoneyAboveZero(g.arrears) && ` · arrears ${rupees(g.arrears)}`}</span></span>
                   <span className="tabular">{rupees(g.amount)} ›</span>
                 </Link>
@@ -479,7 +479,7 @@ function AgentDashboard() {
       </Card>
       <Card className="p-0 md:p-0">
         <ul className="divide-y divide-line">
-          <li><Link className="flex min-h-11 items-center justify-between px-3 py-2" to="/overdue"><span>Overdue ({a.overdue.loans})</span><span className="tabular">{rupees(a.overdue.amount)} ›</span></Link></li>
+          <li><Link className="flex min-h-11 items-center justify-between px-3 py-2" to="/collection?tab=overdue"><span>Overdue ({a.overdue.loans})</span><span className="tabular">{rupees(a.overdue.amount)} ›</span></Link></li>
           <li><Link className="flex min-h-11 items-center justify-between px-3 py-2" to="/sales"><span>Pending applications ({a.pending_applications})</span><span>›</span></Link></li>
           <li className="px-3 py-2">
             <span className="font-semibold">This month</span>

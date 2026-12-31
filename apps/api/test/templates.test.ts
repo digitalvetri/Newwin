@@ -36,7 +36,7 @@ beforeAll(async () => {
   admin = await adminSession(h);
   agent = await agentSession(h, 'agentA');
   const loaded = await loadShippedTemplates(h);
-  expect(loaded.inserted).toHaveLength(12);
+  expect(loaded.inserted).toHaveLength(15);
   for (const r of await ownerQuery(h, 'SELECT id, code FROM document_templates')) ids[r.code] = r.id;
 }, 120_000);
 afterAll(async () => {
@@ -48,11 +48,11 @@ describe('loading by script', () => {
   it('loads every template as a draft and changes nothing when run again', async () => {
     const again = await loadShippedTemplates(h);
     expect(again.inserted).toEqual([]);
-    expect(again.unchanged).toHaveLength(12);
+    expect(again.unchanged).toHaveLength(15);
     const rows = await ownerQuery(h, 'SELECT code, version, status FROM document_templates ORDER BY code');
     expect(rows.every((r) => r.version === 1 && r.status === 'draft')).toBe(true);
     const audit = await ownerQuery(h, "SELECT count(*)::int AS n FROM audit_logs WHERE action = 'template.load'");
-    expect(audit[0].n).toBe(12);
+    expect(audit[0].n).toBe(15);
   });
 
   it('lists versions with their blockers for an admin; an agent gets 403', async () => {
@@ -107,7 +107,7 @@ describe('preview with DUMMY data', () => {
     const html = await post(admin, `/api/v1/templates/${ids.INCOME_GEN_APPLICATION}/preview`);
     expect(html.status).toBe(200);
     expect(html.body.data.html).toContain('DUMMY PREVIEW');
-    expect(html.body.data.html).toContain('DUMMY Lakshmi Devi');
+    expect(html.body.data.html).toContain('DUMMY Lakshmi Sundaram');
     const res = await post(admin, `/api/v1/templates/${ids.INCOME_GEN_APPLICATION}/preview`, { format: 'pdf' }).buffer(true).parse((r, cb) => {
       const chunks: Buffer[] = [];
       r.on('data', (c: Buffer) => chunks.push(c));
@@ -117,7 +117,7 @@ describe('preview with DUMMY data', () => {
     expect(res.headers['content-type']).toBe('application/pdf');
     const text = pdfText(res.body as Buffer);
     expect(text).toContain('APPLICATION FOR INCOME GENERATION LOAN');
-    expect(text).toContain('DUMMY Lakshmi Devi');
+    expect(text).toContain('DUMMY Lakshmi Sundaram');
     // The watermark is drawn rotated and faint on every page; text extraction leaves it out.
   }, 60_000);
 
@@ -139,7 +139,7 @@ describe('preview with DUMMY data', () => {
 describe('gate: same data and template version produce the same text twice', () => {
   it('two renders of every shipped template: identical HTML; identical PDF text', async () => {
     const lines: string[] = [];
-    for (const code of ['INCOME_GEN_APPLICATION', 'LOAN_CARD']) {
+    for (const code of ['INCOME_GEN_APPLICATION', 'TAMIL_LOAN_FORM', 'LOAN_CARD']) {
       const ra = await post(admin, `/api/v1/templates/${ids[code]}/preview`);
       expect(ra.status, JSON.stringify(ra.body)).toBe(200);
       const a = ra.body.data.html as string;

@@ -1,6 +1,6 @@
 import { rupees, dateWords } from '@newwin/contracts';
 import { Inject, Injectable } from '@nestjs/common';
-import type { collectionDueQuery, confirmPaymentRequest, groupCollectionRequest, paymentListQuery, paymentRequest, printLinkRequest, reversalDecisionRequest, reversalListQuery, reversalRequest } from '@newwin/contracts';
+import type { collectionDueQuery, confirmPaymentRequest, groupCollectionRequest, notPaidRequest, paymentListQuery, paymentQuoteQuery, paymentRequest, printLinkRequest, reversalDecisionRequest, reversalListQuery, reversalRequest } from '@newwin/contracts';
 import Decimal from 'decimal.js';
 import { sql, type RawBuilder } from 'kysely';
 import { randomUUID } from 'node:crypto';
@@ -13,13 +13,12 @@ import { AppError, invalid, isUniqueViolation, notFound } from '../../common/err
 import { IdempotencyService } from '../../common/idempotency.service';
 import { nextYearlyNumber } from '../../common/numbers';
 import { decodeOffsetCursor, pageResult } from '../../common/pagination';
-import { requireRecentReauth } from '../../common/reauth';
 import { mobileFor } from '../../common/mobile';
 import { ScopeService } from '../../common/scope.service';
 import { DATABASE, type Database, type Executor } from '../../db/database';
 import { DocumentsService, type QueuedDocument, type QueuedReceipt } from '../documents/documents.service';
 import { FilesService } from '../files/files.service';
-import { postInterestDemands } from '../loans/interest-demand';
+import { postInterestDemands, postInterestEarly, takeBackEarlyInterest } from '../loans/interest-demand';
 import { SettingsService } from '../settings/settings.service';
 import { confirmerOf, recorderRole, whyNotConfirm, type Confirmer } from './confirmer';
 
@@ -44,6 +43,8 @@ export interface PaymentResult {
   receipt_document: { id: string | null; status: string; reason?: string } | null;
   /** §18.7: 'closed' when this payment cleared everything; then the no-dues certificate. */
   loan_status: string;
+  /** C-02: what of the money went to the loan and to savings, and the savings of this loan after it. */
+  split: { loan: string; savings: string; savings_total: string };
   closure_document: { id: string | null; status: string; reason?: string } | null;
 }
 
@@ -65,6 +66,36 @@ interface Instalment {
   interest_due: string;
   principal_paid: string;
   interest_paid: string;
+}
+
+/** C-02 and C-28: where one amount goes. The one place that splits a payment, for the box on the screen and for the ledger. */
+export interface Split {
+  parts: { instalment: Instalment; component: 'interest' | 'principal'; amount: Decimal }[];
+  /** Overdue and current payments, less what is paid. */
+  due: Decimal;
+  /** The coming payments chosen with "Next week too". */
+  ahead: { count: number; amount: Decimal };
+  loan: Decimal;
+  savings: Decimal;
+}
+
+function splitPayment(all: Instalment[], order: readonly ('interest' | 'principal')[], amount: Decimal, valueDate: string, next: number): Split {
+  const dueNow = all.filter((i) => i.due_date <= valueDate && owed(i).gt(0));
+  const coming = all.filter((i) => i.due_date > valueDate && owed(i).gt(0)).slice(0, next);
+  let left = amount;
+  const parts: Split['parts'] = [];
+  for (const i of [...dueNow, ...coming]) {
+    for (const c of order) {
+      const open = new Decimal(c === 'interest' ? i.interest_due : i.principal_due).minus(c === 'interest' ? i.interest_paid : i.principal_paid);
+      const take = Decimal.min(left, open);
+      if (take.gt(0)) {
+        parts.push({ instalment: i, component: c, amount: take });
+        left = left.minus(take);
+      }
+    }
+  }
+  const sum = (list: Instalment[]) => list.reduce((t, i) => t.plus(owed(i)), new Decimal(0));
+  return { parts, due: sum(dueNow), ahead: { count: coming.length, amount: sum(coming) }, loan: amount.minus(left), savings: left };
 }
 
 const owed = (i: Instalment) => new Decimal(i.principal_due).minus(i.principal_paid).plus(i.interest_due).minus(i.interest_paid);
@@ -274,7 +305,7 @@ export class CollectionsService {
       if (!(await this.settings.get<boolean>('paid_through_leader_allowed', trx))) throw invalid('paid_through_leader', 'Payment through the group leader is not allowed (Q-38)');
     }
     const valueDate = todayIst(new Date(b.collected_at));
-    await this.checkAmount(trx, loan.id, new Decimal(b.amount), valueDate, null);
+    await this.checkAmount(trx, loan.id, new Decimal(b.amount), valueDate, b.next_payments ?? 0);
     const paymentNo = await nextYearlyNumber(trx, 'payment', 'NWP');
     const cash = b.payment_mode === 'cash';
     const p = await trx
@@ -294,6 +325,7 @@ export class CollectionsService {
         collected_at: new Date(b.collected_at),
         status: cash ? 'posted' : 'pending_confirmation',
         remarks: b.remarks ?? null,
+        next_payments: b.next_payments ?? 0,
       })
       .returning('id')
       .executeTakeFirstOrThrow();
@@ -327,26 +359,61 @@ export class CollectionsService {
     return rows.map((r) => ({ ...r, due_date: String(r.due_date).slice(0, 10) }));
   }
 
+  /** The order interest and principal are paid in, from the loan's own terms. No fee or penalty is ever set against a payment. */
+  private async order(db: Executor, loanId: string) {
+    const terms = await db.selectFrom('loan_terms').select('allocation_order').where('loan_id', '=', loanId).executeTakeFirst();
+    return (terms?.allocation_order ?? ['interest', 'principal']).filter((c): c is 'interest' | 'principal' => c === 'interest' || c === 'principal');
+  }
+
   /**
-   * The excess-payment policy is not set, so a payment may not exceed what is due on its
-   * date, less payments still waiting for confirmation. Partial payment follows the
+   * C-02: anything above the loan amount due goes to savings, without a limit. "Next week too" needs the
+   * exact amount of the coming payments, so nobody thinks a week is paid when it is not. Less than the amount due follows the
    * partial_payment_allowed setting (Q-39).
    */
-  private async checkAmount(trx: Executor, loanId: string, amount: Decimal, valueDate: string, excludePaymentId: string | null) {
-    const due = (await this.instalments(trx, loanId)).filter((i) => i.due_date <= valueDate).reduce((t, i) => t.plus(owed(i)), new Decimal(0));
-    let pendingQ = trx.selectFrom('payments').select((eb) => eb.fn.coalesce(eb.fn.sum<string>('amount'), sql<string>`0`).as('n')).where('loan_id', '=', loanId).where('status', '=', 'pending_confirmation');
-    if (excludePaymentId) pendingQ = pendingQ.where('id', '!=', excludePaymentId);
-    const pending = new Decimal(String((await pendingQ.executeTakeFirstOrThrow()).n));
-    const room = Decimal.max(0, due.minus(pending));
-    if (amount.gt(room)) {
-      throw new AppError(422, 'amount_exceeds_due', {
-        detail: `Due on ${dateWords(valueDate)}: ${rupees(due.toFixed(2))}${pending.gt(0) ? `, of which ${rupees(pending.toFixed(2))} is already waiting for confirmation` : ''}. The policy for paying more is not set, so at most ${rupees(room.toFixed(2))} can be taken`,
-        errors: [{ field: 'amount', message: `At most ${rupees(room.toFixed(2))}` }],
-      });
+  private async checkAmount(trx: Executor, loanId: string, amount: Decimal, valueDate: string, next: number) {
+    const s = splitPayment(await this.instalments(trx, loanId), ['interest', 'principal'], amount, valueDate, next);
+    if (next > 0) {
+      if (s.ahead.count < next) throw invalid('next_payments', s.ahead.count ? `Only ${s.ahead.count} more to pay` : 'Nothing more to pay ahead');
+      const needed = s.due.plus(s.ahead.amount);
+      if (amount.lt(needed)) throw invalid('amount', `${rupees(needed.toFixed(2))} pays everything due and the next ${next === 1 ? 'one' : next}`);
     }
-    if (amount.lt(room) && !(await this.settings.get<boolean>('partial_payment_allowed', trx))) {
-      throw new AppError(422, 'partial_not_allowed', { errors: [{ field: 'amount', message: `Collect the full ${rupees(room.toFixed(2))}` }] });
+    if (s.savings.gt(0) && !(await this.settings.get<boolean>('savings_enabled', trx))) {
+      throw new AppError(422, 'amount_exceeds_due', { detail: `Due on ${dateWords(valueDate)}: ${rupees(s.due.toFixed(2))}. Savings are switched off, so no more than that can be taken`, errors: [{ field: 'amount', message: `At most ${rupees(s.due.plus(s.ahead.amount).toFixed(2))}` }] });
     }
+    if (amount.lt(s.due) && !(await this.settings.get<boolean>('partial_payment_allowed', trx))) {
+      throw new AppError(422, 'partial_not_allowed', { errors: [{ field: 'amount', message: `Collect the full ${rupees(s.due.toFixed(2))}` }] });
+    }
+  }
+
+  /** What the Collect box shows while the amount is typed. Saves nothing. */
+  async quote(principal: Principal, loanId: string, q: z.infer<typeof paymentQuoteQuery>) {
+    if (!(await this.scope.loanVisible(principal, loanId))) throw notFound();
+    const date = q.date ?? todayIst();
+    const all = await this.instalments(this.db, loanId);
+    const order = await this.order(this.db, loanId);
+    const next = q.next_payments;
+    const plain = splitPayment(all, order, new Decimal(0), date, next);
+    const pending = await this.db.selectFrom('payments').select(sql<string>`coalesce(sum(amount), 0)`.as('n')).where('loan_id', '=', loanId).where('status', '=', 'pending_confirmation').executeTakeFirstOrThrow();
+    // Money that still waits to be checked is not asked for a second time.
+    const full = Decimal.max(0, plain.due.plus(plain.ahead.amount).minus(pending.n));
+    const s = splitPayment(all, order, new Decimal(q.amount ?? full), date, next);
+    const loan = await this.db.selectFrom('loans as l').innerJoin('v_savings as v', 'v.loan_id', 'l.id').select(['l.usual_savings', 'v.balance']).where('l.id', '=', loanId).executeTakeFirstOrThrow();
+    const left = s.due.plus(s.ahead.amount).minus(s.loan);
+    return {
+      date,
+      due: s.due.toFixed(2),
+      ahead: { count: s.ahead.count, amount: s.ahead.amount.toFixed(2) },
+      /** Everything due and chosen ahead: what the amount box starts with. */
+      full: full.toFixed(2),
+      loan: s.loan.toFixed(2),
+      savings: s.savings.toFixed(2),
+      still_due: Decimal.max(0, left).toFixed(2),
+      savings_total: money(loan.balance),
+      savings_after: new Decimal(String(loan.balance)).plus(s.savings).toFixed(2),
+      usual_savings: money(loan.usual_savings),
+      coming: all.filter((i) => i.due_date > date && owed(i).gt(0)).map((i) => ({ instalment_no: i.instalment_no, due_date: i.due_date, amount: owed(i).toFixed(2) })),
+      pending_confirmation: money(pending.n),
+    };
   }
 
   /**
@@ -355,25 +422,12 @@ export class CollectionsService {
    */
   private async post(trx: Executor, ctx: RequestContext, paymentId: string, loan: { id: string; branch_id: string }, valueDate: string): Promise<Posted> {
     const me = ctx.principal!.userId;
-    const pay = await trx.selectFrom('payments').select(['amount', 'payment_no']).where('id', '=', paymentId).executeTakeFirstOrThrow();
+    const pay = await trx.selectFrom('payments').select(['amount', 'payment_no', 'next_payments']).where('id', '=', paymentId).executeTakeFirstOrThrow();
     await postInterestDemands(trx, loan.id, valueDate, `posted with payment ${pay.payment_no}`, me);
-
-    const terms = await trx.selectFrom('loan_terms').select('allocation_order').where('loan_id', '=', loan.id).executeTakeFirstOrThrow();
-    // Penalties and fees per instalment do not exist yet (later slices); interest and principal follow the frozen order.
-    const order = terms.allocation_order.filter((c): c is 'interest' | 'principal' => c === 'interest' || c === 'principal');
-    let left = new Decimal(pay.amount);
-    const parts: { instalment: Instalment; component: 'interest' | 'principal'; amount: Decimal }[] = [];
-    for (const i of (await this.instalments(trx, loan.id)).filter((x) => x.due_date <= valueDate)) {
-      for (const c of order) {
-        const open = new Decimal(c === 'interest' ? i.interest_due : i.principal_due).minus(c === 'interest' ? i.interest_paid : i.principal_paid);
-        const take = Decimal.min(left, open);
-        if (take.gt(0)) {
-          parts.push({ instalment: i, component: c, amount: take });
-          left = left.minus(take);
-        }
-      }
-    }
-    if (left.gt(0)) throw new AppError(422, 'amount_exceeds_due', { detail: `${rupees(left.toFixed(2))} is more than is due on ${dateWords(valueDate)}` });
+    const { parts, savings } = splitPayment(await this.instalments(trx, loan.id), await this.order(trx, loan.id), new Decimal(pay.amount), valueDate, pay.next_payments);
+    // An instalment paid before its day: its interest is charged now, so the loan never shows less than it owes.
+    const early = [...new Set(parts.filter((p) => p.instalment.due_date > valueDate).map((p) => p.instalment.id))];
+    if (early.length) await postInterestEarly(trx, loan.id, early, valueDate, paymentId, pay.payment_no, me);
     const postingId = randomUUID();
     for (const part of parts) {
       await trx.insertInto('payment_allocations').values({ payment_id: paymentId, instalment_id: part.instalment.id, component: part.component, amount: part.amount.toFixed(2) }).execute();
@@ -393,6 +447,9 @@ export class CollectionsService {
         })
         .execute();
     }
+    if (savings.gt(0)) {
+      await trx.insertInto('savings_ledger').values({ loan_id: loan.id, entry_type: 'collected', credit: savings.toFixed(2), value_date: valueDate, payment_id: paymentId, narration: `Savings with payment ${pay.payment_no}`, posted_by: me }).execute();
+    }
     await this.rebuildPaid(trx, loan.id);
 
     const branch = await trx.selectFrom('branches').select('code').where('id', '=', loan.branch_id).executeTakeFirstOrThrow();
@@ -403,7 +460,7 @@ export class CollectionsService {
       .values({ receipt_no: receiptNo, payment_id: paymentId, language: 'en', outstanding_after: bal.owed })
       .returning('id')
       .executeTakeFirstOrThrow();
-    await this.audit.write(ctx, { action: 'payment.post', entityType: 'payment', entityId: paymentId, after: { receipt_no: receiptNo, value_date: valueDate, allocations: parts.map((p) => ({ instalment: p.instalment.instalment_no, component: p.component, amount: p.amount.toFixed(2) })), outstanding_after: bal.owed } }, trx);
+    await this.audit.write(ctx, { action: 'payment.post', entityType: 'payment', entityId: paymentId, after: { receipt_no: receiptNo, value_date: valueDate, savings: savings.toFixed(2), allocations: parts.map((p) => ({ instalment: p.instalment.instalment_no, component: p.component, amount: p.amount.toFixed(2) })), outstanding_after: bal.owed } }, trx);
     const doc = await this.documents.queueReceipt(trx, ctx, paymentId);
     if (doc.id) await trx.updateTable('collection_receipts').set({ generated_document_id: doc.id }).where('id', '=', receipt.id).execute();
     const closure = await this.closeIfPaid(trx, ctx, loan.id, paymentId);
@@ -416,6 +473,8 @@ export class CollectionsService {
    * it, and the no-dues certificate is queued. Early closure and settlement stay blocked (Q-35, Q-47).
    */
   private async closeIfPaid(trx: Executor, ctx: RequestContext, loanId: string, paymentId: string): Promise<QueuedDocument | null> {
+    const loan = await trx.selectFrom('loans').select('status').where('id', '=', loanId).executeTakeFirstOrThrow();
+    if (loan.status !== 'active') return null;
     const bal = await this.balances(trx, loanId);
     if (!new Decimal(bal.owed).isZero()) return null;
     const open = (await this.instalments(trx, loanId)).filter((i) => owed(i).gt(0));
@@ -478,8 +537,23 @@ export class CollectionsService {
              coalesce(sum(debit - credit) FILTER (WHERE component IN ('fee', 'penalty')), 0)::numeric(14,2)::text AS fees_and_penalties,
              coalesce(sum(debit - credit) FILTER (WHERE component <> 'advance'), 0)::numeric(14,2)::text AS total
         FROM loan_ledger
-       WHERE loan_id = ${loanId} AND id <= (SELECT max(id) FROM loan_ledger WHERE payment_id = ${paymentId} AND entry_type = 'payment')`.execute(db);
+       WHERE loan_id = ${loanId} AND id <= coalesce(
+               (SELECT max(id) FROM loan_ledger WHERE payment_id = ${paymentId} AND entry_type = 'payment'),
+               -- Everything went to savings: the loan stood as it did when the receipt was written.
+               (SELECT max(x.id) FROM loan_ledger x WHERE x.loan_id = ${loanId} AND x.posted_at <= (SELECT r.issued_at FROM collection_receipts r WHERE r.payment_id = ${paymentId})))`.execute(db);
     return r.rows[0]!;
+  }
+
+  /** The loan part, the savings part and the savings after one posted payment; the figures stay the same on a receipt opened later. */
+  private async splitOf(db: Executor, loanId: string, paymentId: string) {
+    const r = await sql<{ loan: string; savings: string; total: string }>`
+      SELECT (SELECT coalesce(sum(a.amount), 0) FROM payment_allocations a WHERE a.payment_id = ${paymentId} AND a.amount > 0)::numeric(14,2)::text AS loan,
+             (SELECT coalesce(sum(s.credit), 0) FROM savings_ledger s WHERE s.payment_id = ${paymentId})::numeric(14,2)::text AS savings,
+             (SELECT coalesce(sum(s.credit - s.debit), 0) FROM savings_ledger s WHERE s.loan_id = ${loanId} AND s.id <= coalesce(
+                (SELECT min(m.id) FROM savings_ledger m WHERE m.payment_id = ${paymentId}),
+                (SELECT max(x.id) FROM savings_ledger x WHERE x.loan_id = ${loanId} AND x.posted_at <= (SELECT r.issued_at FROM collection_receipts r WHERE r.payment_id = ${paymentId}))))::numeric(14,2)::text AS total`.execute(db);
+    const x = r.rows[0]!;
+    return { loan: x.loan, savings: x.savings, savings_total: x.total };
   }
 
   private async result(db: Executor, paymentId: string): Promise<PaymentResult> {
@@ -523,6 +597,7 @@ export class CollectionsService {
       outstanding_after: p.outstanding_after === null ? null : money(p.outstanding_after),
       balance_after: p.outstanding_after === null ? null : await this.balanceAfter(db, p.loan_id, paymentId),
       receipt_document: doc ? { id: doc.id, status: doc.status } : null,
+      split: await this.splitOf(db, p.loan_id, paymentId),
       loan_status: loan.status,
       closure_document: cert ? { id: cert.id, status: cert.status } : null,
     };
@@ -577,6 +652,13 @@ export class CollectionsService {
     return { status: failed ? 207 : 201, data: { batch_id: b.batch_id, posted: results.filter((r) => r.status === 'posted').length, pending_confirmation: results.filter((r) => r.status === 'pending_confirmation').length, failed, results, unpaid } };
   }
 
+  /** "Did not pay" (C-28): the reason and the promised day are kept as a follow-up of today's meeting. */
+  async notPaid(ctx: RequestContext, b: z.infer<typeof notPaidRequest>) {
+    const l = await this.db.selectFrom('loans').select('status').where('id', '=', b.loan_id).executeTakeFirst();
+    if (l && l.status !== 'active' && (await this.scope.loanVisible(ctx.principal!, b.loan_id))) throw new AppError(409, 'loan_not_active', { detail: `The loan is ${l.status}` });
+    return this.recordFollowup(ctx, { loan_id: b.loan_id, channel: 'meeting', contacted_at: new Date().toISOString(), outcome: b.reason, notes: b.notes ?? 'Did not pay', promised_date: b.promised_date, promised_amount: b.promised_amount, outside_hours_reason: b.outside_hours_reason });
+  }
+
   // ---------- Lists and confirmation ----------
 
   async list(principal: Principal, q: z.infer<typeof paymentListQuery>) {
@@ -596,7 +678,9 @@ export class CollectionsService {
       SELECT p.id, p.payment_no, p.amount::text, p.payment_mode, p.transaction_reference, p.status, p.collected_at, p.received_at, p.paid_through_leader, p.collection_batch_id,
              (p.collected_at AT TIME ZONE 'Asia/Kolkata')::date::text AS value_date,
              l.id AS loan_id, l.loan_no, c.full_name AS customer, c.customer_code, g.name AS "group", u.full_name AS collected_by_name, p.collected_by, ${confirmerOf} AS confirmer,
-             r.receipt_no, r.voided_at,
+             r.receipt_no, r.voided_at, p.next_payments,
+             (SELECT coalesce(sum(a.amount), 0) FROM payment_allocations a WHERE a.payment_id = p.id AND a.amount > 0)::numeric(14,2)::text AS to_loan,
+             (SELECT coalesce(sum(v.credit), 0) FROM savings_ledger v WHERE v.payment_id = p.id)::numeric(14,2)::text AS to_savings,
              (SELECT x.id FROM payment_reversals x WHERE x.payment_id = p.id AND x.status = 'requested') AS open_reversal_id,
              CASE WHEN p.transaction_reference IS NOT NULL THEN (SELECT json_build_object('count', count(*), 'total', sum(o.amount)::text) FROM payments o WHERE o.payment_mode = p.payment_mode AND o.transaction_reference = p.transaction_reference AND o.status <> 'rejected') END AS same_reference
       ${base}
@@ -636,9 +720,9 @@ export class CollectionsService {
       await trx.insertInto('payment_confirmations').values({ payment_id: id, decision: b.decision, remarks: b.remarks ?? null, decided_by: ctx.principal!.userId }).execute();
       let doc: Posted | null = null;
       if (b.decision === 'posted') {
-        if (loan.status !== 'active') throw new AppError(409, 'loan_not_active', { detail: `The loan is ${loan.status}; reject this payment instead` });
+        // The loan may have closed while this waited: the money is the borrower's, so it goes to savings and is returned with them.
+        if (loan.status !== 'active' && loan.status !== 'closed') throw new AppError(409, 'loan_not_active', { detail: `The loan is ${loan.status}; reject this payment instead` });
         const valueDate = todayIst(p.collected_at as Date);
-        await this.checkAmount(trx, loan.id, new Decimal(p.amount), valueDate, id);
         await trx.updateTable('payments').set({ status: 'posted' }).where('id', '=', id).execute();
         doc = await this.post(trx, ctx, id, loan, valueDate);
       } else {
@@ -684,7 +768,7 @@ export class CollectionsService {
   }
 
   /**
-   * A different admin, re-checked within five minutes, decides. Approval writes equal and opposite
+   * A different person with the right decides, in one press (C-28). Approval writes equal and opposite
    * allocations and ledger debits, marks the payment reversed, rebuilds the instalment cache and
    * voids the receipt with its number kept. The correct payment is entered as a new one.
    */
@@ -692,8 +776,7 @@ export class CollectionsService {
     const me = ctx.principal!.userId;
     const x0 = await this.db.selectFrom('payment_reversals as x').innerJoin('payments as p', 'p.id', 'x.payment_id').select(['x.id', 'x.requested_by', 'p.loan_id']).where('x.id', '=', reversalId).executeTakeFirst();
     if (!x0 || !(await this.scope.loanVisible(ctx.principal!, x0.loan_id))) throw notFound();
-    if (x0.requested_by === me) throw new AppError(403, 'same_person', { detail: 'Another person must decide a reversal you asked for' });
-    await requireRecentReauth(this.db, ctx.principal!);
+    if (x0.requested_by === me) throw new AppError(403, 'same_person', { detail: 'You reported this wrong entry, so another person must decide it' });
     return this.db.transaction().execute(async (trx) => {
       await trx.selectFrom('loans').select('id').where('id', '=', x0.loan_id).forUpdate().executeTakeFirstOrThrow();
       const x = await trx.selectFrom('payment_reversals').select(['id', 'status', 'payment_id', 'reason']).where('id', '=', reversalId).forUpdate().executeTakeFirstOrThrow();
@@ -707,6 +790,12 @@ export class CollectionsService {
       }
       if (p.status !== 'posted') throw new AppError(409, 'not_reversible', { detail: `The payment is ${p.status}` });
       const before = await this.balances(trx, p.loan_id);
+      const saved = await trx.selectFrom('savings_ledger').select(['id', 'credit']).where('payment_id', '=', p.id).where('entry_type', '=', 'collected').execute();
+      const kept = new Decimal(saved.reduce((t, v) => t.plus(v.credit), new Decimal(0)));
+      const { balance } = await trx.selectFrom('v_savings').select('balance').where('loan_id', '=', p.loan_id).executeTakeFirstOrThrow();
+      if (kept.gt(String(balance))) throw new AppError(409, 'savings_returned', { detail: `${rupees(kept.toFixed(2))} of this payment went to savings, and the savings are already given back. It can no longer be cancelled` });
+      const waiting = kept.gt(0) ? await trx.selectFrom('savings_returns').select('id').where('loan_id', '=', p.loan_id).where('status', 'in', ['requested', 'approved']).executeTakeFirst() : undefined;
+      if (waiting) throw new AppError(409, 'savings_return_open', { detail: 'The savings of this loan are being given back. Finish or refuse that first' });
       const allocs = await trx.selectFrom('payment_allocations').select(['id', 'instalment_id', 'component', 'amount']).where('payment_id', '=', p.id).where('amount', '>', '0').execute();
       for (const a of allocs) {
         await trx.insertInto('payment_allocations').values({ payment_id: p.id, instalment_id: a.instalment_id, component: a.component, amount: new Decimal(a.amount).neg().toFixed(2), reverses_allocation_id: a.id }).execute();
@@ -719,8 +808,12 @@ export class CollectionsService {
           .values({ loan_id: p.loan_id, posting_id: postingId, entry_type: 'payment_reversal', component: c.component, debit: money(c.credit), value_date: todayIst(now), instalment_id: c.instalment_id, payment_id: p.id, reverses_entry_id: c.id, narration: `Reversal of payment ${p.payment_no}: ${x.reason}`.slice(0, 500), posted_by: me })
           .execute();
       }
+      for (const v of saved) {
+        await trx.insertInto('savings_ledger').values({ loan_id: p.loan_id, entry_type: 'collected_reversal', debit: money(v.credit), value_date: todayIst(now), payment_id: p.id, reverses_entry_id: v.id, narration: `Wrong entry: payment ${p.payment_no}`, posted_by: me }).execute();
+      }
       await trx.updateTable('payments').set({ status: 'reversed' }).where('id', '=', p.id).execute();
       await this.rebuildPaid(trx, p.loan_id);
+      await takeBackEarlyInterest(trx, p.loan_id, p.id, todayIst(now), me);
       await trx.updateTable('collection_receipts').set({ voided_at: now, void_reason: `Payment reversed: ${x.reason}`.slice(0, 500) }).where('payment_id', '=', p.id).where('voided_at', 'is', null).execute();
       const after = await this.balances(trx, p.loan_id);
       const reopened = await this.reopenIfUnpaid(trx, ctx, p.loan_id, `payment ${p.payment_no} reversed: ${x.reason}`.slice(0, 500));
@@ -775,7 +868,7 @@ export class CollectionsService {
     const r = await this.receiptRow(principal, receiptNo);
     const res = await this.result(this.db, r.payment_id);
     const { file_id: _f, generated_document_id: _g, ...rest } = r;
-    return { ...rest, amount: money(r.amount), outstanding_after: money(r.outstanding_after), balance_after: res.balance_after, allocations: res.allocations, value_date: res.value_date };
+    return { ...rest, amount: money(r.amount), outstanding_after: money(r.outstanding_after), balance_after: res.balance_after, split: res.split, allocations: res.allocations, value_date: res.value_date };
   }
 
   /**

@@ -1,183 +1,317 @@
-<div class="app-sheet">
-  <header class="app-head">
-    <div class="brand-mark">{{logo}}<span class="brand-word">NEWWIN</span></div>
-    <div>
-      <h1 class="brand-name">NEWWIN WOMEN FOUNDATION</h1>
-      <p class="brand-tag">CREATE YOUR OWN PATH</p>
-      <p class="brand-sub">APPLICATION FOR INCOME GENERATION LOAN</p>
-    </div>
-    <div class="photo-slot">{{photo customer.photo}}</div>
-  </header>
-
-  <div class="row c3">
-    <div class="lbl"><span class="k">City:</span><span class="v">{{branch.city}}</span></div>
-    <div class="lbl"><span class="k">Branch:</span><span class="v">{{branch.name}}</span></div>
-    <div class="lbl"><span class="k">Center Name:</span><span class="v">{{center.name}}</span></div>
-  </div>
-  <div class="row c3">
-    <div class="lbl"><span class="k">RC No.:</span><span class="v">{{group.rc_no}}</span></div>
-    <div class="lbl"><span class="k">VC No.:</span><span class="v">{{group.vc_no}}</span></div>
-    <div class="lbl"><span class="k">Aadhaar Card No.:</span><span class="v">{{masked identifiers.aadhaar}}</span></div>
-  </div>
-  <div class="row c3">
-    <div class="lbl"><span class="k">PAN Card No.:</span><span class="v">{{identifiers.pan}}</span></div>
-    <div class="lbl"><span class="k">Cust ID:</span><span class="v">{{customer.customer_code}}</span></div>
-    <div class="lbl">
-      <span class="inline">
-        {{checkbox member.cycle_type "first"}}<span>First Cycle</span>
-        {{checkbox member.cycle_type "repeat"}}<span>Repeat Cycle</span>
-      </span>
-    </div>
-  </div>
-
-  <div class="band">PERSONAL DETAILS</div>
-
-  <div class="row c2">
-    <div class="lbl"><span class="k">Borrower's Name:</span><span class="v">{{customer.full_name}}</span></div>
-    <div class="lbl">
-      <span class="inline">
-        <span class="k">Marital Status:</span>
-        {{checkbox customer.marital_status "married"}}<span>Married</span>
-        {{checkbox customer.marital_status "divorced"}}<span>Divorcee</span>
-        {{checkbox customer.marital_status "widow"}}<span>Widow</span>
-        {{checkbox customer.marital_status "single"}}<span>Single</span>
-      </span>
-    </div>
-  </div>
-  <div class="row c2">
-    <div class="lbl"><span class="k">Date of Birth:</span><span class="v">{{date customer.date_of_birth}}</span><span class="k">Age:</span><span class="v">{{customer.age}} Yrs</span></div>
-    <div class="lbl">
-      <span class="inline">
-        <span class="k">Religion:</span>
-        {{checkbox demographics.religion "hindu"}}<span>Hindu</span>
-        {{checkbox demographics.religion "muslim"}}<span>Muslim</span>
-        {{checkbox demographics.religion "christian"}}<span>Christian</span>
-        {{checkbox demographics.religion "buddhism"}}<span>Buddhism</span>
-        {{checkbox demographics.religion "jainism"}}<span>Jainism</span>
-        {{checkbox demographics.religion "sikhism"}}<span>Sikhism</span>
-      </span>
-    </div>
-  </div>
-  <div class="row c2">
-    <div class="lbl">
-      <span class="inline">
-        <span class="k">Caste:</span>
-        {{checkbox demographics.caste_category "sc"}}<span>SC</span>
-        {{checkbox demographics.caste_category "st"}}<span>ST</span>
-        {{checkbox demographics.caste_category "obc"}}<span>OBC</span>
-        {{checkbox demographics.caste_category "general"}}<span>General</span>
-      </span>
-    </div>
-    <div class="lbl"><span class="k">Father's Name:</span><span class="v">{{customer.father_name}}</span><span class="k">DOB:</span><span class="v">{{date customer.father_dob}}</span></div>
-  </div>
-  <div class="row c2">
-    <div class="lbl"><span class="k">Husband's Name:</span><span class="v">{{customer.spouse_name}}</span><span class="k">DOB:</span><span class="v">{{date customer.spouse_dob}}</span></div>
-    <div class="lbl"><span class="k">Guarantor's Name:</span><span class="v">{{guarantor.full_name}}</span><span class="k">DOB:</span><span class="v">{{date guarantor.date_of_birth}}</span></div>
-  </div>
-  <div class="row c2">
-    <div class="lbl">
-      <span class="inline">
-        <span class="k">Guarantor's Relationship:</span>
-        {{checkbox guarantor.relationship "husband"}}<span>Husband</span>
-        {{checkbox guarantor.relationship "son"}}<span>Son</span>
-        {{checkbox guarantor.relationship "daughter"}}<span>Daughter</span>
-        {{checkbox guarantor.relationship "other"}}<span>Other</span>
-      </span>
-    </div>
-    <div class="lbl"><span class="k">Nominee Name:</span><span class="v">{{nominee.full_name}}</span><span class="k">Relationship:</span><span class="v">{{nominee.relationship}}</span><span class="k">Age:</span><span class="v">{{nominee.age}} Yrs</span></div>
-  </div>
-
-  <div class="row">
-    <div class="lbl"><span class="k">Present Address:</span><span class="v">{{address.door_no}}, {{address.street}}, {{address.area}}</span></div>
-  </div>
-  <div class="row c4">
-    <div class="lbl"><span class="k">Land Mark:</span><span class="v">{{address.landmark}}</span></div>
-    <div class="lbl"><span class="k">City:</span><span class="v">{{address.city}}</span></div>
-    <div class="lbl"><span class="k">Village:</span><span class="v">{{address.village}}</span></div>
-    <div class="lbl"><span class="k">Pincode:</span><span class="v">{{address.pin_code}}</span></div>
-  </div>
-  <div class="row c3">
-    <div class="lbl"><span class="k">State:</span><span class="v">{{address.state}}</span></div>
-    <div class="lbl"><span class="k">Residence Stability:</span><span class="v">{{address.residence_years}} Years</span></div>
-    <div class="lbl"><span class="k">Mobile No.:</span><span class="v">{{customer.primary_mobile}}</span></div>
-  </div>
-  <div class="row c2">
-    <div class="lbl">
-      <span class="inline">
-        <span class="k">Ownership Status:</span>
-        {{checkbox address.ownership_status "self_owned"}}<span>Self Owned</span>
-        {{checkbox address.ownership_status "rented"}}<span>Rented</span>
-        {{checkbox address.ownership_status "parental"}}<span>Parental</span>
-      </span>
-    </div>
-    <div class="lbl"><span class="k">(Number owned by):</span><span class="v">{{address.owned_by}}</span></div>
-  </div>
-
-  <div class="cols-two">
-    <section>
-      <div class="band">Housing Conditions</div>
-      <ul class="checklist">
-        <li>{{checkbox housing.pucca_tile_flooring true}}<span>1 - Pucca house with tile flooring</span></li>
-        <li>{{checkbox housing.pucca_cement_flooring true}}<span>2 - Pucca house with cement flooring</span></li>
-        <li>{{checkbox housing.patra_roof_wall true}}<span>3 - Patra roof / wall house</span></li>
-        <li>{{checkbox housing.pucca_with_slab true}}<span>4 - Pucca house with slab</span></li>
-      </ul>
-    </section>
-    <section>
-      <div class="band">Assets available in House</div>
-      <ul class="checklist">
-        <li>{{checkbox assets.fridge true}}<span>1 - Fridge</span></li>
-        <li>{{checkbox assets.washing_machine true}}<span>2 - Washing Machine</span></li>
-        <li>{{checkbox assets.air_cooler true}}<span>3 - Air Cooler</span></li>
-        <li>{{checkbox assets.television true}}<span>4 - Television</span></li>
-        <li>{{checkbox assets.gas_cylinder true}}<span>5 - Gas Cylinder</span></li>
-        <li>{{checkbox assets.two_wheeler true}}<span>6 - Two Wheeler</span></li>
-        <li>{{checkbox assets.auto_tempo true}}<span>7 - Auto / Tempo</span></li>
-        <li>{{checkbox assets.other_four_wheeler true}}<span>8 - Other Four Wheeler</span></li>
-      </ul>
-      <div class="lbl"><span class="k">Do you own any fixed assets?</span>
-        {{checkbox assets.land true}}<span>Land</span>
-        {{checkbox assets.shop true}}<span>Shop</span>
-        {{checkbox assets.other_property true}}<span>Any other Property</span>
-        <span class="v">{{assets.other_specify}} Size {{assets.size_sqft}} sqft</span>
-      </div>
-    </section>
-  </div>
-
-  <div class="band">Loan Required</div>
-  <div class="loan-amounts"><span class="chip">{{checkbox loan.amount_applied "5000.00"}}<span>₹ 5,000</span></span><span class="chip">{{checkbox loan.amount_applied "7000.00"}}<span>₹ 7,000</span></span><span class="chip">{{checkbox loan.amount_applied "10000.00"}}<span>₹ 10,000</span></span><span class="chip">{{checkbox loan.amount_applied "12000.00"}}<span>₹ 12,000</span></span><span class="chip">{{checkbox loan.amount_applied "15000.00"}}<span>₹ 15,000</span></span><span class="chip">{{checkbox loan.amount_applied "20000.00"}}<span>₹ 20,000</span></span><span class="chip">{{checkbox loan.amount_other true}}<span>{{#if loan.amount_other}}{{inr loan.amount_applied}}{{/if}}</span></span></div>
-
-  <div class="band audit">TO BE FILLED AND VERIFIED BY AUDIT OFFICER</div>
-  <div class="band" style="text-align:left; padding-left: 2mm;">FAMILY DETAILS</div>
-  <div class="row c3">
-    <div class="lbl"><span class="k">Number of Members in Family:</span><span class="v">{{family.family_size}}</span></div>
-    <div class="lbl"><span class="k">Earning Members:</span><span class="v">{{family.earning_members}}</span></div>
-    <div class="lbl"><span class="k">Dependent Members:</span><span class="v">{{family.dependent_members}}</span></div>
-  </div>
-  <table class="grid-table">
-    <thead><tr><th>Sr. No.</th><th>Name</th><th>Age</th><th>Relationship</th><th>Education</th><th>Occupation</th></tr></thead>
-    <tbody>{{#each family.members}}<tr><td>{{serial_no}}</td><td>{{name}}</td><td>{{age}}</td><td>{{relationship}}</td><td>{{education}}</td><td>{{occupation}}</td></tr>{{/each}}</tbody>
-  </table>
-
-  <div class="band">FAMILY INCOME CRITERIA (PER ANNUM)</div>
-  <table class="grid-table">
-    <tr><th style="width:12%">Rural</th><td><span class="chip">{{checkbox income.band "rural_1"}}<span>Upto Rs. 30000</span></span></td><td><span class="chip">{{checkbox income.band "rural_2"}}<span>Rs.30001 - Rs. 60000</span></span></td><td><span class="chip">{{checkbox income.band "rural_3"}}<span>Rs.60001 - Rs.100000</span></span></td></tr>
-    <tr><th>Urban</th><td><span class="chip">{{checkbox income.band "urban_1"}}<span>Upto Rs. 70000</span></span></td><td><span class="chip">{{checkbox income.band "urban_2"}}<span>Rs.70001 - Rs. 120000</span></span></td><td><span class="chip">{{checkbox income.band "urban_3"}}<span>Rs.120001 - Rs.160000</span></span></td></tr>
-  </table>
-
-  <div class="row c2">
-    <div class="lbl"><span class="k">Account Holder Name:</span><span class="v">{{bank.account_holder_name}}</span></div>
-    <div class="lbl"><span class="k">Account Number:</span><span class="v">{{bank.account_number}}</span></div>
-  </div>
-  <div class="row c2">
-    <div class="lbl"><span class="k">Bank Name:</span><span class="v">{{bank.bank_name}}</span></div>
-    <div class="lbl"><span class="k">IFSC Code:</span><span class="v">{{bank.ifsc}}</span></div>
-  </div>
-  <div class="row">
-    <div class="lbl"><span class="k">Branch Address:</span><span class="v">{{bank.branch_address}}</span></div>
-  </div>
-
-  <div class="foot">{{lender.legal_name}} · Document {{document.document_no}} · Template {{document.template_label}}</div>
-</div>
-
-<div class="terms-page">{{tamil_terms_page}}</div>
+<div class="nw-page"><div class="nw-sheet">
+{{! Layout: docs/forms/application-page-1.jpg, 1080 units across the A4 page. The app fills blanks and tick boxes only (C-26). }}
+<div class="r" style="left:51px;top:68px;width:978px;height:1446px"></div>
+<div class="i" style="left:84px;top:92px;width:98px;height:98px">{{logo_print}}</div>
+<div class="i" style="left:90px;top:197px;width:79px;height:19px">{{wordmark "newwin"}}</div>
+<div class="i" style="left:195px;top:124px;width:560px;height:44px">{{wordmark "foundation"}}</div>
+<div class="t hand" style="left:591px;top:169px;font-size:14.5px;letter-spacing:-0.57px">CREATE&nbsp; YOUR OWN PATH</div>
+<div class="t wide" style="left:357px;top:210.5px;font-size:15.5px;letter-spacing:0.16px">APPLICATION FOR INCOME GENERATION LOAN</div>
+<div class="photo" style="left:774px;top:94px;width:220px;height:130px">{{#if customer.photo}}{{photo customer.photo}}{{/if}}</div>
+<div class="r" style="left:82px;top:230px;width:912px;height:129px"></div>
+<div class="t" style="left:93px;top:246.5px;font-size:15.5px;letter-spacing:-0.20px">City:</div>
+<div class="f" style="left:125px;top:239px;width:155px">{{fit branch.city 154 16}}</div>
+<div class="t" style="left:288px;top:246.5px;font-size:15.5px">Branch:</div>
+<div class="f" style="left:341px;top:239px;width:234px">{{fit branch.name 233 16}}</div>
+<div class="t" style="left:582px;top:246.5px;font-size:15.5px">Center Name:</div>
+<div class="f" style="left:670px;top:239px;width:312px">{{fit center.name 311 16}}</div>
+<div class="h" style="left:122px;top:259px;width:159px"></div>
+<div class="h" style="left:338px;top:259px;width:238px"></div>
+<div class="h" style="left:667px;top:259px;width:316px"></div>
+<div class="t" style="left:93px;top:282.5px;font-size:15.5px">RC No.</div>
+<div class="h" style="left:138px;top:295px;width:243px"></div>
+<div class="f" style="left:141px;top:275px;width:239px">{{fit ids.ration_card 238 16}}</div>
+<div class="t" style="left:389px;top:282.5px;font-size:15.5px;letter-spacing:-0.13px">VC No. :</div>
+<div class="h" style="left:444px;top:295px;width:176px"></div>
+<div class="f" style="left:447px;top:275px;width:172px">{{fit ids.voter_id 171 16}}</div>
+<div class="t" style="left:625px;top:282.5px;font-size:15.5px;letter-spacing:0.13px">Aadhaar Card No.</div>
+<div class="h" style="left:737px;top:295px;width:246px"></div>
+<div class="f" style="left:740px;top:275px;width:242px">{{fit ids.aadhaar 241 16}}</div>
+<div class="t" style="left:93px;top:325.5px;font-size:15.5px;letter-spacing:0.08px">PAN Card No.</div>
+<div class="h" style="left:184px;top:337px;width:290px"></div>
+<div class="f" style="left:187px;top:317px;width:286px">{{fit ids.pan 285 16}}</div>
+<div class="t" style="left:481px;top:325.5px;font-size:15.5px;letter-spacing:-0.11px">Cust ID :</div>
+<div class="h" style="left:539px;top:337px;width:176px"></div>
+<div class="f" style="left:542px;top:317px;width:172px">{{fit customer.customer_code 171 16}}</div>
+<div class="c" style="left:730px;top:320px;width:25px;height:24px">{{tick member.cycle_type "first"}}</div>
+<div class="t" style="left:766px;top:325.5px;font-size:15.5px">First Cycle</div>
+<div class="c" style="left:851px;top:320px;width:25px;height:24px">{{tick member.cycle_type "repeat"}}</div>
+<div class="t" style="left:884px;top:325.5px;font-size:15.5px;letter-spacing:0.08px">Repeat Cycle</div>
+<div class="band" style="left:82px;top:363px;width:912px;height:28px"></div>
+<div class="t" style="left:459px;top:367.5px;font-size:19.5px">PERSONAL DETAILS</div>
+<div class="r" style="left:82px;top:396px;width:912px;height:257px"></div>
+<div class="h" style="left:82px;top:430px;width:912px"></div>
+<div class="h" style="left:82px;top:471px;width:912px"></div>
+<div class="h" style="left:82px;top:511px;width:912px"></div>
+<div class="v" style="left:656px;top:471px;height:41px"></div>
+<div class="t" style="left:88px;top:412.5px;font-size:13.4px">Borrower's Name :</div>
+<div class="h" style="left:190px;top:422px;width:804px"></div>
+<div class="f" style="left:193px;top:401px;width:795px">{{fit customer.full_name 790 16}}</div>
+<div class="t" style="left:88px;top:444.5px;font-size:13.4px;letter-spacing:-0.27px">Date of Birth :</div>
+<div class="c d" style="left:188px;top:439px;width:24px;height:24px">{{digit customer.dob_digits 0}}</div>
+<div class="c d" style="left:214px;top:439px;width:24px;height:24px">{{digit customer.dob_digits 1}}</div>
+<div class="c d" style="left:239px;top:439px;width:24px;height:24px">{{digit customer.dob_digits 2}}</div>
+<div class="c d" style="left:265px;top:439px;width:24px;height:24px">{{digit customer.dob_digits 3}}</div>
+<div class="c d" style="left:291px;top:439px;width:24px;height:24px">{{digit customer.dob_digits 4}}</div>
+<div class="c d" style="left:317px;top:439px;width:24px;height:24px">{{digit customer.dob_digits 5}}</div>
+<div class="c d" style="left:342px;top:439px;width:24px;height:24px">{{digit customer.dob_digits 6}}</div>
+<div class="c d" style="left:368px;top:439px;width:24px;height:24px">{{digit customer.dob_digits 7}}</div>
+<div class="t" style="left:410px;top:444.5px;font-size:13.4px;letter-spacing:-0.40px">AGE :</div>
+<div class="c d" style="left:454px;top:439px;width:24px;height:24px">{{digit customer.age_digits 0}}</div>
+<div class="c d" style="left:479px;top:439px;width:24px;height:24px">{{digit customer.age_digits 1}}</div>
+<div class="t" style="left:508px;top:444.5px;font-size:13.4px;letter-spacing:-0.33px">Yrs</div>
+<div class="t" style="left:545px;top:444.5px;font-size:13.4px;letter-spacing:0.38px">Marital Status :</div>
+<div class="c" style="left:645px;top:439px;width:24px;height:24px">{{tick customer.marital_status "married"}}</div>
+<div class="t" style="left:674px;top:444.5px;font-size:13.4px;letter-spacing:0.43px">Married</div>
+<div class="c" style="left:731px;top:439px;width:24px;height:24px">{{tick customer.marital_status "divorced"}}</div>
+<div class="t" style="left:763px;top:444.5px;font-size:13.4px;letter-spacing:0.38px">Divorcee</div>
+<div class="c" style="left:824px;top:439px;width:24px;height:24px">{{tick customer.marital_status "widow"}}</div>
+<div class="t" style="left:856px;top:444.5px;font-size:13.4px;letter-spacing:0.60px">Widow</div>
+<div class="c" style="left:901px;top:439px;width:24px;height:24px">{{tick customer.marital_status "single"}}</div>
+<div class="t" style="left:932px;top:444.5px;font-size:13.4px;letter-spacing:0.17px">Single</div>
+<div class="t" style="left:88px;top:484.5px;font-size:13.4px;letter-spacing:-0.20px">Religion :</div>
+<div class="c" style="left:150px;top:479px;width:24px;height:24px"></div>
+<div class="t" style="left:179px;top:484.5px;font-size:13.4px;letter-spacing:-0.40px">Hindu</div>
+<div class="c" style="left:217px;top:479px;width:24px;height:24px"></div>
+<div class="t" style="left:255px;top:484.5px;font-size:13.4px;letter-spacing:-0.50px">Muslim</div>
+<div class="c" style="left:302px;top:479px;width:24px;height:24px"></div>
+<div class="t" style="left:333px;top:484.5px;font-size:13.4px;letter-spacing:-0.22px">Christian</div>
+<div class="c" style="left:392px;top:479px;width:24px;height:24px"></div>
+<div class="t" style="left:421px;top:484.5px;font-size:13.4px;letter-spacing:-0.25px">Buddhism</div>
+<div class="c" style="left:489px;top:479px;width:24px;height:24px"></div>
+<div class="t" style="left:520px;top:484.5px;font-size:13.4px;letter-spacing:-0.29px">Jainism</div>
+<div class="c" style="left:573px;top:479px;width:24px;height:24px"></div>
+<div class="t" style="left:601px;top:484.5px;font-size:13.4px;letter-spacing:-0.29px">Sikhism</div>
+<div class="c" style="left:708px;top:479px;width:24px;height:24px"></div>
+<div class="t" style="left:738px;top:484.5px;font-size:13.4px;letter-spacing:-1.00px">SC</div>
+<div class="c" style="left:772px;top:479px;width:24px;height:24px"></div>
+<div class="t" style="left:807px;top:484.5px;font-size:13.4px;letter-spacing:-1.00px">ST</div>
+<div class="c" style="left:833px;top:479px;width:24px;height:24px"></div>
+<div class="t" style="left:874px;top:484.5px;font-size:13.4px;letter-spacing:-0.33px">OBC</div>
+<div class="c" style="left:917px;top:479px;width:24px;height:24px"></div>
+<div class="t" style="left:946px;top:484.5px;font-size:13.4px;letter-spacing:-0.14px">General</div>
+<div class="t" style="left:667px;top:484.5px;font-size:13.4px;letter-spacing:-0.29px">Caste :</div>
+<div class="t" style="left:88px;top:523.5px;font-size:13.4px">Father's Name :</div>
+<div class="h" style="left:178px;top:535px;width:498px"></div>
+<div class="f" style="left:181px;top:515px;width:494px">{{fit customer.father_name 493 16}}</div>
+<div class="t" style="left:687px;top:523.5px;font-size:13.4px;letter-spacing:-0.20px">Date of Birth :</div>
+<div class="h" style="left:764px;top:535px;width:230px"></div>
+<div class="f" style="left:767px;top:515px;width:226px">{{fit (date customer.father_dob) 225 16}}</div>
+<div class="t" style="left:88px;top:550.5px;font-size:13.4px;letter-spacing:-0.06px">Husband's Name :</div>
+<div class="h" style="left:189px;top:561px;width:487px"></div>
+<div class="f" style="left:192px;top:541px;width:483px">{{fit customer.spouse_name 482 16}}</div>
+<div class="t" style="left:687px;top:550.5px;font-size:13.4px;letter-spacing:-0.20px">Date of Birth :</div>
+<div class="h" style="left:764px;top:561px;width:230px"></div>
+<div class="f" style="left:767px;top:541px;width:226px">{{fit (date customer.spouse_dob) 225 16}}</div>
+<div class="t" style="left:88px;top:578.5px;font-size:13.4px;letter-spacing:-0.13px">Guarantor Name :</div>
+<div class="h" style="left:189px;top:590px;width:487px"></div>
+<div class="f" style="left:192px;top:570px;width:483px">{{fit guarantor.full_name 482 16}}</div>
+<div class="t" style="left:687px;top:578.5px;font-size:13.4px;letter-spacing:-0.20px">Date of Birth :</div>
+<div class="h" style="left:764px;top:589px;width:230px"></div>
+<div class="f" style="left:767px;top:569px;width:226px">{{fit (date guarantor.date_of_birth) 225 16}}</div>
+<div class="t" style="left:88px;top:605.5px;font-size:13.4px;letter-spacing:-0.28px">(If Different from Above)</div>
+<div class="t" style="left:300px;top:605.5px;font-size:13.4px;letter-spacing:-0.13px">Guarantor's Relationship</div>
+<div class="c" style="left:435px;top:600px;width:24px;height:24px">{{tick guarantor.relationship "husband"}}</div>
+<div class="t" style="left:462px;top:605.5px;font-size:13.4px;letter-spacing:-0.14px">Husband</div>
+<div class="c" style="left:510px;top:600px;width:24px;height:24px">{{tick guarantor.relationship "son"}}</div>
+<div class="t" style="left:540px;top:605.5px;font-size:13.4px">Son</div>
+<div class="c" style="left:573px;top:600px;width:24px;height:24px">{{tick guarantor.relationship "daughter"}}</div>
+<div class="t" style="left:605px;top:605.5px;font-size:13.4px;letter-spacing:-0.25px">Daughter</div>
+<div class="c" style="left:657px;top:600px;width:24px;height:24px">{{tick guarantor.relationship "other"}}</div>
+<div class="t" style="left:686px;top:605.5px;font-size:13.4px;letter-spacing:-0.40px">Other</div>
+<div class="h" style="left:718px;top:617px;width:276px"></div>
+<div class="f" style="left:721px;top:597px;width:272px">{{fit guarantor.relationship_other 271 16}}</div>
+<div class="t" style="left:88px;top:633.5px;font-size:13.4px;letter-spacing:-0.14px">Nominee Name :</div>
+<div class="h" style="left:199px;top:646px;width:259px"></div>
+<div class="f" style="left:202px;top:626px;width:255px">{{fit nominee.full_name 254 16}}</div>
+<div class="t" style="left:465px;top:634.5px;font-size:13.4px;letter-spacing:-0.21px">Relationship :</div>
+<div class="h" style="left:556px;top:646px;width:114px"></div>
+<div class="f" style="left:559px;top:626px;width:110px">{{fit nominee.relationship 109 16}}</div>
+<div class="t" style="left:679px;top:634.5px;font-size:13.4px;letter-spacing:-0.40px">Age :</div>
+<div class="h" style="left:713px;top:646px;width:40px"></div>
+<div class="f" style="left:716px;top:626px;width:36px">{{fit nominee.age 35 16}}</div>
+<div class="t" style="left:756px;top:634.5px;font-size:13.4px;letter-spacing:-0.25px">Yrs.</div>
+<div class="t" style="left:790px;top:634.5px;font-size:13.4px;letter-spacing:-0.16px">( If guarantor is center leader)</div>
+<div class="r" style="left:82px;top:660px;width:912px;height:116px"></div>
+<div class="t" style="left:92px;top:667.5px;font-size:13.4px;letter-spacing:-0.18px">Present Address :</div>
+<div class="h" style="left:199px;top:680px;width:784px"></div>
+<div class="f" style="left:202px;top:660px;width:780px">{{fit address.line1 779 14.5}}</div>
+<div class="h" style="left:94px;top:704px;width:357px"></div>
+<div class="f" style="left:97px;top:684px;width:353px">{{fit address.line2 352 16}}</div>
+<div class="t" style="left:463px;top:693.5px;font-size:13.4px;letter-spacing:-0.18px">Land Mark :</div>
+<div class="h" style="left:539px;top:703px;width:163px"></div>
+<div class="f" style="left:542px;top:683px;width:159px">{{fit address.landmark 158 16}}</div>
+<div class="t" style="left:707px;top:693.5px;font-size:13.4px;letter-spacing:-0.25px">City</div>
+<div class="h" style="left:732px;top:703px;width:127px"></div>
+<div class="f" style="left:735px;top:683px;width:123px">{{fit address.city 122 16}}</div>
+<div class="t" style="left:864px;top:693.5px;font-size:13.4px;letter-spacing:-0.14px">Village</div>
+<div class="h" style="left:904px;top:703px;width:78px"></div>
+<div class="f" style="left:907px;top:683px;width:74px">{{fit address.village 73 16}}</div>
+<div class="t" style="left:92px;top:720.5px;font-size:13.4px;letter-spacing:-0.20px">State</div>
+<div class="h" style="left:185px;top:729px;width:262px"></div>
+<div class="f" style="left:188px;top:709px;width:258px">{{fit address.state 257 16}}</div>
+<div class="t" style="left:453px;top:720.5px;font-size:13.4px;letter-spacing:-0.22px">Pincode :</div>
+<div class="c d" style="left:510px;top:714px;width:24px;height:25px">{{digit address.pin_code 0}}</div>
+<div class="c d" style="left:535px;top:714px;width:24px;height:25px">{{digit address.pin_code 1}}</div>
+<div class="c d" style="left:560px;top:714px;width:24px;height:25px">{{digit address.pin_code 2}}</div>
+<div class="c d" style="left:584px;top:714px;width:24px;height:25px">{{digit address.pin_code 3}}</div>
+<div class="c d" style="left:609px;top:714px;width:24px;height:25px">{{digit address.pin_code 4}}</div>
+<div class="c d" style="left:634px;top:714px;width:24px;height:25px">{{digit address.pin_code 5}}</div>
+<div class="t" style="left:669px;top:719.5px;font-size:13.4px;letter-spacing:-0.21px">Residence Stability</div>
+<div class="c d" style="left:774px;top:716px;width:24px;height:21px">{{digit address.years_digits 0}}</div>
+<div class="c d" style="left:801px;top:716px;width:24px;height:21px">{{digit address.years_digits 1}}</div>
+<div class="t" style="left:834px;top:720.5px;font-size:13.4px;letter-spacing:-0.40px">Years</div>
+<div class="t" style="left:92px;top:748.5px;font-size:13.4px;letter-spacing:-0.22px">Ownership Status :</div>
+<div class="c" style="left:218px;top:744px;width:24px;height:24px">{{tick address.ownership_status "self_owned"}}</div>
+<div class="t" style="left:248px;top:749.5px;font-size:13.4px;letter-spacing:-0.30px">Self Owned</div>
+<div class="c" style="left:323px;top:744px;width:24px;height:24px">{{tick address.ownership_status "rented"}}</div>
+<div class="t" style="left:359px;top:749.5px;font-size:13.4px;letter-spacing:-0.33px">Rented</div>
+<div class="c" style="left:410px;top:744px;width:24px;height:24px">{{tick address.ownership_status "parental"}}</div>
+<div class="t" style="left:443px;top:749.5px;font-size:13.4px;letter-spacing:-0.38px">Parental</div>
+<div class="t" style="left:505px;top:749.5px;font-size:13.4px;letter-spacing:-0.25px">Mobile No. :</div>
+<div class="h" style="left:578px;top:761px;width:177px"></div>
+<div class="f" style="left:581px;top:741px;width:173px">{{fit customer.primary_mobile 172 16}}</div>
+<div class="t" style="left:763px;top:749.5px;font-size:13.4px;letter-spacing:-0.17px">(Number owned by :</div>
+<div class="h" style="left:871px;top:761px;width:110px"></div>
+<div class="f" style="left:874px;top:741px;width:106px">{{fit customer.mobile_owner 105 16}}</div>
+<div class="t" style="left:985px;top:749.5px;font-size:13.4px">)</div>
+<div class="r" style="left:82px;top:785px;width:912px;height:138px"></div>
+<div class="v" style="left:537px;top:785px;height:109px"></div>
+<div class="h" style="left:82px;top:812px;width:912px"></div>
+<div class="h" style="left:82px;top:893px;width:912px"></div>
+<div class="t" style="left:230px;top:788.3px;font-size:20px;letter-spacing:0.22px">Housing Conditions</div>
+<div class="t" style="left:658px;top:789.3px;font-size:20px;letter-spacing:0.36px">Assets available in House</div>
+<div class="c" style="left:96px;top:821px;width:16px;height:16px">{{tick housing.pucca_tile_flooring true}}</div>
+<div class="t" style="left:119px;top:823.5px;font-size:13.4px;letter-spacing:-0.21px">1- Pucca house with tiles flooring</div>
+<div class="c" style="left:308px;top:821px;width:16px;height:16px">{{tick housing.pucca_cement_flooring true}}</div>
+<div class="t" style="left:330px;top:823.5px;font-size:13.4px;letter-spacing:-0.19px">2 - Pucca house with cement flooring</div>
+<div class="c" style="left:96px;top:846px;width:16px;height:16px">{{tick housing.patra_roof_wall true}}</div>
+<div class="t" style="left:118px;top:846.5px;font-size:13.4px;letter-spacing:-0.19px">3 - Patra roof / wall house</div>
+<div class="c" style="left:265px;top:846px;width:16px;height:16px">{{tick housing.pucca_with_slab true}}</div>
+<div class="t" style="left:290px;top:846.5px;font-size:13.4px;letter-spacing:-0.20px">4 - Pucca house with slab</div>
+<div class="c" style="left:443px;top:846px;width:16px;height:16px"></div>
+<div class="t" style="left:465px;top:846.5px;font-size:13.4px;letter-spacing:-0.20px">5 - Toilet</div>
+<div class="c" style="left:550px;top:821px;width:16px;height:16px">{{tick assets.fridge true}}</div>
+<div class="t" style="left:576px;top:823.5px;font-size:13.4px;letter-spacing:-0.20px">1 - Fridge</div>
+<div class="c" style="left:673px;top:821px;width:16px;height:16px">{{tick assets.washing_machine true}}</div>
+<div class="t" style="left:698px;top:823.5px;font-size:13.4px;letter-spacing:-0.16px">2 - Washing Machine</div>
+<div class="c" style="left:835px;top:821px;width:16px;height:16px">{{tick assets.air_cooler true}}</div>
+<div class="t" style="left:858px;top:823.5px;font-size:13.4px;letter-spacing:-0.21px">3 - Air Cooler</div>
+<div class="c" style="left:550px;top:846px;width:16px;height:16px">{{tick assets.television true}}</div>
+<div class="t" style="left:576px;top:848.5px;font-size:13.4px;letter-spacing:-0.23px">4- Television</div>
+<div class="c" style="left:673px;top:846px;width:16px;height:16px">{{tick assets.gas_cylinder true}}</div>
+<div class="t" style="left:698px;top:848.5px;font-size:13.4px;letter-spacing:-0.06px">5 - Gas Cylinder</div>
+<div class="c" style="left:835px;top:846px;width:16px;height:16px">{{tick assets.two_wheeler true}}</div>
+<div class="t" style="left:858px;top:848.5px;font-size:13.4px;letter-spacing:-0.13px">6 - Two Wheeler</div>
+<div class="c" style="left:550px;top:869px;width:16px;height:16px">{{tick assets.auto_tempo true}}</div>
+<div class="t" style="left:576px;top:871.5px;font-size:13.4px;letter-spacing:-0.25px">7 - Auto / Tempo</div>
+<div class="c" style="left:673px;top:869px;width:16px;height:16px">{{tick assets.other_four_wheeler true}}</div>
+<div class="t" style="left:698px;top:871.5px;font-size:13.4px;letter-spacing:-0.14px">8 - Other Four Wheeler</div>
+<div class="t" style="left:94px;top:899.5px;font-size:13.4px;letter-spacing:-0.08px">Do you own any fixed assets locally or in your native place ?</div>
+<div class="c" style="left:426px;top:900px;width:16px;height:16px">{{tick assets.land true}}</div>
+<div class="t" style="left:447px;top:901.5px;font-size:13.4px;letter-spacing:-0.50px">Land</div>
+<div class="c" style="left:480px;top:900px;width:16px;height:16px">{{tick assets.shop true}}</div>
+<div class="t" style="left:504px;top:901.5px;font-size:13.4px;letter-spacing:-0.25px">Shop</div>
+<div class="c" style="left:539px;top:900px;width:16px;height:16px">{{tick assets.other_property true}}</div>
+<div class="t" style="left:559px;top:901.5px;font-size:13.4px;letter-spacing:-0.25px">Any other Property (Pls specify)</div>
+<div class="h" style="left:732px;top:913px;width:155px"></div>
+<div class="f" style="left:735px;top:893px;width:151px">{{fit assets.other_specify 150 14}}</div>
+<div class="t" style="left:893px;top:902.5px;font-size:13.4px;letter-spacing:-0.50px">Size</div>
+<div class="t" style="left:918px;top:902.5px;font-size:13.4px;letter-spacing:-0.43px">..............</div>
+<div class="t" style="left:967px;top:902.5px;font-size:13.4px;letter-spacing:-0.50px">sqft</div>
+<div class="f mid" style="left:914px;top:891px;width:54px">{{fit assets.size_sqft 52 13}}</div>
+<div class="r" style="left:82px;top:927px;width:912px;height:30px"></div>
+<div class="t" style="left:87px;top:932.3px;font-size:20px;letter-spacing:-1.00px">Loan Required</div>
+<div class="v" style="left:194px;top:927px;height:30px"></div>
+<div class="c" style="left:202px;top:933px;width:21px;height:19px">{{tick loan.amount_applied "5000.00"}}</div>
+<div class="t" style="left:230px;top:932.3px;font-size:20px;letter-spacing:0.83px"><b class="rs">₹</b> 5000</div>
+<div class="v" style="left:309px;top:927px;height:30px"></div>
+<div class="c" style="left:317px;top:933px;width:21px;height:19px">{{tick loan.amount_applied "7000.00"}}</div>
+<div class="t" style="left:345px;top:932.3px;font-size:20px;letter-spacing:0.83px"><b class="rs">₹</b> 7000</div>
+<div class="v" style="left:424px;top:927px;height:30px"></div>
+<div class="c" style="left:432px;top:933px;width:21px;height:19px">{{tick loan.amount_applied "10000.00"}}</div>
+<div class="t" style="left:459px;top:932.3px;font-size:20px;letter-spacing:0.86px"><b class="rs">₹</b> 10000</div>
+<div class="v" style="left:539px;top:927px;height:30px"></div>
+<div class="c" style="left:547px;top:933px;width:21px;height:19px">{{tick loan.amount_applied "12000.00"}}</div>
+<div class="t" style="left:574px;top:932.3px;font-size:20px;letter-spacing:0.86px"><b class="rs">₹</b> 12000</div>
+<div class="v" style="left:655px;top:927px;height:30px"></div>
+<div class="c" style="left:662px;top:933px;width:21px;height:19px">{{tick loan.amount_applied "15000.00"}}</div>
+<div class="t" style="left:689px;top:932.3px;font-size:20px;letter-spacing:0.86px"><b class="rs">₹</b> 15000</div>
+<div class="v" style="left:770px;top:927px;height:30px"></div>
+<div class="c" style="left:777px;top:933px;width:21px;height:19px">{{tick loan.amount_applied "20000.00"}}</div>
+<div class="t" style="left:805px;top:932.3px;font-size:20px;letter-spacing:0.71px"><b class="rs">₹</b> 20000</div>
+<div class="v" style="left:885px;top:927px;height:30px"></div>
+<div class="c" style="left:892px;top:933px;width:21px;height:19px">{{tick loan.amount_other true}}</div>
+<div class="f" style="left:916px;top:932px;width:76px">{{#if loan.amount_other}}{{fit loan.amount_label 74 16}}{{/if}}</div>
+<div class="band" style="left:82px;top:963px;width:912px;height:28px"></div>
+<div class="t" style="left:347px;top:967.5px;font-size:19.5px;letter-spacing:0.26px">TO BE FILLED AND VERIFIED BY AUDIT OFFICER</div>
+<div class="t" style="left:475px;top:991.5px;font-size:19.5px;letter-spacing:0.21px">FAMILY DETAILS</div>
+<div class="r" style="left:82px;top:1013px;width:912px;height:36px"></div>
+<div class="t" style="left:93px;top:1021.5px;font-size:17.5px">Number of Members in Family</div>
+<div class="t" style="left:447px;top:1021.5px;font-size:17.5px;letter-spacing:-0.07px">Earning Members</div>
+<div class="t" style="left:742px;top:1021.5px;font-size:17.5px;letter-spacing:-0.06px">Dependent Members</div>
+<div class="c d w" style="left:329px;top:1021px;width:21px;height:19px">{{digit family.size_digits 0}}</div>
+<div class="c d w" style="left:359px;top:1021px;width:21px;height:19px">{{digit family.size_digits 1}}</div>
+<div class="c d w" style="left:585px;top:1021px;width:21px;height:19px">{{digit family.earning_digits 0}}</div>
+<div class="c d w" style="left:614px;top:1021px;width:21px;height:19px">{{digit family.earning_digits 1}}</div>
+<div class="c d w" style="left:906px;top:1021px;width:21px;height:19px">{{digit family.dependent_digits 0}}</div>
+<div class="c d w" style="left:935px;top:1021px;width:21px;height:19px">{{digit family.dependent_digits 1}}</div>
+<div class="r" style="left:82px;top:1056px;width:912px;height:126px"></div>
+<div class="h" style="left:82px;top:1081px;width:912px"></div>
+<div class="h" style="left:82px;top:1106px;width:912px"></div>
+<div class="h" style="left:82px;top:1131px;width:912px"></div>
+<div class="h" style="left:82px;top:1156px;width:912px"></div>
+<div class="v" style="left:145px;top:1056px;height:126px"></div>
+<div class="v" style="left:463px;top:1056px;height:126px"></div>
+<div class="v" style="left:518px;top:1056px;height:126px"></div>
+<div class="v" style="left:642px;top:1056px;height:126px"></div>
+<div class="v" style="left:764px;top:1056px;height:126px"></div>
+<div class="t" style="left:93px;top:1058.5px;font-size:17.5px;letter-spacing:-0.29px">Sr. No.</div>
+<div class="t" style="left:285px;top:1058.5px;font-size:17.5px">Name</div>
+<div class="t" style="left:479px;top:1058.5px;font-size:17.5px;letter-spacing:-0.67px">Age</div>
+<div class="t" style="left:538px;top:1058.5px;font-size:17.5px;letter-spacing:-0.08px">Relationship</div>
+<div class="t" style="left:670px;top:1058.5px;font-size:17.5px;letter-spacing:-0.11px">Education</div>
+<div class="t" style="left:841px;top:1058.5px;font-size:17.5px;letter-spacing:-0.20px">Occupation</div>
+<div class="fam">{{#each family.first}}<div class="fr"><span>{{no}}</span><span>{{fit full_name 310 15}}</span><span>{{age}}</span><span>{{fit relationship 116 15}}</span><span>{{fit education 114 15}}</span><span>{{fit occupation 220 15}}</span></div>{{/each}}</div>
+<div class="r" style="left:82px;top:1197px;width:912px;height:74px"></div>
+<div class="h" style="left:82px;top:1219px;width:912px"></div>
+<div class="h" style="left:82px;top:1244px;width:912px"></div>
+<div class="t" style="left:395px;top:1198.8px;font-size:19px;letter-spacing:-0.71px">FAMILY INCOME CRITERIA (PER ANNUM)</div>
+<div class="f" style="left:790px;top:1199px;width:198px;text-align:right">{{#if income.above}}{{fit income.above 196 16}}{{/if}}</div>
+<div class="t" style="left:94px;top:1223.5px;font-size:17.5px;letter-spacing:0.60px">Rural</div>
+<div class="t" style="left:94px;top:1249.5px;font-size:17.5px;letter-spacing:0.20px">Urban</div>
+<div class="c" style="left:232px;top:1223px;width:21px;height:19px">{{tick income.band "rural_1"}}</div>
+<div class="t" style="left:274px;top:1224.5px;font-size:17.5px">Upto Rs. 30000</div>
+<div class="c" style="left:471px;top:1223px;width:21px;height:19px">{{tick income.band "rural_2"}}</div>
+<div class="t" style="left:512px;top:1224.5px;font-size:17.5px">Rs.30001 - Rs. 60000</div>
+<div class="c" style="left:734px;top:1223px;width:21px;height:19px">{{tick income.band "rural_3"}}</div>
+<div class="t" style="left:770px;top:1224.5px;font-size:17.5px;letter-spacing:-0.05px">Rs.60001 - Rs.100000</div>
+<div class="c" style="left:232px;top:1248px;width:21px;height:19px">{{tick income.band "urban_1"}}</div>
+<div class="t" style="left:274px;top:1250.5px;font-size:17.5px">Upto Rs. 70000</div>
+<div class="c" style="left:471px;top:1248px;width:21px;height:19px">{{tick income.band "urban_2"}}</div>
+<div class="t" style="left:512px;top:1250.5px;font-size:17.5px">Rs.70001 - Rs. 120000</div>
+<div class="c" style="left:734px;top:1248px;width:21px;height:19px">{{tick income.band "urban_3"}}</div>
+<div class="t" style="left:770px;top:1249.5px;font-size:17.5px;letter-spacing:-0.05px">Rs.120001 - Rs.160000</div>
+<div class="dots" style="left:52px;top:1302px;width:976px"></div>
+<div class="t" style="left:94px;top:1330.5px;font-size:17.5px;letter-spacing:-0.05px">Account Holder Name</div>
+<div class="t" style="left:255px;top:1330.5px;font-size:17.5px">:</div>
+<div class="h" style="left:267px;top:1344px;width:721px"></div>
+<div class="f" style="left:270px;top:1324px;width:717px">{{fit bank.account_holder_name 716 16}}</div>
+<div class="t" style="left:94px;top:1366.5px;font-size:17.5px">Account Number</div>
+<div class="t" style="left:255px;top:1366.5px;font-size:17.5px">:</div>
+<div class="h" style="left:267px;top:1381px;width:721px"></div>
+<div class="f" style="left:270px;top:1361px;width:717px">{{fit bank.account_number 716 16}}</div>
+<div class="t" style="left:94px;top:1402.5px;font-size:17.5px;letter-spacing:0.11px">Bank Name</div>
+<div class="t" style="left:255px;top:1402.5px;font-size:17.5px">:</div>
+<div class="h" style="left:267px;top:1417px;width:721px"></div>
+<div class="f" style="left:270px;top:1397px;width:717px">{{fit bank.bank_name 716 16}}</div>
+<div class="t" style="left:94px;top:1438.5px;font-size:17.5px">Branch Address</div>
+<div class="t" style="left:255px;top:1438.5px;font-size:17.5px">:</div>
+<div class="h" style="left:267px;top:1453px;width:721px"></div>
+<div class="f" style="left:270px;top:1433px;width:717px">{{fit bank.branch_address 716 16}}</div>
+<div class="t" style="left:94px;top:1474.5px;font-size:17.5px;letter-spacing:0.11px">IFSC Code</div>
+<div class="t" style="left:255px;top:1474.5px;font-size:17.5px">:</div>
+<div class="h" style="left:267px;top:1491px;width:721px"></div>
+<div class="f" style="left:270px;top:1471px;width:717px">{{fit bank.ifsc 716 16}}</div>
+<div class="no" style="left:52px;top:1517px;width:976px">{{document.document_no}}</div>
+</div></div>
+{{#if family.more}}<div class="nw-page more"><div class="box"><h1>FAMILY DETAILS</h1><p>{{customer.full_name}} &nbsp; {{customer.customer_code}}</p><table><thead><tr><th>Sr. No.</th><th>Name</th><th>Age</th><th>Relationship</th><th>Education</th><th>Occupation</th></tr></thead><tbody>{{#each family.more}}<tr><td>{{no}}</td><td>{{full_name}}</td><td>{{age}}</td><td>{{relationship}}</td><td>{{education}}</td><td>{{occupation}}</td></tr>{{/each}}</tbody></table><p class="end">{{document.document_no}}</p></div></div>{{/if}}

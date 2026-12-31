@@ -190,7 +190,10 @@ describe('gate: retries and parallel payments', () => {
 
 describe('gate: rules on the amount and the mode', () => {
   it('refuses more than is due (Q-45), a partial when switched off (Q-39), payment through the leader (Q-38) and a loan that is not active', async () => {
+    // C-02: money above what is due goes to savings; with savings switched off it is refused as before.
+    await ownerQuery(h, "UPDATE settings SET value = 'false'::jsonb WHERE key = 'savings_enabled'");
     const big = await pay(credit, loans[0]!.id, '99999.00', new Date().toISOString());
+    await ownerQuery(h, "UPDATE settings SET value = 'true'::jsonb WHERE key = 'savings_enabled'");
     console.log('[gate] more than due:', big.status, big.body.code, big.body.detail);
     expect([big.status, big.body.code]).toEqual([422, 'amount_exceeds_due']);
     await ownerQuery(h, "UPDATE settings SET value = 'false'::jsonb WHERE key = 'partial_payment_allowed'");

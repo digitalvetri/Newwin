@@ -1,0 +1,67 @@
+{
+  "fields": {
+    "customer.customer_code": {
+      "label": "customer customer code"
+    },
+    "customer.full_name": {
+      "label": "customer full name"
+    },
+    "document.document_no": {
+      "label": "document document no"
+    },
+    "group.name": {
+      "label": "group name"
+    },
+    "loan.all_costs": {
+      "label": "loan all costs"
+    },
+    "loan.amount": {
+      "label": "loan amount"
+    },
+    "loan.approved_on": {
+      "label": "loan approved on"
+    },
+    "loan.count": {
+      "label": "loan count"
+    },
+    "loan.document_charges": {
+      "label": "loan document charges"
+    },
+    "loan.emi_mode": {
+      "label": "loan emi mode"
+    },
+    "loan.instalment": {
+      "label": "loan instalment"
+    },
+    "loan.interest": {
+      "label": "loan interest"
+    },
+    "loan.last_differs": {
+      "label": "loan last differs"
+    },
+    "loan.last_instalment": {
+      "label": "loan last instalment"
+    },
+    "loan.loan_no": {
+      "label": "loan loan no"
+    },
+    "loan.method": {
+      "label": "loan method"
+    },
+    "loan.processing_charges": {
+      "label": "loan processing charges"
+    },
+    "loan.product_name": {
+      "label": "loan product name"
+    },
+    "loan.rate": {
+      "label": "loan rate"
+    },
+    "loan.to_pay": {
+      "label": "loan to pay"
+    },
+    "loan.yearly_rate": {
+      "label": "loan yearly rate"
+    }
+  }
+}

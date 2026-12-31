@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { adminSession, agentSession, officeSession, ownerQuery, startHarness, type Harness, type Session } from './harness';
-import { activeGroupLoans, activeIndividualLoan, cleanFile, csrf, reauth } from './loan-fixtures';
+import { activeGroupLoans, activeIndividualLoan, cleanFile, csrf, give } from './loan-fixtures';
 
 let h: Harness;
 let admin: Session;
@@ -53,8 +53,7 @@ describe('an approved loan whose weekly plan cannot be made in whole rupees', ()
     const { loan } = await activeIndividualLoan(h, { admin, agentA }, { name: 'DUMMY Old Approval', amount: '10000.00', weeks: 10, disbursedAt: new Date().toISOString(), prefix: 'RMC', payLater: true });
     // As if it had been approved before the whole-rupee rule.
     await ownerQuery(h, "UPDATE loans SET sanctioned_amount = 9999.50 WHERE id = $1", [loan.id]);
-    await reauth(credit);
-    const r = await credit.agent.post('/api/v1/disbursements').set(csrf(credit)).send({ loan_id: loan.id, net_amount: '9999.50', deductions: [], payment_method: 'cash', beneficiary_name: loan.name });
+    const r = await give(credit, { loan_id: loan.id, payment_method: 'cash' });
     expect([r.status, r.body.code], r.text).toEqual([422, 'validation_failed']);
     expect(await ownerQuery(h, 'SELECT count(*)::int AS n FROM disbursements WHERE loan_id = $1', [loan.id])).toEqual([{ n: 0 }]);
   });

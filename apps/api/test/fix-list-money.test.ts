@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import Decimal from 'decimal.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { adminSession, agentSession, DEMO, loadShippedTemplates, officeSession, ownerQuery, startHarness, type Harness, type Session } from './harness';
-import { activeIndividualLoan, cleanFile, completeCustomer, fillSale, reauth, sendSale } from './loan-fixtures';
+import { activeIndividualLoan, cleanFile, completeCustomer, fillSale, give, sendSale } from './loan-fixtures';
 
 let h: Harness;
 let admin: Session;
@@ -36,10 +36,9 @@ describe('F-01: a loan with no approved terms', () => {
 
   it('every step that needs the terms answers with that reason, never "Something went wrong"', async () => {
     const id = h.ids.loanViaCollection;
-    await reauth(credit);
     const answers = [
       await get(admin, `/disbursements/readiness?loan_id=${id}`),
-      await post(credit, '/disbursements', { loan_id: id, net_amount: '10000.00', deductions: [], payment_method: 'cash', beneficiary_name: 'DUMMY' }),
+      await give(credit, { loan_id: id, payment_method: 'cash' }),
       await get(admin, `/loans/${id}/closure-quote`),
       await post(admin, '/documents/generate', { template_code: 'INCOME_GEN_APPLICATION', loan_id: id }),
     ];
@@ -145,15 +144,13 @@ describe('F-09: the first instalment is due 7 days after the money is given, the
     expect(n!.narration).not.toContain('undefined');
 
     const other = await activeIndividualLoan(h, s, { name: 'DUMMY Wrong Date', amount: '10000.00', weeks: 10, disbursedAt: '2026-12-15T10:00:00+05:30', prefix: 'F9X', failTransfer: [0] });
-    const [d] = await ownerQuery(h, "SELECT id FROM disbursements WHERE loan_id = $1", [other.loan.id]);
-    expect((await post(credit, `/disbursements/${d!.id}/retry`, { reason: 'DUMMY: again' })).status).toBeLessThan(300);
-    const send = (body: object) => credit.agent.post(`/api/v1/disbursements/${d!.id}/result`).set('X-CSRF-Token', credit.csrf).set('Idempotency-Key', randomUUID()).send({ result: 'successful', without_proof: true, occurred_at: '2026-12-15T10:00:00+05:30', ...body });
-    const wrong = await send({ first_due_date: '2026-12-15' });
+    const again = { loan_id: other.loan.id, payment_method: 'cash', given_at: '2026-12-15T10:00:00+05:30' };
+    const wrong = await give(credit, { ...again, first_due_date: '2026-12-15' });
     expect(wrong.status, wrong.text).toBe(422);
     expect(await ownerQuery(h, 'SELECT id FROM repayment_instalments WHERE loan_id = $1', [other.loan.id])).toEqual([]);
     // Paid with no bank reference: the ledger line names the payment's own number, not "undefined".
-    expect((await send({})).status).toBe(200);
-    const [own] = await ownerQuery(h, "SELECT g.narration = 'Disbursed ' || d.disbursement_no || ' (reference ' || d.disbursement_no || ')' AS ok FROM loan_ledger g JOIN disbursements d ON d.id = g.disbursement_id WHERE g.loan_id = $1", [other.loan.id]);
+    expect((await give(credit, again)).status).toBe(200);
+    const [own] = await ownerQuery(h, "SELECT g.narration = 'Money given, ' || d.disbursement_no AS ok FROM loan_ledger g JOIN disbursements d ON d.id = g.disbursement_id WHERE g.loan_id = $1", [other.loan.id]);
     expect(own!.ok).toBe(true);
   });
 });

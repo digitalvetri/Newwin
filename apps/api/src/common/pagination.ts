@@ -21,11 +21,13 @@ export function decodeOffsetCursor(cursor: string | undefined, limit: number): P
   throw new AppError(422, 'validation_failed', { errors: [{ field: 'cursor', message: 'This cursor is not valid' }] });
 }
 
+export const encodeOffsetCursor = (offset: number) => Buffer.from(JSON.stringify({ o: offset })).toString('base64url');
+
 export function pageResult<T>(rows: T[], page: Page, total: number) {
   const hasMore = page.offset + rows.length < total;
   return {
     data: rows,
-    meta: { next_cursor: hasMore ? Buffer.from(JSON.stringify({ o: page.offset + rows.length })).toString('base64url') : null, total },
+    meta: { next_cursor: hasMore ? encodeOffsetCursor(page.offset + rows.length) : null, total },
   };
 }
 

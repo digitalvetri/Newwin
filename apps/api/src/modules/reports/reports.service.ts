@@ -4,6 +4,7 @@ import Decimal from 'decimal.js';
 import { sql } from 'kysely';
 import type { Principal } from '../../common/access';
 import { AppError, forbidden } from '../../common/errors';
+import { waitingCovers } from '../collections/figures.service';
 import { ScopeService } from '../../common/scope.service';
 import { DATABASE, type Database } from '../../db/database';
 import { SettingsService } from '../settings/settings.service';
@@ -302,6 +303,7 @@ export class ReportsService {
        WHERE l.status = 'active' AND i.due_date < ${r.today} AND i.principal_paid + i.interest_paid < i.total_due
          ${loanWhere(this.scope, principal, f, { status: false })}
        GROUP BY l.id, c.id, g.id
+      HAVING NOT ${waitingCovers(sql`sum(i.total_due - i.principal_paid - i.interest_paid)`)}
        ORDER BY days DESC, l.loan_no`.execute(this.db);
     const band = (days: number) => {
       const b = bands.find(([lo, hi]) => days >= lo && (hi === null || days <= hi));

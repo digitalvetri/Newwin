@@ -22,9 +22,9 @@ export function whyNotDecide(p: LoanPeople, userId: string): string | null {
   return null;
 }
 
-/** A7 rules 2 and 5: nobody pays a loan they applied for or approved. */
-export function whyNotPay(p: LoanPeople, userId: string): string | null {
-  if (p.approver?.id === userId) return 'You approved this loan, so another person must give the money';
-  if (p.creator === userId || p.submitters.includes(userId)) return 'You applied for this loan, so another person must give the money';
+/** C-27 and K3: nobody pays a loan they applied for, and the approver pays only as the Admin standing in for the manager. */
+export function whyNotPay(p: LoanPeople, user: { userId: string; baseRole: string }): string | null {
+  if (p.creator === user.userId || p.submitters.includes(user.userId)) return 'You applied for this loan, so another person must give the money';
+  if (p.approver?.id === user.userId && user.baseRole !== 'ADMIN') return 'You approved this loan, so another person must give the money';
   return null;
 }

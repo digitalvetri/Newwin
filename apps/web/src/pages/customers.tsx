@@ -1,3 +1,4 @@
+import { CustomerSavings } from '../components/savings';
 import { counted, SECOND_ID_NAMES } from '@newwin/contracts';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
@@ -216,7 +217,7 @@ export function CustomerProfilePage() {
           <div className="flex flex-wrap gap-2 max-sm:w-full">
             {p.status === 'active' && can('application.write') && p.readiness.is_ready && <NewLoan p={p} />}
             {!p.readiness.is_ready && edit && p.status === 'active' && <Link to={`/customers/${p.id}/form`}><Button variant="primary">Finish the form</Button></Link>}
-            {can('collection.record') && running && <Link to={`/collection/loans/${running.id}`}><Button>Collect</Button></Link>}
+            {can('collection.record') && running && <Link to={`/collection?collect=${running.id}`}><Button>Collect</Button></Link>}
             {/^\d{10}$/.test(p.primary_mobile) && <a href={`tel:+91${p.primary_mobile}`} className="inline-flex min-h-11 items-center rounded-[var(--radius-control)] border border-line px-5 text-sm font-semibold hover:border-primary hover:text-primary">Call</a>}
           </div>
         </div>
@@ -280,6 +281,7 @@ export function CustomerProfilePage() {
           </Card>
         )}
 
+        <Card><h2 className="mb-3 font-semibold">Savings</h2><CustomerSavings customerId={p.id} name={p.full_name} /></Card>
         <Card><h2 className="mb-3 font-semibold">Loans and history</h2><HistoryList h={history} /></Card>
         {can('customer.branch') && <MoveBranch p={p} onChanged={load.reload} />}
         {edit && (p.status === 'active' || p.status === 'inactive') && <ActiveState p={p} onChanged={() => void load.reload()} />}

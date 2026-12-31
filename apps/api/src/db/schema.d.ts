@@ -507,10 +507,19 @@ export interface Customers {
 }
 
 export interface Disbursements {
+  /**
+   * Why the Admin gave the money instead of the Branch Credit Manager.
+   */
+  admin_reason: string | null;
   approved_amount: Numeric;
   authorised_by: string | null;
   bank_account_id: string | null;
   beneficiary_name: string;
+  /**
+   * Processing and document charges the borrower paid separately when the money was given.
+   */
+  charges: Generated<Json>;
+  charges_mode: string | null;
   created_at: Generated<Timestamp>;
   deductions: Generated<Json>;
   disbursed_on: string | null;
@@ -524,8 +533,13 @@ export interface Disbursements {
   net_amount: Numeric;
   payment_method: string;
   prepared_by: string;
+  /**
+   * Bank or UPI reference of the payout that stands.
+   */
+  reference: string | null;
   status: Generated<string>;
   updated_at: Generated<Timestamp>;
+  upi_id: string | null;
 }
 
 export interface DisbursementTransactions {
@@ -549,6 +563,7 @@ export interface DisbursementTransactions {
 export interface DocumentTemplates {
   approved_at: Timestamp | null;
   approved_by: string | null;
+  built_in: Generated<boolean>;
   code: string;
   created_at: Generated<Timestamp>;
   created_by: string;
@@ -1029,6 +1044,24 @@ export interface LoanProducts {
   pan_needed: Generated<boolean>;
   required_verifications: Generated<string[]>;
   updated_at: Generated<Timestamp>;
+  /**
+   * Usual savings with each payment. Only for "savings to collect"; paying less is never late.
+   */
+  usual_savings: Generated<Numeric>;
+}
+
+export interface LoanRequests {
+  decided_at: Timestamp | null;
+  decided_by: string | null;
+  decision_note: string | null;
+  disbursement_id: string | null;
+  id: Generated<string>;
+  kind: string;
+  loan_id: string;
+  reason: string;
+  requested_at: Generated<Timestamp>;
+  requested_by: string;
+  status: Generated<string>;
 }
 
 export interface Loans {
@@ -1048,6 +1081,10 @@ export interface Loans {
   sanctioned_amount: Numeric;
   sanctioned_at: Timestamp;
   status: Generated<string>;
+  /**
+   * Copied from the product when the loan was approved.
+   */
+  usual_savings: Generated<Numeric>;
   version: Generated<number>;
 }
 
@@ -1212,6 +1249,10 @@ export interface Payments {
   collection_batch_id: string | null;
   id: Generated<string>;
   loan_id: string;
+  /**
+   * "Next week too": how many coming instalments this payment also pays. Anything above goes to savings.
+   */
+  next_payments: Generated<number>;
   paid_by_name: string | null;
   paid_through_leader: Generated<boolean>;
   payment_mode: string;
@@ -1353,6 +1394,37 @@ export interface SalesDrafts {
   status: Generated<string>;
   updated_at: Generated<Timestamp>;
   version: Generated<number>;
+}
+
+export interface SavingsLedger {
+  credit: Generated<Numeric>;
+  debit: Generated<Numeric>;
+  entry_type: string;
+  id: Generated<Int8>;
+  loan_id: string;
+  narration: string;
+  payment_id: string | null;
+  posted_at: Generated<Timestamp>;
+  posted_by: string;
+  return_id: string | null;
+  reverses_entry_id: Int8 | null;
+  value_date: string;
+}
+
+export interface SavingsReturns {
+  amount: Numeric;
+  decided_at: Timestamp | null;
+  decided_by: string | null;
+  decision_note: string | null;
+  id: Generated<string>;
+  loan_id: string;
+  paid_at: Timestamp | null;
+  paid_by: string | null;
+  payment_mode: string | null;
+  reference: string | null;
+  requested_at: Generated<Timestamp>;
+  requested_by: string;
+  status: Generated<string>;
 }
 
 export interface Settings {
@@ -1512,6 +1584,14 @@ export interface VOverdueLoans {
   unpaid_instalments: Int8 | null;
 }
 
+export interface VSavings {
+  balance: Numeric | null;
+  collected: Numeric | null;
+  customer_id: string | null;
+  loan_id: string | null;
+  returned: Numeric | null;
+}
+
 export interface VUserAccess {
   base_role: string | null;
   code: string | null;
@@ -1651,6 +1731,7 @@ export interface DB {
   loan_members: LoanMembers;
   loan_product_options: LoanProductOptions;
   loan_products: LoanProducts;
+  loan_requests: LoanRequests;
   loan_terms: LoanTerms;
   loans: Loans;
   nominees: Nominees;
@@ -1673,6 +1754,8 @@ export interface DB {
   role_permissions: RolePermissions;
   roles: Roles;
   sales_drafts: SalesDrafts;
+  savings_ledger: SavingsLedger;
+  savings_returns: SavingsReturns;
   settings: Settings;
   signed_documents: SignedDocuments;
   user_roles: UserRoles;
@@ -1685,6 +1768,7 @@ export interface DB {
   v_live_members: VLiveMembers;
   v_loan_balances: VLoanBalances;
   v_overdue_loans: VOverdueLoans;
+  v_savings: VSavings;
   v_user_access: VUserAccess;
   verification_attempts: VerificationAttempts;
   verifications: Verifications;

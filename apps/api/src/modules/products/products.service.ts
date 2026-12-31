@@ -46,7 +46,7 @@ export class ProductsService {
 
   /** Everyone who sells sees the products that are on and usable; the Admin sees all, with what is wrong. */
   async list(all: boolean): Promise<{ data: Product[]; next_code: string | null }> {
-    let q = this.db.selectFrom('loan_products').select(['id', 'code', 'name', 'loan_type', 'is_active', 'pan_needed', 'default_interest_policy_id']);
+    let q = this.db.selectFrom('loan_products').select(['id', 'code', 'name', 'loan_type', 'is_active', 'pan_needed', 'usual_savings', 'default_interest_policy_id']);
     if (!all) q = q.where('is_active', '=', true);
     const rows = await q.orderBy('created_at').orderBy('code').execute();
     const ids = rows.length ? rows.map((p) => p.id) : ['00000000-0000-0000-0000-000000000000'];
@@ -63,7 +63,7 @@ export class ProductsService {
       const ready = amounts.length > 0 && times.length > 0 && termsIssue(policy, this.config.env) === null;
       if (!all && !ready) continue;
       data.push({
-        id: p.id, code: p.code, name: p.name, loan_type: p.loan_type as Product['loan_type'], is_active: p.is_active, pan_needed: p.pan_needed, amounts, times,
+        id: p.id, code: p.code, name: p.name, loan_type: p.loan_type as Product['loan_type'], is_active: p.is_active, pan_needed: p.pan_needed, usual_savings: new Decimal(p.usual_savings).toFixed(2), amounts, times,
         annual_rate_pct: policy ? new Decimal(policy.annual_rate_pct).toString() : null,
         way: policy ? payWay(policy.periods_per_year) : null,
         processing_charge: policy?.processing_fee_type === 'fixed' ? new Decimal(policy.processing_fee_value).toFixed(2) : '0.00',
@@ -158,7 +158,7 @@ export class ProductsService {
       const org = await trx.selectFrom('organizations').select('id').orderBy('created_at').executeTakeFirstOrThrow();
       const code = b.code ?? (await this.nextCode(trx));
       if (await trx.selectFrom('loan_products').select('id').where('code', '=', code).executeTakeFirst()) throw new AppError(409, 'duplicate_code', { errors: [{ field: 'code', message: 'Another product has this ID' }] });
-      const row = await trx.insertInto('loan_products').values({ organization_id: org.id, code, name: b.name, loan_type: b.loan_type, pan_needed: b.pan_needed, is_active: true }).returning('id').executeTakeFirstOrThrow();
+      const row = await trx.insertInto('loan_products').values({ organization_id: org.id, code, name: b.name, loan_type: b.loan_type, pan_needed: b.pan_needed, usual_savings: b.usual_savings, is_active: true }).returning('id').executeTakeFirstOrThrow();
       const terms = await this.newTerms(trx, ctx, b, code, null);
       await trx.updateTable('loan_products').set({ default_interest_policy_id: terms.id }).where('id', '=', row.id).execute();
       await this.putLists(trx, row.id, b);
@@ -172,7 +172,7 @@ export class ProductsService {
     try {
       return await this.db.transaction().execute(async (trx) => {
         await sql`SELECT pg_advisory_xact_lock(hashtext('loan_product'))`.execute(trx);
-        const before = await trx.selectFrom('loan_products').select(['id', 'code', 'name', 'loan_type', 'is_active', 'pan_needed', 'default_interest_policy_id']).where('id', '=', id).forUpdate().executeTakeFirst();
+        const before = await trx.selectFrom('loan_products').select(['id', 'code', 'name', 'loan_type', 'is_active', 'pan_needed', 'usual_savings', 'default_interest_policy_id']).where('id', '=', id).forUpdate().executeTakeFirst();
         if (!before) throw notFound();
         if (b.code !== undefined && b.code !== before.code) throw new AppError(422, 'validation_failed', { errors: [{ field: 'code', message: 'The ID of a saved product cannot be changed' }] });
         if (b.loan_type !== before.loan_type && (await trx.selectFrom('loan_applications').select('id').where('product_id', '=', id).executeTakeFirst())) {
@@ -182,12 +182,12 @@ export class ProductsService {
         const same = old && this.sameTerms(old, b, before.code);
         const terms = same ? old : await this.newTerms(trx, ctx, b, before.code, old);
         const lists = await this.putLists(trx, id, b);
-        await trx.updateTable('loan_products').set({ name: b.name, loan_type: b.loan_type, pan_needed: b.pan_needed, is_active: true, default_interest_policy_id: terms.id, updated_at: new Date() }).where('id', '=', id).execute();
+        await trx.updateTable('loan_products').set({ name: b.name, loan_type: b.loan_type, pan_needed: b.pan_needed, usual_savings: b.usual_savings, is_active: true, default_interest_policy_id: terms.id, updated_at: new Date() }).where('id', '=', id).execute();
         await this.audit.write(
           ctx,
           {
             action: 'product.update', entityType: 'loan_product', entityId: id,
-            before: { name: before.name, loan_type: before.loan_type, is_active: before.is_active, pan_needed: before.pan_needed, ...lists, ...(old ? { annual_rate_pct: old.annual_rate_pct, periods_per_year: old.periods_per_year, processing_charge: old.processing_fee_value, document_charge: old.document_charge, terms: `${old.code} v${old.version}` } : {}) },
+            before: { name: before.name, loan_type: before.loan_type, is_active: before.is_active, pan_needed: before.pan_needed, usual_savings: before.usual_savings, ...lists, ...(old ? { annual_rate_pct: old.annual_rate_pct, periods_per_year: old.periods_per_year, processing_charge: old.processing_fee_value, document_charge: old.document_charge, terms: `${old.code} v${old.version}` } : {}) },
             after: { ...b, is_active: true, terms: `${terms.code} v${terms.version}` },
           },
           trx,

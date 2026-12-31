@@ -489,6 +489,7 @@ export class ApprovalsService {
         if (d.decision === 'approved') advice.set(l.id, await this.advice(trx, a.branch_id, policy, d.tenure_weeks, { id: l.id, customer_id: l.customer_id, amount: new Decimal(d.sanctioned_amount).toFixed(2) }));
       }
       if (!b.remarks?.trim() && [...advice.values()].some((x) => x.result === 'high')) throw new AppError(422, 'reason_required', { errors: [{ field: 'remarks', message: 'The check says High risk. Write why the loan is approved all the same' }] });
+      const { usual_savings: savings } = await trx.selectFrom('loan_products as p').innerJoin('loan_applications as x', 'x.product_id', 'p.id').select('p.usual_savings').where('x.id', '=', id).executeTakeFirstOrThrow();
       const loans: { id: string; loan_no: string; status: string; application_member_id: string; sanctioned_amount: string }[] = [];
       for (const l of live) {
         const d = decided.get(l.id)!;
@@ -516,6 +517,7 @@ export class ApprovalsService {
             branch_id: a.branch_id,
             loan_type: a.loan_type,
             sanctioned_amount: amount,
+            usual_savings: savings,
             status: 'sanctioned',
             sanctioned_at: now,
           })

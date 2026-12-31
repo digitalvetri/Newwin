@@ -1,0 +1,10 @@
+{{! New Win has sent no paper for the group; this is the group's own record in the style of the other papers, with no legal wording (C-24). }}
+<div class="sheet">
+<div class="top"><div class="logo">{{logo_print}}</div><div><div class="word">{{wordmark "foundation"}}</div><h1>GROUP FORM</h1><p>{{group.code}} &nbsp; {{group.name}}</p></div></div>
+<div class="pair"><div><span>Group ID</span><b>{{group.code}}</b></div><div><span>Group name</span><b>{{group.name}}</b></div><div><span>Branch</span><b>{{branch.name}}</b></div><div><span>Center</span><b>{{center.name}}</b></div><div><span>Group leader</span><b>{{group.leader}}</b></div><div><span>Center leader</span><b>{{group.center_leader}}</b></div><div><span>Group created on</span><b>{{date group.formed_on}}</b></div><div><span>Field Executive</span><b>{{executive.name}}</b></div><div><span>Application</span><b>{{application.application_no}}</b></div><div><span>Loan and how it is paid</span><b>{{loan.product_name}}, {{loan.emi_mode}}</b></div></div>
+<h2>MEMBERS</h2>
+<table><thead><tr><th>No.</th><th>Name</th><th>Customer ID</th><th>Mobile</th><th>Loan amount</th><th>Payments</th><th>Signature</th></tr></thead>
+<tbody>{{#each members}}<tr><td class="n">{{no}}</td><td>{{full_name}}</td><td>{{customer_code}}</td><td>{{primary_mobile}}</td><td class="n">{{amount amount}}</td><td class="n">{{count}}</td><td class="sg"></td></tr>{{/each}}
+<tr><td colspan="4" class="n"><b>Total</b></td><td class="n"><b>{{amount group.total}}</b></td><td></td><td></td></tr></tbody></table>
+<div class="signs"><div>Group leader</div><div>Field Executive</div></div>
+</div><p class="no2">{{document.document_no}}</p>

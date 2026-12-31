@@ -36,28 +36,40 @@ describe('F-01: a loan with no approved terms', () => {
   it('the loan page opens and says the terms are missing', async () => {
     const p = await ui.open(DEMO.admin.phone, `/disbursement/loans/${h.ids.loanViaCollection}`);
     await p.getByText('This loan has no approved terms').waitFor();
+    await p.getByRole('tab', { name: 'Payout' }).click();
     await p.getByText('This loan cannot be paid').waitFor();
     await shot(p, 'F-01-loan-page');
   });
 });
 
+const collectBox = (p: Page) => p.getByRole('dialog', { name: 'Collect from DUMMY Screens Borrower' });
+
 describe('F-04 and F-03: after a payment', () => {
-  it('the top card shows the new figures at once, and the balance says what it includes', async () => {
-    const p = await ui.open(DEMO.credit.phone, `/collection/loans/${loan.id}`);
-    await p.getByText('Arrears').waitFor();
-    const card = p.locator('dl').first();
-    await expect.poll(() => card.innerText()).toContain('₹1,023');
-    await p.getByLabel(/Amount received/).fill('500');
-    await p.getByRole('button', { name: 'Save payment' }).click();
-    await p.getByText('Payment posted').waitFor();
-    await expect.poll(() => card.innerText()).toContain('₹523');
-    await expect.poll(() => card.innerText()).not.toContain('₹1,023');
-    const words = ['Principal outstanding', 'Interest due, unpaid', 'Total balance after this payment'];
-    for (const w of words) await p.getByText(w, { exact: true }).last().waitFor();
+  it('two presses save it; the list shows the new figures at once, and the receipt says what the balance includes', async () => {
+    const p = await ui.open(DEMO.credit.phone, '/collection?q=DUMMY Screens');
+    const row = p.getByRole('listitem', { name: 'DUMMY Screens Borrower' });
+    await expect.poll(() => row.innerText()).toContain('₹1,023');
+    await shot(p, 'C-28-to-collect');
+    await row.getByRole('button', { name: 'Collect' }).click();
+    const amount = collectBox(p).getByRole('textbox', { name: /^Amount/ });
+    await expect.poll(() => amount.inputValue()).toBe('1023.00');
+    await amount.fill('500');
+    await expect.poll(() => collectBox(p).innerText()).toContain('₹523 still due');
+    await shot(p, 'C-28-collect-box');
+    await collectBox(p).getByRole('button', { name: 'Save ₹500' }).click();
+    await p.getByText('DUMMY Screens Borrower paid ₹500').waitFor();
+    // Paid today, so no longer in "To collect": the rest is under "Part paid".
+    await row.waitFor({ state: 'detached' });
+    await p.getByRole('tab', { name: /^Part paid/ }).click();
+    await expect.poll(() => row.innerText()).toContain('₹523');
+    await expect.poll(() => row.innerText()).not.toContain('₹1,023');
     await shot(p, 'F-04-after-payment');
+    await p.getByRole('tab', { name: /^Collected/ }).click();
+    await p.locator('a[href^="/collection/payments/"]').first().click();
+    const words = ['Principal outstanding', 'Interest due, unpaid', 'Total balance after this payment'];
     await p.locator('a[href^="/collection/receipts/"]').first().click();
     await p.getByRole('heading', { name: /^Receipt / }).waitFor();
-    for (const w of words) await p.getByText(w, { exact: true }).waitFor();
+    for (const w of [...words, 'To the loan', 'To savings', 'Savings total']) await p.getByText(w, { exact: true }).waitFor();
     expect(await p.locator('body').innerText()).not.toContain('Balance after\n');
     await shot(p, 'F-03-receipt');
   });
@@ -66,14 +78,16 @@ describe('F-04 and F-03: after a payment', () => {
 describe('F-05: every amount box reads 500, 1,023 and 9000.00', () => {
   it('the payment box takes a comma', async () => {
     const p = await ui.open(DEMO.credit.phone, `/collection/loans/${loan.id}`);
-    await p.getByLabel(/Amount received/).fill('5,23');
-    expect(await p.getByRole('button', { name: 'Save payment' }).isDisabled()).toBe(true);
-    await p.getByLabel(/Amount received/).fill('0,523');
-    await p.getByLabel('Mode').selectOption('upi');
-    await p.getByLabel(/UTR or reference/).fill('DUMMY-F05');
-    await p.getByRole('button', { name: 'Save payment' }).click();
-    await p.getByText('Saved, waiting for the transfer to be confirmed').waitFor();
-    expect(await p.locator('body').innerText()).toContain('₹523');
+    const amount = collectBox(p).getByRole('textbox', { name: /^Amount/ });
+    await amount.waitFor();
+    await amount.fill('5,23');
+    expect(await collectBox(p).getByRole('button', { name: /^Save/ }).isDisabled()).toBe(true);
+    await amount.fill('0,523');
+    await collectBox(p).getByRole('radio', { name: 'UPI' }).click();
+    await collectBox(p).getByRole('textbox', { name: /^Reference number/ }).fill('DUMMY-F05');
+    await collectBox(p).getByRole('button', { name: 'Save ₹523' }).click();
+    await p.getByText('DUMMY Screens Borrower paid ₹523').waitFor();
+    await p.getByText(/^To be checked\. It is counted/).waitFor();
   });
 
   it('the income boxes take 9000 and 15,000 exactly as typed', async () => {

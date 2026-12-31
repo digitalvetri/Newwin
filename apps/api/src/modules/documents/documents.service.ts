@@ -1,6 +1,6 @@
 import { Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
-import { PAY_WAYS, payWay, type GeneratableTemplate, type generatedDocumentListQuery, type signedCopyRequest } from '@newwin/contracts';
-import { renderHtml, type FieldSchema, type PageSetup, type TemplateVersion } from '@newwin/documents';
+import { FORM_NAMES, formName, KEPT_FORMS, PAY_WAYS, payWay, SIGNED_FORMS, type ApplicationFormsView, type FormCode, type GeneratableTemplate, type generatedDocumentListQuery, type KeptForm, type LoanCardView, type signedCopyRequest } from '@newwin/contracts';
+import { readAllTemplates, renderBundle, renderHtml, type FieldSchema, type PageSetup, type TemplateFiles, type TemplateVersion } from '@newwin/documents';
 import Decimal from 'decimal.js';
 import { sql } from 'kysely';
 import { createHash, randomUUID } from 'node:crypto';
@@ -17,8 +17,8 @@ import { FileStorage } from '../files/file-storage';
 import { FilesService } from '../files/files.service';
 import { build, feeAmount, loadPolicy, type PolicyRow, termsMissing } from '../loans/terms';
 import { CompanyService } from '../organization/company.service';
-import { SettingsService } from '../settings/settings.service';
 import { PdfClient, PdfUnavailable } from '../templates/pdf.client';
+import { FormDataService } from './form-data.service';
 
 const RETRY_EVERY_MS = 30_000;
 /** About an hour of 30 s retries; after that the document is marked failed (rule 8). */
@@ -33,7 +33,7 @@ export interface QueuedReceipt {
 }
 
 /** Loan documents a person asks for, plus the closure certificate the system queues itself (§18.7). */
-export type LoanDocumentCode = GeneratableTemplate | 'CLOSURE_CERTIFICATE';
+export type LoanDocumentCode = GeneratableTemplate | 'CLOSURE_CERTIFICATE' | 'GROUP_FORM';
 
 export interface QueuedDocument {
   template_code: LoanDocumentCode;
@@ -49,14 +49,27 @@ export interface QueuedDocument {
  * or failed (never silently dropped). Signed copies are scans uploaded against a generated
  * document, one row per signer.
  */
-/** The paper has boxes for husband, son and daughter; anyone else goes to "Other". */
-const onPaper = (relationship: string) => {
-  const r = relationship.trim().toLowerCase();
-  return ['husband', 'son', 'daughter'].includes(r) ? { relationship: r, relationship_other: null } : { relationship: 'other', relationship_other: relationship };
+type KeptCode = (typeof KEPT_FORMS)[number];
+const isKept = (code: string): code is KeptCode => (KEPT_FORMS as readonly string[]).includes(code);
+const notMade = (code: string) => `${formName(code)}: New Win has given no paper for this, so none is made`;
+
+/** JSON with sorted keys, so a snapshot read back from the database compares equal to a fresh one. */
+const canonical = (v: unknown): string =>
+  JSON.stringify(v, (_k, x: unknown) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
+/** What the paper says, without its own number and the age, which grows by itself. */
+const said = (snapshot: unknown) => {
+  const { document: _d, ...rest } = snapshot as { document?: unknown; customer?: Record<string, unknown> };
+  return canonical({ ...rest, customer: rest.customer ? { ...rest.customer, age_digits: null } : undefined });
 };
 
-/** The loan amounts printed on the company's application form (decision 0014). */
-const FORM_AMOUNTS = ['5000.00', '7000.00', '10000.00', '12000.00', '15000.00', '20000.00'];
+let shipped: Map<string, TemplateFiles> | null = null;
+/** The forms that ship with the app. Read once. */
+const shippedForm = (code: FormCode): TemplateFiles => {
+  shipped ??= new Map(readAllTemplates().map((t) => [t.code, t]));
+  const t = shipped.get(code);
+  if (!t) throw new Error(`The form ${code} is missing from this build`);
+  return t;
+};
 
 @Injectable()
 export class DocumentsService implements OnModuleInit, OnModuleDestroy {
@@ -69,11 +82,11 @@ export class DocumentsService implements OnModuleInit, OnModuleDestroy {
     @Inject(DATABASE) private readonly db: Database,
     private readonly scope: ScopeService,
     private readonly audit: AuditService,
-    private readonly settings: SettingsService,
     private readonly files: FilesService,
     private readonly storage: FileStorage,
     private readonly pdf: PdfClient,
     private readonly company: CompanyService,
+    private readonly forms: FormDataService,
     @Inject(CONFIG) private readonly config: AppConfig,
   ) {}
 
@@ -119,8 +132,11 @@ export class DocumentsService implements OnModuleInit, OnModuleDestroy {
    * generated and the caller reports that (the response says so; nothing is hidden).
    */
   async queue(trx: Executor, ctx: RequestContext, code: LoanDocumentCode, loanId: string): Promise<QueuedDocument> {
+    if (isKept(code)) return this.queueForLoan(trx, ctx, code, loanId);
     const template = await trx.selectFrom('document_templates').select(['id', 'version']).where('code', '=', code).where('status', '=', 'active').executeTakeFirst();
-    if (!template) return { template_code: code, id: null, document_no: null, status: 'not_generated', reason: code === 'INCOME_GEN_APPLICATION' ? 'The application form is not switched on yet: an admin does it from step 1 of the Disbursement tab' : `No active ${code} template: the company prints only the application and the loan card (decision 0014)` };
+    // C-24: with the approval come the terms sheet and, when the approved figures differ, a new Tamil page and group form.
+    if (!template && code === 'SANCTION_LETTER') return this.queueForLoan(trx, ctx, 'LOAN_TERMS_SHEET', loanId);
+    if (!template) return { template_code: code, id: null, document_no: null, status: 'not_generated', reason: notMade(code) };
     if (!(await trx.selectFrom('loan_terms').select('loan_id').where('loan_id', '=', loanId).executeTakeFirst())) throw termsMissing();
     const documentNo = await nextYearlyNumber(trx, 'document', 'NWD');
     const loan = await trx.selectFrom('loans').select(['application_id', 'application_member_id']).where('id', '=', loanId).executeTakeFirstOrThrow();
@@ -143,33 +159,100 @@ export class DocumentsService implements OnModuleInit, OnModuleDestroy {
     return { template_code: code, id: row.id, document_no: row.document_no, status: 'queued' };
   }
 
+  /** A form of a loan. The papers of its application are made again only when what they say has changed. */
+  private async queueForLoan(trx: Executor, ctx: RequestContext, code: KeptCode, loanId: string): Promise<QueuedDocument> {
+    const loan = await trx.selectFrom('loans').select(['application_id', 'application_member_id']).where('id', '=', loanId).executeTakeFirstOrThrow();
+    if (!(await trx.selectFrom('loan_terms').select('loan_id').where('loan_id', '=', loanId).executeTakeFirst())) throw termsMissing();
+    if (code !== 'LOAN_TERMS_SHEET') {
+      // Once made, a person asking again gets the paper there is: it may be signed already.
+      const have = (await this.newest(trx, loan.application_id, code, loan.application_member_id)) ?? null;
+      if (have && have.status !== 'failed') return { template_code: code, id: have.id, document_no: have.document_no, status: 'queued' };
+      return this.keep(trx, ctx, code, { applicationId: loan.application_id, memberId: loan.application_member_id }, (no) => this.contents(trx, code, loan.application_id, loan.application_member_id, null, no));
+    }
+    await this.queueApplicationForms(trx, ctx, loan.application_id, ['TAMIL_LOAN_FORM', 'GROUP_FORM']);
+    return this.keep(trx, ctx, code, { applicationId: loan.application_id, memberId: loan.application_member_id, loanId }, (no) => this.forms.terms(trx, loanId, no));
+  }
+
+  private contents(trx: Executor, code: KeptCode, applicationId: string, memberId: string, loanId: string | null, no: string): Promise<unknown> {
+    if (code === 'GROUP_FORM') return this.forms.group(trx, applicationId, no);
+    if (code === 'TAMIL_LOAN_FORM') return this.forms.tamil(trx, memberId, no);
+    if (code === 'LOAN_TERMS_SHEET') return this.forms.terms(trx, loanId!, no);
+    return this.forms.application(trx, { memberId }, no);
+  }
+
   /**
-   * E5 (§33.4 "both PDF versions kept"): at every submission each borrower's application form is
-   * generated from the data as submitted, with application_id and member set and no loan. Earlier
-   * versions are never replaced; the list numbers them v1, v2… per member.
+   * C-24: at every submission the whole set is made at once, with nobody typing or switching anything on:
+   * the application and the Tamil page of each member, and the group form. A paper that would say the same
+   * is kept, with its signed copy; a changed one gets a new number and both are kept.
    */
-  async queueApplicationForms(trx: Executor, ctx: RequestContext, applicationId: string): Promise<QueuedDocument[]> {
-    const code = 'INCOME_GEN_APPLICATION' as const;
-    const template = await trx.selectFrom('document_templates').select(['id', 'version']).where('code', '=', code).where('status', '=', 'active').executeTakeFirst();
-    const members = await trx.selectFrom('application_members').select(['id', 'customer_id']).where('application_id', '=', applicationId).where('member_status', '!=', 'removed').orderBy('member_application_no').execute();
-    if (!template) {
-      const reason = `No active ${code} template; an admin switches it on from a sanctioned loan’s Disbursement tab (decision 0018)`;
-      await this.audit.write(ctx, { action: 'document.not_generated', entityType: 'application', entityId: applicationId, after: { template: code, reason } }, trx);
-      return members.map(() => ({ template_code: code, id: null, document_no: null, status: 'not_generated', reason }));
-    }
+  async queueApplicationForms(trx: Executor, ctx: RequestContext, applicationId: string, codes: KeptCode[] = ['INCOME_GEN_APPLICATION', 'TAMIL_LOAN_FORM', 'GROUP_FORM']): Promise<QueuedDocument[]> {
+    const app = await trx.selectFrom('loan_applications').select('group_id').where('id', '=', applicationId).forUpdate().executeTakeFirstOrThrow();
     const out: QueuedDocument[] = [];
-    for (const m of members) {
-      const documentNo = await nextYearlyNumber(trx, 'document', 'NWD');
-      const data = await this.applicationForm(trx, m.id, m.customer_id, { document_no: documentNo, template_label: `${code} v${template.version}` });
-      const row = await trx
-        .insertInto('generated_documents')
-        .values({ document_no: documentNo, template_id: template.id, application_id: applicationId, application_member_id: m.id, data_snapshot: JSON.stringify(data), status: 'queued', generated_by: ctx.principal!.userId })
-        .returning(['id', 'document_no'])
-        .executeTakeFirstOrThrow();
-      await this.audit.write(ctx, { action: 'document.queue', entityType: 'generated_document', entityId: row.id, after: { template: `${code} v${template.version}`, application_id: applicationId, application_member_id: m.id, document_no: documentNo } }, trx);
-      out.push({ template_code: code, id: row.id, document_no: row.document_no, status: 'queued' });
-    }
+    for (const m of await this.forms.members(trx, applicationId))
+      for (const code of codes) if (code !== 'GROUP_FORM') out.push(await this.keep(trx, ctx, code, { applicationId, memberId: m.id }, (no) => this.contents(trx, code, applicationId, m.id, null, no)));
+    if (app.group_id && codes.includes('GROUP_FORM')) out.push(await this.keep(trx, ctx, 'GROUP_FORM', { applicationId }, (no) => this.forms.group(trx, applicationId, no)));
     return out;
+  }
+
+  private newest(db: Executor, applicationId: string, code: string, memberId?: string) {
+    let q = db
+      .selectFrom('generated_documents as g')
+      .innerJoin('document_templates as t', 't.id', 'g.template_id')
+      .select(['g.id', 'g.document_no', 'g.status', 'g.data_snapshot', 'g.template_id'])
+      .where('g.application_id', '=', applicationId)
+      .where('t.code', '=', code)
+      .where('g.voided_at', 'is', null)
+      .orderBy('g.generated_at', 'desc')
+      .orderBy('g.document_no', 'desc')
+      .limit(1);
+    q = memberId ? q.where('g.application_member_id', '=', memberId) : q.where('g.application_member_id', 'is', null);
+    return q.executeTakeFirst();
+  }
+
+  /** Saves a form unless the newest one already says the same. */
+  private async keep(trx: Executor, ctx: RequestContext, code: KeptCode, of: { applicationId: string; memberId?: string; loanId?: string }, fill: (documentNo: string) => Promise<unknown>): Promise<QueuedDocument> {
+    const last = await this.newest(trx, of.applicationId, code, of.memberId);
+    const draft = await fill('');
+    if (last && last.status !== 'failed' && said(last.data_snapshot) === said(draft)) return { template_code: code, id: last.id, document_no: last.document_no, status: 'queued' };
+    const template = await this.builtIn(trx, ctx, code);
+    const documentNo = await nextYearlyNumber(trx, 'document', 'NWD');
+    const row = await trx
+      .insertInto('generated_documents')
+      .values({
+        document_no: documentNo,
+        template_id: template.id,
+        loan_id: of.loanId ?? null,
+        application_id: of.applicationId,
+        application_member_id: of.memberId ?? null,
+        data_snapshot: JSON.stringify({ ...(draft as object), document: { document_no: documentNo } }),
+        status: 'queued',
+        // Not now(): papers made in one transaction would all carry the same time.
+        generated_at: sql<Date>`clock_timestamp()`,
+        generated_by: ctx.principal!.userId,
+      })
+      .returning(['id', 'document_no'])
+      .executeTakeFirstOrThrow();
+    await this.audit.write(ctx, { action: 'document.queue', entityType: 'generated_document', entityId: row.id, after: { form: `${code} v${template.version}`, application_id: of.applicationId, application_member_id: of.memberId ?? null, loan_id: of.loanId ?? null, document_no: documentNo, replaces: last?.document_no ?? null } }, trx);
+    return { template_code: code, id: row.id, document_no: row.document_no, status: 'queued' };
+  }
+
+  /** The row of a form that ships with the app, added the first time and whenever a new release changed the form. */
+  private async builtIn(trx: Executor, ctx: RequestContext, code: KeptCode): Promise<{ id: string; version: number }> {
+    const t = shippedForm(code);
+    await sql`SELECT pg_advisory_xact_lock(hashtext(${`template:${code}`}))`.execute(trx);
+    const last = await trx.selectFrom('document_templates').select(['id', 'version', 'status', 'built_in', 'html_body', 'css_body', 'field_schema', 'page_setup']).where('code', '=', code).orderBy('version', 'desc').limit(1).executeTakeFirst();
+    const same = last && last.html_body === t.html_body && last.css_body === t.css_body && canonical(last.field_schema) === canonical(t.field_schema) && canonical(last.page_setup) === canonical(t.page_setup);
+    if (same && last.status === 'active') return last;
+    await trx.updateTable('document_templates').set({ status: 'retired', built_in: true }).where('code', '=', code).where('status', '=', 'active').execute();
+    const row = same
+      ? await trx.updateTable('document_templates').set({ status: 'active', built_in: true }).where('id', '=', last.id).returning(['id', 'version']).executeTakeFirstOrThrow()
+      : await trx
+          .insertInto('document_templates')
+          .values({ code, version: (last?.version ?? 0) + 1, name: t.name, language: t.language, html_body: t.html_body, css_body: t.css_body, field_schema: JSON.stringify(t.field_schema), page_setup: JSON.stringify(t.page_setup), status: 'active', built_in: true, created_by: ctx.principal!.userId })
+          .returning(['id', 'version'])
+          .executeTakeFirstOrThrow();
+    await this.audit.write(ctx, { action: 'document.form_version', entityType: 'document_template', entityId: row.id, after: { code, version: row.version } }, trx);
+    return row;
   }
 
   /**
@@ -229,7 +312,7 @@ export class DocumentsService implements OnModuleInit, OnModuleDestroy {
       .executeTakeFirstOrThrow();
     const code = p.loan_type === 'group' ? 'WEEKLY_RECEIPT' : p.loan_type === 'business' ? 'BUSINESS_RECEIPT' : 'INDIVIDUAL_RECEIPT';
     const template = await trx.selectFrom('document_templates').select(['id', 'version']).where('code', '=', code).where('status', '=', 'active').executeTakeFirst();
-    if (!template) return { template_code: code, id: null, document_no: null, status: 'not_generated', reason: `No active ${code} template: the company prints only the application and the loan card (decision 0014)` };
+    if (!template) return { template_code: code, id: null, document_no: null, status: 'not_generated', reason: notMade(code) };
     const split = await trx
       .selectFrom('payment_allocations as a')
       .leftJoin('repayment_instalments as i', 'i.id', 'a.instalment_id')
@@ -284,8 +367,31 @@ export class DocumentsService implements OnModuleInit, OnModuleDestroy {
     return { template_code: code, id: row.id, document_no: row.document_no, status: 'queued' };
   }
 
-  /** Call only after the queuing transaction has committed. */
+  /** Call only after the queuing transaction has committed. The other waiting papers of the same application go with them. */
   renderQueued(ids: string[]) {
+    if (!ids.length) return;
+    const all = this.withSiblings(ids)
+      .catch((e) => {
+        this.log.error(`could not look for waiting papers: ${(e as Error).message}`);
+        return ids;
+      })
+      .then((found) => this.start(found))
+      .finally(() => this.running.delete(all));
+    this.running.add(all);
+  }
+
+  private async withSiblings(ids: string[]): Promise<string[]> {
+    const rows = await this.db
+      .selectFrom('generated_documents')
+      .select('id')
+      .where('status', '=', 'queued')
+      .where('attempts', '=', 0)
+      .where('application_id', 'in', (eb) => eb.selectFrom('generated_documents').select('application_id').where('id', 'in', ids).where('application_id', 'is not', null))
+      .execute();
+    return [...new Set([...ids, ...rows.map((r) => r.id)])];
+  }
+
+  private start(ids: string[]) {
     for (const id of ids) {
       if (this.inFlight.has(id)) continue;
       this.inFlight.add(id);
@@ -322,7 +428,7 @@ export class DocumentsService implements OnModuleInit, OnModuleDestroy {
         field_schema: d.field_schema as unknown as FieldSchema,
         page_setup: d.page_setup as unknown as PageSetup,
       };
-      const bytes = await this.pdf.render(renderHtml(t, d.data_snapshot));
+      const bytes = await this.pdf.render(renderHtml(t, await this.forms.withPictures(d.data_snapshot)));
       const key = this.storage.newKey('pdf');
       await this.storage.write(key, bytes);
       const fileId = randomUUID();
@@ -484,274 +590,186 @@ export class DocumentsService implements OnModuleInit, OnModuleDestroy {
         disbursement: { amount: new Decimal(d.net_amount).toFixed(2), disbursed_at: (d.occurred_at as Date).toISOString(), mode: d.payment_method, reference: d.transaction_reference, by_name: d.full_name, by_code: null },
       };
     }
-    return this.applicationForm(trx, l.application_member_id, l.customer_id, document);
+    throw new Error(`No contents for ${code}`);
   }
 
-  /**
-   * INCOME_GEN_APPLICATION: the borrower's application form as captured (§14.2). Identity
-   * numbers are the masked copies only (rule 5); fields not captured print blank.
-   */
-  private async applicationForm(trx: Executor, memberId: string, customerId: string, document: { document_no: string; template_label: string }) {
-    const c0 = await trx.selectFrom('customers').select(['customer_code', 'full_name']).where('id', '=', customerId).executeTakeFirstOrThrow();
-    const customer = { customer_code: c0.customer_code, full_name: c0.full_name };
-    const m = await trx
-      .selectFrom('application_members as m')
-      .innerJoin('loan_applications as a', 'a.id', 'm.application_id')
-      .innerJoin('customers as c', 'c.id', 'm.customer_id')
-      .innerJoin('branches as b', 'b.id', 'a.branch_id')
-      .leftJoin('centers as ce', 'ce.id', 'a.center_id')
-      .leftJoin('groups as g', 'g.id', 'a.group_id')
-      .leftJoin('income_assessments as ia', 'ia.id', 'm.income_assessment_id')
-      .select([
-        'm.cycle_type',
-        'm.requested_amount',
-        'a.application_no',
-        'a.submitted_at',
-        'a.created_at',
-        'b.name as branch_name',
-        'b.city as branch_city',
-        'ce.name as center_name',
-        'g.rc_no',
-        'g.vc_no',
-        'c.date_of_birth',
-        'c.marital_status',
-        'c.father_name',
-        'c.father_dob',
-        'c.spouse_name',
-        'c.spouse_dob',
-        'c.primary_mobile',
-        'ia.family_size',
-        'ia.earning_members',
-        'ia.dependent_members',
-        'ia.household_annual_income',
-      ])
-      .where('m.id', '=', memberId)
-      .executeTakeFirstOrThrow();
-    const ids = await trx.selectFrom('customer_identifiers').select(['id_type', 'masked_value']).where('customer_id', '=', customerId).where('superseded_at', 'is', null).execute();
-    const addr = await trx
-      .selectFrom('customer_addresses')
-      .select(['door_number', 'street', 'area', 'landmark', 'city', 'village', 'state', 'pin_code', 'residence_years', 'ownership_status'])
-      .where('customer_id', '=', customerId)
-      .where('address_type', '=', 'present')
-      .where('is_current', '=', true)
-      .executeTakeFirst();
-    const dob = String(m.date_of_birth).slice(0, 10);
-    return {
-      document: { ...document, agent_copy: false },
-      lender: { legal_name: (await this.lender(trx)).legal_name },
-      application: { application_no: m.application_no, application_date: todayIst((m.submitted_at ?? m.created_at) as Date) },
-      branch: { name: m.branch_name, city: m.branch_city },
-      center: { name: m.center_name },
-      group: { rc_no: m.rc_no, vc_no: m.vc_no },
-      identifiers: { aadhaar: ids.find((i) => i.id_type === 'aadhaar')?.masked_value ?? null, pan: ids.find((i) => i.id_type === 'pan')?.masked_value ?? null },
-      member: { cycle_type: m.cycle_type },
-      customer: {
-        ...customer,
-        date_of_birth: dob,
-        age: ageOn(dob, todayIst()),
-        marital_status: m.marital_status,
-        father_name: m.father_name,
-        father_dob: m.father_dob ? String(m.father_dob).slice(0, 10) : null,
-        spouse_name: m.spouse_name,
-        spouse_dob: m.spouse_dob ? String(m.spouse_dob).slice(0, 10) : null,
-        primary_mobile: m.primary_mobile,
-      },
-      address: addr ? { door_no: addr.door_number, street: addr.street, area: addr.area, landmark: addr.landmark, city: addr.city, village: addr.village, state: addr.state, pin_code: addr.pin_code, residence_years: addr.residence_years === null ? null : Number(addr.residence_years), ownership_status: addr.ownership_status } : {},
-      loan: { amount_applied: new Decimal(m.requested_amount).toFixed(2), amount_other: !FORM_AMOUNTS.includes(new Decimal(m.requested_amount).toFixed(2)) },
-      family: { family_size: m.family_size, earning_members: m.earning_members, dependent_members: m.dependent_members, members: [] },
-      income: { band: null },
-    };
-  }
-
-  /**
-   * On-demand PDF for a customer: builds a snapshot from registration data (no application needed)
-   * and renders the latest INCOME_GEN_APPLICATION template. Used by the Download button on the
-   * customer profile once registration is complete.
-   */
+  /** The application of a customer who may have no loan yet: made from their details as they are now, and not kept. */
   async renderCustomerApplicationPdf(principal: Principal, customerId: string): Promise<{ bytes: Buffer; filename: string }> {
     if ((await this.scope.customerAccess(principal, customerId)) !== 'full') throw notFound();
-    const template = await this.latestTemplate('INCOME_GEN_APPLICATION');
-    if (!template) throw new AppError(409, 'template_not_active', { detail: 'No INCOME_GEN_APPLICATION template is loaded' });
-
-    const c = await this.db.selectFrom('customers').selectAll().where('id', '=', customerId).executeTakeFirstOrThrow();
-    const branchRow = await this.db.selectFrom('branches').select(['name', 'city', 'code', 'address']).where('id', '=', c.branch_id).executeTakeFirstOrThrow();
-    const centerRow = c.center_id ? await this.db.selectFrom('centers').select(['name', 'code', 'meeting_weekday', 'meeting_time']).where('id', '=', c.center_id).executeTakeFirst() : null;
-    const idsRows = await this.db.selectFrom('customer_identifiers').select(['id_type', 'masked_value']).where('customer_id', '=', customerId).where('superseded_at', 'is', null).execute();
-    const addr = await this.db
-      .selectFrom('customer_addresses')
-      .select(['door_number', 'street', 'area', 'landmark', 'city', 'village', 'state', 'pin_code', 'residence_years', 'ownership_status'])
-      .where('customer_id', '=', customerId)
-      .where('address_type', '=', 'present')
-      .where('is_current', '=', true)
-      .executeTakeFirst();
-    const nominee = await this.db
-      .selectFrom('nominees')
-      .select(['full_name', 'relationship', 'age_at_capture'])
-      .where('customer_id', '=', customerId)
-      .where('is_current', '=', true)
-      .executeTakeFirst();
-    const guarantor = await this.db.selectFrom('co_borrowers').select(['full_name', 'relationship']).where('customer_id', '=', customerId).where('is_current', '=', true).executeTakeFirst();
-    const family = await this.db
-      .selectFrom('family_members')
-      .select(['serial_no', 'full_name', 'age', 'relationship', 'education', 'occupation', 'is_earning'])
-      .where('customer_id', '=', customerId)
-      .orderBy('serial_no')
-      .execute();
-    const income = await this.db
-      .selectFrom('income_assessments')
-      .select(['area_type', 'family_size', 'earning_members', 'dependent_members', 'customer_monthly_income', 'household_annual_income'])
-      .where('customer_id', '=', customerId)
-      .orderBy('assessed_at', 'desc')
-      .executeTakeFirst();
-    const housing = await this.db.selectFrom('housing_assessments').selectAll().where('customer_id', '=', customerId).orderBy('assessed_at', 'desc').executeTakeFirst();
-    const assets = await this.db.selectFrom('customer_assets').select(['asset_type']).where('customer_id', '=', customerId).execute();
-    const lender = await this.lender(this.db);
-    const dob = String(c.date_of_birth).slice(0, 10);
-
-    const snapshot = {
-      document: { document_no: `NWD-ONDEMAND-${customerId.slice(0, 8)}`, template_label: `${template.code} v${template.version}`, agent_copy: false, date: todayIst() },
-      lender: { legal_name: lender.legal_name },
-      application: { application_no: null, application_date: todayIst() },
-      branch: { name: branchRow.name, city: branchRow.city, code: branchRow.code, address: branchRow.address },
-      center: { name: centerRow?.name ?? null, code: centerRow?.code ?? null },
-      group: { rc_no: null, vc_no: null, name: null, group_code: null, member_count: null },
-      identifiers: {
-        aadhaar: idsRows.find((i) => i.id_type === 'aadhaar')?.masked_value ?? null,
-        pan: idsRows.find((i) => i.id_type === 'pan')?.masked_value ?? null,
-      },
-      member: { cycle_type: 'first' },
-      customer: {
-        customer_code: c.customer_code,
-        full_name: c.full_name,
-        date_of_birth: dob,
-        age: ageOn(dob, todayIst()),
-        marital_status: c.marital_status,
-        father_name: c.father_name,
-        father_dob: c.father_dob ? String(c.father_dob).slice(0, 10) : null,
-        spouse_name: c.spouse_name,
-        spouse_dob: c.spouse_dob ? String(c.spouse_dob).slice(0, 10) : null,
-        primary_mobile: c.primary_mobile,
-        photo: null,
-      },
-      demographics: { religion: null, caste_category: null },
-      address: addr
-        ? { door_no: addr.door_number, street: addr.street, area: addr.area, landmark: addr.landmark, city: addr.city, village: addr.village, state: addr.state, pin_code: addr.pin_code, residence_years: addr.residence_years === null ? null : Number(addr.residence_years), ownership_status: addr.ownership_status, owned_by: null }
-        : {},
-      housing: housing ?? {},
-      assets: Object.fromEntries((assets ?? []).map((a) => [a.asset_type, true])),
-      nominee: nominee ? { full_name: nominee.full_name, relationship: nominee.relationship, age: nominee.age_at_capture } : {},
-      // The paper says Guarantor; it is the co-borrower (C-08).
-      guarantor: guarantor ? { full_name: guarantor.full_name, ...onPaper(guarantor.relationship), date_of_birth: null } : {},
-      loan: { amount_applied: null, amount_other: false },
-      family: { family_size: income?.family_size ?? null, earning_members: income?.earning_members ?? null, dependent_members: income?.dependent_members ?? null, members: family ?? [] },
-      // The income band is ticked by the audit officer on paper (the form says so).
-      income: { band: null },
-      // The Credit Manager takes these at the payout (C-08): the lines stay empty for the pen.
-      bank: {},
-      terms: { clauses: [], undertaking_body: null },
-    };
-    const html = renderHtml(template, snapshot);
-    const bytes = await this.pdf.render(html);
-    return { bytes, filename: `application-${c.customer_code}.pdf` };
+    const data = await this.forms.application(this.db, { customerId }, '');
+    const bytes = await this.pdf.render(renderHtml({ ...shippedForm('INCOME_GEN_APPLICATION'), version: 0 }, await this.forms.withPictures(data)));
+    return { bytes, filename: `application-${data.customer.customer_code}.pdf` };
   }
 
-  /**
-   * On-demand loan card PDF: used by the Download button on the loan detail once approved/active.
-   */
+  // ---------- Loan card (C-26: live, from the payments) ----------
+
+  async card(principal: Principal, loanId: string): Promise<LoanCardView> {
+    if (!(await this.scope.loanVisible(principal, loanId))) throw notFound();
+    const { print: _p, ...view } = await this.forms.card(this.db, await this.memberOf(loanId));
+    return view;
+  }
+
   async renderLoanCardPdf(principal: Principal, loanId: string): Promise<{ bytes: Buffer; filename: string }> {
     if (!(await this.scope.loanVisible(principal, loanId))) throw notFound();
-    const template = await this.latestTemplate('LOAN_CARD');
-    if (!template) throw new AppError(409, 'template_not_active', { detail: 'No LOAN_CARD template is loaded' });
-
-    const loan = await this.db
-      .selectFrom('loans as l')
-      .innerJoin('customers as c', 'c.id', 'l.customer_id')
-      .leftJoin('loan_applications as a', 'a.id', 'l.application_id')
-      .leftJoin('groups as g', 'g.id', 'a.group_id')
-      .leftJoin('branches as b', 'b.id', 'l.branch_id')
-      .leftJoin('centers as ce', 'ce.id', 'a.center_id')
-      .select([
-        'l.loan_no', 'l.sanctioned_amount', 'l.disbursed_amount', 'l.activated_at', 'l.status',
-        'c.full_name as customer_name', 'c.customer_code', 'c.primary_mobile', 'c.alternate_mobile',
-        'g.name as group_name', 'g.group_code',
-        'b.name as branch_name', 'b.code as branch_code', 'b.address as branch_address',
-        'ce.name as center_name', 'ce.meeting_weekday', 'ce.meeting_time',
-      ])
-      .where('l.id', '=', loanId)
-      .executeTakeFirstOrThrow();
-    const guarantor = await this.db
-      .selectFrom('loans as l')
-      .innerJoin('application_members as m', 'm.id', 'l.application_member_id')
-      // The one who signed for this loan, not whoever is the co-borrower today.
-      .leftJoin('co_borrowers as b', 'b.id', 'm.co_borrower_id')
-      .leftJoin('guarantors as g', 'g.id', 'm.guarantor_id')
-      .select([sql<string | null>`coalesce(b.full_name, g.full_name)`.as('full_name'), sql<string | null>`coalesce(b.phone, g.phone)`.as('phone')])
-      .where('l.id', '=', loanId)
-      .executeTakeFirst();
-    const schedule = (await this.currentSchedule(this.db, loanId)) ?? [];
-    const terms = await this.db.selectFrom('loan_terms').select(['processing_fee', 'document_charge', 'periods_per_year']).where('loan_id', '=', loanId).executeTakeFirst();
-    const lender = await this.lender(this.db);
-    const memberCount = loan.group_code
-      ? Number((await this.db.selectFrom('group_members').select((eb) => eb.fn.countAll<string>().as('n')).where('group_id', 'in', (eb) => eb.selectFrom('groups').select('id').where('group_code', '=', loan.group_code!)).where('left_on', 'is', null).executeTakeFirstOrThrow()).n)
-      : null;
-    const weekdays = ['', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-
-    const firstEmi = schedule[0]?.due_date ?? null;
-    const lastEmi = schedule.length ? schedule[schedule.length - 1]!.due_date : null;
-    const snapshot = {
-      document: { document_no: `NWD-LC-${loanId.slice(0, 8)}`, template_label: `${template.code} v${template.version}`, agent_copy: false, date: todayIst() },
-      lender: { legal_name: lender.legal_name, contact_phones: lender.grievance_contact ?? '' },
-      branch: { name: loan.branch_name, code: loan.branch_code, address: loan.branch_address },
-      center: { name: loan.center_name, meeting_day: loan.meeting_weekday ? weekdays[loan.meeting_weekday] : '', meeting_time: loan.meeting_time ? String(loan.meeting_time).slice(0, 5) : '' },
-      group: { name: loan.group_name ?? '', group_code: loan.group_code ?? '', member_count: memberCount ?? '' },
-      customer: { customer_code: loan.customer_code, full_name: loan.customer_name, primary_mobile: loan.primary_mobile, alternate_mobile: loan.alternate_mobile ?? '', photo: null },
-      guarantor: guarantor?.full_name ? { full_name: guarantor.full_name, phone: guarantor.phone ?? '' } : {},
-      loan: {
-        loan_no: loan.loan_no,
-        amount: new Decimal(loan.disbursed_amount ?? loan.sanctioned_amount).toFixed(2),
-        tenure_weeks: schedule.length,
-        emi_mode: PAY_WAYS[payWay(terms?.periods_per_year)].emi,
-        // activated_at is a timestamp (a Date): String(date).slice(0, 10) gave 'Sat Oct 03', printed as 2001.
-        disbursed_on: loan.activated_at ? todayIst(loan.activated_at as Date) : null,
-        first_emi_date: firstEmi,
-        end_emi_date: lastEmi,
-        processing_charges: terms ? new Decimal(terms.processing_fee).toFixed(2) : null,
-        document_charges: terms ? new Decimal(terms.document_charge).toFixed(2) : null,
-        payment_qr_label: loan.loan_no,
-      },
-      schedule: schedule.map((r, i) => ({
-        instalment_no: r.instalment_no,
-        due_date: r.due_date,
-        due_day: r.due_date ? weekdays[new Date(r.due_date).getUTCDay() === 0 ? 7 : new Date(r.due_date).getUTCDay()] : '',
-        outstanding_before: i === 0 ? new Decimal(loan.sanctioned_amount).toFixed(2) : schedule[i - 1]!.balance,
-        principal: r.principal,
-        interest: r.interest,
-        total: r.total,
-      })),
-    };
-    const html = renderHtml(template, snapshot);
-    const bytes = await this.pdf.render(html);
-    return { bytes, filename: `loan-card-${loan.loan_no}.pdf` };
+    return this.cardPdf(await this.memberOf(loanId));
   }
 
-  /** Latest version of a template, regardless of status. Lets the on-demand downloads use draft versions. */
-  private async latestTemplate(code: string): Promise<TemplateVersion | null> {
-    const row = await this.db
-      .selectFrom('document_templates')
-      .select(['code', 'version', 'language', 'html_body', 'css_body', 'field_schema', 'page_setup'])
-      .where('code', '=', code)
-      .orderBy('version', 'desc')
-      .executeTakeFirst();
-    if (!row) return null;
-    return {
-      code: row.code,
-      version: row.version,
-      language: row.language as TemplateVersion['language'],
-      html_body: row.html_body,
-      css_body: row.css_body,
-      field_schema: row.field_schema as unknown as FieldSchema,
-      page_setup: row.page_setup as unknown as PageSetup,
+  /** The card of a member before there is a loan: the planned amounts, with no dates. */
+  async renderMemberCardPdf(principal: Principal, applicationId: string, memberId: string) {
+    const m = (await this.seen(principal, applicationId)).find((x) => x.id === memberId);
+    if (!m) throw notFound();
+    return this.cardPdf(memberId);
+  }
+
+  private async cardPdf(memberId: string) {
+    const card = await this.forms.card(this.db, memberId);
+    const bytes = await this.pdf.render(renderHtml({ ...shippedForm('LOAN_CARD'), version: 0 }, await this.forms.withPictures(card.print)));
+    return { bytes, filename: `loan-card-${card.loan_no ?? card.customer.customer_code}.pdf` };
+  }
+
+  private async memberOf(loanId: string): Promise<string> {
+    return (await this.db.selectFrom('loans').select('application_member_id').where('id', '=', loanId).executeTakeFirstOrThrow()).application_member_id;
+  }
+
+  // ---------- The Forms part of an application (C-24) ----------
+
+  /** The members of an application whose own page this person may open. None at all is 404. */
+  private async seen(principal: Principal, applicationId: string) {
+    if (!(await this.scope.applicationVisible(principal, applicationId))) throw notFound();
+    const out = [];
+    for (const m of await this.forms.members(this.db, applicationId)) if ((await this.scope.customerAccess(principal, m.customer_id)) === 'full') out.push(m);
+    if (!out.length) throw notFound();
+    return out;
+  }
+
+  /** The papers of an application, newest first, with their signed copies. */
+  private async papers(applicationId: string) {
+    const rows = await this.db
+      .selectFrom('generated_documents as g')
+      .innerJoin('document_templates as t', 't.id', 'g.template_id')
+      .select(['g.id', 'g.document_no', 'g.status', 'g.error_message', 'g.application_member_id', 't.code', sql<boolean>`coalesce((g.data_snapshot #>> '{form,sample}')::boolean, false)`.as('sample')])
+      .where('g.application_id', '=', applicationId)
+      .where('t.code', 'in', [...KEPT_FORMS])
+      .where('g.voided_at', 'is', null)
+      .orderBy('g.generated_at', 'desc')
+      .orderBy('g.document_no', 'desc')
+      .execute();
+    const signed = rows.length ? await this.db.selectFrom('signed_documents').select(['id', 'generated_document_id', 'file_id', 'signed_on', 'uploaded_at']).where('generated_document_id', 'in', rows.map((r) => r.id)).orderBy('uploaded_at', 'desc').execute() : [];
+    const copy = (id: string) => {
+      const s = signed.find((x) => x.generated_document_id === id);
+      return s ? { id: s.id, file_id: s.file_id, signed_on: String(s.signed_on).slice(0, 10), uploaded_at: (s.uploaded_at as Date).toISOString() } : null;
     };
+    return (code: KeptCode, memberId: string | null, otherwise: 'after_approval' | 'missing'): KeptForm => {
+      const [now, ...before] = rows.filter((r) => r.code === code && r.application_member_id === memberId);
+      return {
+        code,
+        name: FORM_NAMES[code],
+        status: now ? (now.status === 'ready' ? 'ready' : now.status === 'failed' ? 'failed' : 'making') : otherwise,
+        id: now?.id ?? null,
+        document_no: now?.document_no ?? null,
+        error: now && now.status !== 'ready' ? now.error_message : null,
+        sample: now?.sample ?? false,
+        needs_signature: (SIGNED_FORMS as readonly string[]).includes(code),
+        signed: now ? copy(now.id) : null,
+        earlier: before.map((r) => ({ id: r.id, document_no: r.document_no, signed: copy(r.id) })),
+      };
+    };
+  }
+
+  async applicationForms(principal: Principal, applicationId: string): Promise<ApplicationFormsView> {
+    const members = await this.seen(principal, applicationId);
+    const a = await this.db.selectFrom('loan_applications as a').leftJoin('groups as g', 'g.id', 'a.group_id').select(['a.id', 'a.application_no', 'a.group_id', 'g.group_code', 'g.name']).where('a.id', '=', applicationId).executeTakeFirstOrThrow();
+    const loans = await this.db.selectFrom('loans').select(['id', 'loan_no', 'status', 'application_member_id']).where('application_id', '=', applicationId).execute();
+    const paper = await this.papers(applicationId);
+    return {
+      application_id: a.id,
+      application_no: a.application_no,
+      group: a.group_id ? { id: a.group_id, group_code: a.group_code!, name: a.name! } : null,
+      members: members.map((m) => {
+        const loan = loans.find((l) => l.application_member_id === m.id) ?? null;
+        return {
+          member_id: m.id,
+          customer_id: m.customer_id,
+          customer_code: m.customer_code,
+          full_name: m.full_name,
+          loan: loan ? { id: loan.id, loan_no: loan.loan_no, status: loan.status } : null,
+          forms: [paper('INCOME_GEN_APPLICATION', m.id, 'missing'), paper('TAMIL_LOAN_FORM', m.id, 'missing'), paper('LOAN_TERMS_SHEET', m.id, loan ? 'missing' : 'after_approval')],
+        };
+      }),
+      group_form: a.group_id ? paper('GROUP_FORM', null, 'missing') : null,
+    };
+  }
+
+  /** For an application sent in before the forms made themselves, or a form that failed: makes what is missing, nothing else. */
+  async makeMissing(ctx: RequestContext, applicationId: string): Promise<ApplicationFormsView> {
+    await this.seen(ctx.principal!, applicationId);
+    const ids = await this.db.transaction().execute(async (trx) => {
+      const a = await trx.selectFrom('loan_applications').select(['status', 'submitted_at', 'group_id']).where('id', '=', applicationId).forUpdate().executeTakeFirstOrThrow();
+      if (!a.submitted_at) throw new AppError(409, 'invalid_transition', { detail: 'The forms are made when the application is submitted' });
+      const made: QueuedDocument[] = [];
+      const missing = async (code: KeptCode, memberId: string | undefined, loanId?: string) => {
+        const have = await this.newest(trx, applicationId, code, memberId);
+        if (have && have.status !== 'failed') return;
+        made.push(await this.keep(trx, ctx, code, { applicationId, ...(memberId ? { memberId } : {}), ...(loanId ? { loanId } : {}) }, (no) => this.contents(trx, code, applicationId, memberId ?? '', loanId ?? null, no)));
+      };
+      for (const m of await this.forms.members(trx, applicationId)) {
+        await missing('INCOME_GEN_APPLICATION', m.id);
+        await missing('TAMIL_LOAN_FORM', m.id);
+        const loan = await trx.selectFrom('loans').select('id').where('application_member_id', '=', m.id).executeTakeFirst();
+        if (loan) await missing('LOAN_TERMS_SHEET', m.id, loan.id);
+      }
+      if (a.group_id) await missing('GROUP_FORM', undefined);
+      return made.map((d) => d.id!);
+    });
+    this.renderQueued(ids);
+    return this.applicationForms(ctx.principal!, applicationId);
+  }
+
+  /** Every paper of the application in member order, each with its loan card as it is now, and the group form last. */
+  async printAll(ctx: RequestContext, applicationId: string): Promise<{ bytes: Buffer; filename: string }> {
+    const view = await this.applicationForms(ctx.principal!, applicationId);
+    const items: { template: TemplateVersion; snapshot: unknown }[] = [];
+    const add = async (f: KeptForm) => {
+      if (f.id) items.push(await this.saved(f.id));
+    };
+    for (const m of view.members) {
+      for (const f of m.forms) await add(f);
+      items.push({ template: { ...shippedForm('LOAN_CARD'), version: 0 }, snapshot: await this.forms.withPictures((await this.forms.card(this.db, m.member_id)).print) });
+    }
+    if (view.group_form) await add(view.group_form);
+    const bytes = await this.pdf.render(renderBundle(items, `Forms ${view.application_no}`));
+    await this.audit.write(ctx, { action: 'document.print_all', entityType: 'application', entityId: applicationId, after: { papers: items.length } });
+    return { bytes, filename: `forms-${view.application_no}.pdf` };
+  }
+
+  private async saved(documentId: string): Promise<{ template: TemplateVersion; snapshot: unknown }> {
+    const d = await this.db.selectFrom('generated_documents as g').innerJoin('document_templates as t', 't.id', 'g.template_id').select(['g.data_snapshot', 't.code', 't.version', 't.language', 't.html_body', 't.css_body', 't.field_schema', 't.page_setup']).where('g.id', '=', documentId).executeTakeFirstOrThrow();
+    return {
+      template: { code: d.code, version: d.version, language: d.language as TemplateVersion['language'], html_body: d.html_body, css_body: d.css_body, field_schema: d.field_schema as unknown as FieldSchema, page_setup: d.page_setup as unknown as PageSetup },
+      snapshot: await this.forms.withPictures(d.data_snapshot),
+    };
+  }
+
+  /** The saved PDF of one paper. */
+  async openPaper(ctx: RequestContext, documentId: string): Promise<{ bytes: Buffer; filename: string }> {
+    const d = await this.reach(ctx.principal!, documentId);
+    if (d.status !== 'ready' || !d.file_id) throw conflict('file_not_ready');
+    const f = await this.db.selectFrom('files').select(['id', 'storage_key', 'is_encrypted']).where('id', '=', d.file_id).executeTakeFirstOrThrow();
+    const bytes = await this.storage.open(f);
+    await this.audit.write(ctx, { action: 'document.open', entityType: 'generated_document', entityId: d.id, after: { document_no: d.document_no } });
+    return { bytes, filename: `${d.document_no}.pdf` };
+  }
+
+  /** A paper this person may open: of a loan they see, or of a member (or group) of an application they see. Else 404. */
+  private async reach(principal: Principal, documentId: string) {
+    const d = await this.db.selectFrom('generated_documents as g').leftJoin('application_members as m', 'm.id', 'g.application_member_id').select(['g.id', 'g.document_no', 'g.status', 'g.file_id', 'g.loan_id', 'g.application_id', 'g.application_member_id', 'm.customer_id', 'g.voided_at']).where('g.id', '=', documentId).executeTakeFirst();
+    if (!d) throw notFound();
+    if (d.loan_id) {
+      if (!(await this.scope.loanVisible(principal, d.loan_id))) throw notFound();
+    } else if (!d.application_id || !(await this.scope.applicationVisible(principal, d.application_id)) || (d.customer_id && (await this.scope.customerAccess(principal, d.customer_id)) !== 'full')) {
+      throw notFound();
+    }
+    return d;
   }
 
   private async currentSchedule(db: Executor, loanId: string) {
@@ -798,11 +816,13 @@ export class DocumentsService implements OnModuleInit, OnModuleDestroy {
     if (q.loan_id && !(await this.scope.loanVisible(principal, q.loan_id))) throw notFound();
     if (q.application_id && !(await this.scope.applicationVisible(principal, q.application_id))) throw notFound();
     let base = this.db.selectFrom('generated_documents as g').innerJoin('document_templates as t', 't.id', 'g.template_id');
-    if (q.loan_id) base = base.where('g.loan_id', '=', q.loan_id);
+    // The papers made at the submission carry the member, not the loan, which came later.
+    if (q.loan_id) base = base.where((eb) => eb.or([eb('g.loan_id', '=', q.loan_id!), eb('g.application_member_id', '=', eb.selectFrom('loans').select('application_member_id').where('id', '=', q.loan_id!))]));
     if (q.application_id) base = base.where('g.application_id', '=', q.application_id);
     const rows = await base
       .select(['g.id', 'g.document_no', 'g.status', 'g.error_message', 'g.file_id', 'g.loan_id', 'g.application_id', 'g.application_member_id', 'g.generated_at', 'g.voided_at', 'g.void_reason', 't.code as template_code', 't.version as template_version'])
       .orderBy('g.generated_at', 'desc')
+      .orderBy('g.document_no', 'desc')
       .execute();
     const signed = rows.length
       ? await this.db
@@ -816,9 +836,8 @@ export class DocumentsService implements OnModuleInit, OnModuleDestroy {
   }
 
   async addSignedCopy(ctx: RequestContext, documentId: string, b: z.infer<typeof signedCopyRequest>) {
-    const d = await this.db.selectFrom('generated_documents').select(['id', 'loan_id', 'status']).where('id', '=', documentId).executeTakeFirst();
-    if (!d || !d.loan_id || !(await this.scope.loanVisible(ctx.principal!, d.loan_id))) throw notFound();
-    if (d.status !== 'ready') throw new AppError(409, 'not_signable', { detail: 'Only a generated document that is ready can be signed' });
+    const d = await this.reach(ctx.principal!, documentId);
+    if (d.status !== 'ready') throw new AppError(409, 'not_signable', { detail: 'The form is still being made. Try again in a moment' });
     if (b.signed_on > todayIst()) throw new AppError(422, 'validation_failed', { errors: [{ field: 'signed_on', message: 'Cannot be in the future' }] });
     const f = await this.files.visible(ctx.principal!, b.file_id);
     if (!f) throw notFound();
@@ -835,25 +854,20 @@ export class DocumentsService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  /** Template codes in `required` that have no signed copy of a ready document for the loan. */
+  /**
+   * Which of the required forms this member has not signed. Only the newest paper counts: when the approved
+   * amount differs from the one signed, the new page must be signed. A sample wording never counts in production.
+   */
   async unsigned(db: Executor, loanId: string, required: string[]): Promise<string[]> {
     if (!required.length) return [];
-    const have = await db
-      .selectFrom('generated_documents as g')
-      .innerJoin('document_templates as t', 't.id', 'g.template_id')
-      .innerJoin('signed_documents as s', 's.generated_document_id', 'g.id')
-      .select('t.code')
-      .distinct()
-      .where('g.loan_id', '=', loanId)
-      .where('g.status', '=', 'ready')
-      .where('t.code', 'in', required)
-      .execute();
-    return required.filter((c) => !have.some((h) => h.code === c));
+    const loan = await db.selectFrom('loans').select(['application_id', 'application_member_id']).where('id', '=', loanId).executeTakeFirstOrThrow();
+    const missing: string[] = [];
+    for (const code of required) {
+      const d = await this.newest(db, loan.application_id, code, loan.application_member_id);
+      const signed = d?.status === 'ready' ? await db.selectFrom('signed_documents').select('id').where('generated_document_id', '=', d.id).limit(1).executeTakeFirst() : null;
+      const sample = (d?.data_snapshot as { form?: { sample?: boolean } } | undefined)?.form?.sample === true;
+      if (!signed || (sample && this.config.env === 'production')) missing.push(code);
+    }
+    return missing;
   }
-}
-
-function ageOn(dob: string, today: string): number {
-  const [y, m, d] = dob.split('-').map(Number) as [number, number, number];
-  const [ty, tm, td] = today.split('-').map(Number) as [number, number, number];
-  return ty - y - (tm < m || (tm === m && td < d) ? 1 : 0);
 }

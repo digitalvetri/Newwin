@@ -1,12 +1,12 @@
 import { Body, Controller, Get, Headers, HttpCode, Param, Post, Query } from '@nestjs/common';
-import { disbursementListQuery, disbursementPrepareRequest, disbursementReadinessQuery, disbursementResultRequest, disbursementRetryRequest, disbursementReverseRequest } from '@newwin/contracts';
+import { disbursementListQuery, disbursementReadinessQuery, loanRequestCreate, loanRequestDecision, loanRequestListQuery, payoutFailedRequest, payoutListQuery, payoutRequest } from '@newwin/contracts';
 import type { z } from 'zod';
 import { Ctx, RequirePermission, type RequestContext } from '../../common/access';
 import { IdempotencyService } from '../../common/idempotency.service';
 import { UuidParam, ZodPipe } from '../../common/zod.pipe';
 import { DisbursementsService } from './disbursements.service';
 
-/** §27.20 disbursements. Agents hold disbursement.read with "status only" scope. */
+/** C-27: giving the money. Fixed words come before ':id'. */
 @Controller('disbursements')
 export class DisbursementsController {
   constructor(private readonly disbursements: DisbursementsService) {}
@@ -17,48 +17,55 @@ export class DisbursementsController {
     return this.disbursements.list(ctx.principal!, q);
   }
 
-  /** Decision 0018: what is still needed before this loan can be paid. The Credit Manager and the Admin; an agent sees the status only. Declared before ':id'. */
+  @Get('desk')
+  @RequirePermission('disbursement.read')
+  desk(@Ctx() ctx: RequestContext, @Query(new ZodPipe(payoutListQuery)) q: z.infer<typeof payoutListQuery>) {
+    return this.disbursements.desk(ctx.principal!, q);
+  }
+
   @Get('readiness')
   @RequirePermission('disbursement.read')
   async readiness(@Ctx() ctx: RequestContext, @Query(new ZodPipe(disbursementReadinessQuery)) q: z.infer<typeof disbursementReadinessQuery>) {
     return { data: await this.disbursements.readiness(ctx.principal!, q.loan_id) };
   }
 
-  @Get(':id')
+  @Get('applications/:id')
   @RequirePermission('disbursement.read')
-  async get(@Ctx() ctx: RequestContext, @Param('id', UuidParam) id: string) {
-    return { data: await this.disbursements.get(ctx.principal!, id) };
+  async application(@Ctx() ctx: RequestContext, @Param('id', UuidParam) id: string) {
+    return { data: await this.disbursements.application(ctx.principal!, id) };
   }
 
   @Post()
   @RequirePermission('disbursement.prepare')
-  async prepare(@Ctx() ctx: RequestContext, @Body(new ZodPipe(disbursementPrepareRequest)) b: z.infer<typeof disbursementPrepareRequest>) {
-    return { data: await this.disbursements.prepare(ctx, b) };
+  @HttpCode(200)
+  async pay(@Ctx() ctx: RequestContext, @Headers('idempotency-key') key: string | undefined, @Body(new ZodPipe(payoutRequest)) b: z.infer<typeof payoutRequest>) {
+    return { data: await this.disbursements.pay(ctx, IdempotencyService.key(key), b) };
   }
 
-  @Post(':id/result')
+  @Post('failed')
   @RequirePermission('disbursement.prepare')
   @HttpCode(200)
-  async result(
-    @Ctx() ctx: RequestContext,
-    @Param('id', UuidParam) id: string,
-    @Headers('idempotency-key') key: string | undefined,
-    @Body(new ZodPipe(disbursementResultRequest)) b: z.infer<typeof disbursementResultRequest>,
-  ) {
-    return { data: await this.disbursements.recordResult(ctx, id, IdempotencyService.key(key), b) };
+  async failed(@Ctx() ctx: RequestContext, @Headers('idempotency-key') key: string | undefined, @Body(new ZodPipe(payoutFailedRequest)) b: z.infer<typeof payoutFailedRequest>) {
+    return { data: await this.disbursements.failed(ctx, IdempotencyService.key(key), b) };
   }
 
-  @Post(':id/retry')
+  @Get('requests')
+  @RequirePermission('disbursement.read')
+  requests(@Ctx() ctx: RequestContext, @Query(new ZodPipe(loanRequestListQuery)) q: z.infer<typeof loanRequestListQuery>) {
+    return this.disbursements.requests(ctx.principal!, q);
+  }
+
+  /** "Wrong entry" on a payout, or "Send back to the Admin". */
+  @Post('requests')
   @RequirePermission('disbursement.prepare')
-  @HttpCode(200)
-  async retry(@Ctx() ctx: RequestContext, @Param('id', UuidParam) id: string, @Body(new ZodPipe(disbursementRetryRequest)) b: z.infer<typeof disbursementRetryRequest>) {
-    return { data: await this.disbursements.retry(ctx, id, b) };
+  async request(@Ctx() ctx: RequestContext, @Body(new ZodPipe(loanRequestCreate)) b: z.infer<typeof loanRequestCreate>) {
+    return { data: await this.disbursements.request(ctx, b) };
   }
 
-  @Post(':id/reverse')
+  @Post('requests/:id/decide')
   @RequirePermission('disbursement.authorise')
   @HttpCode(200)
-  async reverse(@Ctx() ctx: RequestContext, @Param('id', UuidParam) id: string, @Body(new ZodPipe(disbursementReverseRequest)) b: z.infer<typeof disbursementReverseRequest>) {
-    return { data: await this.disbursements.reverse(ctx, id, b) };
+  async decide(@Ctx() ctx: RequestContext, @Param('id', UuidParam) id: string, @Body(new ZodPipe(loanRequestDecision)) b: z.infer<typeof loanRequestDecision>) {
+    return { data: await this.disbursements.decide(ctx, id, b) };
   }
 }

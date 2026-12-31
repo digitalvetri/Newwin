@@ -120,17 +120,16 @@ describe('A7: every row of the table, on one loan from walk-in to closed', () =>
   });
 
   it('Give the money and record it: the Credit Manager; Admin views, the Branch Manager does not see payouts', async () => {
-    const pay = (net_amount: string) => ({ loan_id: me.loan, net_amount, deductions: [], payment_method: 'cash', beneficiary_name: 'DUMMY Meena Kumari' });
-    await reauth(credit);
-    const other = await call(credit, 'post', '/disbursements', pay('9999.00'));
-    expect(other.status, other.text).toBeGreaterThanOrEqual(400);
-    me.payout = (await only(credit, [admin, manager], 'post', '/disbursements', pay('10000.00'))).id;
-    expect((await call(credit, 'post', '/disbursements', pay('10000.00'))).status).toBe(409);
-    const given = { result: 'successful', transaction_reference: 'DUMMY-A7', evidence_file_id: await cleanFile(h, credit.userId, 'financial', 'application/pdf'), occurred_at: `${daysAgo(78)}T10:00:00+05:30` };
-    expect((await only(credit, [admin, manager], 'post', `/disbursements/${me.payout}/result`, given)).loan_status).toBe('active');
-    expect((await call(credit, 'post', '/disbursements', pay('10000.00'))).status).toBe(409);
-    await sees([admin], `/disbursements/${me.payout}`);
-    expect((await call(manager, 'get', `/disbursements/${me.payout}`)).status).toBe(403);
+    const pay = { loan_id: me.loan, payment_method: 'upi', upi_id: 'dummy@upi', reference: 'DUMMY-A7', charges_mode: 'cash', given_at: `${daysAgo(78)}T10:00:00+05:30` };
+    const other = await call(credit, 'post', '/disbursements', { ...pay, net_amount: '9999.00' });
+    expect(other.status, other.text).toBe(422);
+    // The Admin may stand in for the manager, but only with a written reason (C-27).
+    const alone = await call(admin, 'post', '/disbursements', pay);
+    expect([alone.status, alone.body.errors[0].field]).toEqual([422, 'admin_reason']);
+    expect((await only(credit, [manager], 'post', '/disbursements', pay)).loan_status).toBe('active');
+    expect((await call(credit, 'post', '/disbursements', { ...pay, reference: 'DUMMY-A7-2' })).body.code).toBe('live_disbursement_exists');
+    await sees([admin, credit], `/disbursements/applications/${me.app}`);
+    expect((await call(manager, 'get', `/disbursements/applications/${me.app}`)).status).toBe(403);
     // Three people: who applied, who approved and who paid.
     const [who] = await ownerQuery(h, 'SELECT a.created_by, v.decided_by, d.prepared_by FROM loan_applications a JOIN approvals v ON v.application_id = a.id JOIN loans l ON l.application_id = a.id JOIN disbursements d ON d.loan_id = l.id WHERE l.id = $1', [me.loan]);
     expect(Object.values(who)).toEqual([manager.userId, admin.userId, credit.userId]);

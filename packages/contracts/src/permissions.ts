@@ -204,11 +204,12 @@ export const SYSTEM_ROLES: ReadonlyArray<{ code: SystemRole; name: string; base_
 
 /**
  * What the Admin does not do, so that one person can never create a loan, approve it and take the
- * money (K3). Everything else is the Admin's.
+ * money (K3). Everything else is the Admin's. Giving the money is the Branch Credit Manager's work; the Admin
+ * may do it in their absence, with a reason that is kept (C-27).
  */
 const NOT_ADMIN: readonly PermissionCode[] = [
   'customer.write', 'group.write', 'business.write', 'application.write', 'verification.initiate', 'verification.paid', 'expense.write',
-  'disbursement.edit', 'disbursement.prepare', 'collection.record', 'reversal.request', 'handover.submit', 'followup.write', 'grt.write', 'grt.done',
+  'collection.record', 'reversal.request', 'handover.submit', 'followup.write', 'grt.write', 'grt.done',
 ];
 
 export function permissionsForBaseRole(role: SystemRole): PermissionCode[] {

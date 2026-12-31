@@ -5,154 +5,12 @@ import { afterScan, api, openFile, type List } from '../api';
 import { DummyLabel, FilePick, istToday, PhotoButton, rupees, Tabs, toApiError, useSensitive } from '../components/loan-ui';
 import { Button, Card, DataTable, EmptyState, ErrorState, Field, fieldErrors, fmtDate, fmtDateTime, FormError, Input, PageHeader, Select, Skeleton, StatusBadge, useLoad } from '../components/ui';
 import { useSession } from '../session';
-import { GuidedDisbursement } from './disbursement-steps';
+import { ApplicationForms, LoanCard } from '../components/customer-forms';
+import { WAYS } from './payouts';
 
-const DISB_TONE: Record<string, 'grey' | 'blue' | 'green' | 'amber' | 'red'> = { pending: 'amber', processing: 'blue', successful: 'green', failed: 'red', reversed: 'grey' };
 const LOAN_TONE: Record<string, 'grey' | 'blue' | 'green' | 'amber' | 'red'> = { sanctioned: 'blue', active: 'green', closed: 'grey', cancelled: 'grey', written_off: 'red' };
-export const DisbStatus = ({ status }: { status: string }) => <StatusBadge status={status} tone={DISB_TONE[status]} />;
-const LoanStatus = ({ status }: { status: string }) => <StatusBadge status={status} tone={LOAN_TONE[status]} />;
-
-// ---------- Disbursements (§17, §27.20) ----------
-
-interface DisbRow { id: string; disbursement_no?: string; status: string; loan_id: string; loan_no: string; full_name: string; customer_code?: string; group_name?: string | null; net_amount?: string; approved_amount?: string; payment_method?: string; disbursed_on: string | null; created_at?: string; attempts?: number; last_failure_reason?: string | null }
-
-const TABS = [
-  { key: 'ready', label: 'Ready to pay' },
-  { key: 'pending', label: 'Pending' },
-  { key: 'processing', label: 'Processing' },
-  { key: 'successful', label: 'Successful' },
-  { key: 'failed', label: 'Failed' },
-] as const;
-type Tab = (typeof TABS)[number]['key'];
-
-export function DisbursementsPage() {
-  const { session, can } = useSession();
-  const [params, setParams] = useSearchParams();
-  const tab = (params.get('tab') as Tab | null) ?? 'ready';
-  if (session?.sees_all === false) return <LoansPage />;
-  return (
-    <>
-      <PageHeader title="Disbursements" crumbs={['Disbursement']} actions={can('disbursement.authorise') ? <Link className="text-sm text-primary underline" to="/disbursement/reconciliation">Reconciliation</Link> : undefined}>
-        Every loan here is approved by the Admin. The Branch Credit Manager opens it, gives the money and records it.
-      </PageHeader>
-      <Tabs label="Disbursement status" tabs={TABS} value={tab} onChange={(t) => setParams({ tab: t })} />
-      {tab === 'ready' ? <ReadyLoans /> : <DisbList status={tab} />}
-    </>
-  );
-}
-
-function ReadyLoans() {
-  const l = useLoad(() => api<List<LoanRow>>('GET', '/loans?status=sanctioned&limit=100'), []);
-  if (l.loading) return <Skeleton />;
-  if (l.error) return <ErrorState error={l.error} onRetry={l.reload} />;
-  const rows = (l.data?.data ?? []).filter((r) => !r.disbursement_status || ['failed', 'reversed'].includes(r.disbursement_status));
-  return (
-    <DataTable
-      rows={rows}
-      rowKey={(r) => r.id}
-      empty={<EmptyState title="Nothing to pay">Approved loans whose money is not given yet appear here.</EmptyState>}
-      columns={[
-        { key: 'no', label: 'Loan', render: (r) => <Link className="font-mono text-primary underline" to={`/disbursement/loans/${r.id}?tab=disbursement`}>{r.loan_no}</Link> },
-        { key: 'who', label: 'Borrower', render: (r) => <>{r.full_name} <span className="font-mono text-xs text-muted">{r.customer_code}</span></> },
-        { key: 'group', label: 'Group', render: (r) => r.group_name ?? '—' },
-        { key: 'amt', label: 'Sanctioned', align: 'right', render: (r) => rupees(r.sanctioned_amount) },
-        { key: 'when', label: 'Sanctioned on', render: (r) => fmtDateTime(r.sanctioned_at) },
-      ]}
-    />
-  );
-}
-
-function DisbList({ status }: { status: string }) {
-  const l = useLoad(() => api<List<DisbRow>>('GET', `/disbursements?status=${status}&limit=100`), [status]);
-  if (l.loading) return <Skeleton />;
-  if (l.error) return <ErrorState error={l.error} onRetry={l.reload} />;
-  return (
-    <DataTable
-      rows={l.data?.data ?? []}
-      rowKey={(r) => r.id}
-      empty={<EmptyState title="None">No disbursement has this status.</EmptyState>}
-      columns={[
-        { key: 'no', label: 'Instruction', render: (r) => <Link className="font-mono text-primary underline" to={`/disbursement/${r.id}`}>{r.disbursement_no}</Link> },
-        { key: 'loan', label: 'Loan', render: (r) => <Link className="font-mono text-primary underline" to={`/disbursement/loans/${r.loan_id}`}>{r.loan_no}</Link> },
-        { key: 'who', label: 'Borrower', render: (r) => r.full_name },
-        { key: 'net', label: 'Net amount', align: 'right', render: (r) => rupees(r.net_amount) },
-        { key: 'method', label: 'Method', render: (r) => r.payment_method?.replace('_', ' ') },
-        { key: 'attempts', label: 'Attempts', align: 'right', render: (r) => r.attempts },
-        { key: 'status', label: 'Status', render: (r) => <><DisbStatus status={r.status} />{r.last_failure_reason && r.status === 'failed' && <span className="block text-xs text-danger">{r.last_failure_reason}</span>}</> },
-      ]}
-    />
-  );
-}
-
-interface Attempt { id: string; attempt_no: number; amount: string; result: string; transaction_reference: string | null; evidence_file_id: string | null; failure_reason: string | null; occurred_at: string; recorded_at: string; recorded_by: string }
-/** Who approved the loan. Their approval is the permission to pay (A7 rule 2). */
-export interface Approver { id: string; full_name: string; at: string | null }
-export interface DisbDetail extends Omit<DisbRow, "attempts"> {
-  deductions: { type: string; amount: string }[]; beneficiary_name: string; form_signed_on_paper: boolean; prepared_by: string; prepared_by_name: string; authorised_by: string | null; authorised_by_name: string | null;
-  approved_by: Approver | null; pay_blocked: string | null; proof_required: boolean; bank_name: string | null; account_last4: string | null; ifsc: string | null; attempts: Attempt[];
-}
-
-export function DisbursementDetailPage() {
-  const { id } = useParams();
-  const { session, can } = useSession();
-  const d = useLoad(() => api<{ data: DisbDetail }>('GET', `/disbursements/${id}`).then((r) => r.data), [id]);
-  if (d.loading && !d.data) return <Skeleton />;
-  if (d.error) return <ErrorState error={d.error} onRetry={d.reload} />;
-  const x = d.data!;
-  if (session?.sees_all === false) {
-    return (
-      <>
-        <PageHeader title={`Disbursement for ${x.loan_no}`} crumbs={['Loans', x.loan_no]} />
-        <Card><p className="text-sm">{x.full_name}: <DisbStatus status={x.status} />{x.disbursed_on && ` on ${fmtDate(x.disbursed_on)}`}</p></Card>
-      </>
-    );
-  }
-  const pays = can('disbursement.prepare');
-  return (
-    <>
-      <PageHeader title={`Disbursement ${x.disbursement_no}`} crumbs={['Disbursement', x.disbursement_no ?? '']}>
-        <DisbStatus status={x.status} /> · loan <Link className="font-mono text-primary underline" to={`/disbursement/loans/${x.loan_id}`}>{x.loan_no}</Link> · {x.full_name}
-      </PageHeader>
-      <div className="grid gap-4 md:grid-cols-2">
-        <Card>
-          <h2 className="mb-2 font-semibold">Instruction</h2>
-          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-            <dt className="text-muted">Sanctioned</dt><dd className="tabular">{rupees(x.approved_amount)}</dd>
-            <dt className="text-muted">Deductions</dt><dd className="tabular">{x.deductions.length ? x.deductions.map((z) => `${z.type.replace('_', ' ')} ${rupees(z.amount)}`).join(', ') : 'None'}</dd>
-            <dt className="text-muted">Net to pay</dt><dd className="tabular font-semibold">{rupees(x.net_amount)}</dd>
-            <dt className="text-muted">Method</dt><dd className="capitalize">{x.payment_method?.replace('_', ' ')}{x.bank_name && ` · ${x.bank_name} ····${x.account_last4} · ${x.ifsc}`}</dd>
-            <dt className="text-muted">Beneficiary</dt><dd>{x.beneficiary_name}</dd>
-            {x.form_signed_on_paper && <><dt className="text-muted">Signed form</dt><dd>Kept on paper, confirmed by {x.prepared_by_name}</dd></>}
-            <dt className="text-muted">Loan approved by</dt><dd>{x.approved_by?.full_name ?? '—'}</dd>
-            <dt className="text-muted">Given by</dt><dd>{x.prepared_by_name}</dd>
-            <dt className="text-muted">Paid on</dt><dd>{fmtDate(x.disbursed_on)}</dd>
-          </dl>
-        </Card>
-        <Card>
-          <h2 className="mb-2 font-semibold">Attempts</h2>
-          {x.attempts.length === 0 ? <p className="text-sm text-muted">No attempt recorded yet.</p> : (
-            <ol className="space-y-2 text-sm">
-              {x.attempts.map((a) => (
-                <li key={a.id} className="rounded-card border border-line p-2">
-                  <p className="font-medium">#{a.attempt_no} · <DisbStatus status={a.result} /> · {rupees(a.amount)}</p>
-                  <p className="text-muted">{fmtDateTime(a.occurred_at)} · recorded by {a.recorded_by}{a.transaction_reference ? ` · reference ${a.transaction_reference}` : ''}</p>
-                  {a.result === 'successful' && !a.evidence_file_id && <p className="text-muted">No proof attached</p>}
-                  {a.failure_reason && <p className="text-danger">{a.failure_reason}</p>}
-                  {a.evidence_file_id && <EvidenceLink fileId={a.evidence_file_id} />}
-                </li>
-              ))}
-            </ol>
-          )}
-        </Card>
-      </div>
-      <div className="mt-4">
-        {['pending', 'processing'].includes(x.status) && (pays ? <RecordResult d={x} onDone={d.reload} /> : <WaitingForCredit />)}
-        {x.status === 'failed' && (pays ? <Retry d={x} onDone={d.reload} /> : <WaitingForCredit />)}
-        {x.status === 'successful' && can('disbursement.authorise') && <Reverse d={x} onDone={d.reload} />}
-      </div>
-    </>
-  );
-}
+const LOAN_WORD: Record<string, string> = { sanctioned: 'Approved, to pay', active: 'Running', closed: 'Closed', cancelled: 'Cancelled', written_off: 'Written off' };
+const LoanStatus = ({ status }: { status: string }) => <StatusBadge status={LOAN_WORD[status] ?? status} tone={LOAN_TONE[status]} />;
 
 export function EvidenceLink({ fileId, label = 'Open evidence', purpose = 'Disbursement evidence' }: { fileId: string; label?: string; purpose?: string }) {
   const [err, setErr] = useState<string | null>(null);
@@ -161,148 +19,6 @@ export function EvidenceLink({ fileId, label = 'Open evidence', purpose = 'Disbu
       <button className="text-primary underline" onClick={async () => { try { window.open(await openFile(fileId, purpose), '_blank'); } catch (e) { setErr(toApiError(e).problem.title); } }}>{label}</button>
       {err && <span className="ml-2 text-danger">{err}</span>}
     </p>
-  );
-}
-
-/** A titled card, or only its contents inside a guided step that already has a title. */
-function Panel({ title, bare, className, children }: { title: string; bare?: boolean; className?: string; children: ReactNode }) {
-  if (bare) return <>{children}</>;
-  return (
-    <Card className={className}>
-      <h2 className="mb-2 font-semibold">{title}</h2>
-      {children}
-    </Card>
-  );
-}
-
-/** The Admin sees the payment; only the Branch Credit Manager gives the money (A7). */
-export function WaitingForCredit() {
-  return <p className="text-sm text-muted">The Branch Credit Manager gives the money and records it here.</p>;
-}
-
-/** Shown instead of the form when this person applied for or approved the loan themself. */
-export function PayBlocked({ why }: { why: string }) {
-  return <p role="alert" className="text-sm font-medium text-warning">{why}.</p>;
-}
-
-const istNow = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 16);
-
-/**
- * Decision 0020: one press records the money as given. Proof is optional unless the setting asks for it.
- */
-export function RecordResult({ d, onDone, bare }: { d: DisbDetail; onDone: () => Promise<void>; bare?: boolean }) {
-  const cash = d.payment_method === 'cash';
-  const [failed, setFailed] = useState(false);
-  const [change, setChange] = useState(false);
-  const [proof, setProof] = useState(d.proof_required);
-  // Cash has no bank reference, so it carries the payment's own number.
-  const [ref, setRef] = useState(cash && d.proof_required ? (d.disbursement_no ?? '') : '');
-  const [evidence, setEvidence] = useState<string | undefined>();
-  const [reason, setReason] = useState('');
-  const [occurred, setOccurred] = useState<string | null>(null); // null: the moment the button is pressed
-  // The server works out this date (F-09, C-14); shown here so the borrower can be told.
-  const day = occurred ? occurred.slice(0, 10) : istToday();
-  const due = useLoad(() => api<{ data: { first_due_date: string; moved_for_holiday: boolean } }>('GET', `/loans/${d.loan_id}/first-due?given_on=${day}`).then((r) => r.data), [d.loan_id, day]);
-  const firstDue = <>First payment due <strong>{due.data ? fmtDate(due.data.first_due_date) : due.error ? 'not known' : '…'}</strong>{due.data?.moved_for_holiday && ', earlier because of a holiday'}</>;
-  // One key and one time per form: a retry after a lost answer is recognised and never posts twice (§27.1).
-  const [key, setKey] = useState(() => crypto.randomUUID());
-  const pressed = useRef<string | null>(null);
-  const act = useSensitive();
-  const fe = fieldErrors(act.error);
-  useEffect(() => { setKey(crypto.randomUUID()); pressed.current = null; }, [failed, ref, evidence, reason, occurred]);
-  const send = (body: object) =>
-    act.run(async () => {
-      pressed.current ??= occurred ? `${occurred}:00+05:30` : new Date().toISOString();
-      const at = pressed.current;
-      await afterScan(() => api('POST', `/disbursements/${d.id}/result`, { ...body, occurred_at: at }, { 'Idempotency-Key': key }));
-      await onDone();
-    });
-  const open = change || !!fe.occurred_at;
-  const complete = !!evidence && !!ref.trim();
-  const blocked = d.proof_required && !complete;
-  if (d.pay_blocked) return <Panel title="Record it" bare={bare}><PayBlocked why={d.pay_blocked} /></Panel>;
-  return (
-    <Panel title="Record it" bare={bare}>
-      {failed ? (
-        <>
-          <Field label="Why did the payment not go through?" required error={fe.failure_reason}><Input value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
-          <FormError error={act.error} />
-          <div className="mt-3 flex flex-wrap gap-2">
-            <Button variant="danger" busy={act.busy} disabled={!reason.trim()} onClick={() => void send({ result: 'failed', failure_reason: reason })}>Save: not paid</Button>
-            <Button variant="ghost" onClick={() => { act.setError(null); setFailed(false); }}>Back</Button>
-          </div>
-        </>
-      ) : (
-        <form
-          className="max-w-xl space-y-3"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (blocked) return;
-            void send({ result: 'successful', ...(ref.trim() ? { transaction_reference: ref.trim() } : {}), ...(evidence ? { evidence_file_id: evidence } : {}), ...(complete ? {} : { without_proof: true }) });
-          }}
-        >
-          <div>
-            <p className="text-sm">Pay {d.beneficiary_name} by {d.payment_method?.replace('_', ' ')}{d.bank_name && ` · ${d.bank_name} ····${d.account_last4}`}</p>
-            <p className="tabular text-3xl font-semibold">{rupees(d.net_amount)}</p>
-          </div>
-          {open ? (
-            <div className="max-w-sm space-y-1">
-              <Field label="Paid at (IST)" error={fe.occurred_at} hint="Empty means now"><Input type="datetime-local" max={istNow()} value={occurred ?? ''} onChange={(e) => setOccurred(e.target.value || null)} /></Field>
-              <p className="text-sm">{firstDue}</p>
-            </div>
-          ) : (
-            <p className="text-sm">{firstDue} when the money is given today · <button type="button" className="min-h-11 text-primary underline" onClick={() => setChange(true)}>Paid earlier?</button></p>
-          )}
-          {proof && (
-            <>
-              <Field label={cash ? 'Receipt number' : 'Bank reference (UTR) number'} required={d.proof_required} error={fe.transaction_reference}><Input value={ref} onChange={(e) => setRef(e.target.value)} /></Field>
-              <PhotoButton label={cash ? 'Add photo of the signed receipt' : 'Add payment screenshot or receipt'} classification="financial" onUploaded={setEvidence} />
-            </>
-          )}
-          <p className="text-sm text-muted">Press only after the money has been given. It starts the loan and cannot be edited later.</p>
-          <FormError error={act.error} />
-          <Button type="submit" variant="primary" className="w-full" busy={act.busy} disabled={blocked}>Record {rupees(d.net_amount)} as given</Button>
-          <div className="flex flex-wrap justify-center gap-x-6 text-sm">
-            {!proof && <button type="button" className="min-h-11 text-primary underline" onClick={() => setProof(true)}>Add proof (optional)</button>}
-            <button type="button" className="min-h-11 text-muted underline" onClick={() => { act.setError(null); setFailed(true); }}>Payment didn’t go through</button>
-          </div>
-        </form>
-      )}
-    </Panel>
-  );
-}
-
-export function Retry({ d, onDone, bare }: { d: DisbDetail; onDone: () => Promise<void>; bare?: boolean }) {
-  const [reason, setReason] = useState('');
-  const act = useSensitive();
-  if (d.pay_blocked) return <Panel title="Try the payment again" bare={bare}><PayBlocked why={d.pay_blocked} /></Panel>;
-  return (
-    <Panel title="Try the payment again" bare={bare}>
-      <p className="mb-2 text-sm text-muted">Try again after fixing the problem. Your password is asked once more.</p>
-      <Field label="What changed" required><Input value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
-      <FormError error={act.error} />
-      {act.prompt}
-      <Button className="mt-3" variant="primary" busy={act.busy} disabled={!reason.trim()} onClick={() => void act.run(async () => { await api('POST', `/disbursements/${d.id}/retry`, { reason }); await onDone(); })}>Try again</Button>
-    </Panel>
-  );
-}
-
-function Reverse({ d, onDone }: { d: DisbDetail; onDone: () => Promise<void> }) {
-  const [reason, setReason] = useState('');
-  const [evidence, setEvidence] = useState<string | null>(null);
-  const [open, setOpen] = useState(false);
-  const act = useSensitive();
-  if (!open) return <Button variant="danger" onClick={() => setOpen(true)}>Reverse this disbursement…</Button>;
-  return (
-    <Card>
-      <h2 className="mb-2 font-semibold">Reverse the disbursement</h2>
-      <p className="mb-2 text-sm text-muted">Allowed only before any repayment. The principal is credited back and the loan is cancelled.</p>
-      <Field label="Reason" required><Input value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
-      <div className="mt-3"><FilePick label="Evidence of the return" classification="financial" accept="application/pdf,image/jpeg,image/png" onUploaded={(id) => setEvidence(id)} /></div>
-      <FormError error={act.error} />
-      {act.prompt}
-      <Button className="mt-3" variant="danger" busy={act.busy} disabled={!reason.trim() || !evidence} onClick={() => void act.run(async () => { await afterScan(() => api('POST', `/disbursements/${d.id}/reverse`, { reason, evidence_file_id: evidence })); await onDone(); })}>Reverse</Button>
-    </Card>
   );
 }
 
@@ -321,21 +37,21 @@ export function LoansPage() {
         <Input placeholder="Search loan number, name or customer code" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search loans" />
         <Select value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Loan status">
           <option value="">All statuses</option>
-          {['sanctioned', 'active', 'closed', 'cancelled', 'written_off'].map((s) => <option key={s} value={s}>{s.replace('_', ' ')}</option>)}
+          {Object.entries(LOAN_WORD).map(([k, w]) => <option key={k} value={k}>{w}</option>)}
         </Select>
       </div>
       {l.loading ? <Skeleton /> : l.error ? <ErrorState error={l.error} onRetry={l.reload} /> : (
         <DataTable
           rows={l.data?.data ?? []}
           rowKey={(r) => r.id}
-          empty={<EmptyState title="No loans">Loans appear once an application is sanctioned.</EmptyState>}
+          empty={<EmptyState title="No loans">A loan shows here when the Admin approves it.</EmptyState>}
           columns={[
             { key: 'no', label: 'Loan', render: (r) => <Link className="font-mono text-primary underline" to={`/disbursement/loans/${r.id}`}>{r.loan_no}</Link> },
             { key: 'who', label: 'Borrower', render: (r) => <>{r.full_name} <span className="font-mono text-xs text-muted">{r.customer_code}</span></> },
             { key: 'group', label: 'Group', render: (r) => r.group_name ?? '—' },
-            { key: 'amt', label: 'Sanctioned', align: 'right', render: (r) => rupees(r.sanctioned_amount) },
+            { key: 'amt', label: 'Loan amount', align: 'right', render: (r) => rupees(r.sanctioned_amount) },
             { key: 'out', label: 'Principal outstanding', align: 'right', render: (r) => rupees(r.principal_outstanding) },
-            { key: 'status', label: 'Status', render: (r) => <><LoanStatus status={r.status} />{r.disbursement_status && <> <DisbStatus status={r.disbursement_status} /></>}</> },
+            { key: 'status', label: 'Status', render: (r) => <LoanStatus status={r.status} /> },
           ]}
         />
       )}
@@ -356,10 +72,10 @@ export type LoanDetail = LoanTerms & {
 };
 
 const LOAN_TABS = [
-  { key: 'schedule', label: 'Schedule' },
+  { key: 'schedule', label: 'Payments' },
   { key: 'ledger', label: 'Ledger' },
-  { key: 'documents', label: 'Documents' },
-  { key: 'disbursement', label: 'Disbursement' },
+  { key: 'documents', label: 'Forms' },
+  { key: 'disbursement', label: 'Payout' },
 ] as const;
 type LoanTab = (typeof LOAN_TABS)[number]['key'];
 
@@ -372,14 +88,14 @@ export function LoanDetailPage() {
   if (l.error) return <ErrorState error={l.error} onRetry={l.reload} />;
   const x = l.data!;
   // An approved loan that is not paid yet has only one thing to do: pay it.
-  const tab = (params.get('tab') as LoanTab | null) ?? (x.status === 'sanctioned' && can('disbursement.prepare', 'disbursement.authorise') ? 'disbursement' : 'schedule');
+  const tab = (params.get('tab') as LoanTab | null) ?? (x.status === 'sanctioned' && can('disbursement.read') ? 'disbursement' : 'schedule');
   return (
     <>
       <PageHeader title={`Loan ${x.loan_no}`} crumbs={['Loans', x.loan_no]} actions={<a className="min-h-11 rounded-[8px] bg-primary px-4 py-2 text-sm font-medium text-white" href={`/api/v1/loans/${x.id}/documents/loan-card.pdf`} target="_blank" rel="noreferrer">Download loan card</a>}>
         <LoanStatus status={x.status} /> · <Link className="text-primary underline" to={`/customers/${x.customer_id}`}>{x.full_name}</Link> <span className="font-mono text-xs">{x.customer_code}</span>{x.group_name && ` · ${x.group_name}`} · {x.product_name} · application {x.application_no}
       </PageHeader>
       <div className="mb-4 grid gap-3 md:grid-cols-4">
-        <Stat label="Sanctioned" value={rupees(x.sanctioned_amount)} />
+        <Stat label="Loan amount" value={rupees(x.sanctioned_amount)} />
         <Stat label="Principal outstanding" value={rupees(x.balances.principal_outstanding)} />
         <Stat label="Interest due, unpaid" value={rupees(x.balances.interest_due_unpaid)} />
         <Stat label="Next due" value={x.next_due ? `${rupees(x.next_due.amount)} on ${fmtDate(x.next_due.due_date)}` : '—'} />
@@ -399,11 +115,10 @@ export function LoanDetailPage() {
         </Card>
       )}
       <Tabs label="Loan sections" tabs={LOAN_TABS.filter((t) => t.key !== 'disbursement' || can('disbursement.read'))} value={tab} onChange={(t) => setParams({ tab: t })} />
-      {tab === 'schedule' && <ScheduleTab loanId={x.id} />}
+      {tab === 'schedule' && (x.status === 'sanctioned' || x.status === 'cancelled' ? <EmptyState title="Not paid yet">The payments are listed here after the money is given.</EmptyState> : <LoanCard loanId={x.id} />)}
       {tab === 'ledger' && <LedgerTab loanId={x.id} />}
-      {tab === 'documents' && <DocumentsTab loanId={x.id} />}
-      {tab === 'disbursement' && x.terms_missing && <EmptyState title="This loan cannot be paid">Its interest rate and number of payments were never approved.</EmptyState>}
-      {tab === 'disbursement' && !x.terms_missing && <DisbursementTab loan={x} onChanged={l.reload} />}
+      {tab === 'documents' && <Card><ApplicationForms applicationId={x.application_id} customerId={x.customer_id} /></Card>}
+      {tab === 'disbursement' && <PayoutTab loan={x} />}
     </>
   );
 }
@@ -438,39 +153,7 @@ const Stat = ({ label, value }: { label: string; value: string }) => (
   </div>
 );
 
-interface Instalment { id: string; instalment_no: number; due_date: string; principal_due: string; interest_due: string; total_due: string; paid: string; principal_left: string; status: string }
-const INST_TONE: Record<string, 'grey' | 'blue' | 'green' | 'amber' | 'red'> = { paid: 'green', partly_paid: 'amber', overdue: 'red', due: 'amber', upcoming: 'grey' };
-
-function ScheduleTab({ loanId }: { loanId: string }) {
-  const s = useLoad(() => api<{ data: { schedule: { version_no: number; principal_total: string; interest_total: string; engine_version: string } | null; instalments: Instalment[]; note?: string } }>('GET', `/loans/${loanId}/schedule`).then((r) => r.data), [loanId]);
-  if (s.loading) return <Skeleton />;
-  if (s.error) return <ErrorState error={s.error} onRetry={s.reload} />;
-  if (!s.data!.schedule) return <EmptyState title="No schedule yet">{s.data!.note}</EmptyState>;
-  const h = s.data!.schedule;
-  return (
-    <>
-      <p className="mb-2 text-sm text-muted">Version {h.version_no} · principal {rupees(h.principal_total)} · interest {rupees(h.interest_total)} · {h.engine_version}</p>
-      <DataTable
-        rows={s.data!.instalments}
-        rowKey={(r) => r.id}
-        empty={null}
-        columns={[
-          { key: 'no', label: 'Payment', align: 'right', render: (r) => r.instalment_no },
-          { key: 'due', label: 'Due date', render: (r) => fmtDate(r.due_date) },
-          { key: 'p', label: 'Principal', align: 'right', render: (r) => rupees(r.principal_due) },
-          { key: 'i', label: 'Interest', align: 'right', render: (r) => rupees(r.interest_due) },
-          { key: 't', label: 'Instalment', align: 'right', render: (r) => rupees(r.total_due) },
-          { key: 'paid', label: 'Paid', align: 'right', render: (r) => rupees(r.paid) },
-          { key: 'left', label: 'Principal left', align: 'right', render: (r) => rupees(r.principal_left) },
-          { key: 'st', label: 'Status', render: (r) => <StatusBadge status={r.status} tone={INST_TONE[r.status]} /> },
-        ]}
-      />
-    </>
-  );
-}
-
-interface LedgerRow { id: string; entry_type: string; component: string; debit: string; credit: string; value_date: string; narration: string; posted_at: string; posted_by: string; principal_balance: string; reverses_entry_id: string | null }
-
+interface LedgerRow { id: string; entry_type: string; component: string; debit: string; credit: string; value_date: string; narration: string; posted_at: string; posted_by: string; principal_balance: string }
 function LedgerTab({ loanId }: { loanId: string }) {
   const l = useLoad(() => api<List<LedgerRow>>('GET', `/loans/${loanId}/ledger?limit=100`), [loanId]);
   if (l.loading) return <Skeleton />;
@@ -479,7 +162,7 @@ function LedgerTab({ loanId }: { loanId: string }) {
     <DataTable
       rows={l.data?.data ?? []}
       rowKey={(r) => r.id}
-      empty={<EmptyState title="No entries">Nothing is posted until money moves: principal stays ₹0.00 until a disbursement succeeds.</EmptyState>}
+      empty={<EmptyState title="No entries">Nothing is posted until money moves: the first entry is the payout.</EmptyState>}
       columns={[
         { key: 'date', label: 'Value date', render: (r) => fmtDate(r.value_date) },
         { key: 'type', label: 'Entry', render: (r) => <span className="capitalize">{r.entry_type.replace(/_/g, ' ')} · {r.component}</span> },
@@ -492,148 +175,31 @@ function LedgerTab({ loanId }: { loanId: string }) {
   );
 }
 
-export interface GenDoc { id: string; document_no: string; status: string; error_message: string | null; voided_at: string | null; void_reason: string | null; file_id: string | null; generated_at: string; template_code: string; template_version: number; signed_copies: { id: string; signer_role: string; signer_name: string; signature_method: string; file_id: string; signed_on: string }[] }
+interface PayoutRow { id: string; disbursement_no: string; status: string; net_amount: string; payment_method: string; reference: string | null; disbursed_on: string | null; given_by?: string | null }
+const PAYOUT: Record<string, { text: string; tone: 'grey' | 'green' | 'amber' | 'red' }> = { pending: { text: 'To pay', tone: 'amber' }, processing: { text: 'To pay', tone: 'amber' }, successful: { text: 'Paid', tone: 'green' }, failed: { text: 'Did not go through', tone: 'red' }, reversed: { text: 'Cancelled', tone: 'grey' } };
 
-function DocumentsTab({ loanId }: { loanId: string }) {
-  const { can } = useSession();
-  const docs = useLoad(() => api<{ data: GenDoc[] }>('GET', `/documents/generated?loan_id=${loanId}`).then((r) => r.data), [loanId]);
-  const act = useSensitive();
-  const [signing, setSigning] = useState<GenDoc | null>(null);
-  // A queued document renders in the background; look again shortly.
-  useEffect(() => {
-    if (!docs.data?.some((d) => d.status === 'queued')) return;
-    const t = setTimeout(() => void docs.reload(), 2000);
-    return () => clearTimeout(t);
-  }, [docs.data]); // eslint-disable-line react-hooks/exhaustive-deps
-  return (
-    <>
-      {can('generated_document.create') && (
-        <div className="mb-3 flex flex-wrap gap-2">
-          {/* Decision 0020: the company uses only the application form here. The others stay available in the API. */}
-          <Button busy={act.busy} onClick={() => void act.run(async () => { await api('POST', '/documents/generate', { template_code: 'INCOME_GEN_APPLICATION', loan_id: loanId }); await docs.reload(); })}>Generate income generation application</Button>
-        </div>
-      )}
-      <FormError error={act.error} />
-      {docs.loading ? <Skeleton /> : docs.error ? <ErrorState error={docs.error} onRetry={docs.reload} /> : (
-        <DataTable
-          rows={docs.data ?? []}
-          rowKey={(r) => r.id}
-          empty={<EmptyState title="No documents">Generate the application form, print it and have it signed. Uploading the signed copy is optional.</EmptyState>}
-          columns={[
-            { key: 'doc', label: 'Document', render: (r) => <>{r.template_code.replace(/_/g, ' ').toLowerCase()} v{r.template_version} <span className="font-mono text-xs text-muted">{r.document_no}</span></> },
-            { key: 'status', label: 'Status', render: (r) => (r.voided_at ? <><StatusBadge status="void" tone="red" /><span className="block text-xs text-muted">{r.void_reason}</span></> : <><StatusBadge status={r.status} tone={r.status === 'ready' ? 'green' : r.status === 'failed' ? 'red' : 'blue'} />{r.error_message && <span className="block text-xs text-danger">{r.error_message}</span>}</>) },
-            { key: 'when', label: 'Generated', render: (r) => fmtDateTime(r.generated_at) },
-            { key: 'signed', label: 'Signed copies', render: (r) => (r.signed_copies.length ? r.signed_copies.map((s) => `${s.signer_role.replace('_', ' ')} (${s.signature_method.replace('_', ' ')}, ${fmtDate(s.signed_on)})`).join('; ') : '—') },
-            { key: 'act', label: '', render: (r) => (r.status === 'ready' ? <span className="flex gap-2">{r.file_id && <EvidenceLink fileId={r.file_id} label="Open" purpose="Open the form" />}{can('document.upload') && <Button onClick={() => setSigning(r)}>Upload signed copy</Button>}</span> : null) },
-          ]}
-        />
-      )}
-      {signing && <SignedCopy doc={signing} onDone={async () => { setSigning(null); await docs.reload(); }} onCancel={() => setSigning(null)} />}
-    </>
-  );
-}
-
-export function SignedCopy({ doc, signerName = '', onDone, onCancel }: { doc: GenDoc; signerName?: string; onDone: () => Promise<void>; onCancel: () => void }) {
-  const [fileId, setFileId] = useState<string | null>(null);
-  const [role, setRole] = useState('borrower');
-  const [name, setName] = useState(signerName);
-  const [method, setMethod] = useState('ink');
-  const [on, setOn] = useState(istToday());
-  const act = useSensitive();
-  const fe = fieldErrors(act.error);
-  return (
-    <Panel title={`Signed copy of ${doc.document_no}`} className="mt-4">
-      <div className="grid gap-3 md:grid-cols-2">
-        <FilePick label="Scan or photo of the signed page" classification="signed_document" accept="image/jpeg,image/png" onUploaded={(id) => setFileId(id)} />
-        <Field label="Signer" required error={fe.signer_role}><Select value={role} onChange={(e) => setRole(e.target.value)}>{['borrower', 'group_leader', 'contact_officer', 'guarantor', 'admin'].map((r) => <option key={r} value={r}>{r.replace('_', ' ')}</option>)}</Select></Field>
-        <Field label="Signer’s name" required error={fe.signer_name}><Input value={name} onChange={(e) => setName(e.target.value)} /></Field>
-        <Field label="Signed with" required><Select value={method} onChange={(e) => setMethod(e.target.value)}><option value="ink">Ink signature</option><option value="thumb_impression">Thumb impression</option></Select></Field>
-        <Field label="Signed on" required error={fe.signed_on}><Input type="date" value={on} onChange={(e) => setOn(e.target.value)} /></Field>
-      </div>
-      <FormError error={act.error} />
-      <div className="mt-3 flex gap-2">
-        <Button variant="primary" busy={act.busy} disabled={!fileId || !name.trim()} onClick={() => void act.run(async () => { await afterScan(() => api('POST', `/documents/generated/${doc.id}/signed-copies`, { signer_role: role, signer_name: name, signature_method: method, file_id: fileId, signed_on: on })); await onDone(); })}>Save signed copy</Button>
-        <Button variant="ghost" onClick={onCancel}>Cancel</Button>
-      </div>
-    </Panel>
-  );
-}
-
-function DisbursementTab({ loan, onChanged }: { loan: LoanDetail; onChanged: () => Promise<void> }) {
-  const { can } = useSession();
-  const list = useLoad(() => api<List<DisbRow>>('GET', `/disbursements?loan_id=${loan.id}&limit=20`), [loan.id]);
+/** Every payout of this loan; cancelled ones stay with a line through them. */
+function PayoutTab({ loan }: { loan: LoanDetail }) {
+  const list = useLoad(() => api<List<PayoutRow>>('GET', `/disbursements?loan_id=${loan.id}&limit=50`), [loan.id]);
   if (list.error) return <ErrorState error={list.error} onRetry={list.reload} />;
   if (!list.data) return <Skeleton rows={2} />;
-  const rows = list.data.data;
-  // One instruction is live at a time, and a failed one is retried on the same instruction.
-  const current = rows.find((d) => ['pending', 'processing', 'failed'].includes(d.status));
-  if (loan.status === 'sanctioned' && can('disbursement.authorise', 'disbursement.prepare')) {
-    return <GuidedDisbursement loan={loan} currentId={current?.id ?? null} onChanged={async () => { await list.reload(); await onChanged(); }} />;
-  }
-  return (
-    <DataTable
-      rows={rows}
-      rowKey={(r) => r.id}
-      empty={<EmptyState title="Not paid yet">{loan.status === 'sanctioned' ? 'The Branch Credit Manager gives the money.' : 'None.'}</EmptyState>}
-      columns={[
-        { key: 'no', label: 'Payment', render: (r) => <Link className="font-mono text-primary underline" to={`/disbursement/${r.id}`}>{r.disbursement_no ?? 'Open'}</Link> },
-        { key: 'net', label: 'Net', align: 'right', render: (r) => (r.net_amount ? rupees(r.net_amount) : '—') },
-        { key: 'status', label: 'Status', render: (r) => <DisbStatus status={r.status} /> },
-        { key: 'on', label: 'Paid on', render: (r) => fmtDate(r.disbursed_on) },
-      ]}
-    />
-  );
-}
-
-// ---------- Reconciliation (§33.3, decision 0004) ----------
-
-interface Run { id: string; run_date: string; checks: string[]; loans_checked: number; finding_count: number; started_at: string; finished_at: string; triggered_by: string }
-interface RunDetail extends Run { findings: { id: string; check_code: string; loan_id: string | null; loan_no: string | null; detail: string; expected: string | null; actual: string | null }[] }
-
-export function ReconciliationPage() {
-  const runs = useLoad(() => api<List<Run>>('GET', '/reconciliation/runs?limit=60'), []);
-  const [open, setOpen] = useState<string | null>(null);
+  const cut = (r: PayoutRow, v: ReactNode) => (r.status === 'reversed' ? <s className="text-muted">{v}</s> : v);
   return (
     <>
-      <PageHeader title="Reconciliation" crumbs={['Disbursement', 'Reconciliation']}>
-        Nightly at 01:00 IST: ledger principal against disbursed less paid, instalment paid amounts against allocations and each active loan with one successful disbursement and one current schedule.
-      </PageHeader>
-      {runs.loading ? <Skeleton /> : runs.error ? <ErrorState error={runs.error} onRetry={runs.reload} /> : (
-        <DataTable
-          rows={runs.data?.data ?? []}
-          rowKey={(r) => r.id}
-          empty={<EmptyState title="No runs yet">The first run is stored after 01:00 IST, or run it now with the worker’s job:run command.</EmptyState>}
-          columns={[
-            { key: 'date', label: 'Date', render: (r) => r.run_date },
-            { key: 'by', label: 'Run', render: (r) => <span className="capitalize">{r.triggered_by}</span> },
-            { key: 'loans', label: 'Loans checked', align: 'right', render: (r) => r.loans_checked },
-            { key: 'f', label: 'Result', render: (r) => (r.finding_count === 0 ? <StatusBadge status="clean" tone="green" /> : <StatusBadge status={`${r.finding_count} differences`} tone="red" />) },
-            { key: 'when', label: 'Finished', render: (r) => fmtDateTime(r.finished_at) },
-            { key: 'act', label: '', render: (r) => (r.finding_count ? <Button onClick={() => setOpen(r.id)}>Show</Button> : null) },
-          ]}
-        />
-      )}
-      {open && <Findings runId={open} />}
+      <DataTable
+        rows={list.data.data}
+        rowKey={(r) => r.id}
+        empty={loan.terms_missing ? <EmptyState title="This loan cannot be paid">It has no approved terms.</EmptyState> : <EmptyState title="Not paid yet">{loan.status === 'sanctioned' ? 'The Branch Credit Manager gives the money.' : 'No money was given on this loan.'}</EmptyState>}
+        columns={[
+          { key: 'no', label: 'Payout', render: (r) => cut(r, <span className="font-mono">{r.disbursement_no}</span>) },
+          { key: 'net', label: 'Amount', align: 'right', render: (r) => cut(r, rupees(r.net_amount)) },
+          { key: 'how', label: 'How', render: (r) => cut(r, <>{WAYS[r.payment_method] ?? r.payment_method}{r.reference && <span className="block font-mono text-xs">{r.reference}</span>}</>) },
+          { key: 'by', label: 'Given by', render: (r) => r.given_by ?? '—' },
+          { key: 'on', label: 'Paid on', render: (r) => fmtDate(r.disbursed_on) },
+          { key: 'status', label: 'Status', render: (r) => <StatusBadge status={PAYOUT[r.status]?.text ?? r.status} tone={PAYOUT[r.status]?.tone} /> },
+        ]}
+      />
+      <Link className="mt-3 inline-flex min-h-11 items-center text-sm text-primary underline" to={`/disbursement/applications/${loan.application_id}`}>Open in Disbursement</Link>
     </>
-  );
-}
-
-function Findings({ runId }: { runId: string }) {
-  const r = useLoad(() => api<{ data: RunDetail }>('GET', `/reconciliation/runs/${runId}`).then((x) => x.data), [runId]);
-  if (r.loading) return <Skeleton rows={2} />;
-  if (r.error) return <ErrorState error={r.error} onRetry={r.reload} />;
-  return (
-    <Card className="mt-4">
-      <h2 className="mb-2 font-semibold">Differences on {fmtDate(r.data!.run_date)}</h2>
-      <ul className="space-y-2 text-sm">
-        {r.data!.findings.map((f) => (
-          <li key={f.id} className="rounded-card border border-danger/30 p-2">
-            <p className="font-medium">{f.check_code.replace(/_/g, ' ')}{f.loan_id && <> · <Link className="font-mono text-primary underline" to={`/disbursement/loans/${f.loan_id}?tab=ledger`}>{f.loan_no}</Link></>}</p>
-            <p>{f.detail}</p>
-            <p className="text-muted">Expected {f.expected ?? '—'} · found {f.actual ?? '—'}</p>
-          </li>
-        ))}
-      </ul>
-    </Card>
   );
 }

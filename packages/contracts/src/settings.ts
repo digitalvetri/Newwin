@@ -221,9 +221,9 @@ export const SETTINGS = [
   {
     key: 'disbursement_required_signed_documents',
     type: 'json',
-    value: ['INCOME_GEN_APPLICATION'],
+    value: ['INCOME_GEN_APPLICATION', 'TAMIL_LOAN_FORM'],
     questionRef: 'Q-60, §17.5 rule 6',
-    description: 'Document templates that need an uploaded signed copy before a disbursement can be prepared. DUMMY: the application form, whose page 2 holds the company Tamil terms and loan form (decision 0014).',
+    description: 'Forms whose signed copy must be uploaded for a member before the money can be given: the loan application and the Tamil terms and loan form (C-24).',
     requiredAtStartup: false,
   },
   {
@@ -234,22 +234,6 @@ export const SETTINGS = [
     description: 'Youngest age, in completed years, for a walk-in, a customer and a loan. Someone whose birthday is today counts. There is no upper limit.',
     requiredAtStartup: false,
     min: 18,
-  },
-  {
-    key: 'disbursement_paper_signature_accepted',
-    type: 'boolean',
-    value: true,
-    questionRef: 'Q-60, §17.5 rule 6',
-    description: 'Whether the person preparing a payment may tick that the required forms are signed on paper, instead of uploading a photo. On by the owner’s choice (decision 0019), not yet checked by a lawyer. When off, the signed copy must be uploaded first.',
-    requiredAtStartup: false,
-  },
-  {
-    key: 'disbursement_proof_required',
-    type: 'boolean',
-    value: false,
-    questionRef: 'Q-65, §17.5 rules 1 and 7',
-    description: 'Whether recording a payment as given needs a bank reference and a proof file. Off by the owner’s choice (decision 0020), not yet checked by a lawyer. When on, a payment without both is refused.',
-    requiredAtStartup: false,
   },
   {
     key: 'approval_amount_limit',
@@ -268,6 +252,14 @@ export const SETTINGS = [
     requiredAtStartup: false,
     min: 1,
     max: 100,
+  },
+  {
+    key: 'savings_enabled',
+    type: 'boolean',
+    value: true,
+    questionRef: 'C-02, C-15',
+    description: 'Whether money above the loan amount due is kept as the borrower’s savings. On: Vetri confirmed on 31 Dec 2026 that the permission to collect savings was already asked.',
+    requiredAtStartup: false,
   },
   {
     key: 'partial_payment_allowed',

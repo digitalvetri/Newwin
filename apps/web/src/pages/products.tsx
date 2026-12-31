@@ -110,7 +110,7 @@ function ProductForm({ product, nextCode, onClose, onSaved }: { product: Product
   const [f, setF] = useState({
     code: product?.code ?? nextCode, name: product?.name ?? '', loan_type: (product?.loan_type ?? '') as ProductType | '', amounts: product?.amounts.length ? product.amounts.map(plain) : [''],
     rate: product?.annual_rate_pct ?? '', way: (product?.way ?? '') as PayWay | '', times: product?.times.length ? product.times.map(String) : [''],
-    processing: plain(product?.processing_charge ?? '0'), document: plain(product?.document_charge ?? '0'), pan: product?.pan_needed ?? false,
+    processing: plain(product?.processing_charge ?? '0'), document: plain(product?.document_charge ?? '0'), savings: plain(product?.usual_savings ?? '0'), pan: product?.pan_needed ?? false,
   });
   const set = (d: Partial<typeof f>) => setF((x) => ({ ...x, ...d }));
   const amounts = f.amounts.map(wholeRupees);
@@ -118,7 +118,7 @@ function ProductForm({ product, nextCode, onClose, onSaved }: { product: Product
   const charges = { processing_charge: parseMoney(f.processing || '0'), document_charge: parseMoney(f.document || '0') };
   const body = {
     ...(product ? {} : { code: f.code.trim() }), name: f.name, loan_type: f.loan_type, amounts: f.amounts.map((a, i) => amounts[i] ?? a.trim()), times: f.times.map((t, i) => times[i] ?? Number.NaN),
-    pan_needed: f.pan, annual_rate_pct: f.rate.trim(), way: f.way, processing_charge: charges.processing_charge ?? f.processing, document_charge: charges.document_charge ?? f.document,
+    pan_needed: f.pan, annual_rate_pct: f.rate.trim(), way: f.way, processing_charge: charges.processing_charge ?? f.processing, document_charge: charges.document_charge ?? f.document, usual_savings: parseMoney(f.savings || '0') ?? f.savings,
   };
   const s = useSubmit(() => (product ? api('PUT', `/products/${product.id}`, body) : api('POST', '/products', body)), () => void onSaved(`${f.name.trim()} is saved and on. New loans use it from now.`));
   const fe = fieldErrors(s.error);
@@ -140,6 +140,7 @@ function ProductForm({ product, nextCode, onClose, onSaved }: { product: Product
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Processing charge (₹)" error={fe.processing_charge} hint="Paid by the customer on its own, never cut from the loan"><Input inputMode="decimal" value={f.processing} onChange={(e) => set({ processing: e.target.value })} /></Field>
           <Field label="Document charge (₹)" error={fe.document_charge}><Input inputMode="decimal" value={f.document} onChange={(e) => set({ document: e.target.value })} /></Field>
+          <Field label="Usual savings with each payment (₹)" error={fe.usual_savings} hint="Added on top of the payment. Paying less is never late."><Input inputMode="decimal" value={f.savings} onChange={(e) => set({ savings: e.target.value })} /></Field>
         </div>
         <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" className="size-5 accent-primary" checked={f.pan} onChange={(e) => set({ pan: e.target.checked })} />PAN card needed for this loan</label>
         <Costs rate={f.rate.trim()} way={f.way} {...charges} amounts={amounts} times={times} />

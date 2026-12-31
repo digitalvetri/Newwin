@@ -256,6 +256,10 @@ interface Variations {
   payLater?: boolean;
 }
 
+/** "Money given" (or "Did not go through") as the page sends it. Charges, when there are any, are received in cash. */
+export const give = (s: Session, body: Record<string, unknown>, path: '' | '/failed' = '', key: string = randomUUID()): Promise<Body> =>
+  s.agent.post(`/api/v1/disbursements${path}`).set(csrf(s)).set('Idempotency-Key', key).send(path ? body : { charges_mode: 'cash', ...body });
+
 /**
  * Approves every member of a submitted application under review on the product's own terms, then disburses
  * each loan (paid by the DUMMY Credit Manager) on the test's date. The first due date follows by itself (C-14).
@@ -292,23 +296,16 @@ export async function approveAndDisburse(
     [appId],
   );
   if (o.payLater) return rows.map((r) => ({ id: r.id, loan_no: r.loan_no, name: r.name }));
-  // One re-check covers every payment here (five minutes; re-checks are rate limited).
-  await fresh(credit);
   for (const [k, l] of rows.entries()) {
-    const p = await credit.agent.post('/api/v1/disbursements').set(csrf(credit)).send({ loan_id: l.id, net_amount: l.amount, deductions: [], payment_method: 'cash', beneficiary_name: l.name });
-    expect(p.status, JSON.stringify(p.body)).toBe(201);
-    const fail = o.failTransfer?.includes(l.idx);
-    const r = await credit.agent
-      .post(`/api/v1/disbursements/${p.body.data.id}/result`)
-      .set(csrf(credit))
-      .set('Idempotency-Key', randomUUID())
-      .send(
-        fail
-          ? { result: 'failed', failure_reason: 'DUMMY: bank returned the transfer', occurred_at: o.disbursedAt }
-          : { result: 'successful', transaction_reference: `DUMMY-UTR-${o.prefix}-${k}`, evidence_file_id: await cleanFile(h, credit.userId, 'financial', 'application/pdf'), occurred_at: o.disbursedAt },
-      );
-    expect(r.status, JSON.stringify(r.body)).toBeLessThan(300);
-    if (!fail) expect(r.body.data?.loan_status, JSON.stringify(r.body)).toBe('active');
+    const way = { loan_id: l.id, given_at: new Date(o.disbursedAt).toISOString() };
+    if (o.failTransfer?.includes(l.idx)) {
+      const r = await give(credit, { ...way, payment_method: 'upi', upi_id: 'dummy@upi', reason: 'DUMMY: bank returned the transfer' }, '/failed');
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      continue;
+    }
+    const r = await give(credit, k % 2 ? { ...way, payment_method: 'cash' } : { ...way, payment_method: 'upi', upi_id: 'dummy@upi', reference: `DUMMY-UTR-${o.prefix}-${k}` });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body.data.loan_status, JSON.stringify(r.body)).toBe('active');
   }
   return rows.map((r) => ({ id: r.id, loan_no: r.loan_no, name: r.name }));
 }

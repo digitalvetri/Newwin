@@ -260,7 +260,7 @@ describe('E5: application returned and resubmitted', () => {
 
     const list = await agentA.agent.get(`/api/v1/documents/generated?application_id=${appId}`);
     const forms = list.body.data.filter((d: { template_code: string; loan_id: string | null }) => d.template_code === 'INCOME_GEN_APPLICATION' && !d.loan_id);
-    const snaps = await ownerQuery(h, "SELECT document_no, status, file_id, data_snapshot->'loan'->>'amount_applied' AS amount FROM generated_documents WHERE application_id = $1 ORDER BY generated_at", [appId]);
+    const snaps = await ownerQuery(h, "SELECT document_no, status, file_id, data_snapshot->'loan'->>'amount_applied' AS amount FROM generated_documents WHERE application_id = $1 AND data_snapshot ? 'ids' ORDER BY generated_at", [appId]);
     console.log('[gate] E5 application PDFs:', JSON.stringify(snaps));
     expect(forms).toHaveLength(2);
     expect(snaps.map((s) => [s.status, s.amount])).toEqual([

@@ -1,122 +1,135 @@
 {
   "fields": {
     "branch.address": {
-      "label": "Address"
+      "label": "branch address"
     },
     "branch.code": {
-      "label": "Code"
+      "label": "branch code"
     },
-    "branch.name": {
-      "label": "Name"
+    "branch.label": {
+      "label": "branch label"
     },
-    "center.meeting_day": {
-      "label": "Meeting day"
+    "center.meeting": {
+      "label": "center meeting"
     },
-    "center.meeting_time": {
-      "label": "Meeting time"
+    "company.contact": {
+      "label": "company contact"
     },
     "customer.alternate_mobile": {
-      "label": "Alternate mobile"
+      "label": "customer alternate mobile"
+    },
+    "customer.alternate_whose": {
+      "label": "customer alternate whose"
     },
     "customer.customer_code": {
-      "label": "Customer code"
+      "label": "customer customer code"
     },
     "customer.full_name": {
-      "label": "Full name"
+      "label": "customer full name"
     },
     "customer.photo": {
-      "label": "Photo"
+      "label": "customer photo"
     },
     "customer.primary_mobile": {
-      "label": "Primary mobile"
+      "label": "customer primary mobile"
     },
     "document.document_no": {
-      "label": "Document no"
+      "label": "document document no"
     },
-    "document.template_label": {
-      "label": "Template label"
+    "document.printed_at": {
+      "label": "document printed at"
     },
-    "group.group_code": {
-      "label": "Group code"
+    "group.code": {
+      "label": "group code"
     },
-    "group.member_count": {
-      "label": "Member count"
+    "group.count": {
+      "label": "group count"
     },
     "group.name": {
-      "label": "Name"
+      "label": "group name"
     },
     "guarantor.full_name": {
-      "label": "Full name"
+      "label": "guarantor full name"
     },
     "guarantor.phone": {
-      "label": "Phone"
-    },
-    "lender.contact_phones": {
-      "label": "Contact phones"
-    },
-    "lender.legal_name": {
-      "label": "Legal name"
+      "label": "guarantor phone"
     },
     "loan.amount": {
-      "label": "Amount",
-      "type": "money"
+      "label": "loan amount"
+    },
+    "loan.count": {
+      "label": "loan count"
     },
     "loan.disbursed_on": {
-      "label": "Disbursed on",
-      "type": "date"
+      "label": "loan disbursed on"
     },
     "loan.document_charges": {
-      "label": "Document charges",
-      "type": "money"
+      "label": "loan document charges"
     },
     "loan.emi_mode": {
-      "label": "Emi mode"
+      "label": "loan emi mode"
     },
     "loan.end_emi_date": {
-      "label": "End emi date",
-      "type": "date"
+      "label": "loan end emi date"
     },
     "loan.first_emi_date": {
-      "label": "First emi date",
-      "type": "date"
+      "label": "loan first emi date"
+    },
+    "loan.number_name": {
+      "label": "loan number name"
+    },
+    "loan.periods_name": {
+      "label": "loan periods name"
     },
     "loan.processing_charges": {
-      "label": "Processing charges",
-      "type": "money"
+      "label": "loan processing charges"
     },
-    "loan.tenure_weeks": {
-      "label": "Tenure weeks"
+    "page_count": {
+      "label": "page count"
     },
-    "schedule": {
-      "label": "Schedule",
+    "pages": {
+      "label": "pages",
       "type": "list"
     },
-    "schedule[].due_date": {
-      "label": "Due date",
-      "type": "date"
+    "pages[].page": {
+      "label": "pages  page"
     },
-    "schedule[].due_day": {
-      "label": "Due day"
+    "pages[].rows": {
+      "label": "pages  rows",
+      "type": "list"
     },
-    "schedule[].instalment_no": {
-      "label": "Instalment no",
-      "type": "number"
+    "pages[].rows[].before": {
+      "label": "rows  before"
     },
-    "schedule[].interest": {
-      "label": "Interest",
-      "type": "money"
+    "pages[].rows[].day": {
+      "label": "rows  day"
     },
-    "schedule[].outstanding_before": {
-      "label": "Outstanding before",
-      "type": "money"
+    "pages[].rows[].due_date": {
+      "label": "rows  due date"
     },
-    "schedule[].principal": {
-      "label": "Principal",
-      "type": "money"
+    "pages[].rows[].interest": {
+      "label": "rows  interest"
     },
-    "schedule[].total": {
-      "label": "Total",
-      "type": "money"
+    "pages[].rows[].no": {
+      "label": "rows  no"
+    },
+    "pages[].rows[].note": {
+      "label": "rows  note"
+    },
+    "pages[].rows[].paid_on": {
+      "label": "rows  paid on"
+    },
+    "pages[].rows[].part": {
+      "label": "rows  part"
+    },
+    "pages[].rows[].principal": {
+      "label": "rows  principal"
+    },
+    "pages[].rows[].total": {
+      "label": "rows  total"
+    },
+    "qr": {
+      "label": "qr"
     }
   }
 }

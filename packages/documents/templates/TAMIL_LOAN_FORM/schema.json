@@ -1,0 +1,34 @@
+{
+  "fields": {
+    "customer.customer_code": {
+      "label": "customer customer code"
+    },
+    "document.document_no": {
+      "label": "document document no"
+    },
+    "form.amount": {
+      "label": "form amount"
+    },
+    "form.amount_words": {
+      "label": "form amount words"
+    },
+    "form.count": {
+      "label": "form count"
+    },
+    "form.executive": {
+      "label": "form executive"
+    },
+    "form.instalment": {
+      "label": "form instalment"
+    },
+    "form.leader": {
+      "label": "form leader"
+    },
+    "form.name": {
+      "label": "form name"
+    },
+    "form.sample": {
+      "label": "form sample"
+    }
+  }
+}

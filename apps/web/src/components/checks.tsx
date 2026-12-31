@@ -1,7 +1,7 @@
 import { counted, payments, REPAYMENT_RESULTS, SECOND_ID_BOXES, SECOND_ID_NAMES, type LoanPreview, type Product, type RepaymentResult, type SecondIdType } from '@newwin/contracts';
 import { useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { api, ApiError, rawSend, uploadFile } from '../api';
+import { api, ApiError, rawSend, uploadFile, uuid } from '../api';
 import { useSession } from '../session';
 import { rupees, toApiError } from './loan-ui';
 import { Button, Card, cx, Dialog, ErrorState, Field, fieldErrors, fmtDate, fmtDateTime, FormError, fmtMonth, Input, Select, StatusBadge, useLoad } from './ui';
@@ -217,7 +217,7 @@ export function CreditCheck({ base, credit, hasPan, onAddPan, onChanged }: { bas
               <Select aria-label="Credit notice read in" className="w-auto!" value={language} onChange={(e) => setLanguage(e.target.value as 'ta' | 'en')}><option value="ta">Notice read in Tamil</option><option value="en">Notice read in English</option></Select>
             </div>
           )}
-          <Button disabled={(!credit.consent && !agreed) || !notices.data} onClick={() => { key.current = crypto.randomUUID(); setError(null); setSaid(null); setAsking(true); }}>{r?.free ? 'Buy a new report' : 'Check PAN and credit'}, {cost ?? 'price not set'}</Button>
+          <Button disabled={(!credit.consent && !agreed) || !notices.data} onClick={() => { key.current = uuid(); setError(null); setSaid(null); setAsking(true); }}>{r?.free ? 'Buy a new report' : 'Check PAN and credit'}, {cost ?? 'price not set'}</Button>
         </>
       )}
       {asking && (

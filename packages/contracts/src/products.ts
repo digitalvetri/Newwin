@@ -48,6 +48,8 @@ export const productSaveRequest = z
     amounts: z.array(amount).min(1, 'Add at least one amount').max(30).refine(once, 'Each amount can be listed once'),
     times: z.array(times).min(1, 'Add at least one number').max(30).refine(once, 'Each number can be listed once'),
     pan_needed: z.boolean().default(false),
+    /** Usual savings with each payment (C-02). Only for "savings to collect". */
+    usual_savings: charge.default('0.00'),
     ...terms,
   })
   .superRefine((b, ctx) => {
@@ -73,7 +75,7 @@ export interface LoanPreview {
   processing_charge: string; document_charge: string; effective_annual_rate_pct: string; is_dummy: boolean;
 }
 export interface Product {
-  id: string; code: string; name: string; loan_type: ProductType; is_active: boolean; pan_needed: boolean; amounts: string[]; times: number[];
+  id: string; code: string; name: string; loan_type: ProductType; is_active: boolean; pan_needed: boolean; usual_savings: string; amounts: string[]; times: number[];
   /** Null until the Admin has saved the product once in this form. */
   annual_rate_pct: string | null; way: PayWay | null; processing_charge: string; document_charge: string; is_dummy: boolean; used: boolean; ready: boolean;
 }

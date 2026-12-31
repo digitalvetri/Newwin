@@ -26,9 +26,8 @@ export const NAVIGATION: readonly NavItem[] = [
   { key: 'approval', label: 'Loan Approval', short: 'Approve', path: '/approval', anyOf: ['approval.read'] },
   {
     key: 'disbursement', label: 'Disbursement', short: 'Pay out', path: '/disbursement', anyOf: ['disbursement.read'],
-    children: [{ label: 'Loans', path: '/disbursement/loans', anyOf: ['disbursement.read'] }, { label: 'Reconciliation', path: '/disbursement/reconciliation', anyOf: ['disbursement.authorise'] }],
   },
-  { key: 'collection', label: 'Collection', short: 'Collect', path: '/collection', anyOf: ['collection.read', 'collection.record', 'overdue.read'], pathAnyOf: ['collection.read', 'collection.record'], children: [{ label: 'Overdue', path: '/overdue', anyOf: ['overdue.read'] }] },
+  { key: 'collection', label: 'Collection', short: 'Collect', path: '/collection', anyOf: ['collection.read', 'collection.record', 'overdue.read'] },
   { key: 'expenses', label: 'Expenses', path: '/expenses', anyOf: ['expense.read'] },
   { key: 'reports', label: 'Reports', path: '/reports', anyOf: ['report.run'] },
   { key: 'attendance', label: 'Attendance', short: 'Days', path: '/attendance', anyOf: ['attendance.read'] },
