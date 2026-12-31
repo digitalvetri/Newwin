@@ -1,4 +1,4 @@
-import { addMoney, counted, dateWords, MONTHS, reportWord, rupees, type ReportColumn, type ReportResult, type ReportRow } from '@newwin/contracts';
+import { counted, dateWords, MONTHS, reportWord, rupees, type ReportColumn, type ReportResult, type ReportRow } from '@newwin/contracts';
 import { LOGO_GOLD_URI } from '@newwin/documents';
 import ExcelJS from 'exceljs';
 import { safeCell } from '../../common/sheet';
@@ -42,7 +42,7 @@ const checkLines = (r: ReportResult): [string, string][] => {
   return rc
     ? [
         ['Principal at the start', rc.opening_principal], ['Loans given (added)', rc.disbursed], ['Loans taken back (less)', rc.disbursement_reversals], ['Principal collected (less)', rc.principal_collected], ['Principal of wrong entries (added)', rc.principal_reversed],
-        ['Principal let go (less)', addMoney([rc.waived, rc.written_off])], ['Principal at the end', rc.closing_principal], [`Principal in the loan accounts on ${dateWords(r.range.to)}`, rc.ledger_closing_principal], ['Difference', rc.difference],
+        ['Principal waived (less)', rc.waived], ['Principal written off (less)', rc.written_off], ['Principal at the end', rc.closing_principal], [`Principal in the loan accounts on ${dateWords(r.range.to)}`, rc.ledger_closing_principal], ['Difference', rc.difference],
       ]
     : [];
 };
