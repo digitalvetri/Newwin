@@ -55,6 +55,31 @@ describe('F-07: the application page offers the same form as the customer page',
   });
 });
 
+describe('F-10: "Continue" uploads a chosen photo or says what is missing', () => {
+  it('saves the photo that was chosen but not uploaded, and says what is still needed', async () => {
+    const c = await completeCustomer(h, 'DUMMY Photo Borrower', 'SP');
+    await ownerQuery(h, 'UPDATE customers SET photo_file_id = NULL WHERE id = $1', [c.id]);
+    await ownerQuery(h, "DELETE FROM customer_documents WHERE customer_id = $1 AND document_type = 'aadhaar_back'", [c.id]);
+    const p = await ui.open(DEMO.agentA.phone, `/customers/${c.id}/complete`);
+    const png = Buffer.from(await p.evaluate(() => {
+      const k = document.createElement('canvas'); k.width = 300; k.height = 300;
+      const x = k.getContext('2d')!; x.fillStyle = '#88a'; x.fillRect(0, 0, 300, 300);
+      return k.toDataURL('image/png').split(',')[1]!;
+    }), 'base64');
+    const go = p.locator('#section-identity ~ div form').getByRole('button', { name: 'Continue' });
+    await go.click();
+    await p.getByText(/Still needed: .*Customer photograph/).waitFor();
+    await p.getByLabel('Choose Customer photograph').setInputFiles({ name: 'photo.png', mimeType: 'image/png', buffer: png });
+    await p.getByLabel('Choose Aadhaar back').setInputFiles({ name: 'back.png', mimeType: 'image/png', buffer: png });
+    await go.click();
+    // An Aadhaar picture is never sent without its black box (rule 5).
+    await p.getByText(/Aadhaar back: drag over the first eight digits/).waitFor();
+    await expect.poll(async () => (await ownerQuery(h, 'SELECT photo_file_id FROM customers WHERE id = $1', [c.id]))[0]!.photo_file_id).not.toBeNull();
+    expect(await ownerQuery(h, "SELECT 1 FROM customer_documents WHERE customer_id = $1 AND document_type = 'aadhaar_back'", [c.id])).toHaveLength(0);
+    await shot(p, 'F-10-continue');
+  });
+});
+
 describe('F-12: the individual loan card', () => {
   it('names the three steps there are', async () => {
     for (const [name, width] of sizes) {

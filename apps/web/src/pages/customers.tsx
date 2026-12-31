@@ -8,7 +8,7 @@ import { CustomerForms } from '../components/customer-forms';
 import { CreditScore, type CreditOverview } from '../components/credit-report';
 import { DocumentChecklist } from '../components/document-checklist';
 import { QuickRegistration } from '../components/quick-registration';
-import { DocumentUploader } from '../components/DocumentUploader';
+import { DocumentUploader, type UploaderHandle } from '../components/DocumentUploader';
 import { Button, Card, cx, DataTable, EmptyState, ErrorState, Field, fieldErrors, fmtDateTime, FormError, Input, PageHeader, Select, Skeleton, StatusBadge, useLoad } from '../components/ui';
 import { useSession } from '../session';
 import { loadBranches, type Center } from './organization';
@@ -338,7 +338,7 @@ export function CustomerCompletePage() {
               </button>
               {isOpen && (
                 <div className="border-t border-line px-4 pb-4 pt-2">
-                  {x.key === 'identity' && <IdentityStep key={profile.version} p={profile} panNeeded={panNeeded} onSaved={savedFrom(x.key)} onChanged={() => void reload()} />}
+                  {x.key === 'identity' && <IdentityStep p={profile} panNeeded={panNeeded} onSaved={savedFrom(x.key)} onChanged={() => void reload()} />}
                   {x.key === 'personal' && <PersonalStep p={profile} onSaved={savedFrom(x.key)} />}
                   {x.key === 'consent' && <ConsentStep p={profile} needed={consentsNeeded} onSaved={savedFrom(x.key)} />}
                   {x.key === 'address' && <AddressStep p={profile} onSaved={savedFrom(x.key)} />}
@@ -644,6 +644,10 @@ function IdentityStep({ p, onSaved, onChanged, panNeeded = false }: { p: Profile
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
   const [f, setF] = useState({ aadhaar: '', pan: '' });
+  const [note, setNote] = useState<string[]>([]);
+  const front = useRef<UploaderHandle>(null);
+  const backSide = useRef<UploaderHandle>(null);
+  const photo = useRef<UploaderHandle>(null);
 
   const pick = (document_type: 'pan') => async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -658,11 +662,26 @@ function IdentityStep({ p, onSaved, onChanged, panNeeded = false }: { p: Profile
 
   const saveIdentifiers = async (e: React.FormEvent) => {
     e.preventDefault();
-    setBusy(true); setError(null);
+    setBusy(true); setError(null); setNote([]);
     try {
+      // A picture that was chosen but not uploaded goes up now; nothing is dropped without a word (F-10).
+      const notes: string[] = [];
+      const needed: string[] = [];
+      for (const [label, handle, saved] of [['Aadhaar front', front, has('aadhaar_front')], ['Aadhaar back', backSide, has('aadhaar_back')], ['Customer photograph', photo, Boolean(p.photo_file_id)]] as const) {
+        const r = (await handle.current?.finish()) ?? 'none';
+        if (r === 'mask') notes.push(`${label}: drag over the first eight digits in the picture to black them out, then press Continue again.`);
+        else if (r === 'failed') notes.push(`${label}: not uploaded. The reason is shown next to it.`);
+        else if (r === 'none' && !saved) needed.push(label);
+      }
+      if (!f.aadhaar.trim() && !current('aadhaar')) needed.push('Aadhaar, last four digits');
+      if (panNeeded && !has('pan')) needed.push('PAN card');
+      if (needed.length) notes.push(`Still needed: ${needed.join(', ')}.`);
       if (f.aadhaar.trim()) await api('PUT', `/customers/${p.id}/identifiers`, { id_type: 'aadhaar', value: f.aadhaar.trim() });
       if (f.pan.trim()) await api('PUT', `/customers/${p.id}/identifiers`, { id_type: 'pan', value: f.pan.trim().toUpperCase() });
-      await onSaved();
+      if (notes.length) {
+        setNote(notes);
+        onChanged();
+      } else await onSaved();
     } catch (err) { setError(toApiError(err)); } finally { setBusy(false); }
   };
 
@@ -682,12 +701,12 @@ function IdentityStep({ p, onSaved, onChanged, panNeeded = false }: { p: Profile
       <div className="grid gap-3 md:grid-cols-2">
         <Field label="Aadhaar front">
           {has('aadhaar_front') ? <p className="text-sm text-success">Saved.</p> : (
-            <DocumentUploader label="Aadhaar front" classification="identity" mask onUploaded={async (file_id) => { await api('POST', `/customers/${p.id}/documents`, { document_type: 'aadhaar_front', file_id }); onChanged(); }} />
+            <DocumentUploader ref={front} label="Aadhaar front" classification="identity" mask onUploaded={async (file_id) => { await api('POST', `/customers/${p.id}/documents`, { document_type: 'aadhaar_front', file_id }); onChanged(); }} />
           )}
         </Field>
         <Field label="Aadhaar back">
           {has('aadhaar_back') ? <p className="text-sm text-success">Saved.</p> : (
-            <DocumentUploader label="Aadhaar back" classification="identity" mask onUploaded={async (file_id) => { await api('POST', `/customers/${p.id}/documents`, { document_type: 'aadhaar_back', file_id }); onChanged(); }} />
+            <DocumentUploader ref={backSide} label="Aadhaar back" classification="identity" mask onUploaded={async (file_id) => { await api('POST', `/customers/${p.id}/documents`, { document_type: 'aadhaar_back', file_id }); onChanged(); }} />
           )}
         </Field>
         <Field label={panNeeded ? 'PAN card (needed for loans)' : 'PAN card (optional)'}>
@@ -697,10 +716,16 @@ function IdentityStep({ p, onSaved, onChanged, panNeeded = false }: { p: Profile
         </Field>
         <Field label="Customer photograph">
           {p.photo_file_id ? <p className="text-sm text-success">Saved.</p> : (
-            <DocumentUploader label="Customer photograph" classification="photo" mask={false} onUploaded={async (id) => { await api('PATCH', `/customers/${p.id}`, { photo_file_id: id, version: p.version }); onChanged(); }} />
+            <DocumentUploader ref={photo} label="Customer photograph" classification="photo" mask={false} onUploaded={async (id) => { await api('PATCH', `/customers/${p.id}`, { photo_file_id: id, version: p.version }); onChanged(); }} />
           )}
         </Field>
       </div>
+      {note.length > 0 && (
+        <div role="alert" className="rounded-card border border-warning bg-warning/10 p-3 text-sm">
+          <p className="font-semibold">This part is not finished yet:</p>
+          <ul className="mt-1 list-disc pl-5">{note.map((n) => <li key={n}>{n}</li>)}</ul>
+        </div>
+      )}
       <div className="flex justify-end">
         <Button variant="primary" type="submit" busy={busy}>Continue</Button>
       </div>

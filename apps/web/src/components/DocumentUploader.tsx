@@ -1,9 +1,15 @@
-import { useEffect, useRef, useState, type PointerEvent } from 'react';
+import { useEffect, useImperativeHandle, useRef, useState, type PointerEvent, type Ref } from 'react';
 import { ApiError, uploadFile } from '../api';
 import { Button, FormError } from './ui';
 
 type Rect = { x: number; y: number; w: number; h: number };
 const MAX_SIDE = 1600;
+
+/** Lets the form around it finish a chosen but not uploaded picture (F-10). */
+export interface UploaderHandle {
+  /** `none`: nothing chosen, or already uploaded. `mask`: the black box is not drawn yet. `failed`: the reason is shown. */
+  finish: () => Promise<'none' | 'uploaded' | 'mask' | 'failed'>;
+}
 
 /**
  * Photo or document upload with a masking tool (§8.3): the agent drags black boxes over the first
@@ -15,7 +21,9 @@ export function DocumentUploader({
   classification,
   mask,
   onUploaded,
+  ref,
 }: {
+  ref?: Ref<UploaderHandle>;
   label: string;
   classification: 'identity' | 'photo' | 'signed_document';
   mask: boolean;
@@ -69,8 +77,8 @@ export function DocumentUploader({
   };
   const rectFrom = (a: { x: number; y: number }, b: { x: number; y: number }): Rect => ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) });
 
-  const send = async () => {
-    if (!canvas.current) return;
+  const send = async (): Promise<boolean> => {
+    if (!canvas.current) return false;
     setBusy(true);
     setError(null);
     try {
@@ -79,12 +87,21 @@ export function DocumentUploader({
       const id = await uploadFile(blob, `${label}.jpg`, classification);
       await onUploaded(id);
       setDone(true);
+      return true;
     } catch (e) {
       setError(e instanceof ApiError ? e : new ApiError({ code: 'client', title: (e as Error).message, status: 0 }));
+      return false;
     } finally {
       setBusy(false);
     }
   };
+  useImperativeHandle(ref, () => ({
+    finish: async () => {
+      if (!img || done) return 'none';
+      if (mask && boxes.length === 0) return 'mask';
+      return (await send()) ? 'uploaded' : 'failed';
+    },
+  }));
 
   return (
     <div className="rounded-card border border-line p-3">
