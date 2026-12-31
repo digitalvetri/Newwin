@@ -101,3 +101,24 @@ describe('F-13: Verification', () => {
   });
 });
 
+describe('F-14 and F-15: the dashboard', () => {
+  it('says nothing is due and what was collected, names the customer count, and draws only real collections', async () => {
+    const p0 = await ui.open(DEMO.admin.phone, '/');
+    await p0.getByText('Customers with a loan').waitFor();
+    await p0.getByRole('table', { name: 'Due and collected each day this week' }).waitFor({ state: 'attached' });
+    const paid = await s.admin.agent.post('/api/v1/collections').set({ 'X-CSRF-Token': s.admin.csrf, 'Idempotency-Key': crypto.randomUUID() }).send({ client_uuid: crypto.randomUUID(), loan_id: loan.id, amount: '523.00', payment_mode: 'cash', collected_at: new Date().toISOString() });
+    expect(paid.status, paid.text).toBe(201);
+    for (const [name, width] of sizes) {
+      const p = await ui.open(DEMO.admin.phone, '/', width);
+      await p.getByText('Nothing due today, ₹523.00 collected').waitFor();
+      expect(await words(p)).not.toContain('of ₹0.00');
+      expect(await words(p)).not.toContain('Active customers');
+      // The week chart holds what was collected on each day, from the ledger.
+      const row = p.getByRole('table', { name: 'Due and collected each day this week' }).locator('tr', { hasText: istToday() });
+      expect(await row.textContent()).toContain('₹523.00');
+      await p.waitForTimeout(700);
+      await shot(p, `F-14-F-15-dashboard-${name}`);
+    }
+  });
+});
+

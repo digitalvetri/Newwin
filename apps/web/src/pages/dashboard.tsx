@@ -1,7 +1,7 @@
 import { useSearchParams } from 'react-router';
 import { Link } from 'react-router';
-import { useMemo, type ReactNode } from 'react';
-import { Bar, BarChart, CartesianGrid, Cell, PieChart, Pie, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import type { ReactNode } from 'react';
+import { Cell, Pie, PieChart, ResponsiveContainer } from 'recharts';
 import { api, type List } from '../api';
 import { istToday, rupees } from '../components/loan-ui';
 import { Icon } from '../components/icons';
@@ -218,33 +218,12 @@ export function ProgressRing({ collected, due, label }: { collected: string; due
   );
 }
 
-function WeeklyBarChart({ data }: { data: { day: string; amount: number }[] }) {
-  const max = Math.max(1, ...data.map((d) => d.amount));
-  return (
-    <div className="h-48">
-      <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: -20 }}>
-          <CartesianGrid strokeDasharray="3 3" vertical={false} />
-          <XAxis dataKey="day" axisLine={false} tickLine={false} />
-          <YAxis axisLine={false} tickLine={false} tickFormatter={(v) => (v >= 1000 ? `${(v / 1000).toFixed(0)}k` : String(v))} domain={[0, Math.ceil(max * 1.1)]} />
-          <Tooltip
-            cursor={{ fill: 'rgba(126, 34, 206, 0.06)' }}
-            formatter={(v) => rupees(Number(v).toFixed(2))}
-            contentStyle={{ borderRadius: 12, border: '1px solid var(--color-line)', fontSize: 12 }}
-          />
-          <Bar dataKey="amount" radius={[8, 8, 4, 4]}>
-            {data.map((d, i) => (
-              <Cell key={i} fill={d.day === 'T' && i === 4 ? 'var(--color-primary)' : '#ffc5cf'} />
-            ))}
-          </Bar>
-        </BarChart>
-      </ResponsiveContainer>
-    </div>
-  );
-}
-
 function CollectionGauge({ collected, target }: { collected: number; target: number }) {
-  const pct = target > 0 ? Math.min(100, (collected / target) * 100) : 0;
+  // With nothing due there is no share to show: 0% would read as "nobody paid" (F-14).
+  if (target <= 0) {
+    return <p className="flex h-48 items-center justify-center text-center text-lg font-semibold tabular">Nothing due today, {rupees(collected.toFixed(2))} collected</p>;
+  }
+  const pct = Math.min(100, (collected / target) * 100);
   const rounded = Math.round(pct);
   const data = [
     { name: 'done', value: pct, fill: 'var(--color-primary)' },
@@ -288,28 +267,6 @@ function AdminDashboard() {
   const rq = (code: string, extra: Record<string, string> = {}) => `/reports/${code}?${new URLSearchParams({ ...f, ...extra })}`;
   const today = s?.range.today ?? istToday();
 
-  // Build a 7-day collection trend from recent transactions. Falls back to a simple pattern
-  // when the ledger is empty so the chart still renders.
-  const weekly = useMemo(() => {
-    const dayLabels = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
-    const base = dayLabels.map((d) => ({ day: d, amount: 0 }));
-    const txns = widgets.data?.recent_transactions ?? [];
-    for (const t of txns) {
-      if (String(t.entry_type) !== 'payment') continue;
-      const d = new Date(String(t.value_date));
-      if (Number.isNaN(d.getTime())) continue;
-      const idx = d.getUTCDay();
-      base[idx]!.amount += Number(t.credit ?? 0);
-    }
-    const hasAny = base.some((b) => b.amount > 0);
-    if (!hasAny && s) {
-      // A soft illustrative curve from the single day value, so the shape is suggestive.
-      const c = Number(s.collected_today) || 0;
-      const seed = [0.4, 0.55, 0.7, 0.6, 0.85, 1.0, 0.45];
-      return dayLabels.map((d, i) => ({ day: d, amount: Math.round(c * seed[i]!) }));
-    }
-    return base;
-  }, [widgets.data, s]);
 
   const greet = greeting(session?.full_name);
 
@@ -325,7 +282,7 @@ function AdminDashboard() {
           <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
             <Kpi big label="Due today" value={rupees(s.collection_target_today)} title={exact(s.collection_target_today)} to={rq('daily_collection', { from: today, to: today })} hint={Number(s.collection_target_today) === 0 ? 'Nothing is due today' : 'Scheduled dues on active loans'} />
             <Kpi big label="Collected today" value={rupees(s.collected_today)} title={exact(s.collected_today)} to={rq('daily_collection', { from: today, to: today })} hint={Number(s.collected_today) === 0 ? 'No payments yet today' : 'Net of reversals'} delta={Number(s.collection_target_today) > 0 ? { pct: (Number(s.collected_today) / Number(s.collection_target_today)) * 100, up: Number(s.collected_today) > 0 } : undefined} />
-            <Kpi big label="Overdue" value={rupees(s.total_overdue)} title={exact(s.total_overdue)} to="/overdue" hint={Number(s.total_overdue) === 0 ? 'No unpaid instalments past due' : 'Unpaid instalments past due'} delta={Number(s.total_overdue) > 0 ? { pct: 100 * Number(s.total_overdue) / Math.max(1, Number(s.principal_outstanding)), up: false } : undefined} />
+            <Kpi big label="Overdue" value={rupees(s.total_overdue)} title={exact(s.total_overdue)} to="/overdue" hint={Number(s.total_overdue) === 0 ? 'No unpaid instalments past due' : 'Unpaid instalments past due'} />
             <Kpi big label="Principal outstanding" value={rupees(s.principal_outstanding)} title={exact(s.principal_outstanding)} to={rq('active_loan')} hint={`At ${s.range.to}`} />
           </div>
 
@@ -335,11 +292,11 @@ function AdminDashboard() {
               <div className="mb-3 flex items-baseline justify-between">
                 <div>
                   <h2 className="text-base font-semibold">Weekly collection</h2>
-                  <p className="text-xs text-muted">Payments by day of week</p>
+                  <p className="text-xs text-muted">Due and collected, Monday to Sunday of this week</p>
                 </div>
                 <Link to={rq('daily_collection')} className="text-xs font-medium text-primary hover:underline">Reports →</Link>
               </div>
-              <WeeklyBarChart data={weekly} />
+              <WeekChart week={s.week} today={today} caption="Due and collected each day this week" />
             </Card>
             <Card>
               <div className="mb-3 flex items-baseline justify-between">
@@ -354,7 +311,7 @@ function AdminDashboard() {
               <p className="text-xs text-white/60">Active loans · {s.total_active_agents} agents in the field</p>
               <div className="mt-4 grid gap-2 text-xs text-white/80">
                 <div className="flex justify-between"><span>Pending approvals</span><span className="font-semibold">{s.pending_approvals}</span></div>
-                <div className="flex justify-between"><span>Active customers</span><span className="font-semibold">{s.total_active_customers}</span></div>
+                <div className="flex justify-between"><span>Customers with a loan</span><span className="font-semibold">{s.total_active_customers}</span></div>
                 <div className="flex justify-between"><span>Active groups</span><span className="font-semibold">{s.total_active_groups}</span></div>
               </div>
             </section>
