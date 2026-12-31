@@ -44,16 +44,6 @@ describe('F-07: the application page offers the same form as the customer page',
       await download.waitFor();
     }
   });
-  it('before submitting, the page says when the form is made', async () => {
-    const c = await completeCustomer(h, 'DUMMY Form Text', 'SF');
-    const product = (await ownerQuery(h, "SELECT id FROM loan_products WHERE code = 'DUMMY-IND'"))[0]!.id;
-    const made = await s.agentA.agent.post('/api/v1/applications').set('X-CSRF-Token', s.agentA.csrf).send({ product_id: product, customer_id: c.id, requested_total: '10000', tenure_weeks: 10, purpose: 'DUMMY text check' });
-    expect(made.status, made.text).toBe(201);
-    const p = await ui.open(DEMO.agentA.phone, `/sales/applications/${made.body.data.id}?step=review`);
-    await p.getByText(/The application form is saved for each borrower when you submit/).waitFor();
-    expect(await words(p)).not.toContain('None is generated at submission');
-    await shotBoth(p, 'F-07-before-submitting');
-  });
 });
 
 describe('F-10: a photo that was taken is saved at once', () => {
@@ -89,12 +79,12 @@ describe('F-10: a photo that was taken is saved at once', () => {
   });
 });
 
-describe('F-12: the individual loan card', () => {
-  it('names the three steps there are', async () => {
+describe('F-12 and C-22: the loan cards', () => {
+  it('name each kind of loan, and no steps', async () => {
     for (const [name, width] of sizes) {
       const p = await ui.open(DEMO.agentA.phone, '/sales', width);
-      await p.getByText('3 steps: borrower, loan, check and submit').waitFor();
-      expect(await words(p)).not.toContain('6 steps');
+      for (const kind of ['Group loan', 'Individual loan', 'Business loan']) await p.getByRole('link', { name: new RegExp(`^${kind}`) }).waitFor();
+      expect(await words(p)).not.toMatch(/\d steps/);
       await shot(p, `F-12-sales-${name}`);
     }
   });

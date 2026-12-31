@@ -248,6 +248,9 @@ export function WalkInNewPage() {
         ...(scanned ? { qr_text: scanned, photo_matches: photoMatches } : {}),
       });
       id = r.data.id;
+      // Sent here from a loan form: after registering, back to it with this person added.
+      const back = new URLSearchParams(window.location.search).get('back');
+      if (back && /^\/sales\/forms\/[0-9a-f-]{36}$/.test(back)) sessionStorage.setItem(`loan-form-${id}`, back);
     } catch (err) {
       setError(toApiError(err));
       setBusy(null);
@@ -474,7 +477,8 @@ function RegisterStep({ w, waiting, onChecks }: { w: Detail; waiting: string | n
     setError(null);
     try {
       const r = await api<{ data: { customer_id: string } }>('POST', `/walk-ins/${w.id}/convert`, { duplicate_ack: twin });
-      navigate(`/customers/${r.data.customer_id}/form?part=personal&registered=1`);
+      const back = sessionStorage.getItem(`loan-form-${w.id}`);
+      navigate(`/customers/${r.data.customer_id}/form?part=personal&registered=1${back ? `&back=${encodeURIComponent(`${back}?add=${r.data.customer_id}`)}` : ''}`);
     } catch (e) {
       const err = toApiError(e);
       if (err.problem.code === 'duplicate_possible') setTwin(true);

@@ -51,7 +51,9 @@ export const grtDateRequest = z.strictObject({ date: isoDate, time: clock.nullab
 export const grtSaveRequest = z.strictObject({
   goes: uuid.optional(),
   notes: z.string().trim().max(1000).nullable().optional(),
+  /** The photo of the training; the one of all members together is the group's own. */
   photo_file_id: uuid.nullable().optional(),
+  group_photo_file_id: uuid.optional(),
   members: z.array(z.strictObject({ customer_id: uuid, came: z.boolean().optional(), no_pin_reason: z.string().trim().max(300).nullable().optional() })).max(500).optional(),
   meets: z
     .strictObject({

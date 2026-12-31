@@ -346,16 +346,17 @@ export function AddressPart({ p, onSaved, onChanged, onLater }: PartProps) {
 }
 
 /** Stand at the house and press once (C-08). Without the customer's consent there is no pin. */
-export function HousePin({ p, onChanged }: { p: Profile; onChanged: () => Promise<unknown> }) {
-  const { can } = useSession();
+export const HousePin = ({ p, onChanged }: { p: Profile; onChanged: () => Promise<unknown> }) => <PinHouse path={`/customers/${p.id}/house-pin`} saved={p.house_pin} consent={hasConsent(p, 'location_capture')} may={useSession().can('customer.write')} onChanged={onChanged} />;
+
+type SavedPin = { latitude: string; longitude: string; accuracy_m: string | null; pinned_at: string; pinned_by_name?: string | null; moved_by_hand?: boolean };
+/** The same pin on the customer page and at the GRT. */
+export function PinHouse({ path, saved, consent, may, onChanged }: { path: string; saved: SavedPin | null; consent: boolean; may: boolean; onChanged: () => Promise<unknown> }) {
   const notices = useLoad(() => api<{ data: Record<string, string> }>('GET', '/consents/notices').then((r) => r.data));
-  const consent = hasConsent(p, 'location_capture');
   const [agreed, setAgreed] = useState(false);
   const [language, setLanguage] = useState<'ta' | 'en'>('ta');
   const [at, setAt] = useState<{ latitude: number; longitude: number; accuracy_m: number | null; moved: boolean } | null>(null);
   const [looking, setLooking] = useState(false);
   const s = useSave(async () => { setAt(null); await onChanged(); });
-  const saved = p.house_pin;
   const find = async () => {
     setLooking(true);
     s.setError(null);
@@ -364,8 +365,7 @@ export function HousePin({ p, onChanged }: { p: Profile; onChanged: () => Promis
     if (!w) return s.setError(new ApiError({ code: 'no_place', title: 'The phone did not give its place. Allow location for this app, go outside, and try again.', status: 0 }));
     setAt({ latitude: w.latitude, longitude: w.longitude, accuracy_m: w.accuracy_m, moved: false });
   };
-  const show = at ?? (saved ? { latitude: Number(saved.latitude), longitude: Number(saved.longitude), accuracy_m: saved.accuracy_m === null ? null : Number(saved.accuracy_m), moved: saved.moved_by_hand } : null);
-  const may = can('customer.write');
+  const show = at ?? (saved ? { latitude: Number(saved.latitude), longitude: Number(saved.longitude), accuracy_m: saved.accuracy_m === null ? null : Number(saved.accuracy_m), moved: Boolean(saved.moved_by_hand) } : null);
   const far = at && !at.moved && at.accuracy_m !== null && at.accuracy_m > PIN_GOOD_METRES;
   return (
     <div className="space-y-3 text-sm">
@@ -381,7 +381,7 @@ export function HousePin({ p, onChanged }: { p: Profile; onChanged: () => Promis
       <FormError error={s.error} />
       {may && (
         <div className="flex flex-wrap gap-2">
-          {at && <Button variant="primary" busy={s.busy} disabled={!consent && !notices.data} onClick={() => void s.run(() => api('POST', `/customers/${p.id}/house-pin`, { latitude: at.latitude, longitude: at.longitude, accuracy_m: at.accuracy_m, moved_by_hand: at.moved, ...(consent ? {} : { consent: { notice_version: notices.data!.location_capture, language } }) }))}>Save this place</Button>}
+          {at && <Button variant="primary" busy={s.busy} disabled={!consent && !notices.data} onClick={() => void s.run(() => api('POST', path, { latitude: at.latitude, longitude: at.longitude, accuracy_m: at.accuracy_m, moved_by_hand: at.moved, ...(consent ? {} : { consent: { notice_version: notices.data!.location_capture, language } }) }))}>Save this place</Button>}
           <Button busy={looking} disabled={!consent && !agreed} onClick={() => void find()}>{looking ? 'Looking for this place…' : at ? 'Try again' : saved ? 'Pin it again' : 'Pin this house'}</Button>
           {at && <Button onClick={() => setAt(null)}>Cancel</Button>}
         </div>

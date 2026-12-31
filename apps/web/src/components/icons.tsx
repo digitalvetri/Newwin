@@ -4,6 +4,7 @@ const P: Record<string, string> = {
   verification: 'M9 12l2 2 4-4M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z',
   customers: 'M16 19v-1a4 4 0 00-4-4H7a4 4 0 00-4 4v1M9.5 10a3 3 0 100-6 3 3 0 000 6M21 19v-1a4 4 0 00-3-3.9M16 4.1a3 3 0 010 5.8',
   sales: 'M4 19V5M4 19h16M8 15l4-4 3 3 5-6',
+  grt: 'M3 10l9-6 9 6M5 9v11h14V9M9 20v-6h6v6',
   approval: 'M5 12l4 4L19 6',
   disbursement: 'M3 7h18v10H3zM12 14a2 2 0 100-4 2 2 0 000 4',
   collection: 'M12 3v18M17 7H9.5a2.5 2.5 0 000 5h5a2.5 2.5 0 010 5H6',

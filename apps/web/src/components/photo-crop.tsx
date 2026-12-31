@@ -7,7 +7,7 @@ const OUT = 512;
 const MAX = 10 * 1024 * 1024;
 const fail = (title: string) => new ApiError({ code: 'client', title, status: 0 });
 
-async function read(file: File): Promise<ImageBitmap> {
+export async function readPhoto(file: File): Promise<ImageBitmap> {
   if (file.size > MAX) throw fail('This photo is over 10 MB. Choose a smaller one.');
   try {
     return await createImageBitmap(file, { imageOrientation: 'from-image' });
@@ -27,7 +27,7 @@ export function PhotoPicker({ onSaved, label = 'Change photo' }: { onSaved: (fil
     if (!f) return;
     setError(null);
     try {
-      setImg(await read(f));
+      setImg(await readPhoto(f));
       setAsking(false);
     } catch (err) {
       setError(err as ApiError);

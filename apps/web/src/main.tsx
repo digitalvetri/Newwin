@@ -16,7 +16,9 @@ import { AttendancePage } from './pages/attendance';
 import { IntegrationsPage } from './pages/integrations';
 import { ExpensesPage } from './pages/expenses';
 import { ProductsPage } from './pages/products';
-import { ApplicationPage, GroupPage, GroupsPage, CentersPage, GroupWizard, IndividualWizard, SalesPage } from './pages/sales';
+import { GrtGroupPage, GrtPage } from './pages/grt';
+import { NewSalePage, SaleFormPage } from './pages/sale-form';
+import { ApplicationPage, CentersPage, GroupPage, GroupsPage, SalesPage } from './pages/sales';
 import { ApprovalQueuePage, ApprovalWorkspacePage } from './pages/approval';
 import { DisbursementDetailPage, DisbursementsPage, LoanDetailPage, LoansPage, ReconciliationPage } from './pages/disbursement';
 import { AuditLogPage } from './pages/audit-log';
@@ -63,12 +65,14 @@ function App() {
       <Route path="/customers/:id/complete" element={p(<OldFormAddress />, ['customer.write'])} />
       <Route path="/customers/:id" element={p(<CustomerProfilePage />, ['customer.read'])} />
       <Route path="/sales" element={p(<SalesPage />, ['application.read', 'application.write'])} />
-      <Route path="/sales/new/group" element={p(<GroupWizard />, ['application.write'])} />
-      <Route path="/sales/new/individual" element={p(<IndividualWizard />, ['application.write'])} />
+      <Route path="/sales/new/:kind" element={p(<NewSalePage />, ['application.write'])} />
+      <Route path="/sales/forms/:id" element={p(<SaleFormPage />, ['application.read'])} />
       <Route path="/sales/applications/:id" element={p(<ApplicationPage />, ['application.read'])} />
       <Route path="/sales/centers" element={p(<CentersPage />, ['application.read'])} />
       <Route path="/sales/groups" element={p(<GroupsPage />, ['group.read'])} />
       <Route path="/sales/groups/:id" element={p(<GroupPage />, ['group.read'])} />
+      <Route path="/grt" element={p(<GrtPage />, ['grt.read'])} />
+      <Route path="/grt/:id" element={p(<GrtGroupPage />, ['grt.read'])} />
       <Route path="/approval" element={p(<ApprovalQueuePage />, ['approval.read'])} />
       <Route path="/approval/:id" element={p(<ApprovalWorkspacePage />, ['approval.read'])} />
       <Route path="/disbursement" element={p(<DisbursementsPage />, ['disbursement.prepare', 'disbursement.authorise', 'loan.read'])} />

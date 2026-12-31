@@ -1,18 +1,35 @@
 import { useState } from 'react';
+import { counted } from '@newwin/contracts';
 import { api, type List } from '../api';
 import { useSession } from '../session';
+import { LocalMap } from './local-map';
 import { whereAmI } from './check-in-bar';
 import { Button, Dialog, ErrorState, Field, fieldErrors, fmtDateTime, FormError, Input, Select, useLoad, useSubmit } from './ui';
 
 export const WEEKDAYS = ['', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 export interface Center {
   id: string; branch_id: string; branch_name: string; code: string; name: string; meeting_place: string | null; first_meeting_on: string | null; meeting_weekday: number | null; meeting_time: string | null; status: string;
-  latitude: string | null; longitude: string | null; location_accuracy_m: string | null; location_address: string | null; location_at: string | null; location_by_name: string | null; executives: { id: string; full_name: string }[]; center_leader: string | null; groups: number; customers: number;
+  latitude: string | null; longitude: string | null; location_accuracy_m: string | null; location_address: string | null; location_at: string | null; location_by_name: string | null; executives: { id: string; full_name: string }[]; center_leader: { customer_id: string; full_name: string; mobile: string; gone: boolean } | null; members: number; groups: number; customers: number;
 }
 interface Pin { latitude: number; longitude: number; accuracy_m: number | null; address: string | null }
 
 export const meets = (c: Pick<Center, 'meeting_weekday' | 'meeting_time'>) => (c.meeting_weekday ? `${WEEKDAYS[c.meeting_weekday]}${c.meeting_time ? ` ${c.meeting_time.slice(0, 5)}` : ''}` : 'No meeting day');
 export const directions = (lat: number | string, lng: number | string) => `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`;
+
+const plain = (name: string) => name.toLowerCase().replace(/^dummy\s+/, '').replace(/\b(street|st|road|rd|nagar|colony|center|centre)\b/g, '').replace(/[^\p{L}\p{M}\d]/gu, '');
+/** Nearly the same name: one inside the other, or up to two letters different (C-20). */
+export function alike(a: string, b: string): boolean {
+  const x = plain(a), y = plain(b);
+  if (x.length < 3 || y.length < 3) return x !== '' && x === y;
+  if (x.includes(y) || y.includes(x)) return true;
+  let row = Array.from({ length: y.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= x.length; i++) {
+    const now = [i];
+    for (let j = 1; j <= y.length; j++) now[j] = Math.min(row[j]! + 1, now[j - 1]! + 1, row[j - 1]! + (x[i - 1] === y[j - 1] ? 0 : 1));
+    row = now;
+  }
+  return row[y.length]! <= Math.min(2, Math.floor(Math.max(x.length, y.length) / 4));
+}
 
 /** New center or edit, over the page: nothing typed behind it is lost (C-09, C-18). */
 export function CenterBox({ center, branch, onClose, onSaved }: { center?: Center; branch: { id: string; name: string }; onClose: () => void; onSaved: (id: string) => void }) {
@@ -26,6 +43,11 @@ export function CenterBox({ center, branch, onClose, onSaved }: { center?: Cente
   const [finding, setFinding] = useState(false);
   const [say, setSay] = useState('');
   const [closing, setClosing] = useState(false);
+  const [map, setMap] = useState(false);
+  const [other, setOther] = useState(false);
+  const known = useLoad(() => loadCenters(branch.id));
+  const twins = center || other ? [] : (known.data ?? []).filter((c) => c.status === 'active' && alike(c.name, f.name));
+  const places = (known.data ?? []).filter((c) => c.latitude && c.id !== center?.id);
   const locate = async () => {
     setFinding(true);
     setSay('');
@@ -76,13 +98,27 @@ export function CenterBox({ center, branch, onClose, onSaved }: { center?: Cente
             {say && <p role="alert" className="mt-1 text-danger">{say}</p>}
             <div className="my-2 flex flex-wrap gap-2">
               <Button busy={finding} onClick={() => void locate()}>{pin ? 'Try again here' : 'Pin this place'}</Button>
+              {!map && <Button onClick={() => { setMap(true); if (!pin && places[0]) setPin({ latitude: Number(places[0].latitude), longitude: Number(places[0].longitude), accuracy_m: null, address: f.address || null }); }}>{pin ? 'Move the pin' : 'Choose on the map'}</Button>}
               {pin && <a href={directions(pin.latitude, pin.longitude)} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center rounded-[var(--radius-control)] border border-line px-5 font-semibold hover:border-primary hover:text-primary">Directions</a>}
             </div>
+            {map && (
+              <div className="mb-3 grid gap-2">
+                {places.length > 0 && <Field label="Start near" hint="Places pinned before in this branch. Then drag the pin to the right spot"><Select value="" onChange={(e) => { const c = places.find((x) => x.id === e.target.value); if (c) setPin({ latitude: Number(c.latitude), longitude: Number(c.longitude), accuracy_m: null, address: f.address || null }); }}><option value="">Choose</option>{places.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select></Field>}
+                {pin ? <LocalMap height={300} pins={[{ id: 'center', latitude: pin.latitude, longitude: pin.longitude, fill: 'var(--color-primary)', label: 'The center. Drag to correct, or use the arrow keys' }]} onMove={(latitude, longitude) => setPin({ ...pin, latitude, longitude, accuracy_m: null })} /> : <p className="text-muted">Nothing is pinned near here yet. Press "Pin this place" once at the center, then the pin can be moved here.</p>}
+              </div>
+            )}
             {pin && <Field label="Address of the place" error={fe['location.address']}><Input value={f.address} onChange={on('address')} /></Field>}
           </fieldset>
+          {twins.length > 0 && (
+            <div role="alert" className="flex flex-wrap items-center gap-2 rounded-card border border-gold bg-gold/15 p-3 text-sm sm:col-span-2">
+              <span className="mr-auto font-medium">Is it this one?</span>
+              {twins.slice(0, 3).map((c) => <Button key={c.id} onClick={() => onSaved(c.id)}>{c.name}, {counted(c.groups, 'group')}</Button>)}
+              <Button variant="ghost" onClick={() => setOther(true)}>No, a new one</Button>
+            </div>
+          )}
           {closing && <p className="text-sm sm:col-span-2">{center!.name} leaves the lists for new work. Its groups, customers and loans stay.</p>}
           <div className="flex flex-wrap gap-2 sm:col-span-2">
-            <Button variant="primary" type="submit" busy={s.busy}>{center ? 'Save' : 'Add center'}</Button><Button onClick={onClose}>Cancel</Button>
+            <Button variant="primary" type="submit" busy={s.busy} disabled={twins.length > 0}>{center ? 'Save' : 'Add center'}</Button><Button onClick={onClose}>Cancel</Button>
             {center && (center.status !== 'active' ? <Button className="sm:ml-auto" busy={turn.busy} onClick={(e) => void turn.submit(e)}>Open again</Button> : closing ? <Button variant="danger" className="sm:ml-auto" busy={turn.busy} onClick={(e) => void turn.submit(e)}>Yes, close it</Button> : <Button variant="ghost" className="sm:ml-auto" onClick={() => setClosing(true)}>Close center</Button>)}
           </div>
         </form>
@@ -94,16 +130,16 @@ export function CenterBox({ center, branch, onClose, onSaved }: { center?: Cente
 export const loadCenters = (branchId?: string) => api<List<Center>>('GET', `/centers?limit=200${branchId ? `&branch_id=${branchId}` : ''}`).then((r) => r.data);
 
 /** The center list of a branch; the last line makes a new one without leaving the page. */
-export function CenterSelect({ branch, value, onChange, error, required }: { branch: { id: string; name: string } | null; value: string; onChange: (id: string) => void; error?: string; required?: boolean }) {
+export function CenterSelect({ branch, value, onChange, error, required, disabled }: { branch: { id: string; name: string } | null; value: string; onChange: (id: string, box?: HTMLSelectElement) => void; error?: string; required?: boolean; disabled?: boolean }) {
   const { can } = useSession();
   const centers = useLoad(() => (branch ? loadCenters(branch.id).then((r) => r.filter((c) => c.status === 'active')) : Promise.resolve([] as Center[])), [branch?.id]);
   const [adding, setAdding] = useState(false);
   return (
     <>
       <Field label="Center" required={required} error={error ?? centers.error?.message}>
-        <Select value={value} disabled={!branch} onChange={(e) => (e.target.value === '+' ? setAdding(true) : onChange(e.target.value))}>
+        <Select value={value} disabled={!branch || disabled} onChange={(e) => (e.target.value === '+' ? setAdding(true) : onChange(e.target.value, e.target))}>
           <option value="">{branch ? 'Choose' : 'Choose the branch first'}</option>
-          {centers.data?.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.code})</option>)}
+          {centers.data?.map((c) => <option key={c.id} value={c.id}>{c.name}, {counted(c.groups, 'group')}, {counted(c.members, 'member')}</option>)}
           {can('center.manage') && branch && <option value="+">+ New center</option>}
         </Select>
       </Field>

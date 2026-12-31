@@ -1,7 +1,7 @@
 /** The 31 December fix list on the screens: money and loans (F-01 to F-06, F-11). DUMMY data only. */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { adminSession, agentSession, DEMO, officeSession, ownerQuery, startHarness, type Harness, type Session } from './harness';
-import { activeIndividualLoan, type ActiveLoan } from './loan-fixtures';
+import { activeIndividualLoan, type ActiveLoan, completeCustomer } from './loan-fixtures';
 import { shot, startScreens, type Page, type Screens } from './screens';
 
 const istToday = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
@@ -113,14 +113,15 @@ describe('F-11: the income form starts from what is saved', () => {
   });
 });
 
-describe('F-02: "Fix" on the income of a repeat loan', () => {
-  it('opens the income, shows the saved amounts, and one save settles it', async () => {
-    const product = (await ownerQuery(h, "SELECT id FROM loan_products WHERE loan_type = 'individual' AND is_active"))[0]!.id;
-    const made = await s.agentA.agent.post('/api/v1/applications').set('X-CSRF-Token', s.agentA.csrf).send({ product_id: product, customer_id: customerId, requested_total: '10000', tenure_weeks: 10, purpose: 'DUMMY repeat loan' });
-    expect(made.status, made.text).toBe(201);
-    const p = await ui.open(DEMO.agentA.phone, `/sales/applications/${made.body.data.id}?step=review`);
-    const line = p.getByRole('list', { name: 'Problems to fix' }).getByRole('listitem').filter({ hasText: 'confirm income again' });
-    await line.getByRole('link', { name: 'Fix' }).click();
+describe('F-02 and C-22: the income of a repeat loan', () => {
+  it('is one question on the form: "Yes, change it" opens the customer and leads back', async () => {
+    // The income was typed again above; this loan is newer than that.
+    await ownerQuery(h, 'UPDATE loans SET sanctioned_at = now() WHERE id = $1', [loan.id]);
+    const p = await ui.open(DEMO.agentA.phone, `/sales/new/individual?customer=${customerId}`);
+    await p.getByText(/Is anything changed since the last one/).waitFor();
+    const back = p.url().replace(/^https?:\/\/[^/]+/, '');
+    await p.getByRole('link', { name: 'Yes, change it' }).click();
+    await p.goto(`${p.url().replace('part=personal', 'part=family')}`);
     await box(p, /^Customer.s monthly income/).waitFor();
     expect(await box(p, /^Customer.s monthly income/).inputValue()).toBe('9000.00');
     expect(await box(p, /^Household monthly income/).inputValue()).toBe('15000.00');
@@ -128,17 +129,23 @@ describe('F-02: "Fix" on the income of a repeat loan', () => {
     await shot(p, 'F-02-confirm-income');
     await form(p).getByRole('button', { name: /^Save/ }).click();
     // Back on the loan by itself.
-    await p.getByRole('heading', { name: 'Before submitting' }).waitFor();
-    expect(await p.locator('body').innerText()).not.toContain('confirm income again');
+    await p.waitForURL((u) => u.pathname === back.split('?')[0]);
+    await p.getByText(/Is anything changed since the last one/).waitFor({ state: 'detached' });
   });
 });
 
-describe('F-06: what the loan costs, at the Loan step', () => {
+describe('F-06: what the loan costs, while it is typed', () => {
   it('shows it after the amount and weeks are chosen; the product page flags a product that is on without a rate', async () => {
-    const p = await ui.open(DEMO.agentA.phone, `/sales/new/individual?customer=${customerId}&step=loan`);
-    await p.getByLabel(/Loan amount/).selectOption({ label: '₹10,000' });
-    await p.getByLabel(/Duration/).selectOption('10');
-    await p.getByText('10 weekly payments of ₹1,023').waitFor();
+    const c = await completeCustomer(h, 'DUMMY Cost Shown', 'SK');
+    const p = await ui.open(DEMO.agentA.phone, `/sales/new/individual?customer=${c.id}`);
+    // The unfinished one from before is offered first.
+    const fresh = p.getByRole('button', { name: 'New loan' });
+    if (await fresh.waitFor({ timeout: 3000 }).then(() => true, () => false)) await fresh.click();
+    await p.getByRole('combobox', { name: /^Product/ }).selectOption({ index: 1 });
+    await p.getByRole('combobox', { name: /^Loan amount/ }).fill('10000');
+    await p.getByRole('combobox', { name: /^Weeks/ }).selectOption('10');
+    await p.getByText('₹10,230 in all').waitFor();
+    await p.getByText('₹1,023').first().waitFor();
     await shot(p, 'F-06-weekly-amount');
     await ownerQuery(h, "UPDATE loan_products SET default_interest_policy_id = NULL WHERE code = 'DUMMY-GROUP'");
     const a = await ui.open(DEMO.admin.phone, '/settings/products');

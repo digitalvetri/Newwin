@@ -1,5 +1,5 @@
 /** Thin client for /api/v1 (§27). Problem bodies (§27.1) become ApiError; nothing fails silently. */
-export interface FieldError { field: string; message: string }
+export interface FieldError { field: string; message: string; member_id?: string }
 export interface Problem { code: string; title: string; status: number; detail?: string; request_id?: string; errors?: FieldError[] }
 
 export class ApiError extends Error {

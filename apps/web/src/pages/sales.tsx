@@ -1,118 +1,77 @@
-import { addMoney, counted, howLong, payments, payWay, typedMoney, type LoanPreview, type Product } from '@newwin/contracts';
-import { CHECK_NAME, CONSENT_FOR, neededConsents, requiredChecks } from './loan-checks';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Link, NavLink, useNavigate, useParams, useSearchParams } from 'react-router';
-import { api, ApiError, uploadFile, type FieldError, type List } from '../api';
-import { rupees } from '../components/loan-ui';
-import { Button, Card, cx, DataTable, EmptyState, ErrorState, Field, fieldErrors, fmtDateTime, FormError, Input, PageHeader, Select, Skeleton, StatusBadge, useLoad } from '../components/ui';
-import { useSession } from '../session';
+import { counted, howLong, payWay, PRODUCT_TYPES, rupees, STAGES, type ProductType, type Stage } from '@newwin/contracts';
+import { useState, type ReactNode } from 'react';
+import { Link, Navigate, NavLink, useParams, useSearchParams } from 'react-router';
+import { api, type ApiError, type List } from '../api';
+import { CenterBox, directions, loadCenters, meets, type Center } from '../components/center-box';
 import { CheckStatus } from '../components/check-status';
-import { CustomerForms } from '../components/customer-forms';
-import { MISSING, type Readiness } from '../components/customer-parts';
-import { EvidenceLink } from './disbursement';
-import { CenterBox, CenterSelect, loadCenters, meets, type Center } from '../components/center-box';
+import { istToday, toApiError } from '../components/loan-ui';
+import { Mobile } from '../components/mobile';
+import { PhotoField } from '../components/photo-field';
+import { Button, Card, cx, DataTable, Dialog, EmptyState, ErrorState, Field, fieldErrors, fmtDate, fmtDateTime, FormError, Input, PageHeader, Select, sentence, Skeleton, StatusBadge, useLoad, useSubmit } from '../components/ui';
+import { useSession } from '../session';
 import { loadOpenBranches } from './organization';
+import { loadUnfinished, UnfinishedList } from './sale-form';
 
-// ---------- Types (§27.12, §27.15, §27.16) ----------
-interface GroupRow { id: string; group_code: string; name: string; status: string; members: number; center_name?: string; photo_file_id: string | null }
-interface GroupMember { id: string; customer_id: string; customer_code: string; full_name: string; is_leader: boolean; active: boolean; joined_on: string }
-interface GroupDetail { id: string; group_code: string; name: string; status: string; version: number; center_name: string; branch_name: string; main_location: string; photo_file_id: string | null; members: GroupMember[]; leader: { group_member_id: string } | null; applications: { id: string; application_no: string; status: string }[] }
-interface MemberState { application_member_id: string; customer_id: string; customer_code: string; full_name: string; requested_amount: string; member_application_no: string; cycle_type: string; missing: string[]; checks: { type: string; status: string; shown: string }[] }
-interface AppDetail {
-  id: string; application_no: string; loan_type: 'group' | 'individual'; product_id: string; status: string; version: number; requested_total: string; tenure_weeks: number; periods_per_year: number | null; purpose: string | null;
-  product_name: string; group_id: string | null; group_name: string | null; agent_name: string | null; submitted_at: string | null; created_at: string;
-  members: MemberState[]; missing: (FieldError & { member_id?: string })[]; warnings: { code: string; message: string }[];
-  correction: { reason: string | null; requested_at: string | null; items: { id: string; field: string; application_member_id: string | null; resolved_at: string | null }[] };
-  editable: { all: boolean; application: string[]; members: Record<string, string[]> };
-  options: { amounts: string[]; tenure_weeks: number[] };
-}
-interface AppRow { id: string; application_no: string; loan_type: string; requested_total: string; status: string; updated_at: string; group_name: string | null; first_borrower: string | null; members: number; product_name: string }
+const TONE: Record<Stage, 'grey' | 'blue' | 'green' | 'amber' | 'red'> = { unfinished: 'grey', sent_back: 'red', cgt_planned: 'blue', grt: 'blue', checks: 'amber', approval: 'amber', payout: 'amber', running: 'green', rejected: 'red', closed: 'grey' };
+export const StageBadge = ({ stage }: { stage: Stage }) => <StatusBadge status={STAGES[stage]} tone={TONE[stage]} />;
+export const Leader = ({ name, mobile }: { name: string; mobile: string }) => <span className="inline-flex flex-wrap items-center gap-x-2"><span>{name}</span><Mobile n={mobile} className="text-sm text-primary" /></span>;
+export const Directions = ({ lat, lng, label = 'Directions' }: { lat: string | number; lng: string | number; label?: string }) => <a className="inline-flex min-h-11 items-center font-medium text-primary underline md:min-h-0" href={directions(lat, lng)} target="_blank" rel="noreferrer">{label}</a>;
 
-const toApiError = (e: unknown) => (e instanceof ApiError ? e : new ApiError({ code: 'client', title: (e as Error).message, status: 0 }));
-const loadApp = (id: string) => api<{ data: AppDetail }>('GET', `/applications/${id}`).then((r) => r.data);
-const loadProducts = () => api<List<Product>>('GET', '/products').then((r) => r.data);
-/** "100000" or "100000.5" → "100000.00" / "100000.50", as text (no floating point, rule 2). */
-const today = () => new Date().toISOString().slice(0, 10);
+// ---------- Sales ----------
 
-const STATUS_TONE: Record<string, 'grey' | 'blue' | 'green' | 'amber' | 'red'> = {
-  draft: 'grey', submitted: 'blue', verification_pending: 'blue', verification_completed: 'blue', under_review: 'amber', correction_required: 'red', approved: 'green', rejected: 'red',
-};
-export const AppStatus = ({ status }: { status: string }) => <StatusBadge status={status === 'correction_required' ? 'returned' : status} tone={STATUS_TONE[status]} />;
-
-/** Whether a field may be changed: anything on a draft; on a returned application only flagged items (§15.4). */
-function canEdit(app: AppDetail | null, field: string, memberId?: string) {
-  if (!app) return true;
-  if (app.status === 'draft') return true;
-  if (app.status !== 'correction_required') return false;
-  if (memberId) return Boolean(app.editable.members[memberId]?.includes(field)) || app.editable.application.includes('members');
-  return app.editable.application.includes(field);
-}
-const flagged = (app: AppDetail | null, field: string, memberId?: string) => app?.status === 'correction_required' && canEdit(app, field, memberId);
-
-function Locked({ app, field, memberId, children }: { app: AppDetail | null; field: string; memberId?: string; children: ReactNode }) {
-  const isFlagged = flagged(app, field, memberId);
-  const locked = app?.status === 'correction_required' && !isFlagged;
-  return (
-    <div className={cx(isFlagged && 'rounded-card border-2 border-warning p-2', locked && 'opacity-70')} data-flagged={isFlagged || undefined}>
-      {isFlagged && <p className="mb-1 text-xs font-medium text-warning">Flagged for correction</p>}
-      {locked && <p className="mb-1 text-xs text-muted">Locked: not flagged for correction</p>}
-      {children}
-    </div>
-  );
-}
-
-// ---------- Sales home (§28.6) ----------
-const TABS: { key: string; label: string; status?: string }[] = [
-  { key: 'all', label: 'All' },
-  { key: 'draft', label: 'Drafts', status: 'draft' },
-  { key: 'returned', label: 'Returned', status: 'correction_required' },
-  { key: 'pending', label: 'Verification', status: 'verification_pending' },
-  { key: 'ready', label: 'Ready for review', status: 'verification_completed' },
-  { key: 'review', label: 'Under review', status: 'under_review' },
-];
+interface AppRow { id: string; application_no: string; loan_type: ProductType; requested_total: string; stage: Stage; who_acts: string; updated_at: string; group_name: string | null; group_code: string | null; first_borrower: string | null; members: number; product_name: string }
+/** The words of the old tabs, in links from before. */
+const OLD_TAB: Record<string, Stage> = { returned: 'sent_back', pending: 'checks', ready: 'approval', review: 'approval' };
 
 export function SalesPage() {
   const { can, session } = useSession();
   const [params, setParams] = useSearchParams();
-  const tab = TABS.find((t) => t.key === params.get('tab')) ?? TABS[0]!;
-  const list = useLoad(() => api<List<AppRow>>('GET', `/applications?limit=50${tab.status ? `&status=${tab.status}` : ''}`), [tab.key]);
-  const ownOnly = session?.sees_all === false;
+  const asked = params.get('stage') ?? OLD_TAB[params.get('tab') ?? ''] ?? '';
+  const stage = asked in STAGES ? asked : '';
+  const q = params.get('q') ?? '';
+  // From the customer page: the loan is for this person, only its kind is still to be chosen.
+  const customer = params.get('customer');
+  const [text, setText] = useState(q);
+  const list = useLoad(() => api<List<AppRow>>('GET', `/applications?limit=100${stage ? `&stage=${stage}` : ''}${q ? `&q=${encodeURIComponent(q)}` : ''}`), [stage, q]);
+  const open = useLoad(loadUnfinished);
+  const set = (k: string, v: string) => { const n = new URLSearchParams(params); n.delete('tab'); if (v) n.set(k, v); else n.delete(k); setParams(n, { replace: true }); };
   return (
     <>
-      <PageHeader title={ownOnly ? 'My sales' : 'Sales'} crumbs={['Sales']} />
+      <PageHeader title={session?.sees_all === false ? 'My sales' : 'Sales'} crumbs={['Sales']} />
       <SalesTabs />
       {can('application.write') && (
-        <div className="mb-6 grid gap-3 md:grid-cols-3">
-          <StartCard to="/sales/new/group" title="Group loan" text="5 steps: group, loan, members, checks, submit" />
-          <StartCard to="/sales/new/individual" title="Individual loan" text="3 steps: borrower, loan, check and submit" />
-          <div className="rounded-card border border-dashed border-line bg-surface p-4 text-muted" aria-disabled="true">
-            <p className="font-semibold">Business loan</p>
-            <p className="text-sm">Coming later</p>
-          </div>
-        </div>
+        <section aria-label="New loan" className="mb-6 grid gap-3 sm:grid-cols-3">
+          <h2 className="sm:col-span-3">{customer ? 'Which loan is it?' : 'New loan'}</h2>
+          {([['group', 'Five people or more, one center'], ['individual', 'One person'], ['business', 'One person with a business']] as const).map(([k, t]) => (
+            <Link key={k} to={`/sales/new/${k}${customer ? `?customer=${customer}` : ''}`} className="nw-card flex min-h-20 flex-col justify-center p-4 hover:border-primary"><span className="font-semibold text-primary">{PRODUCT_TYPES[k]}</span><span className="text-sm text-muted">{t}</span></Link>
+          ))}
+        </section>
       )}
-      <div role="tablist" aria-label="Application status" className="mb-3 flex gap-1 overflow-x-auto">
-        {TABS.map((t) => (
-          <button key={t.key} role="tab" aria-selected={t.key === tab.key} onClick={() => setParams({ tab: t.key })} className={cx('min-h-11 shrink-0 rounded-[var(--radius-control)] border px-3 text-sm', t.key === tab.key ? 'border-primary bg-primary text-white' : 'border-line')}>
-            {t.label}
-          </button>
-        ))}
-      </div>
-      {list.loading ? <Skeleton /> : list.error ? <ErrorState error={list.error} onRetry={list.reload} /> : (
-        <DataTable
-          rows={list.data?.data ?? []}
-          rowKey={(a) => a.id}
-          empty={<EmptyState title="No applications here">Start a group or individual loan above.</EmptyState>}
-          columns={[
-            { key: 'no', label: 'Application', render: (a) => <Link className="font-mono text-primary underline" to={`/sales/applications/${a.id}`}>{a.application_no}</Link> },
-            { key: 'who', label: 'Group or borrower', render: (a) => a.group_name ?? a.first_borrower ?? '—' },
-            { key: 'type', label: 'Type', render: (a) => <span className="capitalize">{a.loan_type}</span> },
-            { key: 'amount', label: 'Amount', align: 'right', render: (a) => rupees(a.requested_total) },
-            { key: 'members', label: 'Borrowers', align: 'right', render: (a) => a.members },
-            { key: 'status', label: 'Status', render: (a) => <AppStatus status={a.status} /> },
-            { key: 'updated', label: 'Updated', render: (a) => fmtDateTime(a.updated_at) },
-          ]}
-        />
+      {open.error && <ErrorState error={open.error} onRetry={open.reload} />}
+      {(open.data?.length ?? 0) > 0 && <section className="mb-6"><h2 className="mb-3">Not finished</h2><UnfinishedList rows={open.data!} /></section>}
+      <h2 className="mb-3">Submitted</h2>
+      <form role="search" className="mb-4 grid gap-3 sm:grid-cols-[1fr_16rem_auto] sm:items-end" onSubmit={(e) => { e.preventDefault(); set('q', text.trim()); }}>
+        <Field label="Find"><Input type="search" placeholder="Application, group or name" value={text} onChange={(e) => setText(e.target.value)} /></Field>
+        <Field label="Where it is now"><Select value={stage} onChange={(e) => set('stage', e.target.value)}><option value="">All</option>{Object.entries(STAGES).filter(([k]) => k !== 'unfinished').map(([k, t]) => <option key={k} value={k}>{t}</option>)}</Select></Field>
+        <Button type="submit">Find</Button>
+      </form>
+      {list.error ? <ErrorState error={list.error} onRetry={list.reload} /> : !list.data ? <Skeleton /> : (
+        <>
+          <DataTable
+            rows={list.data.data} rowKey={(a) => a.id}
+            empty={<EmptyState title="No applications here">{stage || q ? 'Nothing matches. Change the search.' : 'A submitted loan shows here until it is closed.'}</EmptyState>}
+            columns={[
+              { key: 'no', label: 'Application', render: (a) => <Link className="whitespace-nowrap text-primary underline" to={`/sales/applications/${a.id}`}>{a.application_no}</Link> },
+              { key: 'who', label: 'Group or borrower', render: (a) => <span className="font-medium">{a.group_name ?? a.first_borrower ?? '—'}{a.group_code && <span className="block text-xs font-normal text-muted">{a.group_code}, {counted(a.members, 'member')}</span>}</span> },
+              { key: 'type', label: 'Loan', render: (a) => PRODUCT_TYPES[a.loan_type] },
+              { key: 'amount', label: 'Amount', align: 'right', render: (a) => rupees(a.requested_total) },
+              { key: 'next', label: 'Who acts now', render: (a) => a.who_acts },
+              { key: 'updated', label: 'Changed', render: (a) => <span className="whitespace-nowrap">{fmtDateTime(a.updated_at)}</span> },
+              { key: 'status', label: 'Status', render: (a) => <StageBadge stage={a.stage} /> },
+            ]}
+          />
+          {(list.data.meta.total ?? 0) > list.data.data.length && <p className="mt-2 text-sm text-muted">The newest {list.data.data.length} of {list.data.meta.total}. Search to find an older one.</p>}
+        </>
       )}
     </>
   );
@@ -155,9 +114,9 @@ export function CentersPage() {
             { key: 'branch', label: 'Branch', render: (c) => c.branch_name },
             { key: 'meets', label: 'Meets', render: meets },
             { key: 'who', label: 'Executive', render: (c) => c.executives.map((e) => e.full_name).join(', ') || 'Not chosen yet' },
-            { key: 'groups', label: 'Groups', align: 'right', render: (c) => c.groups },
-            { key: 'customers', label: 'Customers', align: 'right', render: (c) => c.customers },
-            { key: 'pin', label: 'Location', render: (c) => (c.latitude ? 'Pinned' : <span className="text-muted">Not pinned</span>) },
+            { key: 'groups', label: 'Groups', render: (c) => <Link className="text-primary underline" to={`/sales/groups?center=${c.id}`}><span className="whitespace-nowrap">{counted(c.groups, 'group')},</span> <span className="whitespace-nowrap">{counted(c.members, 'member')}</span></Link> },
+            { key: 'leader', label: 'Center leader', render: (c) => (c.center_leader && !c.center_leader.gone ? <Leader name={c.center_leader.full_name} mobile={c.center_leader.mobile} /> : <span className={c.members ? 'text-warning' : 'text-muted'}>{c.members ? 'Choose a new leader' : 'None yet'}</span>) },
+            { key: 'pin', label: 'Location', render: (c) => (c.latitude ? <Directions lat={c.latitude} lng={c.longitude!} /> : <span className="text-muted">Location not pinned</span>) },
             ...(edit ? [{ key: 'edit', label: '', render: (c: Center) => <Button variant="ghost" aria-label={`Edit ${c.name}`} onClick={() => setOpen(c)}>Edit</Button> }] : []),
             { key: 'status', label: 'Status', render: (c) => <StatusBadge status={c.status === 'active' ? 'Active' : 'Closed'} tone={c.status === 'active' ? 'green' : 'grey'} /> },
           ]}
@@ -169,993 +128,132 @@ export function CentersPage() {
   );
 }
 
-function StartCard({ to, title, text }: { to: string; title: string; text: string }) {
-  return (
-    <Link to={to} className="block rounded-card border border-line bg-surface shadow-card p-4 hover:border-primary">
-      <p className="font-semibold text-primary">{title}</p>
-      <p className="text-sm text-muted">{text}</p>
-    </Link>
-  );
+// ---------- One application ----------
+
+interface MemberState { application_member_id: string; customer_id: string; customer_code: string; full_name: string; requested_amount: string; tenure_weeks: number; purpose: string; member_application_no: string; checks: { type: string; status: string; shown: string }[] }
+interface AppDetail {
+  id: string; application_no: string; loan_type: ProductType; status: string; stage: Stage; who_acts: string; sale_id: string | null; sale_status: string | null; requested_total: string; tenure_weeks: number; periods_per_year: number | null;
+  product_name: string; branch_name: string; center_name: string | null; group_id: string | null; group_name: string | null; group_code: string | null; group_photo_file_id: string | null; business_name: string | null;
+  cgt_on: string | null; cgt_name: string | null; grt_on: string | null; grt_done_at: string | null; before_grt: boolean | null; agent_name: string | null; created_by_name: string | null; submitted_at: string | null;
+  members: MemberState[]; missing: { field: string; message: string }[]; warnings: { code: string; message: string }[]; correction: { reason: string | null };
 }
 
-// ---------- Wizard frame ----------
-type Step = { key: string; label: string };
-const GROUP_STEPS: Step[] = [
-  { key: 'group', label: 'Group' },
-  { key: 'loan', label: 'Loan' },
-  { key: 'members', label: 'Members' },
-  { key: 'check', label: 'Checks' },
-  { key: 'submit', label: 'Submit' },
-];
-const INDIVIDUAL_STEPS: Step[] = [
-  { key: 'borrower', label: 'Borrower' },
-  { key: 'loan', label: 'Loan' },
-  { key: 'review', label: 'Review and submit' },
-];
-/** Links and saved places from the 6-step wizard still open the right step. */
-const OLD_INDIVIDUAL_STEP: Record<string, string> = { profile: 'borrower', nominee: 'review', check: 'review', submit: 'review' };
-const stepStore = (id: string) => `nw.sales.step.${id}`;
-
-function Stepper({ steps, current, enabled, onGo }: { steps: Step[]; current: string; enabled: (k: string) => boolean; onGo: (k: string) => void }) {
-  useEffect(() => {
-    document.querySelector('[aria-current="step"]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
-  }, [current]);
-  const idx = steps.findIndex((s) => s.key === current);
-  return (
-    <>
-      <ol aria-label="Steps" className="mb-2 flex gap-1 overflow-x-auto text-xs">
-        {steps.map((s, i) => (
-          <li key={s.key} className="shrink-0">
-            <button type="button" disabled={!enabled(s.key)} aria-current={s.key === current ? 'step' : undefined} onClick={() => onGo(s.key)} className={cx('min-h-11 rounded-[var(--radius-control)] border px-3', s.key === current ? 'border-primary bg-primary text-white' : i < idx ? 'border-success text-success' : 'border-line text-muted')}>
-              {i + 1}. {s.label}
-            </button>
-          </li>
-        ))}
-      </ol>
-      <p className="mb-2 text-sm text-muted">Step {idx + 1} of {steps.length}</p>
-    </>
-  );
-}
-
-/** Autosave status line: every save is shown; a failure stays on screen (rule 8). */
-function SaveState({ state, error }: { state: 'idle' | 'saving' | 'saved'; error: ApiError | null }) {
-  if (error) return <FormError error={error} />;
-  return <p className="text-xs text-muted" aria-live="polite">{state === 'saving' ? 'Saving…' : state === 'saved' ? 'All changes saved' : ''}</p>;
-}
-
-function CorrectionBanner({ app }: { app: AppDetail }) {
-  if (app.status !== 'correction_required') return null;
-  return (
-    <div role="alert" className="mb-4 rounded-card border border-warning bg-warning/10 p-3 text-sm">
-      <p className="font-semibold">Returned for correction</p>
-      <p>{app.correction.reason}</p>
-      <p className="mt-1 text-muted">Only the flagged items can be changed. Everything else is locked.</p>
-    </div>
-  );
-}
-
-/** Keeps the application, its version and save state together; reloads on a version conflict. */
-function useApplication(id: string | undefined) {
-  const [app, setApp] = useState<AppDetail | null>(null);
-  const [error, setError] = useState<ApiError | null>(null);
-  const [saveError, setSaveError] = useState<ApiError | null>(null);
-  const [state, setState] = useState<'idle' | 'saving' | 'saved'>('idle');
-  const reload = async () => {
-    if (!id) return null;
-    try {
-      const a = await loadApp(id);
-      setApp(a);
-      return a;
-    } catch (e) {
-      setError(toApiError(e));
-      return null;
-    }
-  };
-  useEffect(() => {
-    setApp(null);
-    void reload();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id]);
-  const save = async (work: (version: number) => Promise<unknown>) => {
-    if (!app) return false;
-    setState('saving');
-    setSaveError(null);
-    try {
-      await work(app.version);
-      await reload();
-      setState('saved');
-      return true;
-    } catch (e) {
-      const err = toApiError(e);
-      if (err.problem.code === 'version_conflict') {
-        await reload();
-        setSaveError(new ApiError({ ...err.problem, title: 'This application changed on another screen. The latest version is shown; check it and save again.' }));
-      } else setSaveError(err);
-      setState('idle');
-      return false;
-    }
-  };
-  /** An edit is waiting for its save: say so at once, so nobody leaves thinking it is saved. */
-  const markPending = () => setState('saving');
-  return { app, setApp, error, setError, reload, save, markPending, saveState: state, saveError };
-}
-
-// ---------- Application page: wizard for drafts and returned ones, summary otherwise ----------
+/** One still being typed opens the form; a sent one shows where it is and who acts (C-25). */
 export function ApplicationPage() {
-  const { id } = useParams();
+  const { id = '' } = useParams();
   const { can } = useSession();
-  const a = useApplication(id);
-  if (a.error) return <ErrorState error={a.error} onRetry={() => { a.setError(null); void a.reload(); }} />;
-  if (!a.app) return <Skeleton />;
-  const editable = can('application.write') && (a.app.status === 'draft' || a.app.status === 'correction_required');
-  if (!editable) return <ApplicationView app={a.app} onChanged={a.reload} />;
-  return a.app.loan_type === 'group' ? <GroupWizard ctl={a} /> : <IndividualWizard ctl={a} />;
-}
-
-type Ctl = ReturnType<typeof useApplication>;
-
-function resumeStep(app: AppDetail, steps: Step[]): string {
-  const stored = localStorage.getItem(stepStore(app.id));
-  if (stored && steps.some((s) => s.key === stored)) return stored;
-  if (app.loan_type === 'individual') return 'review';
-  if (!app.members.length) return 'members';
-  return app.missing.length ? 'check' : 'submit';
-}
-
-// ---------- Group wizard (§10.3): 5 steps ----------
-export function GroupWizard({ ctl }: { ctl?: Ctl }) {
-  const navigate = useNavigate();
-  const [params, setParams] = useSearchParams();
-  const app = ctl?.app ?? null;
-  const groupId = app?.group_id ?? params.get('group');
-  const step = params.get('step') ?? (app ? resumeStep(app, GROUP_STEPS) : groupId ? 'loan' : 'group');
-  const go = (s: string) => {
-    if (app) localStorage.setItem(stepStore(app.id), s);
-    setParams((p) => { p.set('step', s); return p; });
-  };
-  useEffect(() => {
-    if (app) localStorage.setItem(stepStore(app.id), step);
-  }, [app, step]);
-  const enabled = (k: string) => (app ? true : k === 'group' || (k === 'loan' && Boolean(groupId)));
+  const a = useLoad(() => api<{ data: AppDetail }>('GET', `/applications/${id}`).then((r) => r.data), [id]);
+  const history = useLoad(() => api<List<{ action: string; reason: string | null; acted_at: string; actor: string }>>('GET', `/applications/${id}/history`), [id]);
+  if (a.error) return <ErrorState error={a.error} onRetry={a.reload} />;
+  if (!a.data) return <Skeleton />;
+  const d = a.data;
+  if (d.status === 'draft' && d.sale_id) return <Navigate to={`/sales/forms/${d.sale_id}`} replace />;
+  const way = payWay(d.periods_per_year);
   return (
     <>
-      <PageHeader title={app ? `Group loan ${app.application_no}` : 'New group loan'} crumbs={['Sales', 'Group loan']}>
-        {app && <><AppStatus status={app.status} /> · {app.group_name}</>}
+      <PageHeader title={d.application_no} crumbs={['Sales', 'Application']} actions={can('approval.read') && d.stage === 'approval' && <Link to={`/approval/${d.id}`}><Button variant="primary">Open in Loan Approval</Button></Link>}>
+        <span className="flex flex-wrap items-center gap-2"><StageBadge stage={d.stage} /><span>{d.who_acts}</span></span>
       </PageHeader>
-      {app && <CorrectionBanner app={app} />}
-      <Stepper steps={GROUP_STEPS} current={step} enabled={enabled} onGo={go} />
-      <Card>
-        {step === 'group' && <GroupStep groupId={groupId} app={app} onChosen={(g) => setParams(g ? { group: g, step: 'group' } : {})} onNext={() => go('loan')} />}
-        {step === 'loan' && <LoanStep ctl={ctl} loanType="group" groupId={groupId} onCreated={(newId) => navigate(`/sales/applications/${newId}?step=members`)} onNext={() => go('members')} />}
-        {step === 'members' && ctl && app && <MembersStep ctl={ctl} onNext={() => go('check')} />}
-        {step === 'check' && ctl && app && <CheckStep ctl={ctl} onGo={go} onNext={() => go('submit')} steps="group" />}
-        {step === 'submit' && ctl && app && <SubmitStep ctl={ctl} onGo={go} />}
-      </Card>
-      <div className="mt-4">
-        <Button onClick={() => navigate('/sales')}>Save and close</Button>
-      </div>
-    </>
-  );
-}
-
-function GroupStep({ groupId, app, onChosen, onNext }: { groupId: string | null; app: AppDetail | null; onChosen: (id: string) => void; onNext: () => void }) {
-  const groups = useLoad(() => api<List<GroupRow>>('GET', '/groups?limit=100').then((r) => r.data.filter((g) => g.status !== 'dissolved')));
-  const [creating, setCreating] = useState(false);
-  if (groupId) {
-    return (
-      <>
-        <GroupPanel groupId={groupId} />
-        <div className="mt-4 flex flex-col gap-2 md:flex-row">
-          <Button variant="primary" onClick={onNext}>Continue</Button>
-          {!app && <Button onClick={() => onChosen('')}>Choose another group</Button>}
+      {d.stage === 'sent_back' && (
+        <div role="alert" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-card border border-warning bg-warning/10 p-4">
+          <p><span className="font-semibold">Sent back:</span> {d.correction.reason}</p>
+          {d.sale_id && can('application.write') && <Link to={`/sales/forms/${d.sale_id}`}><Button variant="primary">Correct it</Button></Link>}
         </div>
-      </>
-    );
-  }
-  if (groups.loading) return <Skeleton />;
-  if (groups.error) return <ErrorState error={groups.error} onRetry={groups.reload} />;
-  return (
-    <>
-      <h2 className="mb-3 text-lg font-semibold">Choose the group</h2>
-      {creating ? <NewGroupForm onCreated={onChosen} onCancel={() => setCreating(false)} /> : (
-        <>
-          <ul className="mb-4 space-y-2">
-            {(groups.data ?? []).map((g) => (
-              <li key={g.id}>
-                <button type="button" onClick={() => onChosen(g.id)} className="flex min-h-11 w-full items-center justify-between rounded-card border border-line px-3 py-2 text-left hover:border-primary">
-                  <span><span className="font-medium">{g.name}</span> <span className="font-mono text-xs text-muted">{g.group_code}</span></span>
-                  <span className="text-sm text-muted">{counted(g.members, 'member')}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-          {(groups.data ?? []).length === 0 && <EmptyState title="No groups yet">Create the group first.</EmptyState>}
-          <Button onClick={() => setCreating(true)}>New group</Button>
-        </>
       )}
-    </>
-  );
-}
-
-function NewGroupForm({ onCreated, onCancel }: { onCreated: (id: string) => void; onCancel?: () => void }) {
-  const branches = useLoad(loadOpenBranches);
-  const [f, setF] = useState({ name: '', branch_id: '', center_id: '', main_location: '', formed_on: today() });
-  const branch = branches.data?.find((b) => b.id === f.branch_id) ?? null;
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<ApiError | null>(null);
-  const fe = fieldErrors(error);
-  const submit = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      const r = await api<{ data: { id: string } }>('POST', '/groups', f);
-      onCreated(r.data.id);
-    } catch (e) {
-      setError(toApiError(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-      <Field label="Group name" required error={fe.name}><Input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
-      <Field label="Branch" required error={fe.branch_id ?? branches.error?.message}>
-        <Select value={f.branch_id} onChange={(e) => setF({ ...f, branch_id: e.target.value, center_id: '' })}>
-          <option value="">Choose</option>
-          {branches.data?.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-        </Select>
-      </Field>
-      <CenterSelect branch={branch} value={f.center_id} required error={fe.center_id} onChange={(center_id) => setF((x) => ({ ...x, center_id }))} />
-      <Field label="Main location" required error={fe.main_location}><Input value={f.main_location} onChange={(e) => setF({ ...f, main_location: e.target.value })} /></Field>
-      <Field label="Formed on" required error={fe.formed_on}><Input type="date" value={f.formed_on} max={today()} onChange={(e) => setF({ ...f, formed_on: e.target.value })} /></Field>
-      <FormError error={error} />
-      <div className="flex flex-col gap-2 md:flex-row">
-        <Button variant="primary" type="submit" busy={busy}>Create group</Button>
-        {onCancel && <Button onClick={onCancel}>Cancel</Button>}
-      </div>
-    </form>
-  );
-}
-
-/** Members, leader and photo of one group (§10.1). Used in step 1 and on the group page. */
-export function GroupPanel({ groupId }: { groupId: string }) {
-  const { can } = useSession();
-  const g = useLoad(() => api<{ data: GroupDetail }>('GET', `/groups/${groupId}`).then((r) => r.data), [groupId]);
-  const [error, setError] = useState<ApiError | null>(null);
-  const [warnings, setWarnings] = useState<{ code: string; message: string }[]>([]);
-  const [busy, setBusy] = useState(false);
-  const write = can('group.write');
-  const run = async (work: () => Promise<unknown>) => {
-    setBusy(true);
-    setError(null);
-    try {
-      await work();
-      await g.reload();
-    } catch (e) {
-      setError(toApiError(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-  if (g.loading && !g.data) return <Skeleton />;
-  if (g.error) return <ErrorState error={g.error} onRetry={g.reload} />;
-  const d = g.data!;
-  const active = d.members.filter((m) => m.active);
-  return (
-    <div className="space-y-4">
-      <div>
-        <h2 className="text-lg font-semibold">{d.name}</h2>
-        <p className="text-sm text-muted"><span className="font-mono">{d.group_code}</span> · {d.center_name} · {d.main_location}</p>
-      </div>
-      <div>
-        <p className="mb-1 text-sm font-medium">Group photograph</p>
-        {d.photo_file_id ? <p className="text-sm text-success">Photo saved ✓</p> : <p className="text-sm text-danger">No group photo yet</p>}
-        {write && (
-          <label className="mt-2 inline-flex min-h-11 cursor-pointer items-center rounded-card border border-line px-4 text-sm">
-            {d.photo_file_id ? 'Replace photo' : 'Add group photo'}
-            <input
-              type="file"
-              accept="image/jpeg,image/png"
-              capture="environment"
-              className="sr-only"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) void run(async () => {
-                  const fileId = await uploadFile(file, file.name, 'photo');
-                  await api('PATCH', `/groups/${groupId}`, { version: d.version, photo_file_id: fileId });
-                });
-              }}
-            />
-          </label>
-        )}
-      </div>
-      <div>
-        <p className="mb-2 text-sm font-medium">Members ({active.length}) and leader</p>
-        <ul className="space-y-2">
-          {active.map((m) => (
-            <li key={m.id} className="flex items-center justify-between gap-2 rounded-card border border-line p-2">
-              <span>
-                <span className="font-medium">{m.full_name}</span> <span className="font-mono text-xs text-muted">{m.customer_code}</span>
-                {m.is_leader && <StatusBadge status="leader" tone="green" />}
-              </span>
-              {write && !m.is_leader && <Button variant="ghost" disabled={busy} onClick={() => void run(() => api('PUT', `/groups/${groupId}/leader`, { group_member_id: m.id }))}>Make leader</Button>}
-            </li>
-          ))}
-        </ul>
-        {active.length > 0 && !d.leader && <p className="mt-2 text-sm text-danger">Choose the group leader.</p>}
-      </div>
-      {write && <AddMember onAdd={(customerId) => run(async () => {
-        const r = await api<{ warnings?: { code: string; message: string }[] }>('POST', `/groups/${groupId}/members`, { customer_id: customerId, joined_on: today() });
-        setWarnings(r.warnings ?? []);
-      })} busy={busy} exclude={active.map((m) => m.customer_id)} />}
-      {warnings.map((w) => <p key={w.code} role="status" className="rounded-card bg-warning/10 p-2 text-sm text-warning">{w.message}</p>)}
-      <FormError error={error} />
-    </div>
-  );
-}
-
-function AddMember({ onAdd, busy, exclude }: { onAdd: (customerId: string) => Promise<void>; busy: boolean; exclude: string[] }) {
-  const [q, setQ] = useState('');
-  const [rows, setRows] = useState<{ id: string; customer_code: string; full_name: string }[] | null>(null);
-  const [error, setError] = useState<ApiError | null>(null);
-  const search = async () => {
-    setError(null);
-    try {
-      setRows((await api<List<{ id: string; customer_code: string; full_name: string }>>('GET', `/customers?limit=10&q=${encodeURIComponent(q.trim())}`)).data);
-    } catch (e) {
-      setError(toApiError(e));
-    }
-  };
-  return (
-    <div>
-      <p className="mb-1 text-sm font-medium">Add a member</p>
-      <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); void search(); }}>
-        <Input aria-label="Find customer" placeholder="Name, customer ID or mobile" value={q} onChange={(e) => setQ(e.target.value)} />
-        <Button type="submit">Find</Button>
-      </form>
-      <FormError error={error} />
-      {rows && (
-        <ul className="mt-2 space-y-1">
-          {rows.length === 0 && <li className="text-sm text-muted">No customer matches. <Link className="text-primary underline" to="/verification/new">Check a new person first</Link></li>}
-          {rows.filter((r) => !exclude.includes(r.id)).map((r) => (
-            <li key={r.id} className="flex items-center justify-between gap-2">
-              <span className="text-sm">{r.full_name} <span className="font-mono text-xs text-muted">{r.customer_code}</span></span>
-              <Button variant="ghost" busy={busy} onClick={() => void onAdd(r.id).then(() => setRows(null))}>Add</Button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
-}
-
-/** Amount, duration and purpose. Creates the application on a new wizard; autosaves after that. */
-function LoanStep({ ctl, loanType, groupId, customerId, onCreated, onNext }: { ctl?: Ctl; loanType: 'group' | 'individual'; groupId?: string | null; customerId?: string | null; onCreated: (id: string) => void; onNext: () => void }) {
-  const app = ctl?.app ?? null;
-  const products = useLoad(loadProducts);
-  const product = products.data?.find((p) => p.loan_type === loanType && p.is_active);
-  const opts = app?.options ?? { amounts: product?.amounts ?? [], tenure_weeks: product?.times ?? [] };
-  const way = app ? payWay(app.periods_per_year) : (product?.way ?? 'weekly');
-  const [f, setF] = useState({ requested_total: app?.requested_total ?? '', tenure_weeks: app ? String(app.tenure_weeks) : '', purpose: app?.purpose ?? '' });
-  // Decision 0009 and A7: the Branch Manager may name the field agent who looks after the loan, filled in when one answers for the borrower. A borrower without an agent is served by the office.
-  const { session } = useSession();
-  const chooseAgent = session?.sees_all !== false && !app;
-  const targetId = loanType === 'group' ? groupId : customerId;
-  const target = loanType === 'group' ? `group_id=${groupId}` : `customer_id=${customerId}`;
-  const agents = useLoad(
-    () => (chooseAgent ? api<List<{ id: string; full_name: string; status: string }>>('GET', '/agents?status=active&limit=200').then((r) => r.data) : Promise.resolve([])),
-    [chooseAgent],
-  );
-  const responsible = useLoad(
-    () => (chooseAgent && targetId ? api<{ data: { id: string; full_name: string } | null }>('GET', `/applications/responsible-agent?${target}`).then((r) => r.data) : Promise.resolve(null)),
-    [chooseAgent, target],
-  );
-  const [agentId, setAgentId] = useState('');
-  useEffect(() => {
-    if (responsible.data) setAgentId((cur) => cur || responsible.data!.id);
-  }, [responsible.data]);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<ApiError | null>(null);
-  const fe = fieldErrors(error ?? ctl?.saveError ?? null);
-
-  const autosave = (field: 'requested_total' | 'tenure_weeks' | 'purpose', value: string) => {
-    if (!app || !ctl || !value) return;
-    const current = field === 'tenure_weeks' ? String(app.tenure_weeks) : (app[field] ?? '');
-    if (current === (field === 'requested_total' ? typedMoney(value) : value)) return;
-    void ctl.save((version) => api('PATCH', `/applications/${app.id}`, { version, [field]: field === 'tenure_weeks' ? Number(value) : field === 'requested_total' ? typedMoney(value) : value }));
-  };
-  const create = async () => {
-    if (!product) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const r = await api<{ data: { id: string } }>('POST', '/applications', {
-        product_id: product.id,
-        ...(loanType === 'group' ? { group_id: groupId } : { customer_id: customerId }),
-        requested_total: typedMoney(f.requested_total),
-        tenure_weeks: Number(f.tenure_weeks),
-        purpose: f.purpose,
-        ...(chooseAgent && agentId ? { agent_id: agentId } : {}),
-      });
-      onCreated(r.data.id);
-    } catch (e) {
-      setError(toApiError(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-  if (products.loading || agents.loading || responsible.loading) return <Skeleton />;
-  if (products.error) return <ErrorState error={products.error} onRetry={products.reload} />;
-  if (agents.error) return <ErrorState error={agents.error} onRetry={agents.reload} />;
-  if (responsible.error) return <ErrorState error={responsible.error} onRetry={responsible.reload} />;
-  if (!product && !app) return <EmptyState title="No active product">No {loanType} loan product is active yet. An admin must confirm its terms first.</EmptyState>;
-  return (
-    <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (app) onNext(); else void create(); }}>
-      <p className="text-sm text-muted">{app?.product_name ?? product?.name}</p>
-      {chooseAgent && (
-        <Field label="Field Executive" error={fe.agent_id} hint={responsible.data ? `Filled in: ${responsible.data.full_name} serves this ${loanType === 'group' ? 'group' : 'borrower'}` : 'Optional. Leave it empty when the office looks after this loan.'}>
-          <Select value={agentId} onChange={(e) => setAgentId(e.target.value)}>
-            <option value="">No Field Executive</option>
-            {(agents.data ?? []).map((a) => <option key={a.id} value={a.id}>{a.full_name}</option>)}
-          </Select>
-        </Field>
-      )}
-      {app && session?.sees_all !== false && (
-        <p className="text-sm"><span className="text-muted">Field Executive</span> <span className="font-medium">{app.agent_name ?? 'None, the office looks after it'}</span></p>
-      )}
-      <Locked app={app} field="requested_total">
-        <Field label={loanType === 'group' ? 'Group total amount' : 'Loan amount'} required error={fe.requested_total}>
-          {loanType === 'group' ? (
-            <Input inputMode="decimal" value={app ? app.requested_total : f.requested_total} disabled={Boolean(app)} onChange={(e) => setF({ ...f, requested_total: e.target.value })} />
-          ) : (
-            <Select value={f.requested_total} disabled={!canEdit(app, 'requested_total')} onChange={(e) => { setF({ ...f, requested_total: e.target.value }); autosave('requested_total', e.target.value); }}>
-              <option value="">Choose…</option>
-              {opts.amounts.map((a) => <option key={a} value={a}>{rupees(a)}</option>)}
-            </Select>
-          )}
-        </Field>
-      </Locked>
-      <Locked app={app} field="tenure_weeks">
-        <Field label="Duration" required error={fe.tenure_weeks}>
-          <Select value={f.tenure_weeks} disabled={!canEdit(app, 'tenure_weeks')} onChange={(e) => { setF({ ...f, tenure_weeks: e.target.value }); autosave('tenure_weeks', e.target.value); }}>
-            <option value="">Choose…</option>
-            {opts.tenure_weeks.map((t) => <option key={t} value={t}>{payments(Number(t), way)}</option>)}
-          </Select>
-        </Field>
-      </Locked>
-      {loanType === 'individual' && <Estimate productId={(app ? app.product_id : product?.id) ?? null} amount={f.requested_total} times={f.tenure_weeks} />}
-      <Locked app={app} field="purpose">
-        <Field label="Purpose" required error={fe.purpose}>
-          <Input value={f.purpose} disabled={!canEdit(app, 'purpose')} onChange={(e) => setF({ ...f, purpose: e.target.value })} onBlur={(e) => autosave('purpose', e.target.value)} />
-        </Field>
-      </Locked>
-      <FormError error={error} />
-      {ctl && <SaveState state={ctl.saveState} error={ctl.saveError} />}
-      <Button variant="primary" type="submit" busy={busy} className="w-full md:w-auto">{app ? 'Continue' : 'Save and continue'}</Button>
-    </form>
-  );
-}
-
-/** Per-member amounts with a running total and difference (§10.3 "Amounts"). Saves after each change. */
-function MembersStep({ ctl, onNext }: { ctl: Ctl; onNext: () => void }) {
-  const app = ctl.app!;
-  const group = useLoad(() => api<{ data: GroupDetail }>('GET', `/groups/${app.group_id}`).then((r) => r.data), [app.group_id]);
-  const initial = useMemo(() => Object.fromEntries(app.members.map((m) => [m.customer_id, m.requested_amount])), [app.members]);
-  const [amounts, setAmounts] = useState<Record<string, string>>(initial);
-  const [included, setIncluded] = useState<Set<string>>(new Set(app.members.map((m) => m.customer_id)));
-  const timer = useRef<number | undefined>(undefined);
-
-  useEffect(() => {
-    // Every active member must be on a group application (§15.3 check 8), so a draft lists them all.
-    if (group.data && app.status === 'draft') setIncluded((cur) => new Set([...cur, ...group.data!.members.filter((m) => m.active).map((m) => m.customer_id)]));
-  }, [group.data, app.status]);
-
-  const schedule = (nextAmounts: Record<string, string>, nextIncluded: Set<string>) => {
-    window.clearTimeout(timer.current);
-    ctl.markPending();
-    timer.current = window.setTimeout(() => {
-      const members = [...nextIncluded].filter((c) => nextAmounts[c]).map((c) => ({ customer_id: c, requested_amount: nextAmounts[c]! }));
-      void ctl.save(() => api('PUT', `/applications/${app.id}/members`, { members }));
-    }, 500);
-  };
-  useEffect(() => () => window.clearTimeout(timer.current), []);
-
-  if (group.loading && !group.data) return <Skeleton />;
-  if (group.error) return <ErrorState error={group.error} onRetry={group.reload} />;
-  const active = group.data!.members.filter((m) => m.active);
-  const allocated = addMoney([...included].map((c) => amounts[c] ?? '0'));
-  const membership = canEdit(app, 'members');
-  return (
-    <div className="space-y-3">
-      <div className={cx('sticky top-0 z-10 rounded-card border border-line bg-surface p-3 text-sm')} aria-live="polite">
-        <p>Group total <strong className="tabular">{rupees(allocated)}</strong></p>
-      </div>
-      <ul className="space-y-2">
-        {active.map((m) => {
-          const state = app.members.find((x) => x.customer_id === m.customer_id);
-          const on = included.has(m.customer_id);
-          const amountEditable = state ? canEdit(app, 'requested_amount', state.application_member_id) : membership;
-          return (
-            <li key={m.id} className="rounded-card border border-line p-3" data-testid={`member-${m.customer_code}`}>
-              <div className="flex items-start justify-between gap-2">
-                <label className="flex items-center gap-2">
-                  <input type="checkbox" className="size-5" checked={on} disabled={!membership} onChange={(e) => {
-                    const next = new Set(included);
-                    if (e.target.checked) next.add(m.customer_id); else next.delete(m.customer_id);
-                    setIncluded(next);
-                    schedule(amounts, next);
-                  }} />
-                  <span>
-                    <span className="font-medium">{m.full_name}</span>
-                    {m.is_leader && <> <StatusBadge status="leader" tone="green" /></>}
-                    <span className="block font-mono text-xs text-muted">{state?.member_application_no ?? m.customer_code}</span>
-                  </span>
-                </label>
-              </div>
-              {on && (
-                <Locked app={app} field="requested_amount" memberId={state?.application_member_id}>
-                  <Field label={`Amount for ${m.full_name}`}>
-                    <Select aria-label={`Amount for ${m.full_name}`} value={amounts[m.customer_id] ?? ''} disabled={!amountEditable} onChange={(e) => {
-                      const next = { ...amounts, [m.customer_id]: e.target.value };
-                      setAmounts(next);
-                      schedule(next, included);
-                    }}>
-                      <option value="">Choose…</option>
-                      {app.options.amounts.map((a) => <option key={a} value={a}>{rupees(a)}</option>)}
-                    </Select>
-                  </Field>
-                </Locked>
-              )}
-              {state && state.missing.length > 0 && <p className="mt-1 text-xs text-danger">Missing: {state.missing.join(', ')}</p>}
-              {state && state.missing.length === 0 && <p className="mt-1 text-xs text-success">Complete ✓</p>}
-            </li>
-          );
-        })}
-      </ul>
-      <SaveState state={ctl.saveState} error={ctl.saveError} />
-      <Button variant="primary" className="w-full md:w-auto" onClick={onNext}>Continue</Button>
-    </div>
-  );
-}
-
-const DOC_FOR: Record<string, string> = { aadhaar: 'aadhaar_front', voter_id: 'voter_id_front' };
-
-/** §15.3 problems listed together, each linked to where it is fixed; checks can be started here. */
-function CheckStep({ ctl, onGo, onNext, steps }: { ctl: Ctl; onGo: (s: string) => void; onNext?: () => void; steps: 'group' | 'individual' }) {
-  const app = ctl.app!;
-  const [error, setError] = useState<ApiError | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
-  const [consentFor, setConsentFor] = useState<string | null>(null);
-  const member = (id?: string) => app.members.find((m) => m.application_member_id === id);
-  const fixLink = (e: FieldError & { member_id?: string }): ReactNode => {
-    const m = member(e.member_id);
-    if (e.field === 'requested_amount' || e.field === 'requested_total' || e.field === 'members') return <button className="text-primary underline" onClick={() => onGo(steps === 'group' ? 'members' : 'loan')}>Fix</button>;
-    if (e.field === 'leader' || e.field.startsWith('group')) return <button className="text-primary underline" onClick={() => onGo('group')}>Fix</button>;
-    if (e.field === 'tenure_weeks') return <button className="text-primary underline" onClick={() => onGo('loan')}>Fix</button>;
-    if (m && e.field === 'income') return <Link className="shrink-0 text-primary underline" to={`${completeLink(m.customer_id)}&part=family`}>Fix</Link>;
-    if (m) return <Link className="shrink-0 text-primary underline" to={completeLink(m.customer_id)}>Fix</Link>;
-    return null;
-  };
-  const startCheck = async (m: MemberState, type: string) => {
-    setBusy(`${m.customer_id}:${type}`);
-    setError(null);
-    setConsentFor(m.customer_id);
-    try {
-      const profile = (await api<{ data: { consents: { id: string; purpose: string; withdrawn_at: string | null }[]; documents: { id: string; document_type: string }[] } }>('GET', `/customers/${m.customer_id}`)).data;
-      const consent = profile.consents.find((c) => c.purpose === CONSENT_FOR[type] && !c.withdrawn_at);
-      const doc = DOC_FOR[type] ? profile.documents.find((d) => d.document_type === DOC_FOR[type]) : undefined;
-      // No consent: the server answers 422 consent_required, shown below.
-      await api('POST', '/verifications', { customer_id: m.customer_id, verification_type: type, consent_id: consent?.id ?? '00000000-0000-4000-8000-000000000000', ...(doc ? { subject_document_id: doc.id } : {}) });
-      await ctl.reload();
-    } catch (e) {
-      setError(toApiError(e));
-    } finally {
-      setBusy(null);
-    }
-  };
-  return (
-    <div className="space-y-4">
-      <h2 className="text-lg font-semibold">Before submitting</h2>
-      {app.missing.length === 0 ? <p className="rounded-card bg-success/10 p-3 text-success">Everything needed is in place.</p> : (
-        <ul className="space-y-2" aria-label="Problems to fix">
-          {app.missing.map((e, i) => (
-            <li key={i} className="flex items-start justify-between gap-2 rounded-card border border-danger/40 p-2 text-sm">
-              <span>{e.message}</span>
-              {fixLink(e)}
-            </li>
-          ))}
-        </ul>
-      )}
-      {app.warnings.map((w) => <p key={w.code} className="rounded-card bg-warning/10 p-2 text-sm text-warning">{w.message}</p>)}
-      <div>
-        <h3 className="mb-2 font-medium">Checks</h3>
-        <ul className="space-y-2">
-          {app.members.flatMap((m) => m.checks.map((c) => (
-            <li key={`${m.customer_id}-${c.type}`} className="flex items-center justify-between gap-2 text-sm">
-              <span>{m.full_name} · <span className="uppercase">{c.type.replace('_', ' ')}</span></span>
-              <span className="flex items-center gap-2">
-                <CheckStatus shown={c.shown} />
-                {(['not_submitted', 'pending', 'failed', 'expired'].includes(c.status) || (c.type === 'aadhaar' && c.status === 'rejected')) && <Button variant="ghost" busy={busy === `${m.customer_id}:${c.type}`} onClick={() => void startCheck(m, c.type)}>Start check</Button>}
-              </span>
-            </li>
-          )))}
-        </ul>
-      </div>
-      <FormError error={error} />
-      {error?.problem.code === 'consent_required' && consentFor && <p className="text-sm"><Link className="text-primary underline" to={completeLink(consentFor)}>Record the consent on the customer’s page</Link>, then start the check again.</p>}
-      {onNext && <Button variant="primary" className="w-full md:w-auto" onClick={onNext}>Continue</Button>}
-    </div>
-  );
-}
-
-/** Last step: the numbers each borrower gets, and the submission (§10.3, decision 3). */
-function SubmitStep({ ctl, onGo }: { ctl: Ctl; onGo: (s: string) => void }) {
-  const app = ctl.app!;
-  const navigate = useNavigate();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<ApiError | null>(null);
-  const submit = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      await api('POST', `/applications/${app.id}/submit`, { version: app.version });
-      localStorage.removeItem(stepStore(app.id));
-      navigate(`/sales/applications/${app.id}?submitted=1`);
-      await ctl.reload();
-    } catch (e) {
-      setError(toApiError(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <div className="space-y-4">
-      <h2 className="text-lg font-semibold">{app.status === 'correction_required' ? 'Resubmit' : 'Submit'} {app.application_no}</h2>
-      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-        <dt className="text-muted">Amount</dt><dd className="tabular">{rupees(app.requested_total)}</dd>
-        <dt className="text-muted">Duration</dt><dd>{howLong(app.tenure_weeks, payWay(app.periods_per_year))}</dd>
-        <dt className="text-muted">Purpose</dt><dd>{app.purpose}</dd>
-      </dl>
-      <table className="w-full text-left text-sm">
-        <thead className="text-xs text-muted"><tr><th className="py-1">Borrower number</th><th>Name</th><th className="text-right">Amount</th></tr></thead>
-        <tbody>
-          {app.members.map((m) => (
-            <tr key={m.application_member_id} className="border-t border-line">
-              <td className="py-2 font-mono text-xs">{m.member_application_no}</td>
-              <td>{m.full_name}</td>
-              <td className="text-right tabular">{rupees(m.requested_amount)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <p className="rounded-card bg-info/10 p-2 text-sm text-info">The application form is saved for each borrower when you submit, if the form is switched on. You can download it from this application and from the customer’s page at any time. The loan card comes after payment.</p>
-      {app.missing.length > 0 && <p className="text-sm text-danger">{counted(app.missing.length, 'problem')} {app.missing.length === 1 ? 'remains' : 'remain'}. <button className="underline" onClick={() => { onGo(app.loan_type === 'individual' ? 'review' : 'check'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>See the list</button></p>}
-      <FormError error={error} />
-      <Button variant="primary" busy={busy} className="w-full md:w-auto" onClick={() => void submit()}>{app.status === 'correction_required' ? 'Resubmit application' : 'Submit application'}</Button>
-    </div>
-  );
-}
-
-// ---------- Individual wizard: 3 steps ----------
-/** The one-page customer screen, with a way back to where the agent was. */
-const completeLink = (customerId: string) => `/customers/${customerId}/form?back=${encodeURIComponent(window.location.pathname + window.location.search)}`;
-
-export function IndividualWizard({ ctl }: { ctl?: Ctl }) {
-  const navigate = useNavigate();
-  const [params, setParams] = useSearchParams();
-  const app = ctl?.app ?? null;
-  const customerId = app?.members[0]?.customer_id ?? params.get('customer');
-  const asked = params.get('step');
-  const step = (asked && (OLD_INDIVIDUAL_STEP[asked] ?? asked)) ?? (app ? resumeStep(app, INDIVIDUAL_STEPS) : customerId ? 'loan' : 'borrower');
-  const go = (s: string) => setParams((p) => { p.set('step', s); return p; });
-  useEffect(() => {
-    if (app) localStorage.setItem(stepStore(app.id), step);
-  }, [app, step]);
-  const enabled = (k: string) => (app ? true : k === 'borrower' || (Boolean(customerId) && k === 'loan'));
-  return (
-    <>
-      <PageHeader title={app ? `Individual loan ${app.application_no}` : 'New individual loan'} crumbs={['Sales', 'Individual loan']}>
-        {app && <><AppStatus status={app.status} /> · {app.members[0]?.full_name}</>}
-      </PageHeader>
-      {app && <CorrectionBanner app={app} />}
-      <Stepper steps={INDIVIDUAL_STEPS} current={step} enabled={enabled} onGo={go} />
-      <Card>
-        {step === 'borrower' && <BorrowerStep chosen={customerId} locked={Boolean(app)} onChosen={(c) => setParams({ customer: c, step: 'borrower' })} onNext={() => go('loan')} />}
-        {step === 'loan' && <LoanStep ctl={ctl} loanType="individual" customerId={customerId} onCreated={(newId) => navigate(`/sales/applications/${newId}?step=review`)} onNext={() => go('review')} />}
-        {step === 'review' && ctl && app && <ReviewStep ctl={ctl} onGo={go} />}
-      </Card>
-      <div className="mt-4"><Button onClick={() => navigate('/sales')}>Save and close</Button></div>
-    </>
-  );
-}
-
-interface BorrowerState { id: string; full_name: string; customer_code: string; readiness: Readiness; aadhaar_check: { enough: boolean; why: string | null }; identifiers: { type: string; current: boolean }[]; consents: { purpose: string; withdrawn_at: string | null }[] }
-
-function BorrowerStep({ chosen, locked, onChosen, onNext }: { chosen: string | null; locked: boolean; onChosen: (id: string) => void; onNext: () => void }) {
-  const [q, setQ] = useState('');
-  const [search, setSearch] = useState('');
-  const list = useLoad(() => api<List<{ id: string; customer_code: string; full_name: string; status: string }>>('GET', `/customers?limit=20${search ? `&q=${encodeURIComponent(search)}` : ''}`), [search]);
-  if (locked) return <p className="text-sm">The borrower is fixed once the application exists.</p>;
-  return (
-    <>
-      <h2 className="mb-3 text-lg font-semibold">Choose the borrower</h2>
-      {chosen && <BorrowerReadiness key={chosen} customerId={chosen} onNext={onNext} />}
-      <form className="mb-3 flex gap-2" onSubmit={(e) => { e.preventDefault(); setSearch(q.trim()); }}>
-        <Input aria-label="Find customer" placeholder="Name, customer ID or mobile" value={q} onChange={(e) => setQ(e.target.value)} />
-        <Button type="submit">Find</Button>
-      </form>
-      {list.loading ? <Skeleton /> : list.error ? <ErrorState error={list.error} onRetry={list.reload} /> : (
-        <ul className="space-y-2">
-          {(list.data?.data ?? []).filter((c) => c.status === 'active').map((c) => (
-            <li key={c.id}>
-              <button type="button" onClick={() => onChosen(c.id)} aria-pressed={chosen === c.id} className={cx('flex min-h-11 w-full items-center justify-between rounded-card border px-3 text-left', chosen === c.id ? 'border-primary bg-primary-soft' : 'border-line')}>
-                <span>{c.full_name}</span><span className="font-mono text-xs text-muted">{c.customer_code}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </>
-  );
-}
-
-/** The chosen borrower: ready, or what is still missing, in plain words, with the way to finish it. */
-function BorrowerReadiness({ customerId, onNext }: { customerId: string; onNext: () => void }) {
-  const p = useLoad(() => api<{ data: BorrowerState }>('GET', `/customers/${customerId}`).then((r) => r.data), [customerId]);
-  const products = useLoad(loadProducts);
-  if (p.loading || products.loading) return <Skeleton rows={2} />;
-  if (p.error) return <ErrorState error={p.error} onRetry={p.reload} />;
-  if (products.error) return <ErrorState error={products.error} onRetry={products.reload} />;
-  const d = p.data!;
-  const checks = requiredChecks(products.data ?? [], 'individual');
-  const missing = d.readiness.missing.map((m) => (m === 'aadhaar' && d.aadhaar_check.why ? `Aadhaar: ${d.aadhaar_check.why}` : MISSING[m] ?? m));
-  if (checks.includes('pan') && !d.identifiers.some((x) => x.type === 'pan' && x.current)) missing.push('PAN card (this loan checks the PAN)');
-  for (const n of neededConsents(checks)) {
-    if (!d.consents.some((c) => c.purpose === n.purpose && !c.withdrawn_at)) missing.push(`Consent for the ${CHECK_NAME[n.check] ?? n.check} check`);
-  }
-  return (
-    <div className={cx('mb-4 rounded-card border p-3', missing.length ? 'border-warning bg-warning/10' : 'border-success bg-success/10')} aria-live="polite">
-      <p className="font-semibold">{d.full_name} <span className="font-mono text-xs text-muted">{d.customer_code}</span></p>
-      {missing.length ? (
-        <>
-          <p className="mt-1 text-sm">⚠ {counted(missing.length, 'thing')} to finish before the loan can be submitted:</p>
-          <ul className="mt-1 list-disc pl-5 text-sm">{missing.map((m) => <li key={m}>{m}</li>)}</ul>
-          <div className="mt-3 flex flex-col gap-2 md:flex-row">
-            <Link to={completeLink(customerId)}><Button variant="primary" className="w-full md:w-auto">Finish profile</Button></Link>
-            <Button onClick={onNext}>Fill in the loan first</Button>
+      {d.stage === 'checks' && d.missing.length > 0 && <Card className="mb-4"><h2 className="mb-2">Not finished yet</h2><ul className="list-disc pl-5 text-sm">{d.missing.map((m, i) => <li key={i}>{sentence(m.message)}</li>)}</ul></Card>}
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,3fr)_minmax(15rem,1fr)]">
+        <Card>
+          <Facts rows={[
+            ['Product', d.product_name], ['Total', rupees(d.requested_total)], ['Duration', howLong(d.tenure_weeks, way)], ['Branch', d.branch_name],
+            d.group_id && ['Group', <Link key="g" className="text-primary underline" to={`/sales/groups/${d.group_id}`}>{d.group_name} ({d.group_code})</Link>], d.center_name && ['Center', d.center_name], d.business_name && ['Business', d.business_name],
+            ['Field Executive', d.agent_name ?? 'None'], ['Submitted', fmtDateTime(d.submitted_at)],
+          ]} />
+          <div className="mt-5">
+            <DataTable rows={d.members} rowKey={(m) => m.application_member_id} empty={null} columns={[
+              { key: 'no', label: 'Number', render: (m) => <span className="whitespace-nowrap text-xs">{m.member_application_no}</span> },
+              { key: 'who', label: 'Borrower', render: (m) => <Link className="font-medium text-primary underline" to={`/customers/${m.customer_id}`}>{m.full_name}</Link> },
+              { key: 'amount', label: 'Amount', align: 'right', render: (m) => rupees(m.requested_amount) },
+              { key: 'long', label: 'Duration', render: (m) => howLong(m.tenure_weeks, way) },
+              { key: 'purpose', label: 'Purpose', render: (m) => m.purpose },
+              { key: 'checks', label: 'Checks', render: (m) => <span className="flex flex-wrap gap-1">{m.checks.map((c) => <CheckStatus key={c.type} name={c.type === 'pan' ? 'PAN' : sentence(c.type)} shown={c.shown} />)}</span> },
+            ]} />
           </div>
-        </>
-      ) : (
-        <>
-          <p className="mt-1 text-sm text-success">✓ Profile complete</p>
-          <Button variant="primary" className="mt-3 w-full md:w-auto" onClick={onNext}>Continue</Button>
-        </>
-      )}
-    </div>
-  );
-}
-
-/** What the loan costs, worked out by the server's finance engine. Nothing is saved. */
-function Estimate({ productId, amount, times }: { productId: string | null; amount: string; times: string }) {
-  const ready = Boolean(productId && amount && times);
-  const est = useLoad(
-    () => (ready ? api<{ data: LoanPreview[] }>('POST', '/products/preview', { product_id: productId, loans: [{ amount: typedMoney(amount), times: Number(times) }] }).then((r) => r.data[0]!) : Promise.resolve(null)),
-    [productId, amount, times],
-  );
-  if (!ready) return null;
-  if (est.error) return <p role="alert" className="rounded-card bg-warning/10 p-2 text-sm text-warning">What this loan costs cannot be shown: {est.error.problem.detail ?? est.error.message}</p>;
-  // Right after a change, the earlier (empty) result is still held until the new one arrives.
-  if (est.loading || !est.data) return <p className="text-sm text-muted">Working out the payments…</p>;
-  const e = est.data;
-  const extra = addMoney([e.processing_charge, e.document_charge]);
-  return (
-    <div className="rounded-card border border-primary/30 bg-primary-soft p-3 text-sm" aria-live="polite">
-      <p><strong className="tabular text-base">{payments(e.times, e.way)} of {rupees(e.each)}</strong>{e.last !== e.each ? ` (the last ${rupees(e.last)})` : ''}</p>
-      <p className="text-muted">Total to pay {rupees(e.total)}, with {rupees(e.interest)} interest at {e.annual_rate_pct}% a year, flat.{Number(extra) > 0 ? ` Processing charge ${rupees(e.processing_charge)} and document charge ${rupees(e.document_charge)} are paid apart.` : ''}</p>
-      <p className="text-xs text-muted">{e.is_dummy ? 'DUMMY rate, for testing only. ' : ''}The due dates are fixed on the day the money is given.</p>
-    </div>
-  );
-}
-
-/** Step 3: the loan, the nominee, anything still missing, the checks, and the submit button together. */
-function ReviewStep({ ctl, onGo }: { ctl: Ctl; onGo: (s: string) => void }) {
-  const app = ctl.app!;
-  const m = app.members[0];
-  const p = useLoad(() => api<{ data: { nominees: { id: string; full_name: string; relationship: string; is_current: boolean }[]; guarantors: { id: string; full_name: string; relationship: string }[] } }>('GET', `/customers/${m!.customer_id}`).then((r) => r.data), [m?.customer_id]);
-  if (!m) return <EmptyState title="No borrower">Go back to step 1.</EmptyState>;
-  if (p.loading) return <Skeleton />;
-  if (p.error) return <ErrorState error={p.error} onRetry={p.reload} />;
-  const nominee = p.data!.nominees.find((n) => n.is_current);
-  return (
-    <div className="space-y-6">
-      <section className="space-y-1 text-sm">
-        <p><span className="text-muted">Nominee</span> {nominee ? <span className="font-medium">{nominee.full_name} ({nominee.relationship})</span> : <span className="text-danger">none yet</span>} <Link className="ml-2 text-primary underline" to={completeLink(m.customer_id)}>{nominee ? 'Change' : 'Add'}</Link></p>
-        {p.data!.guarantors.length > 0 && <p><span className="text-muted">Guarantor</span> {p.data!.guarantors.map((g) => `${g.full_name} (${g.relationship})`).join(', ')}</p>}
-      </section>
-      <CheckStep ctl={ctl} onGo={onGo} steps="individual" />
-      <div className="border-t border-line pt-4"><SubmitStep ctl={ctl} onGo={onGo} /></div>
-    </div>
-  );
-}
-
-// ---------- Summary, history and the admin review actions (§15.4, decision 0003) ----------
-const ITEM_LABEL: Record<string, string> = {
-  requested_total: 'Total amount', tenure_weeks: 'Duration', purpose: 'Purpose', members: 'Member list',
-  requested_amount: 'Amount', nominee: 'Nominee', guarantor: 'Guarantor', income: 'Income', address: 'Address', documents: 'Documents', photo: 'Photo', personal: 'Personal details', co_borrower: 'Co-borrower',
-};
-
-function ApplicationView({ app, onChanged }: { app: AppDetail; onChanged: () => Promise<unknown> }) {
-  const { can } = useSession();
-  const [params] = useSearchParams();
-  const history = useLoad(() => api<List<{ action: string; to_status: string | null; reason: string | null; acted_at: string; actor: string }>>('GET', `/applications/${app.id}/history`), [app.id, app.status]);
-  return (
-    <>
-      <PageHeader title={app.application_no} crumbs={['Sales', 'Application']}>
-        <AppStatus status={app.status} /> · {app.product_name} · {app.group_name ?? app.members[0]?.full_name}
-      </PageHeader>
-      {params.get('submitted') && <p role="status" className="mb-4 rounded-card bg-success/10 p-3 text-success">Submitted. Each borrower's number is listed below.</p>}
-      <div className="grid gap-4 md:grid-cols-2">
-        <Card>
-          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-            <dt className="text-muted">Amount</dt><dd className="tabular">{rupees(app.requested_total)}</dd>
-            <dt className="text-muted">Duration</dt><dd>{howLong(app.tenure_weeks, payWay(app.periods_per_year))}</dd>
-            <dt className="text-muted">Purpose</dt><dd>{app.purpose}</dd>
-            <dt className="text-muted">Field Executive</dt><dd>{app.agent_name ?? 'None'}</dd>
-            <dt className="text-muted">Submitted</dt><dd>{fmtDateTime(app.submitted_at)}</dd>
-          </dl>
-          <table className="mt-4 w-full text-left text-sm">
-            <tbody>
-              {app.members.map((m) => (
-                <tr key={m.application_member_id} className="border-t border-line">
-                  <td className="py-2 font-mono text-xs">{m.member_application_no}</td>
-                  <td>{m.full_name}</td>
-                  <td className="text-right tabular">{rupees(m.requested_amount)}</td>
-                  <td className="pl-2">{m.checks.map((c) => <CheckStatus key={c.type} name={c.type === 'pan' ? 'PAN' : c.type.replace(/_/g, ' ')} shown={c.shown} />)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
         </Card>
         <Card>
-          <h2 className="mb-2 font-semibold">History</h2>
-          {history.loading ? <Skeleton rows={3} /> : history.error ? <ErrorState error={history.error} onRetry={history.reload} /> : (
-            <ol className="space-y-2 text-sm">
-              {(history.data?.data ?? []).map((h, i) => (
-                <li key={i}><span className="font-medium capitalize">{h.action.replace(/_/g, ' ')}</span> · {h.actor} · {fmtDateTime(h.acted_at)}{h.reason && <span className="block text-muted">{h.reason}</span>}</li>
-              ))}
-            </ol>
+          <h2 className="mb-2">History</h2>
+          {history.error ? <ErrorState error={history.error} onRetry={history.reload} /> : !history.data ? <Skeleton rows={3} /> : (
+            <ol className="space-y-2 text-sm">{history.data.data.map((h, i) => <li key={i}><span className="font-medium">{sentence(h.action)}</span>, {h.actor}, {fmtDateTime(h.acted_at)}{h.reason && <span className="block text-muted">{h.reason}</span>}</li>)}</ol>
           )}
         </Card>
       </div>
-      <ApplicationForms app={app} corrections={(history.data?.data ?? []).filter((h) => h.action === 'correction_requested').map((h) => h.acted_at)} />
-      {can('approval.decide') && <ReviewActions app={app} onChanged={onChanged} />}
     </>
   );
 }
 
-interface FormDoc { id: string; document_no: string; status: string; error_message: string | null; file_id: string | null; loan_id: string | null; application_member_id: string | null; generated_at: string; template_code: string }
+type Fact = [string, ReactNode] | null | undefined | false | '' | 0;
+export const Facts = ({ rows }: { rows: Fact[] }) => <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2 lg:grid-cols-3">{rows.filter((r): r is [string, ReactNode] => Array.isArray(r)).map(([k, v]) => <div key={k}><dt className="text-muted">{k}</dt><dd className="font-medium [overflow-wrap:anywhere]">{v}</dd></div>)}</dl>;
 
-/**
- * E5 (§33.4): the application form as submitted, one PDF per borrower and submission (v1, v2…).
- * Earlier versions stay; a version followed by a return says so.
- */
-function ApplicationForms({ app, corrections }: { app: AppDetail; corrections: string[] }) {
-  const docs = useLoad(() => api<{ data: FormDoc[] }>('GET', `/documents/generated?application_id=${app.id}`).then((r) => r.data), [app.id, app.status]);
-  useEffect(() => {
-    if (!docs.data?.some((d) => d.status === 'queued')) return;
-    const t = setTimeout(() => void docs.reload(), 2000);
-    return () => clearTimeout(t);
-  }, [docs.data]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (app.status === 'draft' && !docs.data?.length) return null;
-  const forms = (docs.data ?? []).filter((d) => d.template_code === 'INCOME_GEN_APPLICATION' && !d.loan_id).sort((a, b) => a.generated_at.localeCompare(b.generated_at));
-  const rows = app.members.flatMap((m) => {
-    const mine = forms.filter((f) => f.application_member_id === m.application_member_id);
-    return mine.map((f, i) => {
-      const next = mine[i + 1];
-      const returned = next ? corrections.find((c) => c > f.generated_at && c < next.generated_at) : undefined;
-      return { ...f, member: m, version: i + 1, returned };
-    });
-  });
-  return (
-    <Card className="mt-4">
-      <h2 className="font-semibold">Forms to download</h2>
-      <p className="mb-2 text-sm text-muted">The same forms are on the customer’s own page.</p>
-      {app.members.map((m) => (
-        <section key={m.application_member_id} aria-label={m.full_name} className="border-t border-line py-2">
-          {app.members.length > 1 && <h3 className="text-sm font-semibold">{m.full_name}</h3>}
-          <CustomerForms customerId={m.customer_id} customerCode={m.customer_code} registered applicationId={app.id} />
-        </section>
-      ))}
-      <h3 className="mb-2 mt-4 text-sm font-semibold">Copies saved at submission</h3>
-      {docs.loading ? <Skeleton rows={2} /> : docs.error ? <ErrorState error={docs.error} onRetry={docs.reload} /> : (
-        <DataTable
-          rows={rows}
-          rowKey={(r) => r.id}
-          empty={<EmptyState title="No copy was saved">A copy is saved for each borrower at submission when the application form is switched on. It was not switched on then. The download above still works.</EmptyState>}
-          columns={[
-            { key: 'm', label: 'Borrower', render: (r) => <>{r.member.full_name} <span className="font-mono text-xs text-muted">{r.member.member_application_no}</span></> },
-            { key: 'v', label: 'Version', render: (r) => <>v{r.version}{r.returned && <span className="block text-xs text-muted">Returned for correction {fmtDateTime(r.returned)}</span>}</> },
-            { key: 'd', label: 'Made', render: (r) => <>{fmtDateTime(r.generated_at)} <span className="font-mono text-xs text-muted">{r.document_no}</span></> },
-            { key: 'o', label: '', render: (r) => (r.status === 'ready' && r.file_id ? <EvidenceLink fileId={r.file_id} label="Open" purpose="Application form" /> : <><StatusBadge status={r.status} tone={r.status === 'failed' ? 'red' : 'blue'} />{r.error_message && <span className="block text-xs text-danger">{r.error_message}</span>}</>) },
-          ]}
-        />
-      )}
-    </Card>
-  );
-}
+// ---------- Sending back, from Loan Approval (§15.4) ----------
 
-function ReviewActions({ app, onChanged }: { app: AppDetail; onChanged: () => Promise<unknown> }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<ApiError | null>(null);
+const ITEMS: Record<string, string> = { requested_amount: 'Amount', tenure_weeks: 'Number of payments', purpose: 'Purpose', co_borrower: 'Co-borrower', nominee: 'Nominee', income: 'Family and income', address: 'Address', documents: 'Documents', photo: 'Photo', personal: 'Personal details' };
+
+export function SendBack({ app, onDone }: { app: { id: string; version: number; loan_type: string; members: { application_member_id: string; full_name: string }[] }; onDone: () => Promise<unknown> }) {
+  const [items, setItems] = useState<string[]>([]);
   const [reason, setReason] = useState('');
-  const [items, setItems] = useState<{ field: string; member_id?: string }[]>([]);
-  const run = async (work: () => Promise<unknown>) => {
-    setBusy(true);
-    setError(null);
-    try {
-      await work();
-      await onChanged();
-    } catch (e) {
-      setError(toApiError(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-  const toggle = (field: string, member_id?: string) => {
-    const key = (i: { field: string; member_id?: string }) => `${i.field}:${i.member_id ?? ''}`;
-    const has = items.some((i) => key(i) === `${field}:${member_id ?? ''}`);
-    setItems(has ? items.filter((i) => key(i) !== `${field}:${member_id ?? ''}`) : [...items, { field, member_id }]);
-  };
-  if (app.status === 'verification_completed') {
-    return <Card className="mt-4"><FormError error={error} /><Button variant="primary" busy={busy} onClick={() => void run(() => api('POST', `/applications/${app.id}/start-review`, { version: app.version }))}>Start review</Button></Card>;
-  }
-  if (app.status !== 'under_review') return null;
+  const s = useSubmit(() => api('POST', `/applications/${app.id}/request-correction`, { reason, version: app.version, items: items.map((k) => { const [field, member] = k.split(':'); return { field, ...(member ? { member_id: member } : {}) }; }) }), () => void onDone());
+  const tick = (k: string, label: string, name?: string) => <label key={k} className="mr-4 inline-flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" className="size-5 accent-primary" aria-label={name ? `${name}: ${label}` : label} checked={items.includes(k)} onChange={() => setItems((x) => (x.includes(k) ? x.filter((y) => y !== k) : [...x, k]))} />{label}</label>;
   return (
-    <Card className="mt-4">
-      <h2 className="mb-2 font-semibold">Return for correction</h2>
-      <p className="mb-2 text-sm text-muted">Tick only what must be changed.</p>
-      <fieldset className="mb-3">
-        <legend className="text-sm font-medium">Application</legend>
-        {['requested_total', 'tenure_weeks', 'purpose', 'members'].map((f) => (
-          <label key={f} className="mr-4 inline-flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" onChange={() => toggle(f)} /> {ITEM_LABEL[f]}</label>
-        ))}
-      </fieldset>
-      {app.members.map((m) => (
-        <fieldset key={m.application_member_id} className="mb-3">
-          <legend className="text-sm font-medium">{m.full_name}</legend>
-          {['requested_amount', 'co_borrower', 'income', 'address', 'documents', 'photo', 'personal'].map((f) => (
-            <label key={f} className="mr-4 inline-flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" aria-label={`${m.full_name} ${ITEM_LABEL[f]}`} onChange={() => toggle(f, m.application_member_id)} /> {ITEM_LABEL[f]}</label>
-          ))}
-        </fieldset>
-      ))}
-      <Field label="Reason the staff member will see" required><Input value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
-      <FormError error={error} />
-      <Button className="mt-3" variant="danger" busy={busy} onClick={() => void run(() => api('POST', `/applications/${app.id}/request-correction`, { reason, items, version: app.version }))}>Return for correction</Button>
+    <Card className="mb-4">
+      <form onSubmit={s.submit}>
+        <h2>Send back</h2>
+        <p className="mb-3 text-sm text-muted">Tick what must be put right. Only that can be changed.</p>
+        {app.loan_type === 'group' && tick('members', 'Who is in the group')}
+        {app.members.map((m) => <fieldset key={m.application_member_id} className="border-t border-line py-2"><legend className="float-left w-full pt-2 text-sm font-medium">{m.full_name}</legend>{Object.entries(ITEMS).map(([f, l]) => tick(`${f}:${m.application_member_id}`, l, m.full_name))}</fieldset>)}
+        <div className="my-3"><Field label="What must be put right" required error={fieldErrors(s.error).reason} hint="Never type a full Aadhaar number."><Input maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} /></Field></div>
+        <FormError error={s.error} />
+        <Button type="submit" busy={s.busy} disabled={!items.length || !reason.trim()}>Send back</Button>
+      </form>
     </Card>
   );
 }
 
 // ---------- Groups ----------
+
+interface GroupRow { id: string; group_code: string; name: string; stage: Stage; formed_on: string; members: number; center_name: string; leader_name: string | null; cgt_on: string | null; grt_on: string | null }
+
 export function GroupsPage() {
-  const { can } = useSession();
-  const navigate = useNavigate();
-  const [creating, setCreating] = useState(false);
-  const list = useLoad(() => api<List<GroupRow>>('GET', '/groups?limit=100'));
+  const [params, setParams] = useSearchParams();
+  const center = params.get('center') ?? '';
+  const stage = params.get('stage') ?? '';
+  const [text, setText] = useState(params.get('q') ?? '');
+  const query = new URLSearchParams([...params].filter(([k, v]) => v && ['q', 'stage'].includes(k)));
+  if (center) query.set('center_id', center);
+  const list = useLoad(() => api<List<GroupRow>>('GET', `/groups?limit=100&${query}`), [query.toString()]);
+  const centers = useLoad(() => loadCenters());
+  const set = (k: string, v: string) => { const n = new URLSearchParams(params); if (v) n.set(k, v); else n.delete(k); setParams(n, { replace: true }); };
   return (
     <>
-      <PageHeader title="Groups" crumbs={['Sales', 'Groups']} actions={can('group.write') ? <Button variant="primary" onClick={() => setCreating(true)}>New group</Button> : undefined} />
+      <PageHeader title="Groups" crumbs={['Sales', 'Groups']} />
       <SalesTabs />
-      {creating && <Card className="mb-4"><NewGroupForm onCreated={(id) => navigate(`/sales/groups/${id}`)} onCancel={() => setCreating(false)} /></Card>}
-      {list.loading ? <Skeleton /> : list.error ? <ErrorState error={list.error} onRetry={list.reload} /> : (
+      <form role="search" className="mb-4 grid gap-3 sm:grid-cols-[1fr_14rem_14rem_auto] sm:items-end" onSubmit={(e) => { e.preventDefault(); set('q', text.trim()); }}>
+        <Field label="Find"><Input type="search" placeholder="Group name or ID" value={text} onChange={(e) => setText(e.target.value)} /></Field>
+        <Field label="Center"><Select value={center} onChange={(e) => set('center', e.target.value)}><option value="">All</option>{centers.data?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select></Field>
+        <Field label="Where it is now"><Select value={stage} onChange={(e) => set('stage', e.target.value)}><option value="">All</option>{Object.entries(STAGES).filter(([k]) => k !== 'unfinished').map(([k, t]) => <option key={k} value={k}>{t}</option>)}</Select></Field>
+        <Button type="submit">Find</Button>
+      </form>
+      {list.error ? <ErrorState error={list.error} onRetry={list.reload} /> : !list.data ? <Skeleton /> : (
         <DataTable
-          rows={list.data?.data ?? []}
-          rowKey={(g) => g.id}
-          empty={<EmptyState title="No groups yet" />}
+          rows={list.data.data} rowKey={(g) => g.id}
+          empty={<EmptyState title="No groups here">A group shows here after "Submit application" in a group loan.</EmptyState>}
           columns={[
-            { key: 'code', label: 'Group', render: (g) => <Link className="text-primary underline" to={`/sales/groups/${g.id}`}>{g.name}</Link> },
-            { key: 'gc', label: 'Code', render: (g) => <span className="font-mono">{g.group_code}</span> },
+            { key: 'code', label: 'Group', render: (g) => <Link className="font-medium text-primary underline" to={`/sales/groups/${g.id}`}>{g.name}<span className="block text-xs font-normal text-muted">{g.group_code}</span></Link> },
+            { key: 'center', label: 'Center', render: (g) => g.center_name },
             { key: 'members', label: 'Members', align: 'right', render: (g) => g.members },
-            { key: 'status', label: 'Status', render: (g) => <StatusBadge status={g.status} /> },
+            { key: 'leader', label: 'Group leader', render: (g) => g.leader_name ?? '—' },
+            { key: 'made', label: 'Group created date', render: (g) => fmtDate(g.formed_on) },
+            { key: 'cgt', label: 'CGT', render: (g) => fmtDate(g.cgt_on) },
+            { key: 'grt', label: 'GRT', render: (g) => fmtDate(g.grt_on) },
+            { key: 'status', label: 'Status', render: (g) => <StageBadge stage={g.stage} /> },
           ]}
         />
       )}
@@ -1163,13 +261,128 @@ export function GroupsPage() {
   );
 }
 
+interface Who { customer_id: string; full_name: string; primary_mobile: string }
+interface GroupDetail {
+  id: string; group_code: string; name: string; version: number; stage: Stage; who_acts: string; formed_on: string; branch_name: string; center_name: string; center_code: string; photo_file_id: string | null; before_grt: boolean; application_id: string | null;
+  cgt_on: string | null; cgt_time: string | null; cgt_name: string | null; cgt_by: string | null; cgt_done_at: string | null; cgt_done_by_name: string | null; grt_on: string | null; grt_time: string | null; goes_name: string | null; grt_done_at: string | null; grt_done_by_name: string | null;
+  agent: { full_name: string } | null; leader: Who | null; center_leader: Who | null; choose_leader: boolean; choose_center_leader: boolean;
+  members: { id: string; customer_id: string; customer_code: string; full_name: string; primary_mobile: string; is_leader: boolean; is_center_leader: boolean; active: boolean; live: boolean; loan_id: string | null; loan_no: string | null; loan_status: string | null }[];
+  applications: { id: string; application_no: string; stage: Stage; requested_total: string }[];
+  meeting: { place: string | null; latitude: string | null; longitude: string | null; no_pin_reason: string | null };
+}
+const at = (day: string | null, time: string | null) => (day ? `${fmtDate(day)}${time ? `, ${time.slice(0, 5)}` : ''}` : '—');
+
 export function GroupPage() {
   const { can } = useSession();
-  const { id } = useParams();
+  const { id = '' } = useParams();
+  const g = useLoad(() => api<{ data: GroupDetail }>('GET', `/groups/${id}`).then((r) => r.data), [id]);
+  const [box, setBox] = useState<'cgt' | 'edit' | null>(null);
+  const [ask, setAsk] = useState<{ customer_id: string; full_name: string } | null>(null);
+  const done = useSubmit(() => api('POST', `/groups/${id}/cgt-done`), () => void g.reload());
+  const [failed, setFailed] = useState<ApiError | null>(null);
+  if (g.error) return <ErrorState error={g.error} onRetry={g.reload} />;
+  if (!g.data) return <Skeleton />;
+  const d = g.data;
+  const write = can('group.write');
+  const active = d.members.filter((m) => m.active);
+  const lead = async (which: 'leader' | 'center-leader', customer_id: string) => {
+    setAsk(null);
+    setFailed(null);
+    try { await api('PUT', `/groups/${id}/${which}`, { customer_id }); } catch (e) { setFailed(toApiError(e)); }
+    await g.reload();
+  };
+  const over = d.stage === 'closed' || d.stage === 'rejected';
   return (
     <>
-      <PageHeader title="Group" crumbs={['Sales', 'Groups']} actions={can('application.write') ? <Link to={`/sales/new/group?group=${id}&step=loan`}><Button variant="primary">New loan for this group</Button></Link> : undefined} />
-      <Card><GroupPanel groupId={id!} /></Card>
+      <PageHeader title={d.name} crumbs={['Sales', 'Groups', d.group_code]} actions={write && <Button onClick={() => setBox('edit')}>Edit name and date</Button>}>
+        <span className="flex flex-wrap items-center gap-2"><StageBadge stage={d.stage} /><span>{d.who_acts}</span></span>
+      </PageHeader>
+      <div className="mb-4 empty:hidden"><FormError error={done.error ?? failed} /></div>
+      {d.stage === 'cgt_planned' && (
+        <Card className="mb-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div><h2>CGT, {at(d.cgt_on, d.cgt_time)}</h2><p className="text-sm text-muted">Held by {d.cgt_name}. After it, the group goes to GRT by itself.</p></div>
+            {(write || can('grt.write')) && <div className="flex flex-wrap gap-2">{write && <Button onClick={() => setBox('cgt')}>Change</Button>}{can('grt.write') && <Button variant="primary" busy={done.busy} onClick={(e) => void done.submit(e)}>CGT done</Button>}</div>}
+          </div>
+        </Card>
+      )}
+      <div className="grid gap-4 xl:grid-cols-[2fr_1fr]">
+        <div className="grid content-start gap-4">
+          <Card>
+            <Facts rows={[
+              ['Group ID', d.group_code], ['Branch', d.branch_name], ['Center', `${d.center_name} (${d.center_code})`], ['Group created date', fmtDate(d.formed_on)], ['Field Executive', d.agent?.full_name ?? 'None'],
+              ['Group leader', d.leader && !d.choose_leader ? <Leader key="l" name={d.leader.full_name} mobile={d.leader.primary_mobile} /> : <span key="l" className={over ? undefined : 'text-warning'}>{over ? d.leader?.full_name ?? '—' : 'Choose a new leader'}</span>],
+              ['Center leader', d.center_leader && !d.choose_center_leader ? <Leader key="c" name={d.center_leader.full_name} mobile={d.center_leader.primary_mobile} /> : <span key="c" className={over ? undefined : 'text-warning'}>{over ? d.center_leader?.full_name ?? '—' : 'Choose a new leader'}</span>],
+              ...(d.before_grt ? [['CGT and GRT', 'Before GRT started'] as [string, ReactNode]] : [
+                ['CGT', <>{at(d.cgt_on, d.cgt_time)}{d.cgt_done_at ? <span className="block text-xs font-normal text-success">Done, {d.cgt_name}</span> : <span className="block text-xs font-normal text-muted">{d.cgt_name}</span>}</>] as [string, ReactNode],
+                ['GRT', d.grt_on ? <>{at(d.grt_on, d.grt_time)}{d.grt_done_at ? <span className="block text-xs font-normal text-success">Done, {d.grt_done_by_name}</span> : can('grt.read') ? <Link className="block text-xs text-primary underline" to={`/grt/${d.id}`}>Open the GRT</Link> : null}</> : 'The day after the CGT'] as [string, ReactNode],
+              ]),
+              ['Meeting place', d.meeting.latitude ? <>{d.meeting.place} <Directions lat={d.meeting.latitude} lng={d.meeting.longitude!} /></> : d.meeting.place ? `${d.meeting.place}, not pinned` : 'Chosen at the GRT'],
+            ]} />
+          </Card>
+          <Card>
+            <h2 className="mb-3">Members ({active.length})</h2>
+            <DataTable rows={active} rowKey={(m) => m.id} empty={<EmptyState title="No members" />} columns={[
+              { key: 'who', label: 'Member', render: (m) => <span className="font-medium"><Link className="text-primary underline" to={`/customers/${m.customer_id}`}>{m.full_name}</Link><span className="block text-xs font-normal text-muted">{m.customer_code}</span></span> },
+              { key: 'mobile', label: 'Mobile', render: (m) => <Mobile n={m.primary_mobile} /> },
+              { key: 'loan', label: 'Loan', render: (m) => (m.loan_id ? can('disbursement.read') ? <Link className="whitespace-nowrap text-primary underline" to={`/disbursement/loans/${m.loan_id}`}>{m.loan_no}</Link> : m.loan_no : '—') },
+              { key: 'lead', label: 'Leader', render: (m) => (
+                <span className="flex flex-wrap gap-2">
+                  {m.is_leader ? <StatusBadge status="Group leader" tone="blue" /> : write && m.live && <Button className="min-h-9! px-3! text-xs!" aria-label={`Make ${m.full_name} the group leader`} onClick={() => void lead('leader', m.customer_id)}>Make leader</Button>}
+                  {m.is_center_leader ? <StatusBadge status="Center leader" tone="blue" /> : write && m.live && <Button className="min-h-9! px-3! text-xs!" aria-label={`Make ${m.full_name} the center leader`} onClick={() => (d.center_leader && !d.choose_center_leader ? setAsk(m) : void lead('center-leader', m.customer_id))}>Make center leader</Button>}
+                </span>
+              ) },
+            ]} />
+          </Card>
+        </div>
+        <div className="grid content-start gap-4">
+          <Card><PhotoField title="Group photo" purpose="Group page" fileId={d.photo_file_id} note="Not taken yet. It is needed before the GRT is done." onSaved={write && !['payout', 'running', 'closed'].includes(d.stage) ? async (photo_file_id) => { await api('PATCH', `/groups/${id}`, { version: d.version, photo_file_id }); await g.reload(); } : undefined} /></Card>
+          <Card><h2 className="mb-2">Applications</h2><ul className="space-y-2 text-sm">{d.applications.map((a) => <li key={a.id} className="flex flex-wrap items-center justify-between gap-2"><Link className="text-primary underline" to={`/sales/applications/${a.id}`}>{a.application_no}</Link><span className="tabular">{rupees(a.requested_total)}</span><StageBadge stage={a.stage} /></li>)}</ul></Card>
+        </div>
+      </div>
+      {box === 'cgt' && <CgtBox g={d} onClose={() => setBox(null)} onSaved={() => { setBox(null); void g.reload(); }} />}
+      {box === 'edit' && <GroupBox g={d} onClose={() => setBox(null)} onSaved={() => { setBox(null); void g.reload(); }} />}
+      {ask && (
+        <Dialog title="Change the center leader" onClose={() => setAsk(null)}>
+          <p className="mb-4">Change the center leader from {d.center_leader!.full_name} to {ask.full_name}?</p>
+          <div className="flex flex-wrap gap-2"><Button variant="primary" onClick={() => void lead('center-leader', ask.customer_id)}>Change</Button><Button onClick={() => setAsk(null)}>Keep {d.center_leader!.full_name}</Button></div>
+        </Dialog>
+      )}
     </>
+  );
+}
+
+function CgtBox({ g, onClose, onSaved }: { g: GroupDetail; onClose: () => void; onSaved: () => void }) {
+  const people = useLoad(() => api<List<{ id: string; full_name: string }>>('GET', '/agents?status=active&limit=200').then((r) => r.data));
+  const [f, setF] = useState({ name: g.cgt_name ?? '', date: g.cgt_on ?? '', time: g.cgt_time?.slice(0, 5) ?? '' });
+  const s = useSubmit(() => { const same = (people.data ?? []).filter((p) => p.full_name === f.name); return api('PUT', `/groups/${g.id}/cgt`, { ...f, user_id: same.length === 1 ? same[0]!.id : null }); }, onSaved);
+  const fe = fieldErrors(s.error);
+  return (
+    <Dialog title="Change the CGT" onClose={onClose}>
+      <form onSubmit={s.submit} className="grid gap-4" noValidate>
+        <FormError error={s.error} />
+        <Field label="CGT name" required error={fe.name}><Input list="cgt-people" autoComplete="off" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
+        <datalist id="cgt-people">{people.data?.map((p) => <option key={p.id} value={p.full_name} />)}</datalist>
+        <Field label="CGT date" required error={fe.date}><Input type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></Field>
+        <Field label="CGT time" required error={fe.time}><Input type="time" value={f.time} onChange={(e) => setF({ ...f, time: e.target.value })} /></Field>
+        <div className="flex gap-2"><Button variant="primary" type="submit" busy={s.busy}>Save</Button><Button onClick={onClose}>Cancel</Button></div>
+      </form>
+    </Dialog>
+  );
+}
+
+function GroupBox({ g, onClose, onSaved }: { g: GroupDetail; onClose: () => void; onSaved: () => void }) {
+  const [f, setF] = useState({ name: g.name, formed_on: g.formed_on });
+  const s = useSubmit(() => api('PATCH', `/groups/${g.id}`, { version: g.version, ...(f.name !== g.name ? { name: f.name } : {}), ...(f.formed_on !== g.formed_on ? { formed_on: f.formed_on } : {}) }), onSaved);
+  const fe = fieldErrors(s.error);
+  return (
+    <Dialog title="Edit the group" onClose={onClose}>
+      <form onSubmit={s.submit} className="grid gap-4" noValidate>
+        <FormError error={s.error} />
+        <Field label="Group name" required error={fe.name}><Input maxLength={100} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
+        <Field label="Group created date" required error={fe.formed_on}><Input type="date" max={istToday()} value={f.formed_on} onChange={(e) => setF({ ...f, formed_on: e.target.value })} /></Field>
+        <div className="flex gap-2"><Button variant="primary" type="submit" busy={s.busy}>Save</Button><Button onClick={onClose}>Cancel</Button></div>
+      </form>
+    </Dialog>
   );
 }

@@ -6,6 +6,7 @@ import { Mobile } from '../components/mobile';
 import { istToday, rupees, Tabs, toApiError, useSensitive } from '../components/loan-ui';
 import { fmtDate, Button, Card, cx, DataTable, EmptyState, ErrorState, Field, fieldErrors, fmtDateTime, FormError, Input, PageHeader, Select, Skeleton, StatusBadge, useLoad } from '../components/ui';
 import { useSession } from '../session';
+import { Directions, Leader } from './sales';
 
 /** A v4 UUID even where crypto.randomUUID is missing (plain-http LAN address). */
 export function uuid(): string {
@@ -17,6 +18,7 @@ export function uuid(): string {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
 
+type Lead = { customer_id: string; full_name: string; mobile: string } | null;
 const PAY_TONE: Record<string, 'grey' | 'blue' | 'green' | 'amber' | 'red'> = { posted: 'green', pending_confirmation: 'amber', rejected: 'grey', reversed: 'red', requested: 'amber', approved: 'green' };
 export const PayStatus = ({ status }: { status: string }) => <StatusBadge status={status.replace('_', ' ')} tone={PAY_TONE[status]} />;
 const MEMBER_TONE: Record<string, 'grey' | 'blue' | 'green' | 'amber' | 'red'> = { paid: 'green', partially_paid: 'amber', due_today: 'blue', overdue: 'red', nothing_due: 'grey' };
@@ -94,6 +96,7 @@ function AgentCollectionHome() {
                   <div>
                     <p className="font-semibold">{g.name}</p>
                     <p className="text-sm text-muted">{counted(g.rows.length, 'member')} · <span className="tabular">{rupees(gdue)}</span></p>
+                    {g.rows[0]!.group_leader && <p className="text-sm">Group leader: <Leader name={g.rows[0]!.group_leader.full_name} mobile={g.rows[0]!.group_leader.mobile} /></p>}
                   </div>
                   <Link className="inline-flex min-h-11 items-center rounded-[8px] bg-primary px-4 text-sm font-medium text-white" to={`/collection/groups/${g.id}?date=${date}`}>
                     Open sheet
@@ -230,7 +233,7 @@ function OfficeCollectionHome() {
   );
 }
 
-interface DueRow { primary_mobile: string; loan_id: string; loan_no: string; loan_type: string; customer: string; customer_code: string; group_id: string | null; group: string | null; due_today: string; arrears: string; total_due: string; pending_confirmation: string; instalment_no: number; oldest_due_date: string }
+interface DueRow { primary_mobile: string; loan_id: string; loan_no: string; loan_type: string; customer: string; customer_code: string; group_id: string | null; group: string | null; group_leader: Lead; due_today: string; arrears: string; total_due: string; pending_confirmation: string; instalment_no: number; oldest_due_date: string }
 
 export function TodayPage() {
   const [date, setDate] = useState(istToday());
@@ -270,6 +273,7 @@ export function TodayPage() {
                   <div>
                     <p className="font-semibold">{g.name}</p>
                     <p className="text-sm text-muted">{counted(g.rows.length, 'member')} · <span className="tabular">{rupees(due)}</span></p>
+                    {g.rows[0]!.group_leader && <p className="text-sm">Group leader: <Leader name={g.rows[0]!.group_leader.full_name} mobile={g.rows[0]!.group_leader.mobile} /></p>}
                   </div>
                   <Link className="inline-flex min-h-11 items-center rounded-card bg-primary px-4 text-sm font-medium text-white" to={`/collection/groups/${g.id}?date=${date}`}>
                     Open sheet
@@ -304,7 +308,7 @@ export function TodayPage() {
 
 interface SheetMember { primary_mobile: string; loan_id: string; loan_no: string; customer_code: string; name: string; payment_no: number | null; due: string; principal_due: string; interest_due: string; arrears: string; paid: string; pending_confirmation: string; remaining: string; outstanding: string; status: string }
 interface Sheet {
-  group_id: string; group_code: string; name: string; branch: string; center: string; leader: string | null; main_location: string; agent: string | null; date: string; payment_no: number | null; payments: number | null;
+  group_id: string; group_code: string; name: string; branch: string; center: string; leader: Lead; center_leader: Lead; meeting: { place: string | null; latitude: string | null; longitude: string | null } | null; agent: string | null; date: string; payment_no: number | null; payments: number | null;
   total_members: number; total_sanctioned: string; total_disbursed: string; principal_due: string; interest_due: string; total_due: string; collected: string; short: string; outstanding: string; paid_through_leader_allowed: boolean; members: SheetMember[];
 }
 interface Line { amount: string; mode: string; reference: string; reason: string; promised: string; leader: boolean }
@@ -366,7 +370,9 @@ export function GroupSheetPage() {
       </PageHeader>
       <Card className="mb-3">
         <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-sm">
-          <dt className="text-muted">Leader</dt><dd>{x.leader ?? '—'}</dd>
+          <dt className="text-muted">Group leader</dt><dd>{x.leader ? <Leader name={x.leader.full_name} mobile={x.leader.mobile} /> : '—'}</dd>
+          {x.meeting?.latitude && <><dt className="text-muted">Meeting place</dt><dd>{x.meeting.place} <Directions lat={x.meeting.latitude} lng={x.meeting.longitude!} /></dd></>}
+          <dt className="text-muted">Center leader</dt><dd>{x.center_leader ? <Leader name={x.center_leader.full_name} mobile={x.center_leader.mobile} /> : '—'}</dd>
           <dt className="text-muted">Field Executive</dt><dd>{x.agent ?? '—'}</dd>
           <dt className="text-muted">Members</dt><dd>{x.total_members}</dd>
           <dt className="text-muted">Due today</dt><dd className="tabular font-semibold">{rupees(x.total_due)}</dd>

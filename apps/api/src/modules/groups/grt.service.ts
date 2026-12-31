@@ -69,6 +69,7 @@ export class GrtService {
       .leftJoin('grt_members as v', (j) => j.onRef('v.customer_id', '=', 'c.id').on('v.group_id', '=', id))
       .select([
         'c.id as customer_id', 'c.customer_code', 'c.full_name', 'c.primary_mobile', 'c.photo_file_id', 'h.latitude', 'h.longitude', 'h.accuracy_m', 'h.pinned_at', 'v.no_pin_reason', sql<boolean>`coalesce(v.came, false)`.as('came'),
+        sql<boolean>`EXISTS (SELECT 1 FROM consent_records k WHERE k.customer_id = c.id AND k.purpose = 'location_capture' AND k.withdrawn_at IS NULL)`.as('location_agreed'),
         sql<boolean>`EXISTS (SELECT 1 FROM group_leaders l WHERE l.group_member_id = m.id AND l.effective_to IS NULL)`.as('is_leader'),
       ])
       .where('m.group_id', '=', id)
@@ -114,6 +115,7 @@ export class GrtService {
       const now = new Date();
       if (b.goes) await this.canGo(trx, b.goes);
       if (b.photo_file_id) await this.groups.photo(ctx.principal!, b.photo_file_id, 'photo_file_id', trx);
+      if (b.group_photo_file_id) await this.groups.photo(ctx.principal!, b.group_photo_file_id, 'group_photo_file_id', trx);
       const inGroup = new Set((await trx.selectFrom('group_members').select('customer_id').where('group_id', '=', id).where('left_on', 'is', null).execute()).map((m) => m.customer_id));
       for (const m of b.members ?? []) {
         if (!inGroup.has(m.customer_id)) throw new AppError(422, 'not_a_member');
@@ -128,6 +130,7 @@ export class GrtService {
           ...(b.goes ? { grt_by: b.goes } : {}),
           ...(b.notes !== undefined ? { grt_notes: b.notes || null } : {}),
           ...(b.photo_file_id !== undefined ? { grt_photo_file_id: b.photo_file_id } : {}),
+          ...(b.group_photo_file_id ? { photo_file_id: b.group_photo_file_id } : {}),
           ...(b.meets
             ? {
                 meets_at: b.meets.at,

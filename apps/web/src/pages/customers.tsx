@@ -179,7 +179,7 @@ function CopyId({ code }: { code: string }) {
   const [done, setDone] = useState(false);
   return <Button className="min-h-9 px-3" aria-label={`Copy ${code}`} onClick={() => void navigator.clipboard.writeText(code).then(() => { setDone(true); setTimeout(() => setDone(false), 1500); })}>{done ? 'Copied' : 'Copy'}</Button>;
 }
-const NewLoan = ({ p }: { p: Profile }) => <Link to={`/sales/new/individual?customer=${p.id}`}><Button variant="primary">New loan</Button></Link>;
+const NewLoan = ({ p }: { p: Profile }) => <Link to={`/sales?customer=${p.id}`}><Button variant="primary">New loan</Button></Link>;
 
 export function CustomerProfilePage() {
   const { id } = useParams();

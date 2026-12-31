@@ -6,7 +6,7 @@ import { Button, cx } from './ui';
  * the stand-in while no map service is chosen, so no place, name or ID leaves this app. MOCK layer:
  * it has no streets.
  */
-export interface Pin { id: string; latitude: number; longitude: number; fill: string; label: string }
+export interface Pin { id: string; latitude: number; longitude: number; fill: string; label: string; shape?: 'square' }
 const M_PER_DEG = 111_320;
 const SCALES = [5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10_000, 20_000, 50_000, 100_000];
 const W = 800;
@@ -65,7 +65,7 @@ export function LocalMap({ pins, height = 420, chosen, onPin, onMove, children }
           return (
             <g key={one.id} transform={`translate(${g.x} ${g.y})`} className={onMove ? 'cursor-move' : 'cursor-pointer'} aria-label={one.label} onPointerDown={onMove ? down(true) : (e) => e.stopPropagation()}
               {...(onMove ? { tabIndex: 0, role: 'button', onKeyDown: (e: { key: string; preventDefault: () => void }) => { const d = ({ ArrowUp: [1, 0], ArrowDown: [-1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] } as Record<string, [number, number]>)[e.key]; if (d) { e.preventDefault(); nudge(...d); } } } : press(() => onPin?.(one.id)))}>
-              <path d="M0 0C-4-12-15-19-15-31a15 15 0 1 1 30 0C15-19 4-12 0 0z" fill={one.fill} stroke={chosen === one.id ? 'var(--color-ink)' : '#fff'} strokeWidth={chosen === one.id ? 4 : 2.5} />
+              <path d={one.shape === 'square' ? 'M0 0L-7-14H-16V-44H16V-14H7z' : 'M0 0C-4-12-15-19-15-31a15 15 0 1 1 30 0C15-19 4-12 0 0z'} fill={one.fill} stroke={chosen === one.id ? 'var(--color-ink)' : '#fff'} strokeWidth={chosen === one.id ? 4 : 2.5} />
               <circle cy="-31" r="5" fill="#fff" />
             </g>
           );

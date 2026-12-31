@@ -22,6 +22,7 @@ export const NAVIGATION: readonly NavItem[] = [
   { key: 'verification', label: 'Verification', short: 'Verify', path: '/verification', anyOf: ['verification.read'] },
   { key: 'customers', label: 'Customers', path: '/customers', anyOf: ['customer.read'] },
   { key: 'sales', label: 'Sales', path: '/sales', anyOf: ['application.read', 'application.write'], children: [{ label: 'Groups', path: '/sales/groups', anyOf: ['group.read'] }, { label: 'Centers', path: '/sales/centers', anyOf: ['application.read'] }] },
+  { key: 'grt', label: 'GRT', path: '/grt', anyOf: ['grt.read'] },
   { key: 'approval', label: 'Loan Approval', short: 'Approve', path: '/approval', anyOf: ['approval.read'] },
   {
     key: 'disbursement', label: 'Disbursement', short: 'Pay out', path: '/disbursement', anyOf: ['disbursement.read'],
@@ -45,7 +46,7 @@ export const NAVIGATION: readonly NavItem[] = [
 ];
 
 /** The four pages a person uses most, for the bar at the bottom of a phone. */
-const MOST_USED = ['dashboard', 'collection', 'customers', 'sales', 'verification', 'disbursement', 'approval', 'expenses', 'reports', 'attendance'];
+const MOST_USED = ['dashboard', 'collection', 'customers', 'sales', 'verification', 'disbursement', 'approval', 'grt', 'expenses', 'reports', 'attendance'];
 export function bottomBar(can: (...anyOf: PermissionCode[]) => boolean): NavItem[] {
   return MOST_USED.map((k) => NAVIGATION.find((n) => n.key === k)!).filter((n) => can(...n.anyOf)).slice(0, 4);
 }

@@ -1,4 +1,4 @@
-import { counted, howLong, parseMoney, PAY_WAYS, payments, payWay, typedMoney, type PayWay } from '@newwin/contracts';
+import { counted, howLong, isMoneyAboveZero, parseMoney, PAY_WAYS, payments, PRODUCT_TYPES, payWay, typedMoney, type PayWay } from '@newwin/contracts';
 import { useEffect, useState } from 'react';
 import { RepayResult, type Credit, type Repay } from '../components/checks';
 import { CheckStatus } from '../components/check-status';
@@ -6,7 +6,9 @@ import { Link, useParams } from 'react-router';
 import { api, type List } from '../api';
 import { DummyLabel, rupees, useSensitive } from '../components/loan-ui';
 import { Button, Card, DataTable, EmptyState, ErrorState, Field, fieldErrors, fmtDate, fmtDateTime, FormError, Input, PageHeader, Select, Skeleton, StatusBadge, useLoad } from '../components/ui';
+import { PhotoField } from '../components/photo-field';
 import { useSession } from '../session';
+import { Directions, Facts, SendBack } from './sales';
 
 // ---------- Queue (§16.1) ----------
 
@@ -46,7 +48,7 @@ export function ApprovalQueuePage() {
 
 interface Check { id: string; verification_type: string; status: string; shown: string; method: string | null; is_mock: boolean; valid_until: string | null }
 interface Member {
-  application_member_id: string; member_application_no: string; requested_amount: string; sanctioned_amount: string | null; member_status: string; cycle_type: string;
+  application_member_id: string; member_application_no: string; requested_amount: string; tenure_weeks: number; purpose: string; sanctioned_amount: string | null; member_status: string; cycle_type: string;
   customer_id: string; customer_code: string; full_name: string; date_of_birth: string; monthly_household_income: string | null; existing_monthly_obligations: string | null; crm_monthly_obligations: string; total_monthly_obligations: string;
   repayment: Repay | null; credit: Credit | null; other_loans: number; closed_loans: number; loan_id: string | null; loan_no: string | null; loan_status: string | null; checks: Check[];
 }
@@ -54,17 +56,21 @@ interface Cost { application_member_id: string; amount: string; each: string; la
 interface Workspace {
   id: string; application_no: string; loan_type: string; status: string; requested_total: string; tenure_weeks: number; purpose: string; version: number; waiting_days: number;
   product_name: string; agent_name: string | null; branch_name: string; group_name: string | null; group_code: string | null; decision: string | null; sanctioned_total: string | null; remarks: string | null; decided_by_name: string | null;
-  members: Member[]; history: { action: string; from_status: string | null; to_status: string | null; reason: string | null; acted_at: string; actor: string }[];
+  group: GroupVisit | null; members: Member[]; history: { action: string; from_status: string | null; to_status: string | null; reason: string | null; acted_at: string; actor: string }[];
   warnings: { code: string; message: string }[]; terms: { annual_rate_pct: string; way: PayWay; is_dummy: boolean; issue: string | null } | null; loans: Cost[]; tenure_options: number[]; obligation_ratio_limit_pct: number | null; cannot_decide: string | null;
 }
-type Decision = { approve: boolean; amount: string; reason: string };
+interface House { customer_id: string; came: boolean; no_pin_reason: string | null; latitude: string | null; longitude: string | null }
+interface GroupVisit {
+  id: string; photo_file_id: string | null; before_grt: boolean; formed_on: string; cgt_on: string | null; cgt_name: string | null; cgt_done_at: string | null; grt_on: string | null; grt_done_at: string | null; grt_by: string | null; grt_notes: string | null;
+  leader: string | null; center_leader: string | null; houses: House[]; meeting: { place: string | null; latitude: string | null; longitude: string | null; no_pin_reason: string | null };
+}
+type Decision = { approve: boolean; amount: string; times: number; reason: string };
 
 
 export function ApprovalWorkspacePage() {
   const { id } = useParams();
   const { can } = useSession();
   const ws = useLoad(() => api<{ data: Workspace }>('GET', `/approvals/${id}`).then((r) => r.data), [id]);
-  const [weeks, setWeeks] = useState<number | ''>('');
   const [decisions, setDecisions] = useState<Record<string, Decision>>({});
   const [remarks, setRemarks] = useState('');
   const [rejectReason, setRejectReason] = useState('');
@@ -76,9 +82,9 @@ export function ApprovalWorkspacePage() {
   const w = ws.data!;
   // The one that blocks has its own message below.
   const warnings = w.warnings.filter((x) => x.code !== 'own_application');
-  const dec = (m: Member): Decision => decisions[m.application_member_id] ?? { approve: true, amount: m.requested_amount, reason: '' };
+  const dec = (m: Member): Decision => decisions[m.application_member_id] ?? { approve: true, amount: rupees(m.requested_amount).slice(1), times: m.tenure_weeks, reason: '' };
   const setDec = (m: Member, d: Partial<Decision>) => setDecisions((s) => ({ ...s, [m.application_member_id]: { ...dec(m), ...d } }));
-  const tenure = weeks === '' ? w.tenure_weeks : weeks;
+  const way = w.terms?.way ?? 'weekly';
   const fe = fieldErrors(act.error);
   const open = w.status === 'under_review' && can('approval.decide') && !w.cannot_decide;
 
@@ -87,8 +93,7 @@ export function ApprovalWorkspacePage() {
   const approve = () =>
     act.run(async () => {
       const r = await api<{ data: { loans: { id: string; loan_no: string; sanctioned_amount: string }[] } }>('POST', `/applications/${id}/approve`, {
-        tenure_weeks: tenure,
-        members: w.members.map((m) => (dec(m).approve ? { application_member_id: m.application_member_id, decision: 'approved', sanctioned_amount: typedMoney(dec(m).amount) } : { application_member_id: m.application_member_id, decision: 'rejected', reason: dec(m).reason })),
+        members: w.members.map((m) => (dec(m).approve ? { application_member_id: m.application_member_id, decision: 'approved', sanctioned_amount: typedMoney(dec(m).amount), tenure_weeks: dec(m).times } : { application_member_id: m.application_member_id, decision: 'rejected', reason: dec(m).reason })),
         remarks: remarks || null,
         version: w.version,
       });
@@ -99,7 +104,7 @@ export function ApprovalWorkspacePage() {
   return (
     <>
       <PageHeader title={`Application ${w.application_no}`} crumbs={['Loan Approval', w.application_no]}>
-        <StatusBadge status={w.status} tone={w.status === 'approved' ? 'green' : w.status === 'rejected' ? 'red' : 'blue'} /> · {w.product_name} · {w.group_name ? `${w.group_name} (${w.group_code})` : 'Individual'} · {w.branch_name} · agent {w.agent_name ?? 'none'} · waiting {counted(w.waiting_days, 'day')}
+        <StatusBadge status={w.status} tone={w.status === 'approved' ? 'green' : w.status === 'rejected' ? 'red' : 'blue'} /> · {w.product_name} · {w.group_name ? `${w.group_name} (${w.group_code})` : PRODUCT_TYPES[w.loan_type as keyof typeof PRODUCT_TYPES]} · {w.branch_name} · Field Executive {w.agent_name ?? 'none'} · waiting {counted(w.waiting_days, 'day')}
       </PageHeader>
       {warnings.length > 0 && (
         <div role="status" className="mb-4 rounded-card border border-warning/40 bg-warning/5 p-3 text-sm">
@@ -113,6 +118,7 @@ export function ApprovalWorkspacePage() {
           <ul className="mt-1">{result.loans.map((l) => <li key={l.id}><Link className="font-mono text-primary underline" to={`/disbursement/loans/${l.id}`}>{l.loan_no}</Link> {rupees(l.sanctioned_amount)}</li>)}</ul>
         </div>
       )}
+      {w.group && <Visit g={w.group} names={Object.fromEntries(w.members.map((m) => [m.customer_id, m.full_name]))} />}
       <Card className="mb-4">
         <h2 className="mb-2 font-semibold">Borrowers</h2>
         <div className="space-y-3">
@@ -120,7 +126,7 @@ export function ApprovalWorkspacePage() {
             <div key={m.application_member_id} className="rounded-card border border-line p-3">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <p className="font-medium">{m.full_name} <span className="font-mono text-xs text-muted">{m.customer_code} · {m.member_application_no}</span></p>
-                <p className="text-sm">Requested <span className="tabular font-medium">{rupees(m.requested_amount)}</span> · {m.cycle_type === 'first' ? 'First cycle' : 'Repeat cycle'}{m.loan_no && <> · <Link className="font-mono text-primary underline" to={`/disbursement/loans/${m.loan_id}`}>{m.loan_no}</Link> <StatusBadge status={m.loan_status!} /></>}</p>
+                <p className="text-sm">Requested <span className="tabular font-medium">{rupees(m.requested_amount)}</span>, {payments(m.tenure_weeks, way)}, {m.purpose} · {m.cycle_type === 'first' ? 'First cycle' : 'Repeat cycle'}{m.loan_no && <> · <Link className="font-mono text-primary underline" to={`/disbursement/loans/${m.loan_id}`}>{m.loan_no}</Link> <StatusBadge status={m.loan_status!} /></>}</p>
               </div>
               <p className="mt-1 text-sm text-muted">Household income {m.monthly_household_income ? `${rupees(m.monthly_household_income)} a month` : 'not recorded'} · existing obligations {rupees(m.total_monthly_obligations)} a month ({rupees(m.existing_monthly_obligations ?? 0)} told by the borrower, {rupees(m.crm_monthly_obligations)} for loans in this CRM) · other loans in this CRM {m.other_loans} · closed {m.closed_loans}</p>
               <p className="mt-1 flex flex-wrap gap-1 text-sm">
@@ -132,18 +138,19 @@ export function ApprovalWorkspacePage() {
               </p>
               <Advice m={m} />
               {open && (
-                <div className="mt-2 grid gap-2 md:grid-cols-[auto_1fr_1fr] md:items-end">
+                <div className="mt-2 grid gap-2 md:grid-cols-[8rem_1fr_1fr] md:items-end">
                   <Field label="Decision">
                     <Select value={dec(m).approve ? 'approve' : 'reject'} onChange={(e) => setDec(m, { approve: e.target.value === 'approve' })} aria-label={`Decision for ${m.full_name}`}>
                       <option value="approve">Approve</option>
                       <option value="reject">Reject</option>
                     </Select>
                   </Field>
-                  {dec(m).approve ? (
+                  {dec(m).approve ? (<>
                     <Field label="Sanctioned amount (₹)" hint={`Up to ${rupees(m.requested_amount)}`}>
                       <Input inputMode="decimal" value={dec(m).amount} onChange={(e) => setDec(m, { amount: e.target.value })} aria-label={`Sanctioned amount for ${m.full_name}`} />
                     </Field>
-                  ) : (
+                    <Field label="How many times"><Select aria-label={`How many times for ${m.full_name}`} value={String(dec(m).times)} onChange={(e) => setDec(m, { times: Number(e.target.value) })}>{[...new Set([...w.tenure_options, m.tenure_weeks])].sort((x, y) => x - y).map((t) => <option key={t} value={t}>{payments(t, way)}</option>)}</Select></Field>
+                  </>                  ) : (
                     <Field label="Reason" required hint="Never type a full Aadhaar number.">
                       <Input value={dec(m).reason} onChange={(e) => setDec(m, { reason: e.target.value })} aria-label={`Reason for rejecting ${m.full_name}`} />
                     </Field>
@@ -161,14 +168,7 @@ export function ApprovalWorkspacePage() {
           {!w.terms || w.terms.issue ? <p role="alert" className="text-sm text-danger">This loan has no terms that can be used. {w.terms?.issue ?? 'Open the product and save it'}, under Settings, Loan products.</p> : (
             <>
               <p className="text-sm">{w.product_name}: {w.terms.annual_rate_pct}% a year, flat. Paid {PAY_WAYS[w.terms.way].label.toLowerCase()}. {w.terms.is_dummy && <DummyLabel />}</p>
-              <div className="mt-3 max-w-xs">
-                <Field label="How many times" required error={fe.tenure_weeks}>
-                  <Select value={String(tenure)} onChange={(e) => setWeeks(Number(e.target.value))}>
-                    {[...new Set([...w.tenure_options, w.tenure_weeks])].sort((x, y) => x - y).map((t) => <option key={t} value={t}>{payments(t, w.terms!.way)}</option>)}
-                  </Select>
-                </Field>
-              </div>
-              <Costs appId={id!} times={tenure} names={Object.fromEntries(w.members.map((m) => [m.application_member_id, m.full_name]))} wanted={w.members.flatMap((m) => { const amount = dec(m).approve ? parseMoney(dec(m).amount) : null; return amount && Number(amount) > 0 ? [{ application_member_id: m.application_member_id, amount }] : []; })} />
+              <Costs appId={id!} names={Object.fromEntries(w.members.map((m) => [m.application_member_id, m.full_name]))} wanted={w.members.flatMap((m) => { const amount = dec(m).approve ? parseMoney(dec(m).amount) : null; return amount && isMoneyAboveZero(amount) ? [{ application_member_id: m.application_member_id, amount, tenure_weeks: dec(m).times }] : []; })} />
             </>
           )}
           <div className="mt-4">
@@ -197,6 +197,7 @@ export function ApprovalWorkspacePage() {
           <Button variant="primary" busy={act.busy} onClick={() => void act.run(async () => { await api('POST', `/applications/${id}/start-review`, { version: w.version }); await ws.reload(); })}>Start review</Button>
         </Card>
       )}
+      {open && <SendBack app={w} onDone={ws.reload} />}
       <Remarks appId={id!} onSaved={ws.reload} />
       <Card>
         <h2 className="mb-2 font-semibold">History</h2>
@@ -210,9 +211,30 @@ export function ApprovalWorkspacePage() {
   );
 }
 
+/** Who trained the group and when, and what could not be pinned (C-23). */
+function Visit({ g, names }: { g: GroupVisit; names: Record<string, string> }) {
+  const without = g.houses.filter((x) => x.latitude === null && x.no_pin_reason);
+  return (
+    <Card className="mb-4">
+      <h2 className="mb-3">Group</h2>
+      <div className="grid gap-5 md:grid-cols-[16rem_1fr]">
+        <PhotoField title="Group photo" purpose="Loan approval" fileId={g.photo_file_id} note={g.before_grt ? 'None: before GRT started' : 'No photo yet'} />
+        <div className="space-y-4">
+          <Facts rows={[
+            ['CGT', g.before_grt ? 'Before GRT started' : g.cgt_done_at ? `${fmtDate(g.cgt_on)}, ${g.cgt_name}` : 'Not done'], ['GRT', g.before_grt ? 'Before GRT started' : g.grt_done_at ? `${fmtDate(g.grt_on)}, ${g.grt_by}` : 'Not done'],
+            ['Group created date', fmtDate(g.formed_on)], ['Group leader', g.leader ?? 'Not chosen'], ['Center leader', g.center_leader ?? 'Not chosen'], ['Meeting place', g.meeting.latitude ? <>{g.meeting.place} <Directions lat={g.meeting.latitude} lng={g.meeting.longitude!} /></> : g.meeting.place ? `${g.meeting.place}, not pinned: ${g.meeting.no_pin_reason ?? ''}` : '—'],
+            g.grt_notes && ['Notes', g.grt_notes],
+          ]} />
+          {without.length > 0 && <div role="status" className="text-sm"><p className="font-medium text-warning">House not pinned</p><ul className="list-disc pl-5">{without.map((x) => <li key={x.customer_id}>{names[x.customer_id]}: {x.no_pin_reason}</li>)}</ul></div>}
+        </div>
+      </div>
+    </Card>
+  );
+}
+
 /** What each borrower would pay for the amount allowed, worked out by the server. */
-function Costs({ appId, times, wanted, names }: { appId: string; times: number; wanted: { application_member_id: string; amount: string }[]; names: Record<string, string> }) {
-  const ask = JSON.stringify({ tenure_weeks: times, members: wanted });
+function Costs({ appId, wanted, names }: { appId: string; wanted: { application_member_id: string; amount: string; tenure_weeks: number }[]; names: Record<string, string> }) {
+  const ask = JSON.stringify({ members: wanted });
   const [now, setNow] = useState(ask);
   useEffect(() => { const t = window.setTimeout(() => setNow(ask), 300); return () => window.clearTimeout(t); }, [ask]);
   const c = useLoad(() => (wanted.length ? api<{ data: Cost[] }>('POST', `/approvals/${appId}/preview`, JSON.parse(now)).then((r) => r.data) : Promise.resolve([])), [now]);
