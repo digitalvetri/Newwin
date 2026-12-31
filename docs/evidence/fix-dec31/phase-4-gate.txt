@@ -1,6 +1,6 @@
-Commit 269d12a
+Commit 77915f6
 
-== Tests, every package
+== Tests, every package (PostgreSQL 18.3)
 0 api/a7-table
 0 api/aadhaar-details
 0 api/aadhaar-first
@@ -53,8 +53,8 @@ api-minimum-age:  Tests 6 passed (6)
 api-money-check:  Tests 5 passed (5)
 api-products:  Tests 11 passed (11)
 api-reports:  Tests 7 passed (7)
-api-review-access:  Tests 6 passed (6)
-api-review-money:  Tests 4 passed (4)
+api-review-access:  Tests 7 passed (7)
+api-review-money:  Tests 5 passed (5)
 api-roles:  Tests 6 passed (6)
 api-sales:  Tests 14 passed (14)
 api-scenarios:  Tests 9 passed (9)
@@ -73,6 +73,17 @@ pkg-integrations:  Tests 7 passed (7)
 pkg-pdf:  Tests 4 passed (4)
 pkg-worker:  Tests 11 passed (11)
 
+== Every test that uses the database, again on PostgreSQL 16.14 (the test site runs 16.6)
+database
+ Test Files  2 passed (2)
+      Tests  62 passed (62)
+apps/worker
+ Test Files  3 passed (3)
+      Tests  11 passed (11)
+apps/api
+ Test Files  28 passed (28)
+      Tests  285 passed (285)
+
 == pnpm -r typecheck
 Scope: 9 of 10 workspace projects
 apps/pdf typecheck$ tsc --noEmit && tsc --noEmit -p test
@@ -82,12 +93,12 @@ packages/finance-engine typecheck$ tsc --noEmit && tsc --noEmit -p test
 packages/contracts typecheck: Done
 packages/integrations typecheck$ tsc --noEmit
 packages/integrations typecheck: Done
-packages/finance-engine typecheck: Done
 packages/documents typecheck: Done
+packages/finance-engine typecheck: Done
 apps/pdf typecheck: Done
-apps/web typecheck$ tsc --noEmit
-database typecheck$ tsc --noEmit
 apps/worker typecheck$ tsc --noEmit
+database typecheck$ tsc --noEmit
+apps/web typecheck$ tsc --noEmit
 apps/worker typecheck: Done
 database typecheck: Done
 apps/web typecheck: Done
@@ -100,5 +111,5 @@ exit code 0
 - Using dynamic import() to code-split the application
 - Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
 - Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
-✓ built in 2.30s
+✓ built in 1.21s
 exit code 0

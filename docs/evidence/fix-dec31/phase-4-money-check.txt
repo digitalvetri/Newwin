@@ -21,7 +21,7 @@
   same  report Daily Collection: waiting            0.00  expected 0.00
   same  report Financial Summary: principal     10000.00  expected 10000.00
   same  principal check: difference                 0.00  expected 0.00
- ✓ test/money-check.test.ts > A4: the money check > 1 and 2: submitted, approved, money given: 10 instalments of ₹1,023.00, ₹10,230.00, first due 7 days later 3144ms
+ ✓ test/money-check.test.ts > A4: the money check > 1 and 2: submitted, approved, money given: 10 instalments of ₹1,023.00, ₹10,230.00, first due 7 days later 1771ms
 [money check] ₹500 cash collected
   same  loan page: principal                     9523.00  expected 9523.00
   same  loan page: interest due                     0.00  expected 0.00
@@ -45,7 +45,7 @@
   same  receipt: principal                       9523.00  expected 9523.00
   same  receipt: interest_due                       0.00  expected 0.00
   same  receipt: total                           9523.00  expected 9523.00
- ✓ test/money-check.test.ts > A4: the money check > 3: ₹500 collected in cash 2859ms
+ ✓ test/money-check.test.ts > A4: the money check > 3: ₹500 collected in cash 2048ms
 [money check] ₹523 UPI recorded
   same  loan page: principal                     9523.00  expected 9523.00
   same  loan page: interest due                     0.00  expected 0.00
@@ -89,7 +89,7 @@
   same  receipt: principal                       9000.00  expected 9000.00
   same  receipt: interest_due                       0.00  expected 0.00
   same  receipt: total                           9000.00  expected 9000.00
- ✓ test/money-check.test.ts > A4: the money check > 4: ₹523 by UPI changes nothing until another person confirms it 5289ms
+ ✓ test/money-check.test.ts > A4: the money check > 4: ₹523 by UPI changes nothing until another person confirms it 2928ms
 [money check] UPI payment reversed
   same  loan page: principal                     9523.00  expected 9523.00
   same  loan page: interest due                     0.00  expected 0.00
@@ -110,7 +110,7 @@
   same  report Daily Collection: waiting            0.00  expected 0.00
   same  report Financial Summary: principal      9523.00  expected 9523.00
   same  principal check: difference                 0.00  expected 0.00
- ✓ test/money-check.test.ts > A4: the money check > 5: the UPI payment is reversed; every figure goes back 2407ms
+ ✓ test/money-check.test.ts > A4: the money check > 5: the UPI payment is reversed; every figure goes back 1468ms
 [money check] wrong role
   verify as Admin: 403
   verify as Credit Manager: 403
@@ -150,10 +150,10 @@
   same  report Daily Collection: waiting            0.00  expected 0.00
   same  report Financial Summary: principal      9523.00  expected 9523.00
   same  principal check: difference                 0.00  expected 0.00
- ✓ test/money-check.test.ts > A4: the money check > 6: every step tried as the wrong role is refused, and no figure moves 2598ms
+ ✓ test/money-check.test.ts > A4: the money check > 6: every step tried as the wrong role is refused, and no figure moves 1385ms
 
  Test Files  1 passed (1)
       Tests  5 passed (5)
-   Start at  19:30:10
-   Duration  23.51s (transform 2.35s, setup 0ms, import 3.94s, tests 19.24s, environment 0ms)
+   Start at  19:41:48
+   Duration  12.18s (transform 531ms, setup 0ms, import 1.11s, tests 10.93s, environment 0ms)
 

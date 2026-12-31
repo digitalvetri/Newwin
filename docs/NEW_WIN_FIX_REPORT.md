@@ -56,11 +56,12 @@ The last review found more faults, which are fixed too: an Aadhaar changed durin
 6. **Payout and a temporary Admin role.** Someone pays out a loan, then becomes Admin for some days. May they reverse that payout?
 7. **Before going live.** A payout started before this version, on an approval with paise, cannot be recorded as given. The log has the query that finds one. It would need a new approval.
 
-## 2. Checks on the final code (`269d12a`)
+## 2. Checks on the final code (`77915f6`)
 
 | Check | Result |
 |---|---|
-| Tests | 495 passed, 0 failed, 0 skipped (362 at the start) |
+| Tests | 497 passed, 0 failed, 0 skipped (362 at the start) |
+| Tests that use the database, on PostgreSQL 16.14 | 358 passed, 0 failed. The test site runs 16.6 |
 | Type check | exit code 0 |
 | Web build | exit code 0, with a note that some files are larger than 500 kB |
 | Money check | 120 figures compared, all the same; principal difference ₹0.00 after every step |
