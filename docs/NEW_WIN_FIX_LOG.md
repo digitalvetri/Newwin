@@ -58,7 +58,8 @@ Line numbers are those of the starting code, `e77707d`.
 | F-07 | The application page has the same "Download" for each borrower as the customer page, for that loan. Below it, "Copies saved at submission" lists the copies, or says why there is none. The text before submitting now matches: a copy is saved at submission when the form is switched on. The "Templates" menu name is gone | `5840ec4` | `screens-customers.test.ts`: failed before, passes after; same button found on both pages | fixed |
 | F-13 | Verification opens on "All" for everybody. Each tab still shows how many people it holds | `4289626` | `screens-customers.test.ts`: failed before, passes after | fixed |
 | F-10 | "Continue" uploads a photo that was chosen but not uploaded. An Aadhaar picture without its black box is not sent; the page says what to do. If something is still missing, the part stays open and lists it by name | `a343541` | `screens-customers.test.ts`: failed before, passes after; the unmasked Aadhaar picture is not in the database | fixed |
-| F-14, F-15 | With nothing due the card says "Nothing due today, ₹523.00 collected" instead of a percentage. The count is now called "Customers with a loan". Also corrected on the same page: the weekly chart was built from the last few payments only, by day of the week, and drew an invented curve when it had none. It now shows this week, day by day, from the ledger. The arrow with "5.5%" on the Overdue card looked like a trend but was a share of the principal, so it is gone | (this commit) | `screens-customers.test.ts`: failed before, passes after; the week table holds ₹523.00 on the day it was paid | fixed |
+| F-14, F-15 | With nothing due the card says "Nothing due today, ₹523.00 collected" instead of a percentage. The count is now called "Customers with a loan". Also corrected on the same page: the weekly chart was built from the last few payments only, by day of the week, and drew an invented curve when it had none. It now shows this week, day by day, from the ledger. The arrow with "5.5%" on the Overdue card looked like a trend but was a share of the principal, so it is gone | `3cd69c6` | `screens-customers.test.ts`: failed before, passes after; the week table holds ₹523.00 on the day it was paid | fixed |
+| F-16 | The list shows the agent who answers for the loan: who collects it, else the agent of the group or borrower, else who registered them, else the only agent of the center. The same rule is used by the overdue report, the agent filter and the due list, so they agree | (this commit) | `screens-customers.test.ts`: failed before ("—"), passes after ("DUMMY Agent A"). reports 7, collections 13, scope 9, endpoints 10 pass | fixed |
 
 ## Gates
 
@@ -82,6 +83,7 @@ Line numbers are those of the starting code, `e77707d`.
 | F-08 | Very small loans over a year or more (such as ₹1,000 for 52 weeks) are still refused at approval, because ₹1 rounding leaves nothing for the last week. This limit was there before |
 | F-09 | Tests that typed 11 Jan 2027 as the first due date now expect the day of payment plus 7 |
 | F-14, F-15 | One commit for both, same page and same block. The invented chart curve was not on the list; it broke the rule that dummy figures are labelled, so it was replaced at the same time |
+| F-16 | The order of the rule is the one the app already used to choose the agent of a new application (decision 0009). If a center has two agents and nobody is assigned, the list still shows “—” |
 
 ## Needs a decision by Vetri or New Win
 

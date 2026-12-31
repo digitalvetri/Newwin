@@ -99,7 +99,7 @@ export class CollectionsService {
       ${q.loan_id ? sql`AND l.id = ${q.loan_id}` : sql``}
       ${q.group_id ? sql`AND l.group_id = ${q.group_id}` : sql``}
       ${q.loan_type ? sql`AND l.loan_type = ${q.loan_type}` : sql``}
-      ${q.agent_id ? sql`AND EXISTS (SELECT 1 FROM collection_assignments ca WHERE ca.loan_id = l.id AND ca.agent_id = ${q.agent_id} AND ca.effective_to IS NULL)` : sql``}
+      ${q.agent_id ? sql`AND ${ScopeService.agentOfLoan()} = ${q.agent_id}` : sql``}
       ${this.loanScope(principal)}`;
     const base = sql`
       FROM loans l

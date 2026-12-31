@@ -122,3 +122,15 @@ describe('F-14 and F-15: the dashboard', () => {
   });
 });
 
+describe('F-16: the overdue list', () => {
+  it('shows the agent who serves the borrower', async () => {
+    for (const [name, width] of sizes) {
+      const p = await ui.open(DEMO.admin.phone, '/overdue', width);
+      const row = width > 700 ? p.locator('tr', { hasText: loan.loan_no }) : p.locator('li', { hasText: loan.loan_no });
+      await row.waitFor();
+      expect(await row.innerText()).toContain('DUMMY Agent A');
+      await shot(p, `F-16-overdue-${name}`);
+    }
+  });
+});
+

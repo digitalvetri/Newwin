@@ -172,6 +172,22 @@ export class ScopeService {
     return r.rows[0] ?? null;
   }
 
+  /**
+   * The agent who answers for a loan, for a query with `loans l` in it (F-16): the agent collecting
+   * it; else the agent assigned to its group or borrower; else the agent who registered them while
+   * nobody is assigned; else the center's agent when it has exactly one. The same order as
+   * responsibleAgent. A subquery that gives one user ID or NULL.
+   */
+  static agentOfLoan(): RawBuilder<string | null> {
+    const active = sql`JOIN agent_profiles ap ON ap.user_id = x.agent_id AND ap.deactivated_at IS NULL JOIN users au ON au.id = x.agent_id AND au.status = 'active'`;
+    return sql<string | null>`coalesce(
+      (SELECT x.agent_id FROM collection_assignments x WHERE x.loan_id = l.id AND x.effective_to IS NULL ORDER BY x.effective_from DESC LIMIT 1),
+      (SELECT x.agent_id FROM agent_assignments x ${active} WHERE x.effective_to IS NULL AND (x.group_id = l.group_id OR x.customer_id = l.customer_id) ORDER BY (x.group_id IS NOT NULL) DESC, x.effective_from DESC LIMIT 1),
+      (SELECT x.agent_id FROM (SELECT coalesce((SELECT created_by FROM groups WHERE id = l.group_id), (SELECT created_by FROM customers WHERE id = l.customer_id)) AS agent_id) x ${active}),
+      (SELECT min(x.agent_id::text)::uuid FROM agent_assignments x ${active} WHERE x.effective_to IS NULL
+          AND x.center_id = coalesce((SELECT center_id FROM groups WHERE id = l.group_id), (SELECT center_id FROM customers WHERE id = l.customer_id)) HAVING count(DISTINCT x.agent_id) = 1))`;
+  }
+
   // ----- Organization records (§27.6 to §27.8) -----
 
   /** Agents see only their own branch (§27.6). */

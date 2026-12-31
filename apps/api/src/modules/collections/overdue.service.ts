@@ -51,7 +51,7 @@ export class OverdueService {
       JOIN branches b ON b.id = l.branch_id
       LEFT JOIN groups g ON g.id = l.group_id
       LEFT JOIN centers ce ON ce.id = coalesce(g.center_id, c.center_id)
-      LEFT JOIN LATERAL (SELECT ca.agent_id, u.full_name FROM collection_assignments ca JOIN users u ON u.id = ca.agent_id WHERE ca.loan_id = l.id AND ca.effective_to IS NULL ORDER BY ca.effective_from DESC LIMIT 1) ag ON true
+      LEFT JOIN LATERAL (SELECT u.id AS agent_id, u.full_name FROM users u WHERE u.id = ${ScopeService.agentOfLoan()}) ag ON true
       LEFT JOIN LATERAL (SELECT a.pin_code, coalesce(a.village, a.area, a.city) AS place FROM customer_addresses a WHERE a.customer_id = c.id AND a.is_current ORDER BY (a.address_type = 'present') DESC LIMIT 1) ad ON true
       LEFT JOIN LATERAL (SELECT f.outcome, f.contacted_at, f.promised_date FROM followups f WHERE f.loan_id = l.id ORDER BY f.contacted_at DESC, f.created_at DESC LIMIT 1) lf ON true
       WHERE true

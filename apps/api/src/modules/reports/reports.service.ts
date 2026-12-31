@@ -292,7 +292,7 @@ export class ReportsService {
     const bands = await this.settings.get<[number, number | null][]>('overdue_ageing_bands');
     const rows = await sql<Row>`
       SELECT l.loan_no, c.full_name AS borrower, g.name AS "group",
-             (SELECT u.full_name FROM collection_assignments ca JOIN users u ON u.id = ca.agent_id WHERE ca.loan_id = l.id AND ca.effective_to IS NULL ORDER BY ca.effective_from DESC LIMIT 1) AS agent,
+             (SELECT u.full_name FROM users u WHERE u.id = ${ScopeService.agentOfLoan()}) AS agent,
              min(i.due_date)::text AS oldest_due, (${r.today}::date - min(i.due_date))::int AS days,
              sum(i.total_due - i.principal_paid - i.interest_paid)::text AS overdue_amount, count(*)::int AS unpaid_instalments,
              (SELECT f.outcome || ' ' || to_char(f.contacted_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') FROM followups f WHERE f.loan_id = l.id ORDER BY f.contacted_at DESC LIMIT 1) AS last_followup

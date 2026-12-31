@@ -3,7 +3,7 @@ import { sql, type RawBuilder } from 'kysely';
 import type { Principal } from '../../common/access';
 import { todayIst } from '../../common/dates';
 import { AppError, invalid } from '../../common/errors';
-import type { ScopeService } from '../../common/scope.service';
+import { ScopeService } from '../../common/scope.service';
 
 /**
  * One filter vocabulary for the dashboard and every report (§6.3, §22.2), so a KPI and its report
@@ -39,7 +39,7 @@ export function loanWhere(scope: ScopeService, principal: Principal, f: Partial<
   return sql`
     ${f.branch_id ? sql`AND l.branch_id = ${f.branch_id}` : sql``}
     ${f.center_id ? sql`AND EXISTS (SELECT 1 FROM customers fc LEFT JOIN groups fg ON fg.id = l.group_id WHERE fc.id = l.customer_id AND coalesce(fg.center_id, fc.center_id) = ${f.center_id})` : sql``}
-    ${f.agent_id ? sql`AND EXISTS (SELECT 1 FROM collection_assignments fa WHERE fa.loan_id = l.id AND fa.agent_id = ${f.agent_id} AND fa.effective_to IS NULL)` : sql``}
+    ${f.agent_id ? sql`AND ${ScopeService.agentOfLoan()} = ${f.agent_id}` : sql``}
     ${f.loan_type ? sql`AND l.loan_type = ${f.loan_type}` : sql``}
     ${f.loan_status && opts.status !== false ? sql`AND l.status = ${f.loan_status}` : sql``}
     ${f.group_id ? sql`AND l.group_id = ${f.group_id}` : sql``}
