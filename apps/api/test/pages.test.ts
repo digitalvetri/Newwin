@@ -32,12 +32,44 @@ const PAGES = (): Record<'admin' | 'manager' | 'credit' | 'agentA', string[]> =>
   agentA: ['/', '/customers', '/sales', '/sales/centers', '/collection', '/overdue', '/attendance', '/profile'],
 });
 
+/** Runs in the browser: every visible word against the colour behind it, 4.5 to 1 (3 to 1 when large). */
+const CONTRAST = `(() => {
+  const pen = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+  const rgba = (c) => { pen.clearRect(0, 0, 1, 1); pen.fillStyle = c; pen.fillRect(0, 0, 1, 1); const d = pen.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2], d[3] / 255]; };
+  const over = (a, b) => [0, 1, 2].map((i) => a[i] * a[3] + b[i] * (1 - a[3])).concat(1);
+  const light = (c) => [0.2126, 0.7152, 0.0722].reduce((n, w, i) => { const v = c[i] / 255; return n + w * (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); }, 0);
+  const seen = new Map();
+  const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  while (walk.nextNode()) {
+    const el = walk.currentNode.parentElement;
+    const words = walk.currentNode.textContent.trim();
+    if (!words || !el || !el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) || el.closest('svg, :disabled, [aria-disabled=true], .sr-only')) continue;
+    const st = getComputedStyle(el);
+    const under = [];
+    for (let e = el; e; e = e.parentElement) {
+      const c = getComputedStyle(e);
+      if (e.classList.contains('nw-cherry')) { under.push(rgba('#5a0b1b')); break; }
+      const b = rgba(c.backgroundColor);
+      if (b[3] > 0) under.push(b);
+      if (b[3] === 1) break;
+    }
+    const back = under.reverse().reduce((a, b) => over(b, a), [255, 255, 255, 1]);
+    const front = over(rgba(st.color), back);
+    const [x, y] = [light(front), light(back)].sort((a, b) => b - a);
+    const ratio = (x + 0.05) / (y + 0.05);
+    const size = parseFloat(st.fontSize);
+    if (ratio < (size >= 24 || (size >= 18.7 && Number(st.fontWeight) >= 700) ? 3 : 4.5)) seen.set(st.color + ' on ' + back.slice(0, 3).map(Math.round), ratio.toFixed(2) + ' "' + words.slice(0, 30) + '"');
+  }
+  return [...seen].map(([k, v]) => k + ' ' + v);
+})()`;
+
 describe.each(['admin', 'manager', 'credit', 'agentA'] as const)('%s', (who) => {
   it('opens every page at 375, 768 and 1440 px', async () => {
     const wrong: string[] = [];
     for (const path of PAGES()[who]) {
       const p = await ui.open(DEMO[who].phone, '/profile', 1440);
       p.on('console', (m) => { if (m.type() === 'error') wrong.push(`${path}: console ${m.text().slice(0, 160)}`); });
+      p.on('response', (r) => { if (r.status() >= 400) wrong.push(`${path}: ${r.status()} ${new URL(r.url()).pathname}`); });
       p.on('pageerror', (e) => wrong.push(`${path}: ${String(e).slice(0, 160)}`));
       await p.goto(path);
       await p.waitForLoadState('networkidle');
@@ -46,6 +78,7 @@ describe.each(['admin', 'manager', 'credit', 'agentA'] as const)('%s', (who) => 
         await p.waitForTimeout(120);
         const over = await p.evaluate('document.documentElement.scrollWidth - document.documentElement.clientWidth');
         if ((over as number) > 1) wrong.push(`${path} at ${width}: ${over} px too wide`);
+        for (const c of (await p.evaluate(CONTRAST)) as string[]) wrong.push(`${path} at ${width}: weak contrast ${c}`);
         await shot(p, `${who}${path.replace(/[0-9a-f-]{36}/g, 'id').replace(/\//g, '-')}-${width}`);
       }
       const text = await p.locator('body').innerText();

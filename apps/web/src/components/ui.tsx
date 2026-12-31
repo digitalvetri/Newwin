@@ -139,7 +139,7 @@ const TONE: Record<Tone, string> = {
   grey: 'bg-line/50 text-muted',
   blue: 'bg-gold/20 text-gold-dark',
   green: 'bg-success/10 text-success',
-  amber: 'bg-warning/10 text-warning',
+  amber: 'bg-surface text-warning ring-1 ring-inset ring-warning/50',
   red: 'bg-danger/10 text-danger',
 };
 const STATUS_TONE: Record<string, Tone> = { active: 'green', inactive: 'grey', invited: 'blue', locked: 'red', deactivated: 'grey', blocked: 'red' };

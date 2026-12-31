@@ -137,7 +137,7 @@ export class DashboardService {
         const at = istDate(sql`c.created_at`);
         const where = sql`FROM customers c WHERE ${at} BETWEEN ${weekStart} AND ${today} ${customerWhere(this.scope, principal, f)}`;
         const n = await sql<{ today: number; count: number }>`SELECT count(*) FILTER (WHERE ${at} = ${today})::int AS today, count(*)::int AS count ${where}`.execute(this.db);
-        const rows = await sql<{ id: string; full_name: string; customer_code: string; photo_file_id: string | null }>`SELECT c.id, c.full_name, c.customer_code, c.photo_file_id ${where} ORDER BY c.created_at DESC LIMIT ${ROWS}`.execute(this.db);
+        const rows = await sql<{ id: string; full_name: string; customer_code: string }>`SELECT c.id, c.full_name, c.customer_code ${where} ORDER BY c.created_at DESC LIMIT ${ROWS}`.execute(this.db);
         return { ...n.rows[0]!, rows: rows.rows };
       }),
       this.other(principal, branch_id),

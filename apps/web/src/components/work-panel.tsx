@@ -171,7 +171,7 @@ function NewThisWeek({ w, link }: { w: Work; link: Go }) {
       {enrolment && enrolment.rows.length > 0 && (
         <ul className="mt-2 divide-y divide-line border-t border-line">
           {enrolment.rows.map((r) => (
-            <li key={String(r.id)}><Link to={`/customers/${r.id}`} className="flex min-h-11 items-center gap-3 py-1.5 hover:text-primary"><Avatar id={String(r.id)} name={String(r.full_name)} photo={r.photo_file_id as string | null} size={32} /><span className="min-w-0 truncate">{r.full_name}</span><span className="ml-auto font-mono text-xs text-muted">{r.customer_code}</span></Link></li>
+            <li key={String(r.id)}><Link to={`/customers/${r.id}`} className="flex min-h-11 items-center gap-3 py-1.5 hover:text-primary"><Avatar id={String(r.id)} name={String(r.full_name)} size={32} /><span className="min-w-0 truncate">{r.full_name}</span><span className="ml-auto font-mono text-xs text-muted">{r.customer_code}</span></Link></li>
           ))}
         </ul>
       )}
