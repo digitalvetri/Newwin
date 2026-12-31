@@ -55,6 +55,12 @@ Line numbers are those of the starting code, `e77707d`.
 | F-08 | New flat loans: total interest is rounded down to a whole rupee before the schedule is built (one rule, `FLAT_TOTAL_INTEREST` in `apps/api/src/modules/loans/terms.ts`). A flat policy must round instalments to whole rupees, and the amount must be whole. Saved schedules are never rebuilt. Schedules now record `finance-engine@0.2.0` | `25955f1` | Engine: hand-worked ₹10,000 and ₹15,000 loans, and 520 size/length pairs (63 pass, 100% coverage). API: a new loan is 10 x ₹1,023.00; an old loan with ₹1,023.77 in week 10 is paid against and every scheduled figure stays the same | fixed |
 | F-09 | The CRM sets the first due date: 7 days after the day (India time) the money was given, then every 7 days (one rule, `firstDueOn` in `apps/api/src/modules/loans/terms.ts`). The date box is gone from the payment screen; the date is shown instead. A different date sent to the server is refused. Also fixed: a payment without a bank reference wrote "UTR undefined" in the ledger text of new entries | (this commit) | `fix-list-money.test.ts`: money given 01:30 on 15 Dec gives 22 Dec, 29 Dec, 5 Jan … 23 Feb, worked out by hand; another date is refused and nothing is saved. loans 6, collections 13, scenarios 9, reports 7, endpoints 10, screens 7 pass | fixed |
 
+## Gates
+
+| Phase | Result |
+|---|---|
+| 1 | 414 tests pass, 0 fail (API 202, contracts 34, database 62, documents 31, finance engine 63, integrations 7, PDF 4, worker 11). Type check and web build exit 0. Money check: 101 figures compared, all the same, principal difference ₹0.00 after every step: [phase-1-money-check.txt](evidence/fix-dec31/phase-1-money-check.txt). Step 6 (the wrong role is refused) needs the three roles, so it runs at the Phase 3 gate |
+
 ## Decisions I took (small choices)
 
 | Where | Choice |
