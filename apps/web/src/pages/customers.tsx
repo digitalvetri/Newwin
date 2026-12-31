@@ -1,4 +1,5 @@
-import { typedMoney } from '@newwin/contracts';
+import { addMoney, typedMoney } from '@newwin/contracts';
+import { rupees } from '../components/loan-ui';
 import { CHECK_NAME, neededConsents, requiredChecks } from './loan-checks';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
@@ -28,7 +29,7 @@ export interface Profile {
   family: { serial_no: number; full_name: string; age: number | null; relationship: string; is_earning: boolean }[];
   housing: Record<string, boolean | null> | null;
   assets: { asset_type: string }[];
-  income_assessments: { id: string; family_size: number; earning_members: number; household_annual_income: string; customer_monthly_income: string | null; existing_monthly_obligations: string; assessed_at: string }[];
+  income_assessments: { id: string; area_type: string; family_size: number; earning_members: number; dependent_members: number; household_annual_income: string; customer_monthly_income: string | null; other_income_sources: string | null; existing_loans: { lender: string; outstanding: string; instalment: string }[]; existing_monthly_obligations: string; assessed_at: string }[];
   consents: Consent[];
   documents: Doc[];
   readiness: { steps: { step: Step; done: boolean }[]; first_incomplete: Step | null };
@@ -225,7 +226,10 @@ const safeBack = (v: string | null) => (v && v.startsWith('/') && !v.startsWith(
 export function CustomerCompletePage() {
   const { id } = useParams();
   const [params] = useSearchParams();
+  const navigate = useNavigate();
   const back = safeBack(params.get('back'));
+  // "Fix" on a loan's income line comes here with part=income (F-02).
+  const confirmIncome = params.get('part') === 'income';
   const { can } = useSession();
   const [profile, setProfile] = useState<Profile | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
@@ -263,6 +267,14 @@ export function CustomerCompletePage() {
   useEffect(() => {
     if (opened.current || !profile || products.loading) return;
     opened.current = true;
+    if (confirmIncome) {
+      // Saved amounts are confirmed in the card on top; without them the household part is where they are entered.
+      if (!canConfirm(profile)) {
+        setOpen('household');
+        requestAnimationFrame(() => document.getElementById('section-household')?.scrollIntoView({ block: 'start' }));
+      }
+      return;
+    }
     // The short form on top covers the other parts; only the photo and ID need their own part.
     setOpen(!done('identity', profile) ? 'identity' : QUICK.some((k) => !done(k, profile)) ? null : firstOpen(profile));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -271,6 +283,8 @@ export function CustomerCompletePage() {
   const savedFrom = (key: string) => async () => {
     const p = await reload();
     if (!p) return;
+    // Changed amounts were saved instead of confirmed: that settles the income too, so go back to the loan.
+    if (confirmIncome && key === 'household' && back) return navigate(back);
     const at = SECTIONS.findIndex((x) => x.key === key);
     const ordered = [...SECTIONS.slice(at + 1), ...SECTIONS.slice(0, at + 1)];
     const nextKey = ordered.find((x) => !done(x.key, p))?.key ?? null;
@@ -294,7 +308,9 @@ export function CustomerCompletePage() {
         <span className="font-mono">{profile.customer_code}</span> · {finished} of {SECTIONS.length} done · each part is saved on its own
       </PageHeader>
       {products.error && <p role="alert" className="mb-3 rounded-card bg-warning/10 p-2 text-sm text-warning">Could not check whether a PAN card is needed: {products.error.message}</p>}
-      {all && (
+      {confirmIncome && canConfirm(profile) && <ConfirmIncome p={profile} back={back} onChange={() => { setOpen('household'); requestAnimationFrame(() => document.getElementById('section-household')?.scrollIntoView({ behavior: 'smooth', block: 'start' })); }} />}
+      {confirmIncome && !canConfirm(profile) && <p role="status" className="mb-4 rounded-card border border-warning bg-warning/10 p-3 text-sm">The income must be confirmed for this loan. Some of it was never saved: fill in the income under “Household and income” below and save.</p>}
+      {all && !confirmIncome && (
         <Card className="mb-4 border-success bg-success/10">
           <p className="font-semibold text-success">✓ Ready for a loan</p>
           <div className="mt-3 flex flex-col gap-2 md:flex-row">
@@ -339,6 +355,44 @@ export function CustomerCompletePage() {
         <Link to={`/customers/${profile.id}`} className="self-center text-sm text-primary underline">Open profile</Link>
       </div>
     </>
+  );
+}
+
+/** The newest assessment can be confirmed in one step only when nothing in it is missing. */
+const canConfirm = (p: Profile) => Boolean(p.income_assessments[0]?.customer_monthly_income);
+
+/** F-02: a repeat loan needs the income confirmed again. The saved amounts are shown; one button records them again for this loan. */
+function ConfirmIncome({ p, back, onChange }: { p: Profile; back: string | null; onChange: () => void }) {
+  const navigate = useNavigate();
+  const i = p.income_assessments[0]!;
+  const s = useSave(() => navigate(back ?? `/customers/${p.id}`));
+  const confirmIt = () =>
+    s.run(() =>
+      api('POST', `/customers/${p.id}/income-assessments`, {
+        area_type: i.area_type, family_size: i.family_size, earning_members: i.earning_members, dependent_members: i.dependent_members,
+        customer_monthly_income: i.customer_monthly_income, household_annual_income: i.household_annual_income,
+        existing_loans: i.existing_loans, no_existing_loans: i.existing_loans.length === 0, existing_monthly_obligations: i.existing_monthly_obligations,
+        ...(i.other_income_sources ? { other_income_sources: i.other_income_sources } : {}),
+      }),
+    );
+  return (
+    <Card className="mb-4 border-warning">
+      <h2 className="text-lg font-semibold">Confirm the income for this loan</h2>
+      <p className="mt-1 text-sm">Each new loan needs the income confirmed again. Ask {p.full_name} if these amounts, saved {fmtDateTime(i.assessed_at)}, are still right.</p>
+      <div className="my-3">
+        <Facts rows={[
+          ['Own income a month', rupees(i.customer_monthly_income)],
+          ['Whole family’s income a year', rupees(i.household_annual_income)],
+          ['Family', `${i.family_size}, ${i.earning_members} earning`],
+          ['Other loans', i.existing_loans.length === 0 ? 'None' : i.existing_loans.map((l) => `${l.lender}: ${rupees(l.outstanding)} to pay, ${rupees(l.instalment)} a month`).join('; ')],
+        ]} />
+      </div>
+      <FormError error={s.error} />
+      <div className="flex flex-col gap-2 md:flex-row">
+        <Button variant="primary" busy={s.busy} onClick={() => void confirmIt()}>Confirm</Button>
+        <Button onClick={onChange}>Something changed</Button>
+      </div>
+    </Card>
   );
 }
 
@@ -662,14 +716,22 @@ function HouseholdStep({ p, onSaved }: { p: Profile; onSaved: () => Promise<void
   const [housing, setHousing] = useState<Record<string, boolean>>(Object.fromEntries(HOUSING.map(([k]) => [k, Boolean(p.housing?.[k])])));
   const [toilet, setToilet] = useState<string>(p.housing?.toilet_available === null || p.housing === null ? '' : String(p.housing.toilet_available));
   const [assets, setAssets] = useState<Set<string>>(new Set(p.assets.map((a) => a.asset_type)));
-  const [inc, setInc] = useState({ area_type: 'rural', customer_monthly_income: '', household_annual_income: '', existing_monthly_obligations: '0.00', other_income_sources: '', no_existing_loans: true });
+  // The newest saved assessment, shown so nobody types it again. Other loans are asked each time: "none" is only ever the person's own answer (§9.3).
+  const last = p.income_assessments[0];
+  const [inc, setInc] = useState({ area_type: last?.area_type ?? '', customer_monthly_income: last?.customer_monthly_income ?? '', household_annual_income: last?.household_annual_income ?? '', other_income_sources: last?.other_income_sources ?? '' });
+  const [hasLoans, setHasLoans] = useState(last && last.existing_loans.length > 0 ? 'yes' : '');
+  const [loans, setLoans] = useState(last && last.existing_loans.length > 0 ? last.existing_loans.map((l) => ({ lender: l.lender, outstanding: l.outstanding, instalment: l.instalment })) : [{ lender: '', outstanding: '', instalment: '' }]);
   const s = useSave(onSaved);
   const members = family.filter((m) => m.full_name.trim());
-  const earning = members.filter((m) => m.is_earning).length + 1;
-  const size = members.length + 1;
+  // The short form saves only the family size. Until members are listed here, that saved size stands.
+  const earning = members.length === 0 && last ? last.earning_members : members.filter((m) => m.is_earning).length + 1;
+  const size = members.length === 0 && last ? last.family_size : members.length + 1;
   const submit = (e: FormEvent) => {
     e.preventDefault();
     void s.run(async () => {
+      const need = [...(inc.area_type ? [] : ['area_type']), ...(hasLoans ? [] : ['no_existing_loans'])];
+      if (need.length) throw new ApiError({ code: 'validation_failed', title: 'Fill in the fields marked below', status: 422, errors: need.map((field) => ({ field, message: 'Needed' })) });
+      const listed = hasLoans === 'yes' ? loans.map((l) => ({ lender: l.lender, outstanding: typedMoney(l.outstanding), instalment: typedMoney(l.instalment) })) : [];
       await api('PUT', `/customers/${p.id}/household`, {
         family: members.map((m, i) => ({ serial_no: i + 1, full_name: m.full_name, age: m.age === '' ? null : Number(m.age), relationship: m.relationship, is_earning: m.is_earning })),
         housing: { ...housing, toilet_available: toilet === '' ? null : toilet === 'true' },
@@ -678,7 +740,7 @@ function HouseholdStep({ p, onSaved }: { p: Profile; onSaved: () => Promise<void
       await api('POST', `/customers/${p.id}/income-assessments`, {
         area_type: inc.area_type, family_size: size, earning_members: earning, dependent_members: size - earning,
         customer_monthly_income: typedMoney(inc.customer_monthly_income), household_annual_income: typedMoney(inc.household_annual_income),
-        existing_monthly_obligations: inc.existing_monthly_obligations, existing_loans: [], no_existing_loans: inc.no_existing_loans,
+        existing_monthly_obligations: addMoney(listed.map((l) => l.instalment)), existing_loans: listed, no_existing_loans: hasLoans === 'no',
         ...(inc.other_income_sources ? { other_income_sources: inc.other_income_sources } : {}),
       });
     });
@@ -714,13 +776,28 @@ function HouseholdStep({ p, onSaved }: { p: Profile; onSaved: () => Promise<void
       </div>
       <h2 className="mt-4 text-base font-semibold">Income</h2>
       <div className="mt-2 grid gap-4 md:grid-cols-2">
-        <Field label="Area" required><Select value={inc.area_type} onChange={(e) => setInc({ ...inc, area_type: e.target.value })}><option value="rural">Rural</option><option value="urban">Urban</option></Select></Field>
+        <Field label="Area" required error={s.fe.area_type}><Select value={inc.area_type} onChange={(e) => setInc({ ...inc, area_type: e.target.value })}><option value="">Choose</option><option value="rural">Rural</option><option value="urban">Urban</option></Select></Field>
         <Field label="Customer's monthly income (₹)" required error={s.fe.customer_monthly_income}><Input inputMode="decimal" value={inc.customer_monthly_income} onChange={(e) => setInc({ ...inc, customer_monthly_income: e.target.value })} /></Field>
         <Field label="Household annual income (₹)" required error={s.fe.household_annual_income}><Input inputMode="decimal" value={inc.household_annual_income} onChange={(e) => setInc({ ...inc, household_annual_income: e.target.value })} /></Field>
         <Field label="Other income sources"><Input value={inc.other_income_sources} onChange={(e) => setInc({ ...inc, other_income_sources: e.target.value })} /></Field>
-        <label className="flex min-h-11 items-center gap-3 rounded-card border border-line px-3 text-sm md:col-span-2"><input type="checkbox" className="size-5" checked={inc.no_existing_loans} onChange={(e) => setInc({ ...inc, no_existing_loans: e.target.checked })} />No existing loans (choose this only if the customer says so)</label>
+        <Field label="Any other loan now?" required error={s.fe.no_existing_loans} hint="Ask the customer. Choose No only if they say so."><Select value={hasLoans} onChange={(e) => setHasLoans(e.target.value)}><option value="">Choose</option><option value="no">No existing loans</option><option value="yes">Yes</option></Select></Field>
       </div>
-      {!inc.no_existing_loans && <p className="mt-2 text-sm text-warning">Listing existing loans arrives with the application screens; until then record them in the profile after saving.</p>}
+      {hasLoans === 'yes' && (
+        <div className="mt-3 space-y-3">
+          {loans.map((l, i) => {
+            const change = (k: keyof typeof l) => (e: { target: { value: string } }) => setLoans(loans.map((x, j) => (j === i ? { ...x, [k]: e.target.value } : x)));
+            return (
+              <div key={i} className="grid gap-3 rounded-card border border-line p-3 md:grid-cols-3">
+                <Field label="Lender" required error={s.fe[`existing_loans.${i}.lender`]}><Input value={l.lender} onChange={change('lender')} /></Field>
+                <Field label="Balance to pay (₹)" required error={s.fe[`existing_loans.${i}.outstanding`]}><Input inputMode="decimal" value={l.outstanding} onChange={change('outstanding')} /></Field>
+                <Field label="Paid each month (₹)" required error={s.fe[`existing_loans.${i}.instalment`]}><Input inputMode="decimal" value={l.instalment} onChange={change('instalment')} /></Field>
+                {loans.length > 1 && <Button type="button" variant="ghost" className="md:col-span-3" onClick={() => setLoans(loans.filter((_, j) => j !== i))}>Remove this loan</Button>}
+              </div>
+            );
+          })}
+          <Button type="button" variant="ghost" onClick={() => setLoans([...loans, { lender: '', outstanding: '', instalment: '' }])}>Add another loan</Button>
+        </div>
+      )}
       <StepButtons busy={s.busy} />
     </form>
   );

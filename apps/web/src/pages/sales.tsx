@@ -677,6 +677,7 @@ function CheckStep({ ctl, onGo, onNext, steps }: { ctl: Ctl; onGo: (s: string) =
     if (e.field === 'requested_amount' || e.field === 'requested_total' || e.field === 'members') return <button className="text-primary underline" onClick={() => onGo(steps === 'group' ? 'members' : 'loan')}>Fix</button>;
     if (e.field === 'leader' || e.field.startsWith('group')) return <button className="text-primary underline" onClick={() => onGo('group')}>Fix</button>;
     if (e.field === 'tenure_weeks') return <button className="text-primary underline" onClick={() => onGo('loan')}>Fix</button>;
+    if (m && e.field === 'income') return <Link className="shrink-0 text-primary underline" to={`${completeLink(m.customer_id)}&part=income`}>Fix</Link>;
     if (m) return <Link className="shrink-0 text-primary underline" to={completeLink(m.customer_id)}>Fix</Link>;
     return null;
   };

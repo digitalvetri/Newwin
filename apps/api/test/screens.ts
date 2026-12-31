@@ -37,13 +37,18 @@ export async function startScreens(h: Harness): Promise<Screens> {
   const base = `http://127.0.0.1:${(web.httpServer.address() as AddressInfo).port}`;
   const { chromium } = createRequire(join(__dirname, '..', '..', 'pdf', 'package.json'))('playwright-core') as { chromium: { launch: (o?: object) => Promise<Browser> } };
   const browser = await chromium.launch({ chromiumSandbox: false });
+  // One sign-in per person: sign-ins are rate limited, as they should be.
+  const signedIn = new Map<string, Awaited<ReturnType<Awaited<ReturnType<Browser['newContext']>>['storageState']>>>();
   return {
     open: async (who, path = '/', width = 1280) => {
-      const context = await browser.newContext({ baseURL: base, viewport: { width, height: width < 500 ? 812 : 900 }, timezoneId: 'Asia/Kolkata', locale: 'en-IN' });
+      const context = await browser.newContext({ baseURL: base, viewport: { width, height: width < 500 ? 812 : 900 }, timezoneId: 'Asia/Kolkata', locale: 'en-IN', storageState: signedIn.get(who) });
       const page = await context.newPage();
       page.setDefaultTimeout(8_000);
-      const r = await context.request.post(`${base}/api/v1/auth/login`, { data: { identifier: who, password: DEMO_PASSWORD } });
-      if (!r.ok()) throw new Error(`sign-in failed: ${r.status()} ${await r.text()}`);
+      if (!signedIn.has(who)) {
+        const r = await context.request.post(`${base}/api/v1/auth/login`, { data: { identifier: who, password: DEMO_PASSWORD } });
+        if (!r.ok()) throw new Error(`sign-in failed: ${r.status()} ${await r.text()}`);
+        signedIn.set(who, await context.storageState());
+      }
       await page.goto(path);
       return page;
     },
