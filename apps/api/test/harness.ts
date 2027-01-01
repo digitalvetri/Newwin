@@ -1,3 +1,4 @@
+import { readAllTemplates } from '@newwin/documents';
 import 'reflect-metadata';
 import { randomBytes } from 'node:crypto';
 import { mkdtempSync } from 'node:fs';
@@ -8,10 +9,11 @@ import request from 'supertest';
 import { DEMO, DEMO_PASSWORD, loadDemo, type DemoIds } from '../../../database/demo/demo';
 import { setAppRolePassword } from '../../../database/src/migrate';
 import { freshDatabase } from '../../../database/tests/helpers';
+import { setSetting as commandSetSetting } from '../../../database/src/settings';
 import { loadTemplates } from '../../../database/src/templates';
+import { codesOfTicks, START_TICKS } from '@newwin/contracts';
 import { buildApp, type BuiltApp } from '../src/app.factory';
 import type { AppConfig } from '../src/config/config';
-import { base32Decode, totp } from '../src/modules/auth/crypto';
 
 export { DEMO, DEMO_PASSWORD };
 
@@ -26,10 +28,38 @@ export function testConfig(overrides: Partial<AppConfig> = {}): Omit<AppConfig, 
     argon2: { memoryCost: 19456, timeCost: 2 },
     files: { dir: mkdtempSync(join(tmpdir(), 'newwin-files-')) },
     ocr: { command: process.env.OCR_COMMAND ?? 'tesseract', timeoutMs: 20000 },
+    pdfRender: { command: process.env.PDF_RENDER_COMMAND ?? 'pdftoppm', timeoutMs: 20000 },
+    pdfText: { textCommand: process.env.PDF_TEXT_COMMAND ?? 'pdftotext', unlockCommand: process.env.PDF_UNLOCK_COMMAND ?? 'pdftocairo', timeoutMs: 20000 },
+    aadhaarQr: { testSignerPem: null },
     // No pdf service unless a test starts one (startPdfService); port 9 refuses, so a render fails loudly.
     pdf: { url: process.env.PDF_SERVICE_URL ?? 'http://127.0.0.1:9', timeoutMs: 30000 },
     ...overrides,
   };
+}
+
+/**
+ * The Field Executive starts with collections only (C-12). In the tests the Admin has also ticked
+ * verification, customers, sales and reports for the role, as New Win may do on the Roles page, so
+ * every rule about "only the customers given to them" is tested on those pages too. What the role
+ * starts with is tested in users-roles.test.ts.
+ */
+export const FIELD_WITH_SALES = [...START_TICKS.FIELD_AGENT, 'verification.edit', 'verification.paid', 'customers.edit', 'sales.edit', 'reports.export'];
+
+async function setRole(client: pg.ClientBase, code: string, ticks: string[], seesAll: boolean) {
+  await client.query('DELETE FROM role_permissions WHERE role_id = (SELECT id FROM roles WHERE code = $1)', [code]);
+  await client.query('INSERT INTO role_permissions (role_id, permission_code) SELECT r.id, c FROM roles r, unnest($2::text[]) c WHERE r.code = $1', [code, codesOfTicks(ticks, seesAll)]);
+  await client.query('UPDATE roles SET sees_all = $2, edited_at = now() WHERE code = $1', [code, seesAll]);
+}
+
+/** Changes a system value the way DigitalVetri does on the server: no API can (C-15). */
+export async function setSetting(h: Harness, key: string, value: unknown) {
+  const c = new pg.Client({ connectionString: h.ownerUrl });
+  await c.connect();
+  try {
+    await commandSetSetting(c, { key, value, by: 'DUMMY tester', reason: 'DUMMY test' });
+  } finally {
+    await c.end();
+  }
 }
 
 export interface Harness {
@@ -48,6 +78,7 @@ export async function startHarness(prefix: string, overrides: Partial<AppConfig>
   const appPassword = randomBytes(18).toString('hex');
   await setAppRolePassword(client, appPassword);
   const ids = await loadDemo(client, 'test', () => undefined);
+  await setRole(client, 'FIELD_AGENT', FIELD_WITH_SALES, false);
   await client.end();
   const appUrl = new URL(db.url);
   appUrl.username = 'newwin_app';
@@ -81,30 +112,47 @@ export async function login(h: Harness, identifier: string, password = DEMO_PASS
 /** Signs in a demo agent. */
 export async function agentSession(h: Harness, who: 'agentA' | 'agentB'): Promise<Session> {
   const r = await login(h, DEMO[who].phone);
-  if (r.status !== 200 || r.body.data.mfa_required) throw new Error(`agent login failed: ${r.status} ${JSON.stringify(r.body)}`);
+  if (r.status !== 200) throw new Error(`agent login failed: ${r.status} ${JSON.stringify(r.body)}`);
   return { agent: r.agent, csrf: r.body.data.csrf_token, userId: r.body.data.user.id };
 }
 
-/** Signs in the demo admin and completes first-time TOTP setup (§4.5). Returns the TOTP secret too. */
-export async function adminSession(h: Harness, phone: string = DEMO.admin.phone): Promise<Session & { secret: Buffer }> {
+/** Signs in a demo admin (password only: decision 0010 removed MFA). */
+export async function adminSession(h: Harness, phone: string = DEMO.admin.phone): Promise<Session> {
   const r = await login(h, phone);
-  if (r.status !== 200 || !r.body.data.mfa_setup_required) throw new Error(`admin login unexpected: ${r.status} ${JSON.stringify(r.body)}`);
-  const csrf = r.body.data.csrf_token;
-  const step1 = await r.agent.post('/api/v1/auth/mfa/setup').set('X-CSRF-Token', csrf).send({});
-  if (step1.status !== 200) throw new Error(`mfa setup step 1: ${step1.status} ${JSON.stringify(step1.body)}`);
-  const secret = base32Decode(step1.body.data.secret);
-  const step2 = await r.agent.post('/api/v1/auth/mfa/setup').set('X-CSRF-Token', csrf).send({ code: totp(secret) });
-  if (step2.status !== 200) throw new Error(`mfa setup step 2: ${step2.status} ${JSON.stringify(step2.body)}`);
-  return { agent: r.agent, csrf, userId: r.body.data.user.id, secret };
+  if (r.status !== 200) throw new Error(`admin login failed: ${r.status} ${JSON.stringify(r.body)}`);
+  return { agent: r.agent, csrf: r.body.data.csrf_token, userId: r.body.data.user.id };
 }
 
-/** Signs in an admin whose MFA is already on: password, then TOTP challenge. */
-export async function adminLoginWithTotp(h: Harness, secret: Buffer): Promise<Session> {
-  const r = await login(h, DEMO.admin.phone);
-  if (!r.body.data?.mfa_required) throw new Error(`expected an MFA challenge: ${JSON.stringify(r.body)}`);
-  const v = await r.agent.post('/api/v1/auth/mfa/verify').send({ challenge_id: r.body.data.challenge_id, code: totp(secret) });
-  if (v.status !== 200) throw new Error(`mfa verify: ${v.status} ${JSON.stringify(v.body)}`);
-  return { agent: r.agent, csrf: v.body.data.csrf_token, userId: v.body.data.user.id };
+const officeCache = new WeakMap<Harness, Map<string, Promise<Session>>>();
+
+/**
+ * Signs in the demo's Branch Manager or Branch Credit Manager. They see every branch. With `own`,
+ * a DUMMY person whose role has the same ticks but sees only the customers given to them: center 3,
+ * in branch 2. The same session is given back each time.
+ */
+export function officeSession(h: Harness, who: 'manager' | 'credit', own?: 'own'): Promise<Session> {
+  const made = officeCache.get(h) ?? new Map<string, Promise<Session>>();
+  officeCache.set(h, made);
+  const key = `${who}${own ?? ''}`;
+  let s = made.get(key);
+  if (!s) {
+    s = (async () => {
+      if (!own) return adminSession(h, DEMO[who].phone);
+      const [phone, base] = who === 'manager' ? (['9000000015', 'BRANCH_MANAGER'] as const) : (['9000000016', 'CREDIT_MANAGER'] as const);
+      await ownerQuery(
+        h,
+        `WITH r AS (INSERT INTO roles (code, name, base_role, sees_all, is_system) SELECT 'OWN_' || code, name || ', own customers', 'CUSTOM', false, false FROM roles WHERE code = $1 RETURNING id),
+         p AS (INSERT INTO role_permissions (role_id, permission_code) SELECT r.id, c FROM r, unnest($2::text[]) c),
+         u AS (INSERT INTO users (organization_id, full_name, phone, password_hash, status) SELECT organization_id, full_name || ' Own', $3, password_hash, 'active' FROM users WHERE phone = $4 RETURNING id),
+         g AS (INSERT INTO user_roles (user_id, role_id) SELECT u.id, r.id FROM u, r)
+         INSERT INTO agent_assignments (agent_id, center_id, assigned_by, reason) SELECT u.id, $5, $6, 'DUMMY' FROM u`,
+        [base, codesOfTicks(START_TICKS[base], false), phone, DEMO[who].phone, h.ids.center3, h.ids.adminId],
+      );
+      return adminSession(h, phone);
+    })();
+    made.set(key, s);
+  }
+  return s;
 }
 
 export async function ownerQuery<T extends pg.QueryResultRow = any>(h: Harness, sql: string, params: unknown[] = []): Promise<T[]> {
@@ -152,11 +200,17 @@ export async function startPdfService(): Promise<{ url: string; close: () => Pro
 }
 
 /** Loads the shipped templates as drafts, as `pnpm templates:load` does. */
+/**
+ * The shipped templates plus, as TEST FIXTURES only, the nine retired by decision 0014
+ * (docs/archive/templates-removed-0014). The receipt, sanction and closure code paths still exist
+ * and stay tested; the product ships no such template, so none is printed for real.
+ */
 export async function loadShippedTemplates(h: Harness) {
   const client = new pg.Client({ connectionString: h.ownerUrl });
   await client.connect();
   try {
-    return await loadTemplates(client, 'test', () => undefined);
+    const retired = readAllTemplates(join(__dirname, '..', '..', '..', 'docs', 'archive', 'templates-removed-0014'));
+    return await loadTemplates(client, 'test', () => undefined, [...readAllTemplates(), ...retired].sort((a, b) => a.code.localeCompare(b.code)));
   } finally {
     await client.end();
   }

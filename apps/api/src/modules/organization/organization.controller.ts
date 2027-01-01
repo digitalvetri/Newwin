@@ -1,47 +1,33 @@
-import { Body, Controller, Get, Param, ParseIntPipe, Patch, Post, Put, Query } from '@nestjs/common';
-import {
-  branchCreateRequest,
-  branchPatchRequest,
-  centerCreateRequest,
-  centerPatchRequest,
-  holidaysPutRequest,
-  listQuery,
-  organizationPatchRequest,
-} from '@newwin/contracts';
+import { Body, Controller, Get, Param, Patch, Post, Put, Query } from '@nestjs/common';
+import { branchCreateRequest, branchPatchRequest, centerCreateRequest, centerPatchRequest, companyRequest, listQuery } from '@newwin/contracts';
 import { z } from 'zod';
 import { Ctx, CurrentPrincipal, RequirePermission, type Principal, type RequestContext } from '../../common/access';
-import { AppError } from '../../common/errors';
 import { UuidParam, ZodPipe } from '../../common/zod.pipe';
+import { CompanyService } from './company.service';
 import { OrganizationService } from './organization.service';
 
-const branchQuery = listQuery.extend({ status: z.enum(['active', 'inactive']).optional() });
-const centerQuery = listQuery.extend({ branch_id: z.uuid().optional() });
-const holidayQuery = z.object({ branch_id: z.uuid().optional() });
+const status = z.enum(['active', 'inactive']).optional();
+const branchQuery = listQuery.extend({ status });
+const centerQuery = listQuery.extend({ branch_id: z.uuid().optional(), status });
 
-class YearPipe extends ParseIntPipe {
-  override async transform(value: string, metadata: Parameters<ParseIntPipe['transform']>[1]) {
-    const year = await super.transform(value, metadata).catch(() => NaN);
-    if (!Number.isInteger(year) || year < 2000 || year > 2100) throw new AppError(422, 'validation_failed', { errors: [{ field: 'year', message: 'Enter a year such as 2027' }] });
-    return year;
-  }
-}
-
-/** §27.6 Branches, §27.7 Centers, and the organization and holiday parts of §27.28. */
+/** §27.6 Branches, §27.7 Centers, and the company details (NEWWIN_FINAL C-09, C-10). */
 @Controller()
 export class OrganizationController {
-  constructor(private readonly org: OrganizationService) {}
+  constructor(
+    private readonly org: OrganizationService,
+    private readonly company: CompanyService,
+  ) {}
 
-  @Get('organizations')
-  @RequirePermission('settings.manage')
-  async organizations() {
-    const rows = await this.org.listOrganizations();
-    return { data: rows, meta: { next_cursor: null, total: rows.length } };
+  @Get('company')
+  @RequirePermission('company.read')
+  async details(@CurrentPrincipal() p: Principal) {
+    return { data: await this.company.get(p) };
   }
 
-  @Patch('organizations/:id')
+  @Put('company')
   @RequirePermission('settings.manage')
-  async patchOrganization(@Ctx() ctx: RequestContext, @Param('id', UuidParam) id: string, @Body(new ZodPipe(organizationPatchRequest)) b: z.infer<typeof organizationPatchRequest>) {
-    return { data: await this.org.patchOrganization(ctx, id, b) };
+  async save(@Ctx() ctx: RequestContext, @Body(new ZodPipe(companyRequest)) b: z.infer<typeof companyRequest>) {
+    return { data: await this.company.save(ctx, b) };
   }
 
   @Get('branches')
@@ -52,8 +38,14 @@ export class OrganizationController {
 
   @Get('branches/:id')
   @RequirePermission('branch.read')
-  async branch(@CurrentPrincipal() p: Principal, @Param('id', UuidParam) id: string) {
-    return { data: await this.org.getBranch(p, id) };
+  async branch(@Param('id', UuidParam) id: string) {
+    return { data: await this.org.getBranch(id) };
+  }
+
+  @Get('branches/:id/centers')
+  @RequirePermission('branch.manage')
+  async branchCenters(@Param('id', UuidParam) id: string) {
+    return { data: await this.org.branchCenters(id) };
   }
 
   @Post('branches')
@@ -81,27 +73,14 @@ export class OrganizationController {
   }
 
   @Post('centers')
-  @RequirePermission('branch.manage')
+  @RequirePermission('center.manage')
   async createCenter(@Ctx() ctx: RequestContext, @Body(new ZodPipe(centerCreateRequest)) b: z.infer<typeof centerCreateRequest>) {
     return { data: await this.org.createCenter(ctx, b) };
   }
 
   @Patch('centers/:id')
-  @RequirePermission('branch.manage')
+  @RequirePermission('center.manage')
   async patchCenter(@Ctx() ctx: RequestContext, @Param('id', UuidParam) id: string, @Body(new ZodPipe(centerPatchRequest)) b: z.infer<typeof centerPatchRequest>) {
     return { data: await this.org.patchCenter(ctx, id, b) };
-  }
-
-  @Get('holidays/:year')
-  @RequirePermission('settings.manage')
-  async holidays(@Param('year', YearPipe) year: number, @Query(new ZodPipe(holidayQuery)) q: z.infer<typeof holidayQuery>) {
-    const rows = await this.org.listHolidays(year, q.branch_id ?? null);
-    return { data: rows, meta: { next_cursor: null, total: rows.length } };
-  }
-
-  @Put('holidays/:year')
-  @RequirePermission('settings.manage')
-  async putHolidays(@Ctx() ctx: RequestContext, @Param('year', YearPipe) year: number, @Body(new ZodPipe(holidaysPutRequest)) b: z.infer<typeof holidaysPutRequest>) {
-    return { data: await this.org.putHolidays(ctx, year, b.branch_id, b.dates) };
   }
 }

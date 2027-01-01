@@ -1,0 +1,80 @@
+{
+  "document": {
+    "document_no": "NWD-DUMMY-000004",
+    "printed_at": "2027-01-07T10:30:00Z"
+  },
+  "group": {
+    "code": "GRP-0012",
+    "name": "DUMMY One",
+    "leader": "DUMMY Lakshmi Sundaram",
+    "center_leader": "DUMMY Lakshmi Sundaram",
+    "formed_on": "2026-12-31",
+    "total": "60000.00"
+  },
+  "branch": {
+    "name": "DUMMY Branch 1"
+  },
+  "center": {
+    "name": "DUMMY Kamarajar Street"
+  },
+  "executive": {
+    "name": "DUMMY Priya"
+  },
+  "application": {
+    "application_no": "NWA-2026-000001"
+  },
+  "loan": {
+    "product_name": "DUMMY Group Loan",
+    "emi_mode": "Weekly"
+  },
+  "members": [
+    {
+      "no": 1,
+      "full_name": "DUMMY Member 1",
+      "customer_code": "NWC-1001",
+      "primary_mobile": "9000000001",
+      "amount": "10000.00",
+      "count": 20
+    },
+    {
+      "no": 2,
+      "full_name": "DUMMY Member 2",
+      "customer_code": "NWC-1002",
+      "primary_mobile": "9000000002",
+      "amount": "10000.00",
+      "count": 20
+    },
+    {
+      "no": 3,
+      "full_name": "DUMMY Member 3",
+      "customer_code": "NWC-1003",
+      "primary_mobile": "9000000003",
+      "amount": "10000.00",
+      "count": 20
+    },
+    {
+      "no": 4,
+      "full_name": "DUMMY Member 4",
+      "customer_code": "NWC-1004",
+      "primary_mobile": "9000000004",
+      "amount": "10000.00",
+      "count": 20
+    },
+    {
+      "no": 5,
+      "full_name": "DUMMY Member 5",
+      "customer_code": "NWC-1005",
+      "primary_mobile": "9000000005",
+      "amount": "10000.00",
+      "count": 20
+    },
+    {
+      "no": 6,
+      "full_name": "DUMMY Member 6",
+      "customer_code": "NWC-1006",
+      "primary_mobile": "9000000006",
+      "amount": "10000.00",
+      "count": 20
+    }
+  ]
+}

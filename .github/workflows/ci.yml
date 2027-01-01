@@ -46,11 +46,82 @@ jobs:
         run: pnpm build
       - name: Typecheck and lint (includes the architecture lint)
         run: pnpm lint && pnpm typecheck
-      - name: Tests (schema rules, endpoint x role matrix, scope, auth, finance engine at 100% coverage, template engine, PDF service)
-        run: pnpm test
+      - name: Tests of everything but the API (schema rules, finance engine at 100% coverage, template engine, PDF service, worker)
+        run: pnpm -r --filter '!@newwin/api' test
 
       - name: Finance engine §33.2 cases and §18.4 examples, actual against expected
         run: pnpm --filter @newwin/finance-engine cases && pnpm --filter @newwin/finance-engine examples
+
+  # The API and screen tests take far longer than 20 minutes in one go, so they run in parts beside each other.
+  api:
+    name: API and screen tests, part ${{ matrix.part }} of 5
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16.6
+        env:
+          POSTGRES_PASSWORD: ci-only-password
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      TEST_PG_URL: postgres://postgres:ci-only-password@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Tesseract for the Aadhaar masking check tests (the API image installs the same package)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng && tesseract --version
+      - name: Poppler (pdftotext) and Chromium for the PDF service tests (the pdf image ships its own)
+        run: |
+          sudo apt-get install -y --no-install-recommends poppler-utils
+          pnpm --filter @newwin/pdf exec playwright-core install --with-deps chromium
+      - name: Build
+        run: pnpm build
+      - name: Tests (endpoint x role matrix, scope, auth, money, every form and screen)
+        run: pnpm --filter @newwin/api exec vitest run --exclude test/break-speed.test.ts --shard=${{ matrix.part }}/5
+
+  speed:
+    name: Speed with 5,000 customers and 2,000 loans
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16.6
+        env:
+          POSTGRES_PASSWORD: ci-only-password
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      TEST_PG_URL: postgres://postgres:ci-only-password@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Tesseract for the Aadhaar masking check tests (the API image installs the same package)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng && tesseract --version
+      - name: Poppler (pdftotext) and Chromium for the PDF service tests (the pdf image ships its own)
+        run: |
+          sudo apt-get install -y --no-install-recommends poppler-utils
+          pnpm --filter @newwin/pdf exec playwright-core install --with-deps chromium
+      - name: Build
+        run: pnpm build
+      - name: Nothing else runs beside this, so the times are true
+        run: pnpm --filter @newwin/api exec vitest run test/break-speed.test.ts
 
   stack:
     name: Docker Compose stack
@@ -107,10 +178,13 @@ jobs:
         run: |
           sudo apt-get install -y --no-install-recommends poppler-utils
           C="docker compose --env-file infra/docker/dev.env -f infra/docker/compose.yml -f infra/docker/compose.dev.yml"
+          # Templates record who loaded them, so a fresh database needs its first admin before they load.
+          bash infra/scripts/fresh-dev-bootstrap.sh
           $C logs migrate | grep 'templates:'
           for r in run1 run2; do $C exec -T api node dist/cli/render-samples.js /tmp/$r; docker cp newwin-api-1:/tmp/$r /tmp/$r; done
           for f in /tmp/run1/*.html; do c=$(basename "$f" .html); cmp "/tmp/run1/$c.html" "/tmp/run2/$c.html"; diff <(pdftotext "/tmp/run1/$c.pdf" -) <(pdftotext "/tmp/run2/$c.pdf" -); echo "$c same twice"; done
-          pdftotext -layout /tmp/run1/INCOME_GEN_APPLICATION.pdf /tmp/app.txt
+          # Both reading orders: a value that wraps inside its cell is whole only in the second.
+          { pdftotext -layout /tmp/run1/INCOME_GEN_APPLICATION.pdf -; pdftotext /tmp/run1/INCOME_GEN_APPLICATION.pdf -; } > /tmp/app.txt
           pnpm install --frozen-lockfile --filter @newwin/documents...
           pnpm --filter @newwin/documents exec tsx scripts/application-checklist.ts /tmp/run1/INCOME_GEN_APPLICATION.html /tmp/app.txt /tmp/checklist.md
           pdftotext /tmp/run1/TAMIL_RENDER_CHECK.pdf - | tee /tmp/tamil.txt

@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { isoDate, moneyString } from './customers.js';
+import { isoDate } from './dates.js';
+import { moneyAbove, moneyString } from './money.js';
 
 /**
  * Slice 7 request schemas: collection (§19, §27.22), receipts (§23.6, §27.23), overdue and
@@ -20,6 +21,7 @@ const reference = z.string().trim().min(4, 'Enter the UPI or bank reference').ma
 
 export const collectionDueQuery = z.strictObject({
   date: isoDate.optional(),
+  loan_id: uuid.optional(),
   group_id: uuid.optional(),
   agent_id: uuid.optional(),
   loan_type: z.enum(['group', 'individual', 'business']).optional(),
@@ -32,13 +34,20 @@ export const groupSheetQuery = z.strictObject({ date: isoDate.optional() });
 export const paymentRequest = z.strictObject({
   client_uuid: uuid,
   loan_id: uuid,
-  amount: moneyString,
+  amount: moneyAbove,
   payment_mode: z.enum(PAYMENT_MODES),
   transaction_reference: reference,
   paid_by_name: text(150).optional(),
   collected_at: at,
   remarks: text(500).optional(),
+  /** "Next week too": how many coming payments this money also pays (C-28). */
+  next_payments: z.number().int().min(0).max(520).optional(),
+  /** How many payments the loan had when the box was opened. Another number now means that somebody else entered one. */
+  payments_before: z.number().int().min(0).optional(),
 });
+
+/** What the Collect box shows while the amount is typed. */
+export const paymentQuoteQuery = z.strictObject({ amount: moneyString.optional(), next_payments: z.coerce.number().int().min(0).max(520).default(0), date: isoDate.optional() });
 
 export const groupCollectionRequest = z.strictObject({
   batch_id: uuid,
@@ -50,7 +59,7 @@ export const groupCollectionRequest = z.strictObject({
       z.strictObject({
         client_uuid: uuid,
         loan_id: uuid,
-        amount: moneyString,
+        amount: moneyAbove,
         payment_mode: z.enum(PAYMENT_MODES),
         transaction_reference: reference,
         paid_through_leader: z.boolean().default(false),
@@ -108,10 +117,46 @@ export const followupRequest = z
     channel: z.enum(FOLLOWUP_CHANNELS),
     contacted_at: at,
     outcome: z.enum(FOLLOWUP_OUTCOMES),
-    promised_amount: moneyString.optional(),
+    promised_amount: moneyAbove.optional(),
     promised_date: isoDate.optional(),
     next_followup_at: at.optional(),
     notes: text(1000).optional(),
     outside_hours_reason: text(500).optional(),
   })
-  .refine((b) => b.outcome !== 'promise_to_pay' || !!b.promised_date, { path: ['promised_date'], message: 'A promise to pay needs a date' });
+  .refine((b) => b.outcome !== 'promise_to_pay' || !!b.promised_date, { path: ['promised_date'], message: 'A promise to pay needs a date' })
+  .refine((b) => !b.promised_amount || !!b.promised_date, { path: ['promised_date'], message: 'Choose the promised date too' });
+
+// ---------- The Collection page (C-28) ----------
+export const DESK_TABS = ['to_collect', 'collected', 'not_collected', 'part_paid', 'promises', 'overdue', 'advance', 'unpaid'] as const;
+export type DeskTab = (typeof DESK_TABS)[number];
+export const PROMISE_STATES = ['coming', 'today', 'kept', 'broken'] as const;
+export type PromiseState = (typeof PROMISE_STATES)[number];
+const deskFilters = {
+  date: isoDate.optional(),
+  branch_id: uuid.optional(),
+  center_id: uuid.optional(),
+  group_id: uuid.optional(),
+  agent_id: uuid.optional(),
+  loan_type: z.enum(['group', 'individual', 'business']).optional(),
+  pin_code: z.string().regex(/^\d{6}$/, 'Enter a 6-digit PIN code').optional(),
+  q: z.string().trim().max(100).optional(),
+  /** Due dates in To collect, Overdue and Advance; the day paid or promised in the others. */
+  from: isoDate.optional(),
+  to: isoDate.optional(),
+  /** Days late: "1-7", "91+". */
+  delay: z.string().regex(/^\d+(-\d+|\+)$/, 'Use days such as 1-7 or 91+').optional(),
+};
+export const deskQuery = z.strictObject(deskFilters);
+export const deskListQuery = z.strictObject({ ...deskFilters, promise: z.enum(PROMISE_STATES).optional(), ...page, limit: z.coerce.number().int().min(1).max(500).default(100) });
+export const deskExportQuery = z.strictObject({ ...deskFilters, promise: z.enum(PROMISE_STATES).optional() });
+/** "Did not pay" on a row: the reason, and the day the person promised. */
+export const notPaidRequest = z
+  .strictObject({ loan_id: uuid, reason: z.enum(UNPAID_REASONS), promised_date: isoDate.optional(), promised_amount: moneyAbove.optional(), notes: text(500).optional(), outside_hours_reason: text(500).optional() })
+  .refine((u) => u.reason !== 'promise_to_pay' || !!u.promised_date, { path: ['promised_date'], message: 'A promise to pay needs a date' })
+  .refine((u) => !u.promised_amount || !!u.promised_date, { path: ['promised_date'], message: 'Choose the promised date too' });
+
+// ---------- Savings (C-02) ----------
+export const savingsReturnRequest = z.strictObject({ loan_id: uuid });
+export const savingsReturnListQuery = z.strictObject({ status: z.enum(['requested', 'approved', 'rejected', 'paid']).optional(), ...page });
+export const savingsReturnDecision = z.strictObject({ decision: z.enum(['approved', 'rejected']), note: text(500).optional() }).refine((b) => b.decision === 'approved' || !!b.note, { path: ['note'], message: 'Say why' });
+export const savingsReturnPayment = z.strictObject({ payment_mode: z.enum(['cash', 'upi', 'bank_transfer']), reference }).refine((b) => b.payment_mode === 'cash' || !!b.reference, { path: ['reference'], message: 'Enter the reference of the transfer' });

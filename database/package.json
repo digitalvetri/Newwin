@@ -8,6 +8,7 @@
     "migrate": "tsx src/cli.ts migrate",
     "seed": "tsx src/cli.ts seed",
     "demo": "tsx src/cli.ts demo",
+    "setting": "tsx src/cli.ts setting",
     "create-admin": "tsx src/cli.ts create-admin",
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit",

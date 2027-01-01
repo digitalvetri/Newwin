@@ -1,0 +1,9 @@
+{
+  "code": "LOAN_TERMS_SHEET",
+  "name": "Loan terms sheet",
+  "language": "en",
+  "page_setup": {
+    "size": "A4",
+    "margin_mm": 10
+  }
+}

@@ -2,25 +2,39 @@ import { Body, Controller, Get, Headers, HttpCode, Param, Post, Query, Res } fro
 import {
   collectionDueQuery,
   confirmPaymentRequest,
+  DESK_TABS,
+  deskExportQuery,
+  deskListQuery,
+  deskQuery,
   followupRequest,
   groupCollectionRequest,
   groupSheetQuery,
+  notPaidRequest,
   overdueQuery,
   overdueSummaryQuery,
   paymentListQuery,
+  paymentQuoteQuery,
   paymentRequest,
   printLinkRequest,
   reversalDecisionRequest,
   reversalListQuery,
   reversalRequest,
+  savingsReturnDecision,
+  savingsReturnListQuery,
+  savingsReturnPayment,
+  savingsReturnRequest,
+  type DeskTab,
 } from '@newwin/contracts';
 import type { Response } from 'express';
 import { z } from 'zod';
 import { Ctx, RequirePermission, type RequestContext } from '../../common/access';
+import { AuditService } from '../../common/audit.service';
 import { notFound } from '../../common/errors';
 import { IdempotencyService } from '../../common/idempotency.service';
 import { UuidParam, ZodPipe } from '../../common/zod.pipe';
 import { CollectionsService } from './collections.service';
+import { DeskService } from './desk.service';
+import { SavingsService } from './savings.service';
 import { OverdueService } from './overdue.service';
 
 /** NWR-<branch code>-YYYY-NNNNNN; branch codes may hold hyphens (BR-01). */
@@ -34,7 +48,51 @@ const followupListQuery = z.strictObject({ limit: z.coerce.number().int().min(1)
 /** §27.22 collections. Agents work on the loans they collect; confirmation is admin-only. */
 @Controller('collections')
 export class CollectionsController {
-  constructor(private readonly collections: CollectionsService) {}
+  constructor(
+    private readonly collections: CollectionsService,
+    private readonly desk: DeskService,
+    private readonly audit: AuditService,
+  ) {}
+
+  /** C-28: the boxes and the number on every tab. */
+  @Get('desk')
+  @RequirePermission('collection.read')
+  async head(@Ctx() ctx: RequestContext, @Query(new ZodPipe(deskQuery)) q: z.infer<typeof deskQuery>) {
+    return { data: await this.desk.head(ctx.principal!, q) };
+  }
+
+  @Get('desk/:tab')
+  @RequirePermission('collection.read')
+  deskList(@Ctx() ctx: RequestContext, @Param('tab') tab: string, @Query(new ZodPipe(deskListQuery)) q: z.infer<typeof deskListQuery>) {
+    if (!(DESK_TABS as readonly string[]).includes(tab)) throw notFound();
+    return this.desk.list(ctx.principal!, tab as DeskTab, q);
+  }
+
+  @Get('desk/:tab/export')
+  @RequirePermission('collection.read')
+  async deskExport(@Ctx() ctx: RequestContext, @Param('tab') tab: string, @Query(new ZodPipe(deskExportQuery)) q: z.infer<typeof deskExportQuery>, @Res() res: Response): Promise<void> {
+    if (!(DESK_TABS as readonly string[]).includes(tab)) throw notFound();
+    const x = await this.desk.export(ctx.principal!, tab as DeskTab, q);
+    await this.audit.write(ctx, { action: 'collection.export', entityType: 'collection', entityId: tab, after: { tab, rows: x.rows } });
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="${x.name}"`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(x.file);
+  }
+
+  /** How an amount would be split between the loan and savings. Saves nothing. */
+  @Get('quote/:loanId')
+  @RequirePermission('collection.record')
+  async quote(@Ctx() ctx: RequestContext, @Param('loanId', UuidParam) loanId: string, @Query(new ZodPipe(paymentQuoteQuery)) q: z.infer<typeof paymentQuoteQuery>) {
+    return { data: await this.collections.quote(ctx.principal!, loanId, q) };
+  }
+
+  /** "Did not pay" on a row. */
+  @Post('not-paid')
+  @RequirePermission('collection.record')
+  async notPaid(@Ctx() ctx: RequestContext, @Headers('idempotency-key') key: string | undefined, @Body(new ZodPipe(notPaidRequest)) b: z.infer<typeof notPaidRequest>) {
+    return { data: await this.collections.notPaid(ctx, key, b) };
+  }
 
   @Get('due')
   @RequirePermission('collection.read')
@@ -118,8 +176,9 @@ export class ReceiptsController {
     return { data: await this.collections.receipt(ctx.principal!, receiptNo(no)) };
   }
 
+  // A7: whoever records collections prints the receipts; the others see the receipt on the screen.
   @Post(':receiptNo/print-link')
-  @RequirePermission('collection.read')
+  @RequirePermission('collection.record')
   @HttpCode(200)
   async printLink(@Ctx() ctx: RequestContext, @Param('receiptNo') no: string, @Body(new ZodPipe(printLinkRequest)) b: z.infer<typeof printLinkRequest>) {
     return { data: await this.collections.printLink(ctx, receiptNo(no), b) };
@@ -154,7 +213,51 @@ export class OverdueController {
 
   @Post('followups')
   @RequirePermission('followup.write')
-  async record(@Ctx() ctx: RequestContext, @Body(new ZodPipe(followupRequest)) b: z.infer<typeof followupRequest>) {
-    return { data: await this.collections.recordFollowup(ctx, b) };
+  async record(@Ctx() ctx: RequestContext, @Headers('idempotency-key') key: string | undefined, @Body(new ZodPipe(followupRequest)) b: z.infer<typeof followupRequest>) {
+    return { data: await this.collections.recordFollowup(ctx, key, b) };
+  }
+}
+
+/** C-02: savings given back when a loan is closed. */
+@Controller('savings')
+export class SavingsController {
+  constructor(private readonly savings: SavingsService) {}
+
+  @Get('loans/:id')
+  @RequirePermission('collection.read')
+  async ofLoan(@Ctx() ctx: RequestContext, @Param('id', UuidParam) id: string) {
+    return { data: await this.savings.ofLoan(ctx.principal!, id) };
+  }
+
+  @Get('customers/:id')
+  @RequirePermission('customer.read')
+  async ofCustomer(@Ctx() ctx: RequestContext, @Param('id', UuidParam) id: string) {
+    return { data: await this.savings.ofCustomer(ctx.principal!, id) };
+  }
+
+  @Get('returns')
+  @RequirePermission('collection.read')
+  returns(@Ctx() ctx: RequestContext, @Query(new ZodPipe(savingsReturnListQuery)) q: z.infer<typeof savingsReturnListQuery>) {
+    return this.savings.returns(ctx.principal!, q);
+  }
+
+  @Post('returns')
+  @RequirePermission('disbursement.prepare')
+  async request(@Ctx() ctx: RequestContext, @Body(new ZodPipe(savingsReturnRequest)) b: z.infer<typeof savingsReturnRequest>) {
+    return { data: await this.savings.request(ctx, b.loan_id) };
+  }
+
+  @Post('returns/:id/decide')
+  @RequirePermission('disbursement.authorise')
+  @HttpCode(200)
+  async decide(@Ctx() ctx: RequestContext, @Param('id', UuidParam) id: string, @Body(new ZodPipe(savingsReturnDecision)) b: z.infer<typeof savingsReturnDecision>) {
+    return { data: await this.savings.decide(ctx, id, b) };
+  }
+
+  @Post('returns/:id/pay')
+  @RequirePermission('disbursement.prepare')
+  @HttpCode(200)
+  async pay(@Ctx() ctx: RequestContext, @Param('id', UuidParam) id: string, @Headers('idempotency-key') key: string | undefined, @Body(new ZodPipe(savingsReturnPayment)) b: z.infer<typeof savingsReturnPayment>) {
+    return { data: await this.savings.pay(ctx, id, key, b) };
   }
 }

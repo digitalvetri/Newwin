@@ -22,8 +22,10 @@ const principal = (userId: string, baseRole: 'ADMIN' | 'FIELD_AGENT'): Principal
   baseRole,
   roles: [baseRole],
   permissions: new Set(),
+  roleName: baseRole,
+  seesAll: baseRole === 'ADMIN',
+  coverUntil: null,
   agentId: baseRole === 'FIELD_AGENT' ? userId : null,
-  mfaSetupRequired: false,
   expiresAt: new Date(Date.now() + 60_000),
   csrfToken: 'x',
 });

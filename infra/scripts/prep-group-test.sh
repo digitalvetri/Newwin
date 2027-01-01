@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One-shot test-data primer: makes DUMMY-CU-0001, DUMMY-CU-0002 and DUMMY-CU-0004 ready for a
+# One-shot test-data primer: makes NWC-1001, NWC-1002 and NWC-1004 ready for a
 # group loan under Group Lotus (DUMMY-GR-0001). Idempotent — run as many times as you want.
 #
 # Admin signs in, every per-customer step hits the real API so the audit log reflects reality.
@@ -27,7 +27,7 @@ api() {
 
 # Look up customer UUIDs by code
 declare -A CUST
-for CODE in DUMMY-CU-0001 DUMMY-CU-0002 DUMMY-CU-0004; do
+for CODE in NWC-1001 NWC-1002 NWC-1004; do
   ID=$(api GET "/customers?q=$CODE&limit=5" | python -c "import json,sys; d=json.load(sys.stdin)['data']; print(next(c['id'] for c in d if c['customer_code']=='$CODE'))")
   CUST[$CODE]=$ID
   echo "   $CODE → $ID"
@@ -104,13 +104,13 @@ prep_customer() {
   fi
 }
 
-prep_customer DUMMY-CU-0001 "DUMMY Customer Direct"
-prep_customer DUMMY-CU-0002 "DUMMY Customer In Group"
-prep_customer DUMMY-CU-0004 "DUMMY Customer Created By A"
+prep_customer NWC-1001 "DUMMY Customer Direct"
+prep_customer NWC-1002 "DUMMY Customer In Group"
+prep_customer NWC-1004 "DUMMY Customer Created By A"
 
 echo
 echo "→ ensuring group members"
-for CODE in DUMMY-CU-0001 DUMMY-CU-0004; do
+for CODE in NWC-1001 NWC-1004; do
   ID=${CUST[$CODE]}
   EXISTS=$(docker exec newwin-db-1 psql -tA -U postgres -d newwin -c "SELECT 1 FROM group_members WHERE group_id='$GROUP_ID' AND customer_id='$ID' AND left_on IS NULL" 2>/dev/null || echo "")
   if [ -z "$EXISTS" ]; then
@@ -125,9 +125,9 @@ echo
 echo "→ verifying group leader"
 LEADER_SET=$(docker exec newwin-db-1 psql -tA -U postgres -d newwin -c "SELECT 1 FROM group_leaders WHERE group_id='$GROUP_ID' AND effective_to IS NULL" 2>/dev/null || echo "")
 if [ -z "$LEADER_SET" ]; then
-  LEADER_CUST=${CUST[DUMMY-CU-0002]}
+  LEADER_CUST=${CUST[NWC-1002]}
   GM_ID=$(docker exec newwin-db-1 psql -tA -U postgres -d newwin -c "SELECT id FROM group_members WHERE group_id='$GROUP_ID' AND customer_id='$LEADER_CUST' AND left_on IS NULL" | tr -d '[:space:]')
-  echo "   · electing DUMMY-CU-0002 (gm $GM_ID) as leader"
+  echo "   · electing NWC-1002 (gm $GM_ID) as leader"
   api PUT "/groups/$GROUP_ID/leader" "{\"group_member_id\":\"$GM_ID\"}" >/dev/null || echo "   (leader PUT failed; set manually in UI)"
 else
   echo "   · leader already set"

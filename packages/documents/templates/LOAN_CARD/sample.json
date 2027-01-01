@@ -1,50 +1,295 @@
 {
-  "_label": "DUMMY sample data for previews and gate evidence. Not a real person.",
   "document": {
-    "document_no": "DUMMY-DOC-000001",
-    "template_label": "LOAN_CARD v1"
+    "document_no": "NWD-DUMMY-000003",
+    "printed_at": "2027-01-07T10:30:00Z"
   },
-  "lender": {
-    "legal_name": "DUMMY Lender Name (Q-12)",
-    "registration_no": "DUMMY-REG-0000 (Q-12)",
-    "grievance_contact": "DUMMY Grievance Officer, 9000000999 (setting grievance_contact, unconfirmed)"
+  "company": {
+    "contact": "DUMMY 0000 000000, DUMMY 90000 00000"
+  },
+  "branch": {
+    "code": "BR-01",
+    "label": "DUMMY BRANCH 1",
+    "address": "DUMMY No. 1, DUMMY Street, DUMMY Nagar, DUMMY Town - 600001."
   },
   "customer": {
-    "customer_code": "NWC-000042",
-    "full_name": "DUMMY Lakshmi Devi"
-  },
-  "loan": {
-    "loan_no": "NWL-2027-000001",
-    "amount": "10000.00",
-    "interest_method": "flat",
-    "interest_rate": "DUMMY 24.00",
-    "disbursed_on": "2027-01-05"
+    "full_name": "DUMMY Lakshmi Sundaram",
+    "customer_code": "NWC-1001",
+    "primary_mobile": "9000000001",
+    "photo": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "alternate_whose": "S(D)",
+    "alternate_mobile": "9000000002"
   },
   "group": {
-    "name": "DUMMY Group Malligai"
+    "code": "GRP-0012",
+    "name": "DUMMY One",
+    "count": 6
+  },
+  "guarantor": {
+    "full_name": "DUMMY Sundaram",
+    "phone": "9000000003"
   },
   "center": {
-    "name": "DUMMY Center Anna Nagar"
+    "meeting": "Thursday 10:00"
   },
-  "agent": {
-    "name": "DUMMY Agent A",
-    "code": "AG-01"
+  "loan": {
+    "amount": "10,000",
+    "count": 20,
+    "periods_name": "WEEKS",
+    "number_name": "NO.OF WEEK",
+    "emi_mode": "WEEKLY",
+    "disbursed_on": "2026-12-31",
+    "first_emi_date": "2027-01-07",
+    "end_emi_date": "2027-05-20",
+    "processing_charges": "200",
+    "document_charges": "50"
   },
-  "schedule": [
+  "qr": null,
+  "page_count": 1,
+  "pages": [
     {
-      "instalment_no": 1,
-      "due_date": "2027-01-11",
-      "total": "1100.00"
-    },
-    {
-      "instalment_no": 2,
-      "due_date": "2027-01-18",
-      "total": "1100.00"
-    },
-    {
-      "instalment_no": 3,
-      "due_date": "2027-01-25",
-      "total": "1100.00"
+      "page": 1,
+      "rows": [
+        {
+          "no": 1,
+          "before": "10000.00",
+          "principal": "500.00",
+          "interest": "23.00",
+          "total": "523.00",
+          "due_date": "2027-01-07",
+          "day": "Thursday",
+          "paid_on": "2027-01-07",
+          "note": "DUMMY Priya",
+          "part": null
+        },
+        {
+          "no": 2,
+          "before": "9500.00",
+          "principal": "500.00",
+          "interest": "23.00",
+          "total": "523.00",
+          "due_date": "2027-01-14",
+          "day": "Thursday",
+          "paid_on": "2027-01-14",
+          "note": "DUMMY Priya",
+          "part": null
+        },
+        {
+          "no": 3,
+          "before": "9000.00",
+          "principal": "500.00",
+          "interest": "23.00",
+          "total": "523.00",
+          "due_date": "2027-01-21",
+          "day": "Thursday",
+          "paid_on": "2027-01-21",
+          "note": "DUMMY Priya",
+          "part": "Part paid 300, due 223"
+        },
+        {
+          "no": 4,
+          "before": "8500.00",
+          "principal": "500.00",
+          "interest": "23.00",
+          "total": "523.00",
+          "due_date": "2027-01-28",
+          "day": "Thursday",
+          "paid_on": null,
+          "note": "",
+          "part": null
+        },
+        {
+          "no": 5,
+          "before": "8000.00",
+          "principal": "500.00",
+          "interest": "23.00",
+          "total": "523.00",
+          "due_date": "2027-02-04",
+          "day": "Thursday",
+          "paid_on": null,
+          "note": "",
+          "part": null
+        },
+        {
+          "no": 6,
+          "before": "7500.00",
+          "principal": "500.00",
+          "interest": "23.00",
+          "total": "523.00",
+          "due_date": "2027-02-11",
+          "day": "Thursday",
+          "paid_on": null,
+          "note": "",
+          "part": null
+        },
+        {
+          "no": 7,
+          "before": "7000.00",
+          "principal": "500.00",
+          "interest": "23.00",
+          "total": "523.00",
+          "due_date": "2027-02-18",
+          "day": "Thursday",
+          "paid_on": null,
+          "note": "",
+          "part": null
+        },
+        {
+          "no": 8,
+          "before": "6500.00",
+          "principal": "500.00",
+          "interest": "23.00",
+          "total": "523.00",
+          "due_date": "2027-02-25",
+          "day": "Thursday",
+          "paid_on": null,
+          "note": "",
+          "part": null
+        },
+        {
+          "no": 9,
+          "before": "6000.00",
+          "principal": "500.00",
+          "interest": "23.00",
+          "total": "523.00",
+          "due_date": "2027-03-04",
+          "day": "Thursday",
+          "paid_on": null,
+          "note": "",
+          "part": null
+        },
+        {
+          "no": 10,
+          "before": "5500.00",
+          "principal": "500.00",
+          "interest": "23.00",
+          "total": "523.00",
+          "due_date": "2027-03-11",
+          "day": "Thursday",
+          "paid_on": null,
+          "note": "",
+          "part": null
+        },
+        {
+          "no": 11,
+          "before": "5000.00",
+          "principal": "500.00",
+          "interest": "23.00",
+          "total": "523.00",
+          "due_date": "2027-03-18",
+          "day": "Thursday",
+          "paid_on": null,
+          "note": "",
+          "part": null
+        },
+        {
+          "no": 12,
+          "before": "4500.00",
+          "principal": "500.00",
+          "interest": "23.00",
+          "total": "523.00",
+          "due_date": "2027-03-25",
+          "day": "Thursday",
+          "paid_on": null,
+          "note": "",
+          "part": null
+        },
+        {
+          "no": 13,
+          "before": "4000.00",
+          "principal": "500.00",
+          "interest": "23.00",
+          "total": "523.00",
+          "due_date": "2027-04-01",
+          "day": "Thursday",
+          "paid_on": null,
+          "note": "",
+          "part": null
+        },
+        {
+          "no": 14,
+          "before": "3500.00",
+          "principal": "500.00",
+          "interest": "23.00",
+          "total": "523.00",
+          "due_date": "2027-04-08",
+          "day": "Thursday",
+          "paid_on": null,
+          "note": "",
+          "part": null
+        },
+        {
+          "no": 15,
+          "before": "3000.00",
+          "principal": "500.00",
+          "interest": "23.00",
+          "total": "523.00",
+          "due_date": "2027-04-15",
+          "day": "Thursday",
+          "paid_on": null,
+          "note": "",
+          "part": null
+        },
+        {
+          "no": 16,
+          "before": "2500.00",
+          "principal": "500.00",
+          "interest": "23.00",
+          "total": "523.00",
+          "due_date": "2027-04-22",
+          "day": "Thursday",
+          "paid_on": null,
+          "note": "",
+          "part": null
+        },
+        {
+          "no": 17,
+          "before": "2000.00",
+          "principal": "500.00",
+          "interest": "23.00",
+          "total": "523.00",
+          "due_date": "2027-04-29",
+          "day": "Thursday",
+          "paid_on": null,
+          "note": "",
+          "part": null
+        },
+        {
+          "no": 18,
+          "before": "1500.00",
+          "principal": "500.00",
+          "interest": "23.00",
+          "total": "523.00",
+          "due_date": "2027-05-06",
+          "day": "Thursday",
+          "paid_on": null,
+          "note": "",
+          "part": null
+        },
+        {
+          "no": 19,
+          "before": "1000.00",
+          "principal": "500.00",
+          "interest": "23.00",
+          "total": "523.00",
+          "due_date": "2027-05-13",
+          "day": "Thursday",
+          "paid_on": null,
+          "note": "",
+          "part": null
+        },
+        {
+          "no": 20,
+          "before": "500.00",
+          "principal": "500.00",
+          "interest": "23.00",
+          "total": "523.00",
+          "due_date": "2027-05-20",
+          "day": "Thursday",
+          "paid_on": null,
+          "note": "",
+          "part": null
+        }
+      ]
     }
   ]
 }

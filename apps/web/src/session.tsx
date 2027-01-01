@@ -1,14 +1,22 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import type { BaseRole } from '@newwin/contracts';
 import { api, ApiError, setCsrf, setUnauthenticatedHandler } from './api';
+import { clearDrafts } from './components/draft';
 
 export interface SessionInfo {
   user_id: string;
   full_name: string;
   roles: string[];
-  base_role: 'ADMIN' | 'FIELD_AGENT';
+  base_role: BaseRole;
+  /** What the role is called; the Admin can rename it. */
+  role_name: string;
+  /** False: only the customers given to this person. */
+  sees_all: boolean;
+  photo_file_id: string | null;
+  /** Last day of a temporary role, when the current role is one. */
+  cover_until: string | null;
   permissions: string[];
   agent_id: string | null;
-  mfa_setup_required: boolean;
   expires_at: string;
   csrf_token: string;
   environment: 'development' | 'test' | 'staging' | 'production';
@@ -51,6 +59,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     try {
       await api('POST', '/auth/logout', {});
     } finally {
+      clearDrafts();
       setCsrf(null);
       setSession(null);
     }

@@ -11,12 +11,22 @@ import type pg from 'pg';
  */
 export const DEMO_PASSWORD = 'Dummy-Passw0rd-2026';
 
+/** DEMO_PASSWORD is public (it is in the repository), so a site on the internet must bring its own. */
+export function demoPassword(env: string, own: string | undefined = process.env.DEMO_LOGIN_PASSWORD): string {
+  if (env !== 'staging') return own || DEMO_PASSWORD;
+  if (!own || own.length < 12 || own === DEMO_PASSWORD) throw new Error('DEMO_LOGIN_PASSWORD must be set to a password of at least 12 characters of its own before demo data is loaded on staging');
+  return own;
+}
+
 export const DEMO = {
   admin: { phone: '9000000001', email: 'admin@dummy.test', name: 'DUMMY Admin' },
   /** A second admin, so "a different person authorises the disbursement" (Q-64) can be shown. */
   admin2: { phone: '9000000004', email: 'admin2@dummy.test', name: 'DUMMY Admin Two' },
-  agentA: { phone: '9000000002', code: 'AG-001', name: 'DUMMY Agent A' },
-  agentB: { phone: '9000000003', code: 'AG-002', name: 'DUMMY Agent B' },
+  /** The office of DUMMY Branch Coimbatore: one person in each role (A7). */
+  manager: { phone: '9000000005', email: 'manager@dummy.test', name: 'DUMMY Branch Manager' },
+  credit: { phone: '9000000006', email: 'credit@dummy.test', name: 'DUMMY Credit Manager' },
+  agentA: { phone: '9000000002', code: 'AG-001', name: 'DUMMY Executive A' },
+  agentB: { phone: '9000000003', code: 'AG-002', name: 'DUMMY Executive B' },
   branches: [
     { code: 'BR-01', name: 'DUMMY Branch Coimbatore', city: 'Coimbatore' },
     { code: 'BR-02', name: 'DUMMY Branch Tiruppur', city: 'Tiruppur' },
@@ -32,6 +42,8 @@ export interface DemoIds {
   center3: string;
   adminId: string;
   admin2Id: string;
+  managerId: string;
+  creditId: string;
   agentA: string;
   agentB: string;
   group1: string;
@@ -40,14 +52,36 @@ export interface DemoIds {
   loanViaCollection: string;
 }
 
+const hashOf = (password: string) => argon2.hash(password, { type: argon2.argon2id, memoryCost: 19456, timeCost: 2 });
+
+/** DUMMY Branch Manager and DUMMY Credit Manager of BR-01, for those not there yet. Returns how many were added. */
+async function loadOffice(client: pg.ClientBase, hash: string): Promise<number> {
+  let added = 0;
+  for (const [who, role] of [[DEMO.manager, 'BRANCH_MANAGER'], [DEMO.credit, 'CREDIT_MANAGER']] as const) {
+    const r = await client.query(
+      `WITH u AS (
+         INSERT INTO users (organization_id, full_name, phone, email, password_hash, status, branch_id)
+         SELECT b.organization_id, $1, $2, $3, $4, 'active', b.id FROM branches b WHERE b.code = 'BR-01'
+         ON CONFLICT DO NOTHING RETURNING id)
+       INSERT INTO user_roles (user_id, role_id) SELECT u.id, r.id FROM u, roles r WHERE r.code = $5`,
+      [who.name, who.phone, who.email, hash, role],
+    );
+    added += r.rowCount ?? 0;
+  }
+  return added;
+}
+
 export async function loadDemo(client: pg.ClientBase, env: string, log: (m: string) => void = console.log): Promise<DemoIds> {
   if (env === 'production') throw new Error('Demo data cannot be loaded in production');
   const existing = await client.query("SELECT 1 FROM branches WHERE code = 'BR-01'");
   if (existing.rowCount) {
-    log('demo data already loaded');
+    // Demo data from before the office roles gains the two DUMMY managers; nothing else changes.
+    const added = await loadOffice(client, await hashOf(demoPassword(env)));
+    log(added ? `demo data already loaded; added ${added} DUMMY office users` : 'demo data already loaded');
     return readDemoIds(client);
   }
-  const hash = await argon2.hash(DEMO_PASSWORD, { type: argon2.argon2id, memoryCost: 19456, timeCost: 2 });
+  const password = demoPassword(env);
+  const hash = await hashOf(password);
 
   await client.query('BEGIN');
   try {
@@ -92,6 +126,7 @@ export async function loadDemo(client: pg.ClientBase, env: string, log: (m: stri
     };
     const adminId = await user(DEMO.admin.name, DEMO.admin.phone, DEMO.admin.email, adminRole);
     await user(DEMO.admin2.name, DEMO.admin2.phone, DEMO.admin2.email, adminRole);
+    await loadOffice(client, hash);
     const agentA = await user(DEMO.agentA.name, DEMO.agentA.phone, null, agentRole);
     const agentB = await user(DEMO.agentB.name, DEMO.agentB.phone, null, agentRole);
     // Agent A works in BR-01, Agent B in BR-02, so branch scope can be told apart.
@@ -109,9 +144,11 @@ export async function loadDemo(client: pg.ClientBase, env: string, log: (m: stri
     const customer = async (name: string, centerId: string | null, createdBy: string, branchId: string = b[0]!) => {
       n += 1;
       return (await one<{ id: string }>(
-        `INSERT INTO customers (customer_code, organization_id, branch_id, center_id, full_name, date_of_birth, gender, primary_mobile, created_by)
-         VALUES ($1,$2,$3,$4,$5,'1990-01-01','female',$6,$7) RETURNING id`,
-        [`DUMMY-CU-${String(n).padStart(4, '0')}`, org.id, branchId, centerId, name, `90000001${String(n).padStart(2, '0')}`, createdBy],
+        // The ID comes from the same counter as at registration: NWC-1001, NWC-1002 (C-06).
+        `WITH s AS (UPDATE number_sequences SET last_value = last_value + 1 WHERE scope = 'customer' RETURNING prefix || lpad(last_value::text, greatest(pad_length, length(last_value::text)), '0') AS code)
+         INSERT INTO customers (customer_code, organization_id, branch_id, center_id, full_name, date_of_birth, gender, primary_mobile, created_by)
+         SELECT s.code,$1,$2,$3,$4,'1990-01-01','female',$5,$6 FROM s RETURNING id`,
+        [org.id, branchId, centerId, name, `90000001${String(n).padStart(2, '0')}`, createdBy],
       )).id;
     };
     const customers = {
@@ -120,7 +157,7 @@ export async function loadDemo(client: pg.ClientBase, env: string, log: (m: stri
       viaCenter: await customer('DUMMY Customer In Center', c2, adminId),
       createdBy: await customer('DUMMY Customer Created By A', c1, agentA),
       viaLoan: await customer('DUMMY Customer Collection Only', c1, adminId),
-      agentB: await customer('DUMMY Customer Of Agent B', c3, adminId, b[1]!),
+      agentB: await customer('DUMMY Customer Of Executive B', c3, adminId, b[1]!),
       nobody: await customer('DUMMY Customer Unassigned', c1, adminId),
     };
 
@@ -150,13 +187,13 @@ export async function loadDemo(client: pg.ClientBase, env: string, log: (m: stri
       [org.id],
     )).id;
     const app = (await one<{ id: string }>(
-      `INSERT INTO loan_applications (application_no, product_id, loan_type, branch_id, center_id, agent_id, requested_total, tenure_weeks, purpose, status)
-       VALUES ('DUMMY-APP-0001',$1,'individual',$2,$3,$4,10000.00,10,'DUMMY purpose','approved') RETURNING id`,
+      `INSERT INTO loan_applications (application_no, product_id, loan_type, branch_id, center_id, agent_id, created_by, requested_total, tenure_weeks, purpose, status)
+       VALUES ('DUMMY-APP-0001',$1,'individual',$2,$3,$4,$4,10000.00,10,'DUMMY purpose','approved') RETURNING id`,
       [product, b[0], c1, agentB],
     )).id;
     const member = (await one<{ id: string }>(
-      `INSERT INTO application_members (application_id, customer_id, member_application_no, requested_amount, sanctioned_amount, member_status, cycle_type)
-       VALUES ($1,$2,'DUMMY-APP-0001-01',10000.00,10000.00,'approved','first') RETURNING id`,
+      `INSERT INTO application_members (application_id, customer_id, member_application_no, requested_amount, sanctioned_amount, member_status, cycle_type, tenure_weeks, purpose)
+       VALUES ($1,$2,'DUMMY-APP-0001-01',10000.00,10000.00,'approved','first',10,'DUMMY purpose') RETURNING id`,
       [app, customers.viaLoan],
     )).id;
     const loan = (await one<{ id: string }>(
@@ -169,45 +206,28 @@ export async function loadDemo(client: pg.ClientBase, env: string, log: (m: stri
       [loan, agentA, adminId],
     );
 
-    // Sales (Slice 5). The real products stay inactive until the company confirms terms; these
-    // DUMMY copies are active so the wizards can run. Required checks (Q-55) and the individual
-    // amount list (Q-22) are DUMMY choices, labelled as such.
-    await client.query(
-      `UPDATE loan_products SET is_active = true, guarantor_required = false, required_verifications = '{pan}', name = 'DUMMY Individual Loan'
-        WHERE id = $1`,
-      [product],
-    );
+    // Loan products (C-14). The company's own products have no rate until it decides one; these DUMMY ones
+    // are on, so a loan can be made. The numbers are made up, and production refuses DUMMY terms (rule 6).
     const groupProduct = (await one<{ id: string }>(
-      `INSERT INTO loan_products (organization_id, code, name, loan_type, is_active, guarantor_required, required_verifications)
-       VALUES ($1,'DUMMY-GROUP','DUMMY Group Loan','group',true,false,'{pan}') RETURNING id`,
+      `INSERT INTO loan_products (organization_id, code, name, loan_type) VALUES ($1,'DUMMY-GROUP','DUMMY Group Loan','group') RETURNING id`,
       [org.id],
     )).id;
-    // Same §10.2 options as the seeded GROUP product.
-    await client.query(
-      `INSERT INTO loan_product_options (product_id, option_set, option_type, value)
-       SELECT $1, o.option_set, o.option_type, o.value FROM loan_product_options o
-         JOIN loan_products p ON p.id = o.product_id AND p.code = 'GROUP'`,
-      [groupProduct],
-    );
-    for (const v of ['10000', '15000', '20000', '25000', '30000', '40000', '50000']) {
-      await client.query(`INSERT INTO loan_product_options (product_id, option_set, option_type, value) VALUES ($1,'crm_requested','amount',$2)`, [product, v]);
-    }
-    for (const v of ['10', '15', '20', '25', '30', '35', '40', '50']) {
-      await client.query(`INSERT INTO loan_product_options (product_id, option_set, option_type, value) VALUES ($1,'crm_requested','tenure_weeks',$2)`, [product, v]);
-    }
-
-    // Slice 6: a DUMMY interest policy, left as a draft. It matches the §18.4 worked examples
-    // (12% a year, flat, 52 periods, instalments to the nearest ₹1) so screens can show familiar
-    // numbers. It is not company policy: an admin must approve it with a document, and production
-    // refuses to approve any policy whose code starts with DUMMY (rule 6).
-    await client.query(
-      `INSERT INTO interest_policies (code, version, method, annual_rate_pct, periods_per_year, processing_fee_type, allocation_order, rounding_unit, rounding_mode, holiday_rule, created_by)
-       VALUES ('DUMMY-FLAT',1,'flat',12.0000,52,'none','{penalty,fee,interest,principal}',1.00,'half_up','no_shift',$1)`,
-      [adminId],
-    );
+    const ready = async (id: string, code: string, name: string, amounts: string[]) => {
+      const terms = await one<{ id: string }>(
+        `INSERT INTO interest_policies (code, version, method, annual_rate_pct, periods_per_year, processing_fee_type, allocation_order, rounding_unit, rounding_mode, holiday_rule, created_by, status, approved_by, effective_from)
+         VALUES ($1,1,'flat',12.0000,52,'none','{penalty,fee,interest,principal}',1.00,'down','previous_working_day',$2,'approved',$2,'2026-01-01') RETURNING id`,
+        [code, adminId],
+      );
+      await client.query(`UPDATE loan_products SET is_active = true, name = $2, default_interest_policy_id = $3 WHERE id = $1`, [id, name, terms.id]);
+      for (const [type, values] of [['amount', amounts], ['tenure_weeks', ['10', '15', '20', '25', '30', '35', '40', '50']]] as const) {
+        for (const v of values) await client.query(`INSERT INTO loan_product_options (product_id, option_set, option_type, value) VALUES ($1,'product',$2,$3)`, [id, type, v]);
+      }
+    };
+    await ready(product, 'DUMMY-IND', 'DUMMY Individual Loan', ['10000', '15000', '20000', '25000', '30000', '40000', '50000']);
+    await ready(groupProduct, 'DUMMY-GROUP', 'DUMMY Group Loan', ['5000', '7000', '10000', '12000', '15000', '20000']);
 
     await client.query('COMMIT');
-    log(`DUMMY demo data loaded. Every demo user's password is ${DEMO_PASSWORD} (DUMMY, development only).`);
+  log(password === DEMO_PASSWORD ? `DUMMY demo data loaded. Every demo user's password is ${DEMO_PASSWORD} (DUMMY, development only).` : "DUMMY demo data loaded. Every demo user's password is the one in DEMO_LOGIN_PASSWORD.");
     return readDemoIds(client);
   } catch (err) {
     await client.query('ROLLBACK');
@@ -231,6 +251,8 @@ export async function readDemoIds(client: pg.ClientBase): Promise<DemoIds> {
     center3: await id("SELECT id FROM centers WHERE code='C-03'"),
     adminId: await id('SELECT id FROM users WHERE phone=$1', [DEMO.admin.phone]),
     admin2Id: await id('SELECT id FROM users WHERE phone=$1', [DEMO.admin2.phone]),
+    managerId: await id('SELECT id FROM users WHERE phone=$1', [DEMO.manager.phone]),
+    creditId: await id('SELECT id FROM users WHERE phone=$1', [DEMO.credit.phone]),
     agentA: await id('SELECT id FROM users WHERE phone=$1', [DEMO.agentA.phone]),
     agentB: await id('SELECT id FROM users WHERE phone=$1', [DEMO.agentB.phone]),
     group1: await id("SELECT id FROM groups WHERE group_code='DUMMY-GR-0001'"),
@@ -240,7 +262,7 @@ export async function readDemoIds(client: pg.ClientBase): Promise<DemoIds> {
       viaCenter: await cust('DUMMY Customer In Center'),
       createdBy: await cust('DUMMY Customer Created By A'),
       viaLoan: await cust('DUMMY Customer Collection Only'),
-      agentB: await cust('DUMMY Customer Of Agent B'),
+      agentB: await cust('DUMMY Customer Of Executive B'),
       nobody: await cust('DUMMY Customer Unassigned'),
     },
     loanViaCollection: await id("SELECT id FROM loans WHERE loan_no='DUMMY-LN-0001'"),

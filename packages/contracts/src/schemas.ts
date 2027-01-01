@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { isoDate, pastDate } from './dates.js';
+import { TICK_KEYS } from './permissions.js';
 
 /**
  * Request schemas for Slice 1 endpoints (§27.4 to §27.8, §27.28).
@@ -11,6 +13,7 @@ const reason = z.string().trim().min(3, 'Give a reason').max(500, 'At most 500 c
 const code = z
   .string()
   .trim()
+  .toUpperCase()
   .min(1, 'Required')
   .max(20, 'At most 20 characters')
   .regex(/^[A-Z0-9-]+$/, 'Use capital letters, digits and hyphens');
@@ -27,20 +30,6 @@ export const passwordSchema = z
 export const loginRequest = z.strictObject({
   identifier: z.string().trim().min(1, 'Required').max(254),
   password: z.string().min(1, 'Required').max(128),
-});
-export const mfaVerifyRequest = z.strictObject({
-  challenge_id: z.string().min(20).max(100),
-  code: z.string().regex(/^\d{6}$/, 'Enter the 6-digit code').optional(),
-  recovery_code: z
-    .string()
-    .regex(/^[A-Z0-9]{5}-[A-Z0-9]{5}$/, 'Enter a recovery code like ABCDE-12345')
-    .optional(),
-}).refine((v) => (v.code === undefined) !== (v.recovery_code === undefined), {
-  message: 'Enter either the 6-digit code or a recovery code',
-  path: ['code'],
-});
-export const mfaSetupRequest = z.strictObject({
-  code: z.string().regex(/^\d{6}$/, 'Enter the 6-digit code').optional(),
 });
 export const passwordChangeRequest = z.strictObject({
   current_password: z.string().min(1).max(128),
@@ -59,68 +48,70 @@ export const userCreateRequest = z.strictObject({
   full_name: name,
   phone: phoneSchema,
   email: emailSchema.optional(),
-  role_ids: z.array(uuid).min(1, 'Choose at least one role').max(10),
+  role_ids: z.array(uuid).length(1, 'Choose one role'),
 });
-export const userPatchRequest = z.strictObject({
-  full_name: name.optional(),
+/** What a person may change about themselves (C-16). */
+const ownDetails = {
   email: emailSchema.nullable().optional(),
-  role_ids: z.array(uuid).min(1).max(10).optional(),
+  address: z.string().trim().max(500).nullable().optional(),
+  date_of_birth: pastDate.nullable().optional(),
+  emergency_contact_name: name.nullable().optional(),
+  emergency_contact_phone: phoneSchema.nullable().optional(),
+  photo_file_id: uuid.nullable().optional(),
+};
+export const ownDetailsRequest = z.strictObject({ ...ownDetails, full_name: name.optional() });
+export const userPatchRequest = z.strictObject({
+  ...ownDetails,
+  full_name: name.optional(),
+  phone: phoneSchema.optional(),
+  joining_date: isoDate.nullable().optional(),
+  role_ids: z.array(uuid).length(1, 'Choose one role').optional(),
 });
-export const deactivateRequest = z.strictObject({ reason });
+/** A role made of ticks (C-12). */
+export const roleRequest = z.strictObject({
+  name,
+  ticks: z.array(z.string().refine((k) => TICK_KEYS.includes(k), 'Unknown right')).min(1, 'Tick at least one page').max(TICK_KEYS.length),
+  sees_all: z.boolean(),
+});
+export const stopLoginRequest = z.strictObject({ reason, take_over_id: uuid.optional() });
+/** A temporary role while someone is on leave; both days are included. */
+export const roleCoverRequest = z
+  .strictObject({ role_id: uuid, from_date: isoDate, to_date: isoDate, reason })
+  .refine((x) => x.to_date >= x.from_date, { path: ['to_date'], message: 'Must be on or after the first day' });
+export const roleCoverEndRequest = z.strictObject({ reason });
 
 // ---------- Branches and centers (§27.6, §27.7) ----------
-export const branchCreateRequest = z.strictObject({
-  organization_id: uuid,
-  code,
-  name,
-  city: name,
-  district: name.optional(),
-  address: z.string().trim().max(500).optional(),
-  phone: phoneSchema.optional(),
-});
-export const branchPatchRequest = z.strictObject({
-  name: name.optional(),
-  city: name.optional(),
+const branchFields = {
+  city: name.nullable().optional(),
   district: name.nullable().optional(),
-  address: z.string().trim().max(500).nullable().optional(),
+  address: z.string().trim().max(500, 'At most 500 characters').nullable().optional(),
   phone: phoneSchema.nullable().optional(),
-  status: z.enum(['active', 'inactive']).optional(),
+};
+export const branchCreateRequest = z.strictObject({ code, name, ...branchFields });
+export const branchPatchRequest = z.strictObject({ code: code.optional(), name: name.optional(), ...branchFields, status: z.enum(['active', 'inactive']).optional() });
+const meetingTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Choose the time');
+/** The exact place where a center meets, from the phone or a moved pin (C-18). */
+const centerPlace = z.strictObject({
+  latitude: z.number().min(-90).max(90),
+  longitude: z.number().min(-180).max(180),
+  accuracy_m: z.number().min(0).max(100_000).nullable().default(null),
+  address: z.string().trim().max(500).nullable().default(null),
 });
-const meetingTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use HH:MM, 24-hour');
-export const centerCreateRequest = z.strictObject({
-  branch_id: uuid,
-  code,
-  name,
-  meeting_place: z.string().trim().max(200).optional(),
-  meeting_weekday: z.number().int().min(1, 'Weekday 1 to 7').max(7, 'Weekday 1 to 7').optional(),
-  meeting_time: meetingTime.optional(),
-});
-export const centerPatchRequest = z.strictObject({
-  name: name.optional(),
+const centerFields = {
   meeting_place: z.string().trim().max(200).nullable().optional(),
-  meeting_weekday: z.number().int().min(1).max(7).nullable().optional(),
+  /** The first meeting. Its weekday becomes the meeting day. */
+  first_meeting_on: isoDate.nullable().optional(),
+  meeting_weekday: z.number().int().min(1, 'Weekday 1 to 7').max(7, 'Weekday 1 to 7').nullable().optional(),
   meeting_time: meetingTime.nullable().optional(),
-  status: z.enum(['active', 'inactive']).optional(),
-});
+  /** The Field Executive of the center and of all its customers (C-15). */
+  agent_id: uuid.nullable().optional(),
+  location: centerPlace.nullable().optional(),
+};
+/** Without a code the app gives the next one, such as CEN-0005. */
+export const centerCreateRequest = z.strictObject({ branch_id: uuid, code: code.optional(), name, ...centerFields });
+export const centerPatchRequest = z.strictObject({ name: name.optional(), ...centerFields, status: z.enum(['active', 'inactive']).optional() });
 
 // ---------- Agents and assignments (§27.8) ----------
-export const agentCreateRequest = z.strictObject({
-  full_name: name,
-  phone: phoneSchema,
-  email: emailSchema.optional(),
-  agent_code: code,
-  branch_id: uuid,
-  joined_on: z.iso.date().optional(),
-});
-export const agentPatchRequest = z.strictObject({
-  full_name: name.optional(),
-  branch_id: uuid.optional(),
-  email: emailSchema.nullable().optional(),
-});
-export const agentDeactivateRequest = z.strictObject({
-  reason,
-  force_block: z.boolean().default(false),
-});
 export const assignmentTarget = z.strictObject({
   type: z.enum(['center', 'group', 'customer']),
   id: uuid,
@@ -140,25 +131,6 @@ export const settingPutRequest = z.strictObject({
   is_confirmed: z.boolean(),
   reason,
 });
-export const organizationPatchRequest = z.strictObject({
-  legal_name: name.optional(),
-  display_name: name.optional(),
-  entity_type: z
-    .enum(['unconfirmed', 'nbfc_mfi', 'nbfc_other', 'section_8', 'trust', 'society', 'partnership', 'other'])
-    .optional(),
-  is_lender: z.boolean().optional(),
-  rbi_registration_no: z.string().trim().max(50).nullable().optional(),
-  tn_mle_registration_no: z.string().trim().max(50).nullable().optional(),
-  tn_mle_valid_until: z.iso.date().nullable().optional(),
-  reason: reason.optional(),
-});
-export const holidaysPutRequest = z.strictObject({
-  branch_id: uuid.nullable(),
-  dates: z
-    .array(z.strictObject({ date: z.iso.date(), name: name }))
-    .max(366),
-});
-
 // ---------- Lists ----------
 export const listQuery = z.object({
   limit: z.coerce.number().int().min(1).max(200).default(50),

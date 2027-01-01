@@ -1,5 +1,5 @@
 import { D, type Dec, money, sum } from './decimal.js';
-import { fromDay, type IsoDate } from './dates.js';
+import { dueDay, fromDay, type IsoDate } from './dates.js';
 import { FinanceEngineError } from './errors.js';
 import { checkCalendar, shiftDueDates, type WorkingCalendar } from './holidays.js';
 import { roundTo } from './rounding.js';
@@ -21,7 +21,7 @@ export interface Schedule {
   readonly principal: string;
   readonly totalInterest: string;
   readonly totalPayable: string;
-  /** The rounded instalment of every week but the last; for a single instalment, the whole amount. */
+  /** The rounded instalment of every payment but the last; for a single instalment, the whole amount. */
   readonly regularInstalment: string;
   readonly instalments: readonly Instalment[];
 }
@@ -51,7 +51,7 @@ export function buildSchedule(termsValue: LoanTerms, calendarValue: WorkingCalen
     );
   }
 
-  const original = parts.map((_, k) => t.firstDueDay + 7 * k);
+  const original = parts.map((_, k) => (t.givenDay === null ? dueDay(t.firstDueDay, t.periodsPerYear, k) : dueDay(t.givenDay, t.periodsPerYear, k + 1)));
   const shifted = shiftDueDates(original, t.holidayRule, calendar);
   const instalments = parts.map((p, k) => ({
     number: k + 1,
@@ -77,9 +77,10 @@ type Checked = ReturnType<typeof checkTerms>;
 
 /** §18.3 Flat: total interest P×r×n÷m; equal rounded instalments; equal interest parts. */
 function flatParts(t: Checked): Part[] {
-  const totalInterest = roundTo(t.principal.mul(t.rate).div(100).mul(t.weeks).div(t.periodsPerYear), t.interestRounding);
+  const totalInterest = roundTo(t.principal.mul(t.rate).div(100).mul(t.weeks).div(t.periodsPerYear), t.totalInterestRounding ?? t.interestRounding);
   const regular = roundTo(t.principal.plus(totalInterest).div(t.weeks), t.instalmentRounding);
-  const interestPart = roundTo(totalInterest.div(t.weeks), t.interestRounding);
+  // A rounded total is shared out downwards, so the last week takes what is left and is never below zero.
+  const interestPart = roundTo(totalInterest.div(t.weeks), t.totalInterestRounding ? { unit: t.interestRounding.unit, mode: D.ROUND_DOWN } : t.interestRounding);
   const parts: Part[] = [];
   for (let k = 1; k < t.weeks; k++) {
     parts.push({ principal: regular.minus(interestPart), interest: interestPart });

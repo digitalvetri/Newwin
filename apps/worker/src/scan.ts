@@ -1,3 +1,4 @@
+import { createDecipheriv } from 'node:crypto';
 import { readFile, rm } from 'node:fs/promises';
 import { connect } from 'node:net';
 import { resolve, sep } from 'node:path';
@@ -90,11 +91,20 @@ export class MockScanner implements Scanner {
 
 type Log = (level: 'info' | 'error', msg: string, extra?: Record<string, unknown>) => void;
 
+/** Opens a file kept encrypted. The same layout as the API's FieldCipher: version, IV, tag, bytes. */
+export function openSealed(blob: Buffer, key: Buffer, fileId: string): Buffer {
+  if (blob[0] !== 1) throw new Error(`unknown field key version ${blob[0]}`);
+  const d = createDecipheriv('aes-256-gcm', key, blob.subarray(1, 13));
+  d.setAAD(Buffer.from(`file:${fileId}`));
+  d.setAuthTag(blob.subarray(13, 29));
+  return Buffer.concat([d.update(blob.subarray(29)), d.final()]);
+}
+
 /** Scans up to `limit` pending files. Returns how many were decided. */
-export async function scanPending(pool: pg.Pool, scanner: Scanner, filesDir: string, log: Log, limit = 20): Promise<number> {
+export async function scanPending(pool: pg.Pool, scanner: Scanner, filesDir: string, log: Log, fieldKey: Buffer, limit = 20): Promise<number> {
   const root = resolve(filesDir);
-  const { rows } = await pool.query<{ id: string; storage_key: string }>(
-    `SELECT id, storage_key FROM files WHERE scan_status = 'pending' AND deleted_at IS NULL ORDER BY created_at LIMIT $1`,
+  const { rows } = await pool.query<{ id: string; storage_key: string; is_encrypted: boolean }>(
+    `SELECT id, storage_key, is_encrypted FROM files WHERE scan_status = 'pending' AND deleted_at IS NULL ORDER BY created_at LIMIT $1`,
     [limit],
   );
   let decided = 0;
@@ -116,6 +126,8 @@ export async function scanPending(pool: pg.Pool, scanner: Scanner, filesDir: str
     }
     let verdict: ScanVerdict;
     try {
+      // The scanner must see what was uploaded: encrypted bytes always look clean.
+      if (f.is_encrypted) bytes = openSealed(bytes, fieldKey, f.id);
       verdict = await scanner.scan(bytes);
     } catch (err) {
       log('error', 'scan failed; file stays pending', { file_id: f.id, scanner: scanner.name, error: (err as Error).message });

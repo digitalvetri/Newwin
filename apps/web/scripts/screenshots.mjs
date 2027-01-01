@@ -1,7 +1,6 @@
 // Drives the real UI and saves the Slice 1 gate screenshots (360 px and 1280 px).
 // Usage: BASE_URL=http://localhost:8080 node scripts/screenshots.mjs <out-dir>
 // Needs the DUMMY demo data (development or staging only).
-import { createHmac } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
@@ -13,22 +12,6 @@ const BASE = process.env.BASE_URL ?? 'http://localhost:5173';
 const OUT = process.argv[2] ?? 'screenshots';
 const PASSWORD = 'Dummy-Passw0rd-2026'; // DUMMY demo password, development only
 mkdirSync(OUT, { recursive: true });
-
-function base32Decode(s) {
-  const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
-  let bits = 0, value = 0; const out = [];
-  for (const c of s.replace(/=+$/, '').toUpperCase()) {
-    value = (value << 5) | A.indexOf(c); bits += 5;
-    if (bits >= 8) { out.push((value >>> (bits - 8)) & 255); bits -= 8; }
-  }
-  return Buffer.from(out);
-}
-function totp(secret, at = Date.now()) {
-  const buf = Buffer.alloc(8); buf.writeBigUInt64BE(BigInt(Math.floor(at / 30000)));
-  const h = createHmac('sha1', secret).update(buf).digest();
-  const o = h[19] & 15;
-  return String((h.readUInt32BE(o) & 0x7fffffff) % 1_000_000).padStart(6, '0');
-}
 
 const browser = await chromium.launch();
 const shots = [];
@@ -49,18 +32,6 @@ async function signIn(page, phone) {
 const adminCtx = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 });
 const a = await adminCtx.newPage();
 await signIn(a, '9000000001');
-await a.waitForURL(/mfa-setup|\/$/);
-if (a.url().includes('mfa-setup')) {
-  await a.getByRole('button', { name: 'Show my setup code' }).click();
-  const key = (await a.locator('span.font-mono').first().innerText()).trim();
-  await shoot(a, 'admin-1280-mfa-setup');
-  await a.getByLabel(/6-digit code/).fill(totp(base32Decode(key)));
-  await a.getByRole('button', { name: 'Turn on two-step sign-in' }).click();
-  await a.getByText('Save your recovery codes').waitFor();
-  await a.getByRole('button', { name: /I have saved them/ }).click();
-} else {
-  throw new Error('Admin already has MFA on; reset the dev database (pnpm db:demo on a fresh database) to rerun.');
-}
 await a.waitForURL(`${BASE}/`);
 await shoot(a, 'admin-1280-home');
 for (const [path, name] of [['/settings/branches', 'branches'], ['/agents', 'agents'], ['/settings/system', 'system-settings'], ['/agents/assignments', 'assignments']]) {

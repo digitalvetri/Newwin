@@ -7,3 +7,9 @@ export function todayIst(now = new Date()): string {
 export function yearIst(now = new Date()): number {
   return Number(todayIst(now).slice(0, 4));
 }
+
+export function addDays(iso: string, days: number): string {
+  const d = new Date(`${iso}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}

@@ -20,6 +20,8 @@ export interface SettingDef {
   readonly description: string;
   /** Production start-up refuses while this setting is unconfirmed. */
   readonly requiredAtStartup: boolean;
+  /** Encrypted at rest, never sent back to a screen and never written to the audit log. */
+  readonly secret?: boolean;
   /** Integer bounds, where they apply. */
   readonly min?: number;
   readonly max?: number;
@@ -51,25 +53,17 @@ export const SETTINGS = [
     type: 'integer',
     value: 12,
     questionRef: '§4.4 [R]',
-    description: 'Field agent session ends this many hours after sign-in.',
+    description: 'Field Executive session ends this many hours after sign-in.',
     requiredAtStartup: true,
     min: 1,
     max: 24,
-  },
-  {
-    key: 'agent_mfa_enabled',
-    type: 'boolean',
-    value: false,
-    questionRef: '§4.4 [R]',
-    description: 'Require TOTP for field agents as well as admins.',
-    requiredAtStartup: true,
   },
   {
     key: 'hierarchy_model',
     type: 'text',
     value: 'organization > branch > center > group',
     questionRef: 'Q-06, Q-07',
-    description: 'How branches, centers, groups and agents relate (§7.1, proposed).',
+    description: 'How branches, centers, groups and Field Executives relate (§7.1, proposed).',
     requiredAtStartup: true,
   },
   {
@@ -87,25 +81,17 @@ export const SETTINGS = [
     type: 'integer',
     value: null,
     questionRef: 'Q-67',
-    description: 'Number of field agents now and in two years.',
+    description: 'Number of Field Executives now and in two years.',
     requiredAtStartup: false,
     min: 1,
     max: 100000,
-  },
-  {
-    key: 'separate_approver_and_disburser',
-    type: 'boolean',
-    value: true,
-    questionRef: 'Q-64',
-    description: 'Whether sanction and release of money must be done by different people. DUMMY: on, as §16.4 recommends. When on, the admin who authorises a disbursement must be neither the one who prepared it nor the one who sanctioned the loan.',
-    requiredAtStartup: false,
   },
   {
     key: 'offline_collection_enabled',
     type: 'boolean',
     value: false,
     questionRef: 'Q-44',
-    description: 'Allow agents to record payments while offline (§19.7).',
+    description: 'Allow Field Executives to record payments while offline (§19.7).',
     requiredAtStartup: false,
   },
   {
@@ -113,7 +99,7 @@ export const SETTINGS = [
     type: 'money',
     value: null,
     questionRef: 'Q-46',
-    description: 'Most cash an agent may hold before handover.',
+    description: 'Most cash a Field Executive may hold before handover.',
     requiredAtStartup: false,
   },
   {
@@ -160,35 +146,53 @@ export const SETTINGS = [
     max: 100,
   },
   {
-    key: 'lender_legal_name',
+    key: 'group_minimum_members',
+    type: 'integer',
+    value: 5,
+    questionRef: 'C-19, C-15',
+    description: 'Smallest number of members of a group loan. There is no largest number.',
+    requiredAtStartup: false,
+    min: 1,
+    max: 100,
+  },
+  {
+    key: 'aadhaar_ovse_registration',
     type: 'text',
     value: null,
-    questionRef: 'Q-12',
-    description: 'Lender name printed on receipts, letters and loan cards (§23.6). DUMMY in development.',
+    questionRef: 'Q-19, C-04',
+    description: 'UIDAI OVSE registration number, if New Win has one. Optional: UIDAI’s offline verification handbook (January 2026, page 18) says registration is not mandatory for checking a secure QR and showing its details. New Win also saves the details, so UIDAI’s answer on that is kept in integration_aadhaar_uidai_reply.',
     requiredAtStartup: false,
   },
   {
-    key: 'lender_registration_no',
+    key: 'integration_aadhaar_uidai_reply',
     type: 'text',
     value: null,
-    questionRef: 'Q-12',
-    description: 'Registration number printed on receipts and loan cards (§23.6, §30).',
+    questionRef: 'C-04',
+    description: 'What UIDAI answered when asked whether New Win may also save the details read from the QR without registering.',
     requiredAtStartup: false,
   },
   {
-    key: 'grievance_contact',
-    type: 'text',
-    value: null,
-    questionRef: '§30',
-    description: 'Named grievance contact printed on every receipt and loan card (§30).',
-    requiredAtStartup: false,
-  },
-  {
-    key: 'group_size_limits',
+    key: 'second_id_types',
     type: 'json',
-    value: null,
-    questionRef: 'Q-33',
-    description: 'Smallest and largest number of members in a group, as {"min": n, "max": n} (§10.2). Not set: submission reports that no limit is confirmed; production refuses to submit.',
+    value: ['pan', 'voter_id', 'driving_licence', 'ration_card', 'passport'],
+    questionRef: 'C-05, C-15',
+    description: 'Which cards count as the second ID. One is enough.',
+    requiredAtStartup: false,
+  },
+  {
+    key: 'repayment_rules',
+    type: 'json',
+    value: { high_ratio_pct: 50, check_ratio_pct: 40, high_bounces: 3, bounce_months: 3, large_cash_deposit: '50000.00', household_yearly_warning: '300000.00' },
+    questionRef: 'C-05, C-08, C-15',
+    description: 'When the result says High risk or Check carefully: share of income that all loan payments take, bounced payments in the last months, the cash deposit that is shown as large, and the yearly household income above which the Admin is warned. Advice only.',
+    requiredAtStartup: false,
+  },
+  {
+    key: 'integration_credit_bureau_price',
+    type: 'money',
+    value: '98.00',
+    questionRef: 'C-05',
+    description: 'What one credit check costs, shown on its button. ₹98 is an estimate until the Admin saves the provider’s price in Integrations.',
     requiredAtStartup: false,
   },
   {
@@ -217,10 +221,19 @@ export const SETTINGS = [
   {
     key: 'disbursement_required_signed_documents',
     type: 'json',
-    value: ['INCOME_GEN_APPLICATION', 'TERMS_STATEMENT'],
+    value: ['INCOME_GEN_APPLICATION', 'TAMIL_LOAN_FORM'],
     questionRef: 'Q-60, §17.5 rule 6',
-    description: 'Document templates that need an uploaded signed copy before a disbursement can be prepared. DUMMY: the application form and the terms statement. The Tamil undertaking joins the list only once its verified text exists (Q-57).',
+    description: 'Forms whose signed copy must be uploaded for a member before the money can be given: the loan application and the Tamil terms and loan form (C-24).',
     requiredAtStartup: false,
+  },
+  {
+    key: 'minimum_customer_age_years',
+    type: 'integer',
+    value: 18,
+    questionRef: '§9.3, fix list 31 Dec 2026 F-19',
+    description: 'Youngest age, in completed years, for a walk-in, a customer and a loan. Someone whose birthday is today counts. There is no upper limit.',
+    requiredAtStartup: false,
+    min: 18,
   },
   {
     key: 'approval_amount_limit',
@@ -239,6 +252,14 @@ export const SETTINGS = [
     requiredAtStartup: false,
     min: 1,
     max: 100,
+  },
+  {
+    key: 'savings_enabled',
+    type: 'boolean',
+    value: true,
+    questionRef: 'C-02, C-15',
+    description: 'Whether money above the loan amount due is kept as the borrower’s savings. On: Vetri confirmed on 31 Dec 2026 that the permission to collect savings was already asked.',
+    requiredAtStartup: false,
   },
   {
     key: 'partial_payment_allowed',
@@ -287,7 +308,7 @@ export const SETTINGS = [
     type: 'json',
     value: null,
     questionRef: 'Q-27',
-    description: 'Weekly days off for due dates, 0 = Sunday to 6 = Saturday, as a list. Needed only by a policy whose holiday rule moves due dates; until it is set such a policy cannot build a schedule.',
+    description: 'Weekly days off for due dates, 0 = Sunday to 6 = Saturday, as a list. Used only by loans made before 31 December 2026 on a policy that moves a due date to the next working day. New loans use the holiday list alone (C-26 term 4).',
     requiredAtStartup: false,
   },
   {
@@ -314,7 +335,7 @@ export const SETTINGS = [
     type: 'text',
     value: 'none',
     questionRef: '§8.7',
-    description: 'Credit bureau provider. Options: none, surepass_cibil, surepass_experian, surepass_equifax.',
+    description: 'Credit bureau provider. Options: none, surepass_cibil, surepass_experian, surepass_equifax, crif_highmark (chosen by New Win; its connection is built when CRIF gives its technical papers and a test account), mock (DUMMY answers marked MOCK, refused in production).',
     requiredAtStartup: false,
   },
   {
@@ -330,8 +351,9 @@ export const SETTINGS = [
     type: 'text',
     value: null,
     questionRef: '§8.7',
-    description: 'API key / bearer token for the credit bureau provider. Stored in plain text; swap to encrypted storage before production.',
+    description: 'API key of the credit bureau provider. Stored encrypted; it is never shown again after saving.',
     requiredAtStartup: false,
+    secret: true,
   },
   {
     key: 'integration_credit_bureau_enabled',
@@ -339,6 +361,14 @@ export const SETTINGS = [
     value: false,
     questionRef: '§8.7',
     description: 'Switch the credit bureau provider on. When off the Pull button is disabled.',
+    requiredAtStartup: false,
+  },
+  {
+    key: 'integration_aadhaar_qr_enabled',
+    type: 'boolean',
+    value: true,
+    questionRef: 'Q-19',
+    description: 'Check the Aadhaar Secure QR on our own server. When off, an admin checks every Aadhaar.',
     requiredAtStartup: false,
   },
 ] as const satisfies readonly SettingDef[];
@@ -356,16 +386,19 @@ export function validateSettingValue(def: SettingDef, value: unknown): string | 
   if (value === null) return null;
   switch (def.type) {
     case 'boolean':
-      return typeof value === 'boolean' ? null : 'Expected true or false';
+      return typeof value === 'boolean' ? null : 'Choose yes or no';
     case 'integer':
-      if (typeof value !== 'number' || !Number.isInteger(value)) return 'Expected a whole number';
+      if (typeof value !== 'number' || !Number.isInteger(value)) return 'Type a whole number';
       if (def.min !== undefined && value < def.min) return `Must be at least ${def.min}`;
       if (def.max !== undefined && value > def.max) return `Must be at most ${def.max}`;
       return null;
     case 'money':
-      return typeof value === 'string' && MONEY_RE.test(value) ? null : 'Expected an amount such as "1000.00"';
+      return typeof value === 'string' && MONEY_RE.test(value) ? null : 'Type an amount such as 1000.00';
     case 'text':
-      return typeof value === 'string' && value.trim().length > 0 && value.length <= 500 ? null : 'Expected text';
+      if (typeof value !== 'string' || !value.trim()) return 'Fill this in';
+      if (value.length > 500) return 'Too long. At most 500 characters';
+      // Keys and personal details travel to this address. Plain http only inside this computer.
+      return def.key.endsWith('_base_url') && !/^(https:\/\/[^\s/]+|http:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$))/.test(value.trim()) ? 'Type a web address that starts with https://' : null;
     case 'json':
       return typeof value === 'object' ? null : 'Expected an object or list';
   }

@@ -3,10 +3,9 @@
 // The DUMMY admin starts the review and returns one member's amount; the agent sees only that
 // field open, corrects it and resubmits. Complete DUMMY customers are made first through the
 // same API the registration screens use (in-page calls, so the browser holds the session).
-// Runs against the local Compose stack from a fresh start (the admin has not set up TOTP yet).
+// Runs against the local Compose stack from a fresh start .
 // Usage: node tests/e2e/group-application-360.mjs [baseUrl] [screenshotDir]
 import { createRequire } from 'node:module';
-import { createHmac } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -38,21 +37,6 @@ async function shot(page, name, width = 360) {
   log(`screenshot ${file} (no horizontal overflow)`);
 }
 
-function base32Decode(s) {
-  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
-  let bits = '';
-  for (const c of s.replace(/=+$/, '').toUpperCase()) bits += alphabet.indexOf(c).toString(2).padStart(5, '0');
-  const out = [];
-  for (let i = 0; i + 8 <= bits.length; i += 8) out.push(parseInt(bits.slice(i, i + 8), 2));
-  return Buffer.from(out);
-}
-function totp(secret) {
-  const msg = Buffer.alloc(8);
-  msg.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)));
-  const mac = createHmac('sha1', secret).update(msg).digest();
-  const o = mac[mac.length - 1] & 0x0f;
-  return String((((mac[o] & 0x7f) << 24) | (mac[o + 1] << 16) | (mac[o + 2] << 8) | mac[o + 3]) % 1_000_000).padStart(6, '0');
-}
 
 /** Calls the API from inside the page, so the browser keeps the session cookie as it would for a user. */
 async function api(page, method, path, body) {
@@ -215,8 +199,6 @@ try {
   await ap.goto(`${base}/login`);
   const s = await ap.evaluate(async (b) => (await (await fetch('/api/v1/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) })).json()).data, ADMIN);
   await ap.evaluate((t) => { window.__csrf = t; }, s.csrf_token);
-  const setup = await api(ap, 'POST', '/auth/mfa/setup', {});
-  await api(ap, 'POST', '/auth/mfa/setup', { code: totp(base32Decode(setup.secret)) });
   await ap.goto(`${base}/sales/applications/${appId}`);
   await ap.getByRole('button', { name: 'Start review' }).click();
   await ap.getByText('Return for correction').waitFor();

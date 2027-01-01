@@ -10,40 +10,44 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { CONFIG, type AppConfig } from '../src/config/config';
 import { signLink } from '../src/modules/files/signed-link';
 import { countAadhaarLike } from '../src/modules/files/aadhaar-check';
-import { adminSession, agentSession, ownerQuery, startHarness, uploadFile, type Harness, type Session } from './harness';
+import { adminSession, agentSession, officeSession, ownerQuery, startHarness, type Harness, type Session, uploadFile } from './harness';
+import { register as registerWalkIn } from './loan-fixtures';
 
 const fixture = (name: string) => readFileSync(join(__dirname, 'fixtures', name));
 const csrf = (s: Session) => ({ 'X-CSRF-Token': s.csrf });
 
 let h: Harness;
 let admin: Session;
+let manager2: Session;
 let agentA: Session;
 let agentB: Session;
 
-async function register(s: Session, body: Record<string, unknown>) {
-  return s.agent.post('/api/v1/customers').set(csrf(s)).send(body);
-}
+const register = (s: Session, body: Parameters<typeof registerWalkIn>[2]) => registerWalkIn(h, s, body);
+const pan = (s: Session, id: string, number: string) => s.agent.put(`/api/v1/customers/${id}/id-card`).set(csrf(s)).send({ id_type: 'pan', number });
 
 beforeAll(async () => {
   h = await startHarness('api_customers');
   admin = await adminSession(h);
+  manager2 = await officeSession(h, 'manager', 'own');
   agentA = await agentSession(h, 'agentA');
   agentB = await agentSession(h, 'agentB');
+  // Agent B shares center 3 with manager2, as centers shared before C-09 still are.
+  await ownerQuery(h, "INSERT INTO agent_assignments (agent_id, center_id, assigned_by, reason) VALUES ($1, $2, $3, 'DUMMY')", [h.ids.agentB, h.ids.center3, h.ids.adminId]);
 });
 afterAll(async () => h?.close());
 
 describe('registration (§9.3, §27.9)', () => {
   it('saves a draft with a customer code, and the new customer is in the creator’s scope only', async () => {
-    const r = await register(agentA, { full_name: 'DUMMY Lakshmi', date_of_birth: '1990-01-01', primary_mobile: '8100000001', branch_id: h.ids.branch1, center_id: h.ids.center1 });
+    const r = await register(agentA, { full_name: 'DUMMY Lakshmi', date_of_birth: '1990-01-01', primary_mobile: '8100000001', branch_id: h.ids.branch1 });
     expect(r.status).toBe(201);
-    expect(r.body.data.customer_code).toMatch(/^NWC-\d{6}$/);
+    expect(r.body.data.customer_code).toMatch(/^NWC-\d{4}$/);
     const id = r.body.data.id;
-    expect((await agentA.agent.get(`/api/v1/customers/${id}`)).body.data.readiness.first_incomplete).toBe('personal');
+    expect((await agentA.agent.get(`/api/v1/customers/${id}`)).body.data.readiness.first_open).toBe('personal');
     expect((await agentB.agent.get(`/api/v1/customers/${id}`)).status).toBe(404);
   });
 
   it('warns on same mobile and date of birth, and records a review when the agent goes on', async () => {
-    const body = { full_name: 'DUMMY Meena', date_of_birth: '1988-05-05', primary_mobile: '8100000002', branch_id: h.ids.branch1, center_id: h.ids.center1 };
+    const body = { full_name: 'DUMMY Meena', date_of_birth: '1988-05-05', primary_mobile: '8100000002', branch_id: h.ids.branch1 };
     expect((await register(agentA, body)).status).toBe(201);
     const again = await register(agentA, { ...body, full_name: 'DUMMY Meena Two' });
     expect(again.status).toBe(409);
@@ -57,7 +61,7 @@ describe('registration (§9.3, §27.9)', () => {
   });
 
   it('refuses a stale version (409 version_conflict)', async () => {
-    const r = await register(agentA, { full_name: 'DUMMY Version', date_of_birth: '1980-01-01', primary_mobile: '8100000003', branch_id: h.ids.branch1, center_id: h.ids.center1 });
+    const r = await register(agentA, { full_name: 'DUMMY Version', date_of_birth: '1980-01-01', primary_mobile: '8100000003', branch_id: h.ids.branch1 });
     const id = r.body.data.id;
     expect((await agentA.agent.patch(`/api/v1/customers/${id}`).set(csrf(agentA)).send({ gender: 'female', version: 1 })).status).toBe(200);
     const stale = await agentA.agent.patch(`/api/v1/customers/${id}`).set(csrf(agentA)).send({ gender: 'male', version: 1 });
@@ -67,17 +71,17 @@ describe('registration (§9.3, §27.9)', () => {
 });
 
 describe('gate: duplicate PAN is refused and the agent’s message has no personal data', () => {
-  it('blocks the second record; the agent outside scope learns nothing, the admin gets the existing ID', async () => {
-    const first = await register(agentA, { full_name: 'DUMMY Kavitha Raman', date_of_birth: '1985-03-03', primary_mobile: '8200000001', branch_id: h.ids.branch1, center_id: h.ids.center1 });
+  it('blocks the second record; the agent outside scope learns nothing, nor does the manager of another branch; the manager of the branch gets the existing ID', async () => {
+    const first = await register(agentA, { full_name: 'DUMMY Kavitha Raman', date_of_birth: '1985-03-03', primary_mobile: '8200000001', branch_id: h.ids.branch1 });
     const firstId = first.body.data.id;
     const firstCode = first.body.data.customer_code;
-    const set = await agentA.agent.put(`/api/v1/customers/${firstId}/identifiers`).set(csrf(agentA)).send({ id_type: 'pan', value: 'abcde1234f' });
+    const set = await pan(agentA, firstId, 'abcde1234f');
     expect(set.status).toBe(200);
     expect(set.body.data.masked).toBe('XXXXX1234X');
 
-    const second = await register(agentB, { full_name: 'DUMMY Someone Else', date_of_birth: '1992-04-04', primary_mobile: '8200000002', branch_id: h.ids.branch2, center_id: h.ids.center3 });
+    const second = await register(agentB, { full_name: 'DUMMY Someone Else', date_of_birth: '1992-04-04', primary_mobile: '8200000002', branch_id: h.ids.branch2 });
     expect(second.status).toBe(201);
-    const dup = await agentB.agent.put(`/api/v1/customers/${second.body.data.id}/identifiers`).set(csrf(agentB)).send({ id_type: 'pan', value: 'ABCDE1234F' });
+    const dup = await pan(agentB, second.body.data.id, 'ABCDE1234F');
     expect(dup.status).toBe(409);
     expect(dup.body.code).toBe('duplicate_strong');
     const text = JSON.stringify(dup.body);
@@ -87,19 +91,25 @@ describe('gate: duplicate PAN is refused and the agent’s message has no person
     expect(dup.body.existing_customer_id).toBeUndefined();
     console.log('[gate] duplicate PAN, agent outside scope sees:', text);
 
-    const asAdmin = await admin.agent.put(`/api/v1/customers/${second.body.data.id}/identifiers`).set(csrf(admin)).send({ id_type: 'pan', value: 'ABCDE1234F' });
-    expect(asAdmin.status).toBe(409);
-    expect(asAdmin.body.existing_customer_id).toBe(firstId);
+    // Someone who sees only their own customers cannot reach this one at all, and learns nothing from the refusal.
+    const asManager2 = await pan(manager2, second.body.data.id, 'ABCDE1234F');
+    expect(asManager2.status).toBe(404);
+    expect(JSON.stringify(asManager2.body)).not.toContain(firstId);
+    const manager = await officeSession(h, 'manager');
+    const third = await register(manager, { full_name: 'DUMMY Third Person', date_of_birth: '1992-04-04', primary_mobile: '8200000022', branch_id: h.ids.branch1 });
+    expect(third.status, JSON.stringify(third.body)).toBe(201);
+    const asManager = await pan(manager, third.body.data.id, 'ABCDE1234F');
+    expect([asManager.status, asManager.body.existing_customer_id]).toEqual([409, firstId]);
 
     const blocked = await ownerQuery(h, "SELECT count(*)::int AS n FROM audit_logs WHERE action = 'customer.duplicate_blocked' AND entity_id = $1", [second.body.data.id]);
-    expect(blocked[0].n).toBe(2);
+    expect(blocked[0].n).toBe(1);
     // Only ciphertext, a keyed hash and the masked form are stored.
     const rows = await ownerQuery(h, "SELECT masked_value, value_enc IS NOT NULL AS enc, blind_index IS NOT NULL AS idx FROM customer_identifiers WHERE customer_id = $1", [firstId]);
     expect(rows).toEqual([{ masked_value: 'XXXXX1234X', enc: true, idx: true }]);
   });
 
   it('refuses a full 12-digit Aadhaar number and keeps only the last four', async () => {
-    const r = await register(agentA, { full_name: 'DUMMY Aadhaar Test', date_of_birth: '1979-09-09', primary_mobile: '8200000003', branch_id: h.ids.branch1, center_id: h.ids.center1 });
+    const r = await register(agentA, { full_name: 'DUMMY Aadhaar Test', date_of_birth: '1979-09-09', primary_mobile: '8200000003', branch_id: h.ids.branch1 });
     const id = r.body.data.id;
     const full = await agentA.agent.put(`/api/v1/customers/${id}/identifiers`).set(csrf(agentA)).send({ id_type: 'aadhaar', value: '2345 6789 0124' });
     expect(full.status).toBe(422);
@@ -110,19 +120,22 @@ describe('gate: duplicate PAN is refused and the agent’s message has no person
   });
 });
 
-describe('gate: an unmasked Aadhaar image is refused by the server', () => {
+describe('gate: an unmasked Aadhaar image is never stored', () => {
   it.each([
     ['card-unmasked.png', 'spaced 4-4-4 number'],
     ['card-unmasked-joined.png', '12 digits run together'],
     ['card-unmasked-photo.png', 'tilted, blurred phone photo'],
-  ])('refuses %s (%s) and stores nothing', async (name) => {
-    const before = await ownerQuery(h, 'SELECT count(*)::int AS n FROM files');
+  ])('covers the first eight digits of %s (%s) before anything is stored', async (name) => {
     const up = await uploadFile(agentA, fixture(name));
-    expect(up.put!.status).toBe(422);
-    expect(up.put!.body.code).toBe('unmasked_aadhaar');
-    const after = await ownerQuery(h, 'SELECT count(*)::int AS n FROM files');
-    expect(after[0].n).toBe(before[0].n);
-    console.log(`[gate] ${name}: ${up.put!.status} ${up.put!.body.code}`);
+    expect(up.put!.status, JSON.stringify(up.put!.body)).toBe(200);
+    const f = (await ownerQuery(h, 'SELECT id, storage_key, is_encrypted FROM files WHERE id = $1', [up.put!.body.data.file_id]))[0] as { id: string; storage_key: string; is_encrypted: boolean };
+    const { FileStorage } = await import('../src/modules/files/file-storage');
+    const { AadhaarImageProcessor } = await import('../src/modules/walk-ins/aadhaar-image');
+    const kept = await h.built.app.get(FileStorage, { strict: false }).open(f);
+    const text = await h.built.app.get(AadhaarImageProcessor, { strict: false }).readText(kept, 'test');
+    expect(countAadhaarLike(text)).toBe(0);
+    expect(text).not.toMatch(/2345|6789/);
+    console.log(`[gate] ${name}: stored with the number covered`);
   });
 
   it.each(['card-masked.png', 'card-masked-x.png'])('accepts the masked card %s', async (name) => {
@@ -169,7 +182,7 @@ describe('gate: expired or altered links are refused, and each view is audited',
   let customerId: string;
 
   beforeAll(async () => {
-    const r = await register(agentA, { full_name: 'DUMMY Documents', date_of_birth: '1987-07-07', primary_mobile: '8300000001', branch_id: h.ids.branch1, center_id: h.ids.center1 });
+    const r = await register(agentA, { full_name: 'DUMMY Documents', date_of_birth: '1987-07-07', primary_mobile: '8300000001', branch_id: h.ids.branch1 });
     customerId = r.body.data.id;
     const up = await uploadFile(agentA, fixture('card-masked-x.png'));
     fileId = up.put!.body.data.file_id;
@@ -247,7 +260,7 @@ describe('gate: expired or altered links are refused, and each view is audited',
 
 describe('consents and GPS (§8.2, §27.10)', () => {
   it('refuses an outdated notice, needs consent for GPS, and refuses a second withdrawal', async () => {
-    const r = await register(agentA, { full_name: 'DUMMY Consent', date_of_birth: '1983-08-08', primary_mobile: '8400000001', branch_id: h.ids.branch1, center_id: h.ids.center1 });
+    const r = await register(agentA, { full_name: 'DUMMY Consent', date_of_birth: '1983-08-08', primary_mobile: '8400000001', branch_id: h.ids.branch1 });
     const id = r.body.data.id;
     const base = { customer_id: id, purpose: 'location_capture', language: 'ta', method: 'in_app' };
     const old = await agentA.agent.post('/api/v1/consents').set(csrf(agentA)).send({ ...base, notice_version: 'v0' });
@@ -256,20 +269,20 @@ describe('consents and GPS (§8.2, §27.10)', () => {
     const signed = await agentA.agent.post('/api/v1/consents').set(csrf(agentA)).send({ ...base, method: 'signature', notice_version: 'DUMMY-v1' });
     expect(signed.status).toBe(422);
 
-    const address = { street: 'DUMMY Street', city: 'Coimbatore', state: 'Tamil Nadu', pin_code: '641001', residence_years: 5, ownership_status: 'rented' };
-    const fake = '00000000-0000-4000-8000-000000000000';
-    const noConsent = await agentA.agent.put(`/api/v1/customers/${id}/address`).set(csrf(agentA)).send({ ...address, gps: { latitude: 11.0168, longitude: 76.9558, accuracy_m: 12, consent_id: fake } });
-    expect(noConsent.status).toBe(422);
-    expect(noConsent.body.code).toBe('consent_required');
+    // The pin of the house (C-08) needs the same consent; without one it is refused, and it can be given in the same step.
+    const pin = (body: object = {}) => agentA.agent.post(`/api/v1/customers/${id}/house-pin`).set(csrf(agentA)).send({ latitude: 11.0168, longitude: 76.9558, accuracy_m: 12, ...body });
+    const noConsent = await pin();
+    expect([noConsent.status, noConsent.body.code]).toEqual([422, 'consent_required']);
+    expect((await pin({ consent: { notice_version: 'v0', language: 'ta' } })).body.code).toBe('notice_outdated');
 
     const ok = await agentA.agent.post('/api/v1/consents').set(csrf(agentA)).send({ ...base, notice_version: 'DUMMY-v1' });
     expect(ok.status).toBe(201);
-    const gps = await agentA.agent.put(`/api/v1/customers/${id}/address`).set(csrf(agentA)).send({ ...address, gps: { latitude: 11.0168, longitude: 76.9558, accuracy_m: 12, consent_id: ok.body.data.id } });
-    expect(gps.status).toBe(200);
+    expect((await pin()).status).toBe(201);
     const w1 = await agentA.agent.post(`/api/v1/consents/${ok.body.data.id}/withdraw`).set(csrf(agentA)).send({ reason: 'Customer request' });
     expect(w1.status).toBe(200);
     const w2 = await agentA.agent.post(`/api/v1/consents/${ok.body.data.id}/withdraw`).set(csrf(agentA)).send({ reason: 'Customer request' });
     expect(w2.status).toBe(409);
     expect(w2.body.code).toBe('already_withdrawn');
+    expect((await pin()).body.code).toBe('consent_required');
   });
 });

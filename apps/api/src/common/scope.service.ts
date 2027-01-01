@@ -2,17 +2,23 @@ import { Inject, Injectable } from '@nestjs/common';
 import { sql, type RawBuilder } from 'kysely';
 import { DATABASE, type Database, type Executor } from '../db/database';
 import type { Principal } from './access';
-import { notFound } from './errors';
+import { invalid, notFound } from './errors';
 
 /**
- * The one place that decides what a field agent may see (§4.3). Every repository query for
- * agent-visible data must take its filter from here. Admins (base role ADMIN) see the whole
- * organization. A record outside scope is reported as 404, never 403, so an agent cannot probe
- * which IDs exist.
+ * The one place that decides what a person may see (C-12). Every repository query for scoped data
+ * must take its filter from here. A role sees all customers, or only the customers given to the
+ * person: their centers, groups, customers and loans. Nobody is tied to a branch. A record outside
+ * scope is reported as 404, never 403, so nobody can probe which IDs exist. Use `scope.all` to ask
+ * whether a filter is needed; what a person may do is a permission, never `scope.all`.
  *
  * Reassignment takes effect on the next request because nothing here is cached.
  */
-export type Scope = { kind: 'all' } | { kind: 'agent'; agentId: string };
+export type Limited = { all: false; agentId: string };
+export type Scope = { all: true; agentId: null } | Limited;
+
+/** Whose records: a scope from `of()`, or a person's user ID (a filter, or a SQL column). */
+type Who = string | Limited;
+const agentOf = (who: Who): string => (typeof who === 'object' && 'all' in who ? who.agentId : who);
 
 export type CustomerAccess = 'full' | 'collection_only' | null;
 
@@ -21,18 +27,15 @@ export class ScopeService {
   constructor(@Inject(DATABASE) private readonly db: Database) {}
 
   of(principal: Principal): Scope {
-    if (principal.baseRole === 'ADMIN') return { kind: 'all' };
-    if (!principal.agentId) {
-      // A field-agent login with no agent profile is a data error; fail closed and loudly.
-      throw new Error(`Field agent ${principal.userId} has no agent profile`);
-    }
-    return { kind: 'agent', agentId: principal.agentId };
+    if (principal.seesAll) return { all: true, agentId: null };
+    return { all: false, agentId: principal.userId };
   }
 
   // ----- Customers (§4.3 rules 1 to 5) -----
 
-  /** Customer IDs an agent reaches through rules 1 to 4 (full profile). */
-  customersFull(agentId: string): RawBuilder<{ id: string }> {
+  /** Customer IDs an agent reaches through rules 1 to 4 (full profile). Two NOT EXISTS, not one with OR: an OR compares every customer with every assignment. */
+  customersFull(who: Who): RawBuilder<{ id: string }> {
+    const agentId = agentOf(who);
     return sql<{ id: string }>`
       SELECT a.customer_id AS id FROM agent_assignments a
        WHERE a.agent_id = ${agentId} AND a.effective_to IS NULL AND a.customer_id IS NOT NULL
@@ -41,16 +44,21 @@ export class ScopeService {
         JOIN agent_assignments a ON a.group_id = gm.group_id AND a.agent_id = ${agentId} AND a.effective_to IS NULL
        WHERE gm.left_on IS NULL
       UNION
+      SELECT gm.customer_id FROM group_members gm JOIN groups g ON g.id = gm.group_id
+       WHERE gm.left_on IS NULL AND g.grt_by = ${agentId} AND g.grt_done_at IS NULL AND g.cgt_done_at IS NOT NULL
+      UNION
       SELECT c.id FROM customers c
         JOIN agent_assignments a ON a.center_id = c.center_id AND a.agent_id = ${agentId} AND a.effective_to IS NULL
       UNION
       SELECT c.id FROM customers c
        WHERE c.created_by = ${agentId}
-         AND NOT EXISTS (SELECT 1 FROM agent_assignments x WHERE x.customer_id = c.id AND x.effective_to IS NULL)`;
+         AND NOT EXISTS (SELECT 1 FROM agent_assignments x WHERE x.customer_id = c.id AND x.effective_to IS NULL)
+         AND NOT EXISTS (SELECT 1 FROM agent_assignments x WHERE x.center_id = c.center_id AND x.effective_to IS NULL)`;
   }
 
   /** Customer IDs reached only through rule 5: the agent collects one of their loans. */
-  customersViaCollection(agentId: string): RawBuilder<{ id: string }> {
+  customersViaCollection(who: Who): RawBuilder<{ id: string }> {
+    const agentId = agentOf(who);
     return sql<{ id: string }>`
       SELECT l.customer_id AS id FROM loans l
         JOIN collection_assignments ca ON ca.loan_id = l.id AND ca.agent_id = ${agentId} AND ca.effective_to IS NULL`;
@@ -58,35 +66,29 @@ export class ScopeService {
 
   async customerAccess(principal: Principal, customerId: string, db: Executor = this.db): Promise<CustomerAccess> {
     const scope = this.of(principal);
-    if (scope.kind === 'all') {
+    if (scope.all) {
       const r = await db.selectFrom('customers').select('id').where('id', '=', customerId).executeTakeFirst();
       return r ? 'full' : null;
     }
-    const full = await sql<{ ok: number }>`SELECT 1 AS ok FROM (${this.customersFull(scope.agentId)}) s WHERE s.id = ${customerId}`.execute(db);
+    const full = await sql<{ ok: number }>`SELECT 1 AS ok FROM (${this.customersFull(scope)}) s WHERE s.id = ${customerId}`.execute(db);
     if (full.rows.length) return 'full';
-    const coll = await sql<{ ok: number }>`SELECT 1 AS ok FROM (${this.customersViaCollection(scope.agentId)}) s WHERE s.id = ${customerId}`.execute(db);
+    const coll = await sql<{ ok: number }>`SELECT 1 AS ok FROM (${this.customersViaCollection(scope)}) s WHERE s.id = ${customerId}`.execute(db);
     return coll.rows.length ? 'collection_only' : null;
   }
 
   /** Under rule 5 an agent sees only the loans they collect; under rules 1 to 4, all the customer's loans. */
   async loanVisible(principal: Principal, loanId: string, db: Executor = this.db): Promise<boolean> {
     const scope = this.of(principal);
-    const loan = await db.selectFrom('loans').select(['id', 'customer_id']).where('id', '=', loanId).executeTakeFirst();
+    const loan = await db.selectFrom('loans').select('id').where('id', '=', loanId).executeTakeFirst();
     if (!loan) return false;
-    if (scope.kind === 'all') return true;
-    const collects = await db
-      .selectFrom('collection_assignments')
-      .select('id')
-      .where('loan_id', '=', loanId)
-      .where('agent_id', '=', scope.agentId)
-      .where('effective_to', 'is', null)
-      .executeTakeFirst();
-    if (collects) return true;
-    return (await this.customerAccess(principal, loan.customer_id, db)) === 'full';
+    if (scope.all) return true;
+    const r = await sql<{ ok: number }>`SELECT 1 AS ok FROM (${this.loansOf(scope)}) s WHERE s.id = ${loanId}`.execute(db);
+    return r.rows.length > 0;
   }
 
   /** Loan IDs an agent reaches: every loan of a fully visible customer, plus the loans they collect (rule 5). */
-  loansOf(agentId: string): RawBuilder<{ id: string }> {
+  loansOf(who: Who): RawBuilder<{ id: string }> {
+    const agentId = agentOf(who);
     return sql<{ id: string }>`
       SELECT l.id FROM loans l WHERE l.customer_id IN (SELECT id FROM (${this.customersFull(agentId)}) c)
       UNION
@@ -97,30 +99,36 @@ export class ScopeService {
 
   /**
    * Groups an agent serves: assigned to them, in a center assigned to them, or created by them
-   * while no agent is assigned to the group (the same shape as customer rules 1, 3 and 4).
+   * while no agent is assigned to the group (the same shape as customer rules 1, 3 and 4). Someone sent to
+   * the GRT of a group reaches it, and its members, until the GRT is done (C-23).
    */
-  groupsOf(agentId: string): RawBuilder<{ id: string }> {
+  groupsOf(who: Who): RawBuilder<{ id: string }> {
+    const agentId = agentOf(who);
     return sql<{ id: string }>`
       SELECT a.group_id AS id FROM agent_assignments a
        WHERE a.agent_id = ${agentId} AND a.effective_to IS NULL AND a.group_id IS NOT NULL
+      UNION
+      SELECT g.id FROM groups g WHERE g.grt_by = ${agentId} AND g.grt_done_at IS NULL AND g.cgt_done_at IS NOT NULL
       UNION
       SELECT g.id FROM groups g
         JOIN agent_assignments a ON a.center_id = g.center_id AND a.agent_id = ${agentId} AND a.effective_to IS NULL
       UNION
       SELECT g.id FROM groups g
        WHERE g.created_by = ${agentId}
-         AND NOT EXISTS (SELECT 1 FROM agent_assignments x WHERE x.group_id = g.id AND x.effective_to IS NULL)`;
+         AND NOT EXISTS (SELECT 1 FROM agent_assignments x WHERE x.group_id = g.id AND x.effective_to IS NULL)
+         AND NOT EXISTS (SELECT 1 FROM agent_assignments x WHERE x.center_id = g.center_id AND x.effective_to IS NULL)`;
   }
 
   async groupVisible(principal: Principal, groupId: string, db: Executor = this.db): Promise<boolean> {
     const scope = this.of(principal);
-    if (scope.kind === 'all') return Boolean(await db.selectFrom('groups').select('id').where('id', '=', groupId).executeTakeFirst());
-    const r = await sql<{ ok: number }>`SELECT 1 AS ok FROM (${this.groupsOf(scope.agentId)}) s WHERE s.id = ${groupId}`.execute(db);
+    if (scope.all) return Boolean(await db.selectFrom('groups').select('id').where('id', '=', groupId).executeTakeFirst());
+    const r = await sql<{ ok: number }>`SELECT 1 AS ok FROM (${this.groupsOf(scope)}) s WHERE s.id = ${groupId}`.execute(db);
     return r.rows.length > 0;
   }
 
   /** Applications an agent owns, plus those of groups they serve (a reassigned group moves with its drafts). */
-  applicationsOf(agentId: string): RawBuilder<{ id: string }> {
+  applicationsOf(who: Who): RawBuilder<{ id: string }> {
+    const agentId = agentOf(who);
     return sql<{ id: string }>`
       SELECT la.id FROM loan_applications la WHERE la.agent_id = ${agentId}
       UNION
@@ -129,16 +137,15 @@ export class ScopeService {
 
   async applicationVisible(principal: Principal, applicationId: string, db: Executor = this.db): Promise<boolean> {
     const scope = this.of(principal);
-    if (scope.kind === 'all') return Boolean(await db.selectFrom('loan_applications').select('id').where('id', '=', applicationId).executeTakeFirst());
-    const r = await sql<{ ok: number }>`SELECT 1 AS ok FROM (${this.applicationsOf(scope.agentId)}) s WHERE s.id = ${applicationId}`.execute(db);
+    if (scope.all) return Boolean(await db.selectFrom('loan_applications').select('id').where('id', '=', applicationId).executeTakeFirst());
+    const r = await sql<{ ok: number }>`SELECT 1 AS ok FROM (${this.applicationsOf(scope)}) s WHERE s.id = ${applicationId}`.execute(db);
     return r.rows.length > 0;
   }
 
   /**
    * The field agent who answers for a borrower or group when an admin starts an application
-   * (decision 0009). The same order as the scope rules: the agent assigned to it directly; else the
-   * agent who registered it, while nobody is assigned; else its center's agent when the center has
-   * exactly one. Only active agents count. Null means the admin must choose.
+   * (decision 0009). The same order as the scope rules: who it is given to by name; else the
+   * person of its center (C-15); else who registered it. Only active agents count. Null means the admin must choose.
    */
   async responsibleAgent(target: { customerId: string } | { groupId: string }, db: Executor = this.db): Promise<{ id: string; full_name: string } | null> {
     const isCustomer = 'customerId' in target;
@@ -148,8 +155,8 @@ export class ScopeService {
         SELECT id, center_id, created_by FROM ${sql.table(isCustomer ? 'customers' : 'groups')} WHERE id = ${id}
       ),
       active AS (
-        SELECT ap.user_id, u.full_name FROM agent_profiles ap JOIN users u ON u.id = ap.user_id
-         WHERE ap.deactivated_at IS NULL AND u.status = 'active'
+        SELECT u.id AS user_id, u.full_name FROM users u JOIN v_user_access r ON r.user_id = u.id
+         WHERE u.status = 'active' AND r.base_role <> 'ADMIN'
       ),
       direct AS (
         SELECT a.agent_id FROM agent_assignments a
@@ -163,29 +170,37 @@ export class ScopeService {
       pick AS (
         SELECT agent_id, 1 AS rank FROM direct
         UNION ALL
-        SELECT t.created_by, 2 FROM t WHERE NOT EXISTS (SELECT 1 FROM direct)
+        SELECT agent_id, 2 FROM center WHERE (SELECT count(*) FROM center) = 1
         UNION ALL
-        SELECT agent_id, 3 FROM center WHERE (SELECT count(*) FROM center) = 1
+        SELECT t.created_by, 3 FROM t WHERE NOT EXISTS (SELECT 1 FROM direct)
       )
       SELECT active.user_id AS id, active.full_name FROM pick JOIN active ON active.user_id = pick.agent_id
        ORDER BY pick.rank LIMIT 1`.execute(db);
     return r.rows[0] ?? null;
   }
 
-  // ----- Organization records (§27.6 to §27.8) -----
-
-  /** Agents see only their own branch (§27.6). */
-  async branchIds(principal: Principal, db: Executor = this.db): Promise<string[] | 'all'> {
-    const scope = this.of(principal);
-    if (scope.kind === 'all') return 'all';
-    const r = await db.selectFrom('agent_profiles').select('branch_id').where('user_id', '=', scope.agentId).executeTakeFirst();
-    return r ? [r.branch_id] : [];
+  /**
+   * The agent who answers for a loan, for a query with `loans l` in it (F-16): the agent collecting
+   * it; else who its group or borrower is given to by name; else the person of the center (C-15);
+   * else who registered them. The same order as
+   * responsibleAgent. A subquery that gives one user ID or NULL.
+   */
+  static agentOfLoan(): RawBuilder<string | null> {
+    const active = sql`JOIN users au ON au.id = x.agent_id AND au.status = 'active'`;
+    return sql<string | null>`coalesce(
+      (SELECT x.agent_id FROM collection_assignments x WHERE x.loan_id = l.id AND x.effective_to IS NULL ORDER BY x.effective_from DESC LIMIT 1),
+      (SELECT x.agent_id FROM agent_assignments x ${active} WHERE x.effective_to IS NULL AND (x.group_id = l.group_id OR x.customer_id = l.customer_id) ORDER BY (x.group_id IS NOT NULL) DESC, x.effective_from DESC LIMIT 1),
+      (SELECT min(x.agent_id::text)::uuid FROM agent_assignments x ${active} WHERE x.effective_to IS NULL
+          AND x.center_id = coalesce((SELECT center_id FROM groups WHERE id = l.group_id), (SELECT center_id FROM customers WHERE id = l.customer_id)) HAVING count(DISTINCT x.agent_id) = 1),
+      (SELECT x.agent_id FROM (SELECT coalesce((SELECT created_by FROM groups WHERE id = l.group_id), (SELECT created_by FROM customers WHERE id = l.customer_id)) AS agent_id) x ${active}))`;
   }
+
+  // ----- Organization records (§27.6 to §27.8) -----
 
   /** Agents see centers they serve: assigned directly, or through an assigned group or customer. */
   async centerIds(principal: Principal, db: Executor = this.db): Promise<string[] | 'all'> {
     const scope = this.of(principal);
-    if (scope.kind === 'all') return 'all';
+    if (scope.all) return 'all';
     const r = await sql<{ id: string }>`
       SELECT a.center_id AS id FROM agent_assignments a
        WHERE a.agent_id = ${scope.agentId} AND a.effective_to IS NULL AND a.center_id IS NOT NULL
@@ -199,10 +214,41 @@ export class ScopeService {
     return r.rows.map((x) => x.id);
   }
 
-  /** Agents see only themselves among agents (§27.8). */
-  agentIds(principal: Principal): string[] | 'all' {
+  // ----- Walk-ins (decision 0011) -----
+
+  /** Walk-ins an agent reaches: ones they created, and ones at a center assigned to them. */
+  walkInsOf(who: Who): RawBuilder<{ id: string }> {
+    const agentId = agentOf(who);
+    return sql<{ id: string }>`
+      SELECT w.id FROM walk_ins w WHERE w.created_by = ${agentId}
+      UNION
+      SELECT w.id FROM walk_ins w
+        JOIN agent_assignments a ON a.center_id = w.center_id AND a.agent_id = ${agentId} AND a.effective_to IS NULL`;
+  }
+
+  async walkInVisible(principal: Principal, walkInId: string, db: Executor = this.db): Promise<boolean> {
     const scope = this.of(principal);
-    return scope.kind === 'all' ? 'all' : [scope.agentId];
+    const exists = await db.selectFrom('walk_ins').select('id').where('id', '=', walkInId).executeTakeFirst();
+    if (!exists) return false;
+    if (scope.all) return true;
+    const r = await sql<{ id: string }>`SELECT id FROM (${this.walkInsOf(scope)}) s WHERE s.id = ${walkInId}`.execute(db);
+    return r.rows.length > 0;
+  }
+
+  /**
+   * The people who can be the Field Executive of a center, group or customer (C-21): active, not an
+   * Admin, and their role makes sales or collects.
+   */
+  handlers(): RawBuilder<{ id: string }> {
+    return sql<{ id: string }>`
+      SELECT u.id FROM users u JOIN user_roles ur ON ur.user_id = u.id JOIN roles r ON r.id = ur.role_id
+       WHERE u.status = 'active' AND r.base_role <> 'ADMIN'
+         AND EXISTS (SELECT 1 FROM role_permissions p WHERE p.role_id = r.id AND p.permission_code IN ('application.write','collection.record'))`;
+  }
+
+  async requireAgent(agentId: string, db: Executor = this.db): Promise<void> {
+    const r = await sql`SELECT 1 FROM (${this.handlers()}) h WHERE h.id = ${agentId}`.execute(db);
+    if (!r.rows.length) throw invalid('agent_id', 'Choose an active Field Executive');
   }
 
   /** Throws 404 unless `id` is inside the list. */

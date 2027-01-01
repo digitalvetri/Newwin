@@ -239,3 +239,54 @@ describe('group and frozen terms', () => {
     expect(codeOf(() => freezeTerms(DUMMY_POLICY, { ...loan, weeks: 0 }))).toBe('invalid_input weeks');
   });
 });
+
+describe('whole-rupee total interest (New Win, F-08): worked out by hand', () => {
+  const RUPEE_DOWN = { unit: '1', mode: 'down' } as const;
+  const whole = (o: Partial<LoanTerms> = {}) => buildSchedule(dummyTerms({ totalInterestRounding: RUPEE_DOWN, ...o }), NO_HOLIDAYS);
+
+  it('₹10,000, 10 weeks, 12% flat: ₹230.77 becomes ₹230, ten instalments of ₹1,023.00', () => {
+    const s = whole();
+    expect([s.totalInterest, s.totalPayable]).toEqual(['230.00', '10230.00']);
+    expect(s.instalments.map((i) => `${i.principal}+${i.interest}=${i.total}`)).toEqual(Array(10).fill('1000.00+23.00=1023.00'));
+  });
+
+  it('₹15,000, 12 weeks: ₹415.38 becomes ₹415; the last week takes the remainder, in whole rupees', () => {
+    // 15415 / 12 = 1284.58, rounded to 1285; 11 x 1285 = 14135; 15415 - 14135 = 1280.
+    // 415 / 12 = 34.583, shared as 34.58; 415 - 11 x 34.58 = 34.62.
+    const s = whole({ principal: '15000.00', weeks: 12 });
+    expect(s.totalInterest).toBe('415.00');
+    expect(s.instalments.map((i) => i.total)).toEqual([...Array(11).fill('1285.00'), '1280.00']);
+    expect([s.instalments[0]!.interest, s.instalments[11]!.interest]).toEqual(['34.58', '34.62']);
+  });
+
+  it('every size and length gives whole rupees, exact totals and never more than the agreed interest', () => {
+    for (const principal of ['5000.00', '9999.00', '10000.00', '25000.00', '50000.00']) {
+      for (let weeks = 1; weeks <= 104; weeks++) {
+        const s = whole({ principal, weeks });
+        const p = BigInt(principal.slice(0, -3));
+        // floor(P x 12 x weeks / 5200), in whole numbers only.
+        const interest = (p * 12n * BigInt(weeks)) / 5200n;
+        expect(s.totalInterest).toBe(`${interest}.00`);
+        expect(s.instalments.every((i) => i.total.endsWith('.00'))).toBe(true);
+        expect(s.instalments.reduce((t, i) => t + BigInt(i.total.slice(0, -3)), 0n)).toBe(p + interest);
+        expect(s.instalments.at(-1)!.principalLeft).toBe('0.00');
+      }
+    }
+  });
+
+  it('is refused where it cannot give whole rupees', () => {
+    // 1000 + 119 interest over 52 weeks is 21.5, rounded to 22; 51 x 22 = 1122 is already more than 1119.
+    expect(codeOf(() => whole({ principal: '1000.00', weeks: 52 }))).toBe('rounding_unfit instalmentRounding');
+    expect(codeOf(() => whole({ principal: '10000.50' }))).toBe('invalid_input principal');
+    expect(codeOf(() => whole({ instalmentRounding: { unit: '0.50', mode: 'half_up' } }))).toBe('invalid_input instalmentRounding.unit');
+    expect(codeOf(() => whole({ method: 'reducing' }))).toBe('invalid_input totalInterestRounding');
+    expect(codeOf(() => whole({ totalInterestRounding: { unit: '0', mode: 'down' } }))).toBe('invalid_input totalInterestRounding.unit');
+  });
+
+  it('is frozen with the other terms, and terms without it are unchanged', () => {
+    const loan = { principal: '10000.00', weeks: 10, firstDueDate: '2027-01-11' };
+    expect(freezeTerms({ ...DUMMY_POLICY, totalInterestRounding: RUPEE_DOWN }, loan).totalInterestRounding).toEqual(RUPEE_DOWN);
+    expect('totalInterestRounding' in freezeTerms(DUMMY_POLICY, loan)).toBe(false);
+    expect(flat10().totalInterest).toBe('230.77');
+  });
+});

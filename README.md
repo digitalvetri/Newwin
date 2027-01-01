@@ -7,7 +7,7 @@ Current slice: **5, Groups, applications and verification** (Appendix C). Slices
 
 | Path | What |
 |---|---|
-| `apps/api` | NestJS API (`/api/v1`): auth, admin TOTP, sessions, access guard, scope, audit, organization, agents, settings, customers, files, consents, document templates, products (read), groups, applications, verification |
+| `apps/api` | NestJS API (`/api/v1`): auth (password only, decision 0010), sessions, access guard, scope, audit, organization, agents, settings, customers, files, consents, document templates, products (read), groups, applications, verification |
 | `apps/web` | React app for admin and agent: customers, sales wizards (group and individual), groups, verification queue, settings |
 | `apps/pdf` | PDF service: HTML to PDF in Chromium with JavaScript off and every outside request blocked; on the internal data network only |
 | `apps/worker` | Background worker: heartbeat, and virus scan of uploads (ClamAV; a labelled mock in development) |
@@ -51,7 +51,7 @@ Password for all three: `Dummy-Passw0rd-2026`.
 
 | Phone | Who | Notes |
 |---|---|---|
-| 9000000001 | DUMMY Admin | Sets up TOTP on first sign-in |
+| 9000000001 | DUMMY Admin | Password only (decision 0010) |
 | 9000000002 | DUMMY Agent A | Branch BR-01 |
 | 9000000003 | DUMMY Agent B | Branch BR-02 |
 

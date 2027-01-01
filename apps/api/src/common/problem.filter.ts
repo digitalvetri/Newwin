@@ -2,6 +2,7 @@ import { Catch, HttpException, type ArgumentsHost, type ExceptionFilter } from '
 import { ERROR_TITLES, ERROR_TYPE_BASE, type ErrorCode, type ProblemBody } from '@newwin/contracts';
 import type { Response } from 'express';
 import type { AppRequest } from './access';
+import { AuditService } from './audit.service';
 import { AppError } from './errors';
 import { log } from './logger';
 
@@ -12,7 +13,24 @@ import { log } from './logger';
  */
 @Catch()
 export class ProblemFilter implements ExceptionFilter {
-  catch(exception: unknown, host: ArgumentsHost): void {
+  constructor(private readonly audit: AuditService) {}
+
+  /**
+   * A7 rule 7: every attempt refused for who the person is goes to the audit log, on its own
+   * connection because the request's transaction has rolled back. Asking for the password again and
+   * a missing CSRF token are not refusals of the person.
+   */
+  private async refused(req: AppRequest, code: string, detail?: string): Promise<void> {
+    const p = req.ctx?.principal;
+    if (!p) return;
+    try {
+      await this.audit.write(req.ctx, { action: 'access.refused', entityType: 'route', entityId: `${req.method} ${req.route?.path ?? req.path}`, after: { code, role: p.baseRole, path: req.path, ...(detail ? { detail } : {}) } });
+    } catch (err) {
+      log.error('refused attempt could not be written to the audit log', { request_id: req.ctx.requestId, error: (err as Error).message });
+    }
+  }
+
+  async catch(exception: unknown, host: ArgumentsHost): Promise<void> {
     const http = host.switchToHttp();
     const req = http.getRequest<AppRequest>();
     const res = http.getResponse<Response>();
@@ -43,14 +61,16 @@ export class ProblemFilter implements ExceptionFilter {
     } else if ((exception as { type?: string })?.type === 'entity.too.large') {
       // Raised by the body parsers: the raw upload parser (10 MB) or the JSON parser (100 KB).
       status = 413;
-      code = req.path.startsWith('/api/v1/files/upload/') ? 'file_too_large' : 'malformed_request';
-      extra.detail = 'The request is too large';
+      code = req.path.startsWith('/api/v1/files/upload/') || /^\/api\/v1\/walk-ins\/(read-aadhaar|[^/]+\/aadhaar)$|\/bank-statement$/.test(req.path) ? 'file_too_large' : 'malformed_request';
+      extra.detail = code === 'file_too_large' ? 'Choose a smaller one' : 'The request is too large';
     }
 
     if (status >= 500) {
       const err = exception as Error;
       log.error('request failed', { request_id: requestId, method: req.method, path: req.path, error: err?.message, stack: err?.stack });
     }
+
+    if (code === 'same_person' || (status === 403 && code !== 'reauth_required' && code !== 'csrf_failed')) await this.refused(req, code, extra.detail);
 
     for (const [k, v] of Object.entries(headers)) res.setHeader(k, v);
     const body: ProblemBody = { type: `${ERROR_TYPE_BASE}${code}`, title: ERROR_TITLES[code], status, code, request_id: requestId, ...extra };

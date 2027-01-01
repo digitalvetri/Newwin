@@ -74,6 +74,7 @@ export interface ApplicationDocuments {
 
 export interface ApplicationMembers {
   application_id: string;
+  co_borrower_id: string | null;
   customer_id: string;
   cycle_type: string;
   guarantor_id: string | null;
@@ -83,8 +84,18 @@ export interface ApplicationMembers {
   member_status: Generated<string>;
   nominee_id: string | null;
   profile_snapshot: Json | null;
+  purpose: string;
+  /**
+   * The advice the approver saw (C-05): the result, its reasons and figures at the moment of the decision.
+   */
+  repayment_check: Json | null;
   requested_amount: Numeric;
   sanctioned_amount: Numeric | null;
+  sanctioned_tenure_weeks: number | null;
+  /**
+   * Number of payments this member asks for. The one of loan_applications is the longest of the group, for showing.
+   */
+  tenure_weeks: number;
 }
 
 export interface ApprovalHistory {
@@ -112,6 +123,37 @@ export interface Approvals {
   sanctioned_total: Numeric | null;
 }
 
+export interface AttendanceDays {
+  check_in_accuracy_m: Numeric | null;
+  check_in_at: Timestamp | null;
+  check_in_lat: Numeric | null;
+  check_in_lng: Numeric | null;
+  check_out_accuracy_m: Numeric | null;
+  check_out_at: Timestamp | null;
+  check_out_lat: Numeric | null;
+  check_out_lng: Numeric | null;
+  corrected_at: Timestamp | null;
+  corrected_by: string | null;
+  correction_reason: string | null;
+  created_at: Generated<Timestamp>;
+  id: Generated<string>;
+  marked_as: string | null;
+  user_id: string;
+  work_date: string;
+}
+
+export interface AttendanceRules {
+  full_day_hours: Numeric;
+  half_day_hours: Numeric;
+  id: Generated<string>;
+  late_minutes: number;
+  office_start: string;
+  set_at: Generated<Timestamp>;
+  set_by: string;
+  valid_from: string;
+  weekly_off: number[];
+}
+
 export interface AuditLogs {
   action: string;
   actor_id: string | null;
@@ -136,9 +178,38 @@ export interface AuthTokens {
   user_id: string;
 }
 
+export interface BankStatements {
+  added_at: Generated<Timestamp>;
+  added_by: string;
+  average_balance: Numeric | null;
+  average_money_in: Numeric | null;
+  bounced: number | null;
+  bounced_recent: number | null;
+  customer_id: string | null;
+  entries_read: number | null;
+  file_id: string;
+  holder_name: string | null;
+  id: Generated<string>;
+  is_current: Generated<boolean>;
+  large_cash_deposits: Generated<Json>;
+  loan_payments_monthly: Numeric | null;
+  lowest_balance: Numeric | null;
+  months: Generated<Json>;
+  months_covered: number | null;
+  name_match: boolean | null;
+  period_from: string | null;
+  period_to: string | null;
+  problems: Generated<string[]>;
+  review_remarks: string | null;
+  reviewed_at: Timestamp | null;
+  reviewed_by: string | null;
+  status: string;
+  walk_in_id: string | null;
+}
+
 export interface Branches {
   address: string | null;
-  city: string;
+  city: string | null;
   code: string;
   created_at: Generated<Timestamp>;
   district: string | null;
@@ -163,7 +234,7 @@ export interface BusinessDocuments {
 }
 
 export interface Businesses {
-  activity: string;
+  activity: string | null;
   address: string;
   business_type: string;
   business_type_other: string | null;
@@ -174,7 +245,7 @@ export interface Businesses {
   longitude: Numeric | null;
   name: string;
   owner_name: string;
-  ownership_type: string;
+  ownership_type: string | null;
   pin_code: string | null;
   started_on: string | null;
   status: Generated<string>;
@@ -208,12 +279,27 @@ export interface CashHandovers {
   variance: Generated<Numeric | null>;
 }
 
+export interface CenterLeaders {
+  appointed_by: string | null;
+  center_id: string;
+  customer_id: string;
+  effective_from: string;
+  effective_to: string | null;
+  id: Generated<string>;
+}
+
 export interface Centers {
   branch_id: string;
   code: string;
   created_at: Generated<Timestamp>;
+  created_by: string | null;
+  first_meeting_on: string | null;
   id: Generated<string>;
   latitude: Numeric | null;
+  location_accuracy_m: Numeric | null;
+  location_address: string | null;
+  location_at: Timestamp | null;
+  location_by: string | null;
   longitude: Numeric | null;
   meeting_place: string | null;
   meeting_time: string | null;
@@ -221,6 +307,23 @@ export interface Centers {
   name: string;
   status: Generated<string>;
   updated_at: Generated<Timestamp>;
+}
+
+export interface CoBorrowers {
+  age_at_capture: number;
+  agreed: boolean;
+  created_at: Generated<Timestamp>;
+  created_by: string;
+  customer_id: string;
+  full_name: string;
+  id: Generated<string>;
+  id_file_id: string | null;
+  id_type: string | null;
+  is_current: Generated<boolean>;
+  is_nominee: boolean;
+  phone: string;
+  relationship: string;
+  signature_file_id: string | null;
 }
 
 export interface CollectionAssignments {
@@ -247,7 +350,7 @@ export interface CollectionReceipts {
 
 export interface ConsentRecords {
   captured_by: string;
-  customer_id: string;
+  customer_id: string | null;
   evidence_file_id: string | null;
   expires_at: Timestamp | null;
   granted_at: Generated<Timestamp>;
@@ -256,6 +359,7 @@ export interface ConsentRecords {
   method: string;
   notice_version: string;
   purpose: string;
+  walk_in_id: string | null;
   withdrawal_reason: string | null;
   withdrawn_at: Timestamp | null;
 }
@@ -263,10 +367,11 @@ export interface ConsentRecords {
 export interface CreditReports {
   active_loan_count: number | null;
   bureau: string;
-  customer_id: string;
+  customer_id: string | null;
   expires_at: Timestamp;
   id: Generated<string>;
   is_mock: boolean;
+  late_loan_count: number | null;
   max_days_past_due: number | null;
   monthly_obligation: Numeric | null;
   pulled_at: Timestamp;
@@ -276,6 +381,7 @@ export interface CreditReports {
   score_note: string | null;
   total_outstanding: Numeric | null;
   verification_attempt_id: string | null;
+  walk_in_id: string | null;
 }
 
 export interface CustomerAddresses {
@@ -296,6 +402,7 @@ export interface CustomerAddresses {
   ownership_status: string | null;
   pin_code: string;
   residence_years: Numeric | null;
+  same_as_aadhaar: Generated<boolean>;
   state: Generated<string>;
   street: string | null;
   village: string | null;
@@ -342,6 +449,10 @@ export interface CustomerDocuments {
   id: Generated<string>;
   is_current: Generated<boolean>;
   is_masked: Generated<boolean>;
+  /**
+   * What an "Other" document is.
+   */
+  name: string | null;
   uploaded_at: Generated<Timestamp>;
   uploaded_by: string;
   version: Generated<number>;
@@ -360,6 +471,8 @@ export interface CustomerIdentifiers {
 }
 
 export interface Customers {
+  aadhaar_fields: Generated<string[]>;
+  aadhaar_photo_file_id: string | null;
   alternate_mobile: string | null;
   branch_id: string;
   center_id: string | null;
@@ -369,6 +482,7 @@ export interface Customers {
   date_of_birth: string;
   education: string | null;
   email: string | null;
+  extra_mobiles: Generated<string[]>;
   father_dob: string | null;
   father_name: string | null;
   full_name: string;
@@ -377,8 +491,12 @@ export interface Customers {
   id: Generated<string>;
   marital_status: string | null;
   merged_into_id: string | null;
+  mobile_matches_aadhaar: boolean | null;
   occupation: string | null;
   organization_id: string;
+  /**
+   * The photo shown for the person: the newest one taken. The one from the Aadhaar is kept in aadhaar_photo_file_id.
+   */
   photo_file_id: string | null;
   primary_mobile: string;
   spouse_dob: string | null;
@@ -389,21 +507,39 @@ export interface Customers {
 }
 
 export interface Disbursements {
+  /**
+   * Why the Admin gave the money instead of the Branch Credit Manager.
+   */
+  admin_reason: string | null;
   approved_amount: Numeric;
   authorised_by: string | null;
   bank_account_id: string | null;
   beneficiary_name: string;
+  /**
+   * Processing and document charges the borrower paid separately when the money was given.
+   */
+  charges: Generated<Json>;
+  charges_mode: string | null;
   created_at: Generated<Timestamp>;
   deductions: Generated<Json>;
   disbursed_on: string | null;
   disbursement_no: string;
+  /**
+   * prepared_by confirmed the required forms are signed on paper; no signed copy was uploaded (decision 0019).
+   */
+  form_signed_on_paper: Generated<boolean>;
   id: Generated<string>;
   loan_id: string;
   net_amount: Numeric;
   payment_method: string;
   prepared_by: string;
+  /**
+   * Bank or UPI reference of the payout that stands.
+   */
+  reference: string | null;
   status: Generated<string>;
   updated_at: Generated<Timestamp>;
+  upi_id: string | null;
 }
 
 export interface DisbursementTransactions {
@@ -418,11 +554,16 @@ export interface DisbursementTransactions {
   recorded_by: string;
   result: string;
   transaction_reference: string | null;
+  /**
+   * recorded_by confirmed the money was given and attached no proof file (decision 0020).
+   */
+  without_proof: Generated<boolean>;
 }
 
 export interface DocumentTemplates {
   approved_at: Timestamp | null;
   approved_by: string | null;
+  built_in: Generated<boolean>;
   code: string;
   created_at: Generated<Timestamp>;
   created_by: string;
@@ -439,6 +580,86 @@ export interface DocumentTemplates {
   version: number;
 }
 
+export interface ExpenseCategories {
+  /**
+   * Set for the categories that are there from the start. The app finds "salary" and "credit_check" by it, whatever their name is.
+   */
+  code: string | null;
+  created_at: Generated<Timestamp>;
+  /**
+   * Empty for the categories that are there from the start.
+   */
+  created_by: string | null;
+  id: Generated<string>;
+  is_active: Generated<boolean>;
+  /**
+   * For the whole company in one month. Only a warning at 80% and 100%; nothing is refused.
+   */
+  monthly_limit: Numeric | null;
+  name: string;
+}
+
+export interface ExpenseDecisions {
+  decided_at: Generated<Timestamp>;
+  decided_by: string;
+  decision: string;
+  expense_id: string;
+  reason: string | null;
+}
+
+export interface ExpenseRepeats {
+  amount: Numeric;
+  branch_id: string;
+  category_id: string;
+  created_at: Generated<Timestamp>;
+  created_by: string;
+  day_of_month: number;
+  /**
+   * The first month to prepare. Moved to the current month when a stopped one is started again, so the gap is not asked for.
+   */
+  first_month: string;
+  id: Generated<string>;
+  is_active: Generated<boolean>;
+  note: string | null;
+  paid_to: string | null;
+  payment_mode: string;
+}
+
+export interface ExpenseRepeatSkips {
+  month: string;
+  reason: string;
+  repeat_id: string;
+  skipped_at: Generated<Timestamp>;
+  skipped_by: string;
+}
+
+export interface Expenses {
+  amount: Numeric;
+  branch_id: string;
+  category_id: string;
+  created_at: Generated<Timestamp>;
+  created_by: string;
+  expense_date: string;
+  id: Generated<string>;
+  /**
+   * Entered by someone who is not the Admin: counted only after the Admin's OK in expense_decisions.
+   */
+  needs_ok: Generated<boolean>;
+  note: string | null;
+  paid_to: string | null;
+  payment_mode: string | null;
+  receipt_file_id: string | null;
+  repeat_id: string | null;
+  repeat_month: string | null;
+  reverses_expense_id: string | null;
+  /**
+   * Written by the app itself, once: a paid salary or a paid credit check.
+   */
+  source: string | null;
+  source_id: string | null;
+  spent_by: string | null;
+}
+
 export interface FamilyMembers {
   age: number | null;
   created_at: Generated<Timestamp>;
@@ -447,9 +668,11 @@ export interface FamilyMembers {
   full_name: string;
   id: Generated<string>;
   is_earning: Generated<boolean>;
+  monthly_income: Numeric | null;
   occupation: string | null;
   relationship: string;
   serial_no: number;
+  work_place: string | null;
 }
 
 export interface FileReplicas {
@@ -470,6 +693,10 @@ export interface Files {
   deleted_at: Timestamp | null;
   drive_allowed: Generated<boolean>;
   id: Generated<string>;
+  /**
+   * The bytes on disk are encrypted with the field key (statements, credit reports, ID pictures from 0020 on).
+   */
+  is_encrypted: Generated<boolean>;
   mime_type: string;
   original_name: string;
   scan_status: Generated<string>;
@@ -557,14 +784,43 @@ export interface GroupMembers {
 }
 
 export interface Groups {
+  /**
+   * The loan was already waiting or running when CGT and GRT came into the app. It is not sent back.
+   */
+  before_grt: Generated<boolean>;
   branch_id: string;
   center_id: string;
+  cgt_by: string | null;
+  cgt_done_at: Timestamp | null;
+  cgt_done_by: string | null;
+  cgt_name: string | null;
+  cgt_on: string | null;
+  cgt_time: string | null;
   created_at: Generated<Timestamp>;
   created_by: string;
   formed_on: string;
   group_code: string;
+  grt_by: string | null;
+  grt_done_at: Timestamp | null;
+  grt_done_by: string | null;
+  grt_notes: string | null;
+  grt_on: string | null;
+  grt_photo_file_id: string | null;
+  grt_time: string | null;
   id: Generated<string>;
-  main_location: string;
+  main_location: string | null;
+  meets_accuracy_m: Numeric | null;
+  /**
+   * Where the group meets: the house of the leader or of meets_customer_id (their own pin), or another place with its own pin.
+   */
+  meets_at: Generated<string>;
+  meets_customer_id: string | null;
+  meets_latitude: Numeric | null;
+  meets_longitude: Numeric | null;
+  meets_no_pin_reason: string | null;
+  meets_pinned_at: Timestamp | null;
+  meets_pinned_by: string | null;
+  meets_words: string | null;
   name: string;
   photo_file_id: string | null;
   rc_no: string | null;
@@ -572,6 +828,27 @@ export interface Groups {
   updated_at: Generated<Timestamp>;
   vc_no: string | null;
   version: Generated<number>;
+}
+
+export interface GrtDates {
+  changed_at: Generated<Timestamp>;
+  changed_by: string;
+  group_id: string;
+  id: Generated<Int8>;
+  new_on: string;
+  new_time: string | null;
+  old_on: string;
+  old_time: string | null;
+  reason: string;
+}
+
+export interface GrtMembers {
+  came: Generated<boolean>;
+  customer_id: string;
+  group_id: string;
+  no_pin_reason: string | null;
+  updated_at: Generated<Timestamp>;
+  updated_by: string;
 }
 
 export interface Guarantors {
@@ -591,9 +868,23 @@ export interface Guarantors {
 
 export interface Holidays {
   branch_id: string | null;
+  created_by: string | null;
   holiday_date: string;
   id: Generated<string>;
   name: string;
+}
+
+export interface HousePins {
+  accuracy_m: Numeric | null;
+  consent_id: string;
+  customer_id: string;
+  id: Generated<string>;
+  is_current: Generated<boolean>;
+  latitude: Numeric;
+  longitude: Numeric;
+  moved_by_hand: Generated<boolean>;
+  pinned_at: Generated<Timestamp>;
+  pinned_by: string | null;
 }
 
 export interface HousingAssessments {
@@ -606,6 +897,34 @@ export interface HousingAssessments {
   pucca_tile_flooring: Generated<boolean>;
   pucca_with_slab: Generated<boolean>;
   toilet_available: boolean | null;
+}
+
+export interface IdCards {
+  added_at: Generated<Timestamp>;
+  added_by: string;
+  address: string | null;
+  age_on_card: number | null;
+  blind_index: Buffer | null;
+  customer_id: string | null;
+  date_of_birth: string | null;
+  dob_match: boolean | null;
+  enc_aad: string;
+  family: Generated<Json>;
+  file_id: string | null;
+  id: string;
+  id_type: string;
+  is_current: Generated<boolean>;
+  masked_value: string;
+  /**
+   * Against the Aadhaar. NULL: the card shows no name.
+   */
+  name_match: boolean | null;
+  name_on_card: string | null;
+  read_from_photo: Generated<boolean>;
+  relative_name: string | null;
+  valid_until: string | null;
+  value_enc: Buffer;
+  walk_in_id: string | null;
 }
 
 export interface IdempotencyKeys {
@@ -632,6 +951,10 @@ export interface IncomeAssessments {
   existing_monthly_obligations: Generated<Numeric>;
   family_size: number;
   household_annual_income: Numeric;
+  /**
+   * Asked by the month from 0020 on; household_annual_income is this times 12. NULL on older rows.
+   */
+  household_monthly_income: Numeric | null;
   id: Generated<string>;
   legacy_income_band: string | null;
   other_income_sources: string | null;
@@ -658,6 +981,7 @@ export interface InterestPolicies {
   code: string;
   created_at: Generated<Timestamp>;
   created_by: string;
+  document_charge: Generated<Numeric>;
   effective_from: string | null;
   holiday_rule: string;
   id: Generated<string>;
@@ -668,6 +992,10 @@ export interface InterestPolicies {
   processing_fee_collection: string | null;
   processing_fee_type: string;
   processing_fee_value: Generated<Numeric>;
+  /**
+   * Set only by migration 0021: the policy this one was made from.
+   */
+  replaces_policy_id: string | null;
   rounding_mode: string;
   rounding_unit: Numeric;
   status: Generated<string>;
@@ -675,15 +1003,22 @@ export interface InterestPolicies {
 }
 
 export interface LoanApplications {
-  agent_id: string;
+  agent_id: string | null;
   application_no: string;
   branch_id: string;
   business_id: string | null;
   center_id: string | null;
   created_at: Generated<Timestamp>;
+  /**
+   * NULL only when an application from before 0017 has no audit entry saying who created it.
+   */
+  created_by: string | null;
   decided_at: Timestamp | null;
   group_id: string | null;
   id: Generated<string>;
+  /**
+   * The product's terms as they were when the application was submitted. A later change of the product does not reach it.
+   */
   interest_policy_id: string | null;
   loan_type: string;
   product_id: string;
@@ -692,9 +1027,22 @@ export interface LoanApplications {
   requested_total: Numeric;
   status: Generated<string>;
   submitted_at: Timestamp | null;
+  /**
+   * How many payments: weeks when weekly, months when monthly (the policy's periods_per_year says which).
+   */
   tenure_weeks: number;
   updated_at: Generated<Timestamp>;
   version: Generated<number>;
+}
+
+export interface LoanBranchMoves {
+  from_branch_id: string;
+  id: Generated<string>;
+  loan_id: string;
+  moved_at: Generated<Timestamp>;
+  moved_by: string;
+  reason: string;
+  to_branch_id: string;
 }
 
 export interface LoanCycles {
@@ -744,19 +1092,35 @@ export interface LoanProductOptions {
 }
 
 export interface LoanProducts {
-  allocation_must_match_total: Generated<boolean>;
   code: string;
   created_at: Generated<Timestamp>;
   default_interest_policy_id: string | null;
-  guarantor_required: boolean | null;
   id: Generated<string>;
   is_active: Generated<boolean>;
   loan_type: string;
   name: string;
   organization_id: string;
-  repayment_frequency: Generated<string>;
+  pan_needed: Generated<boolean>;
   required_verifications: Generated<string[]>;
   updated_at: Generated<Timestamp>;
+  /**
+   * Usual savings with each payment. Only for "savings to collect"; paying less is never late.
+   */
+  usual_savings: Generated<Numeric>;
+}
+
+export interface LoanRequests {
+  decided_at: Timestamp | null;
+  decided_by: string | null;
+  decision_note: string | null;
+  disbursement_id: string | null;
+  id: Generated<string>;
+  kind: string;
+  loan_id: string;
+  reason: string;
+  requested_at: Generated<Timestamp>;
+  requested_by: string;
+  status: Generated<string>;
 }
 
 export interface Loans {
@@ -776,12 +1140,17 @@ export interface Loans {
   sanctioned_amount: Numeric;
   sanctioned_at: Timestamp;
   status: Generated<string>;
+  /**
+   * Copied from the product when the loan was approved.
+   */
+  usual_savings: Generated<Numeric>;
   version: Generated<number>;
 }
 
 export interface LoanTerms {
   allocation_order: string[];
   annual_rate_pct: Numeric;
+  document_charge: Generated<Numeric>;
   effective_annual_rate_pct: Numeric;
   frozen_at: Generated<Timestamp>;
   holiday_rule: string;
@@ -795,6 +1164,9 @@ export interface LoanTerms {
   processing_fee: Generated<Numeric>;
   rounding_mode: string;
   rounding_unit: Numeric;
+  /**
+   * How many payments: weeks when weekly, months when monthly (periods_per_year says which).
+   */
   tenure_weeks: number;
 }
 
@@ -834,17 +1206,65 @@ export interface NumberSequences {
 export interface Organizations {
   created_at: Generated<Timestamp>;
   display_name: string;
+  email: string | null;
   entity_type: Generated<string>;
+  /**
+   * Set the first time the Admin saves the page with every required field. Until then production prints no company paper.
+   */
+  filled_in_at: Timestamp | null;
   grievance_contact: Json | null;
+  grievance_email: string | null;
+  grievance_name: string | null;
+  grievance_phone: string | null;
+  gst_no: string | null;
   id: Generated<string>;
   is_lender: Generated<boolean>;
   legal_name: string;
   logo_file_id: string | null;
+  office_address: string | null;
+  other_licence_file_id: string | null;
+  other_licence_name: string | null;
+  other_licence_no: string | null;
+  other_licence_valid_until: string | null;
+  pan_no: string | null;
+  /**
+   * The original payment QR of the company, uploaded by the Admin. It is never drawn by the app.
+   */
+  payment_qr_file_id: string | null;
+  phone: string | null;
+  rbi_file_id: string | null;
+  rbi_registered_on: string | null;
   rbi_registration_no: string | null;
+  receipt_note: string | null;
+  registered_address: string | null;
+  registered_on: string | null;
+  registration_no: string | null;
   status: Generated<string>;
+  tn_mle_file_id: string | null;
+  tn_mle_registered_on: string | null;
   tn_mle_registration_no: string | null;
   tn_mle_valid_until: string | null;
   updated_at: Generated<Timestamp>;
+  website: string | null;
+  whatsapp: string | null;
+}
+
+export interface PaidChecks {
+  charged: boolean | null;
+  credit_report_id: string | null;
+  customer_id: string | null;
+  finished_at: Timestamp | null;
+  id: Generated<string>;
+  is_mock: boolean;
+  kind: string;
+  message: string | null;
+  price: Numeric | null;
+  provider: string;
+  request_key: string;
+  requested_at: Generated<Timestamp>;
+  requested_by: string;
+  status: Generated<string>;
+  walk_in_id: string | null;
 }
 
 export interface PaymentAllocations {
@@ -888,11 +1308,19 @@ export interface Payments {
   collection_batch_id: string | null;
   id: Generated<string>;
   loan_id: string;
+  /**
+   * "Next week too": how many coming instalments this payment also pays. Anything above goes to savings.
+   */
+  next_payments: Generated<number>;
   paid_by_name: string | null;
   paid_through_leader: Generated<boolean>;
   payment_mode: string;
   payment_no: string;
   received_at: Generated<Timestamp>;
+  /**
+   * Base role of collected_by when the payment was recorded. NULL before 0017.
+   */
+  recorded_role: string | null;
   remarks: string | null;
   status: string;
   transaction_reference: string | null;
@@ -972,6 +1400,20 @@ export interface ReportExports {
   requested_by: string;
 }
 
+export interface RoleCovers {
+  branch_id: string | null;
+  ended_at: Timestamp | null;
+  ended_by: string | null;
+  from_date: string;
+  granted_at: Generated<Timestamp>;
+  granted_by: string;
+  id: Generated<string>;
+  reason: string;
+  role_id: string;
+  to_date: string;
+  user_id: string;
+}
+
 export interface RolePermissions {
   permission_code: string;
   role_id: string;
@@ -980,9 +1422,143 @@ export interface RolePermissions {
 export interface Roles {
   base_role: string;
   code: string;
+  created_at: Generated<Timestamp>;
+  /**
+   * Set when the Admin changes the ticks; the seeds then leave the role alone.
+   */
+  edited_at: Timestamp | null;
   id: Generated<string>;
   is_system: Generated<boolean>;
   name: string;
+  /**
+   * A removed role is kept for the history of who had it; nobody can be given it.
+   */
+  removed_at: Timestamp | null;
+  /**
+   * true: every customer. false: only the customers given to the person.
+   */
+  sees_all: Generated<boolean>;
+}
+
+export interface SalaryAdvances {
+  amount: Numeric;
+  cancels_id: string | null;
+  created_at: Generated<Timestamp>;
+  created_by: string;
+  given_on: string;
+  id: Generated<string>;
+  mode: string;
+  note: string | null;
+  user_id: string;
+}
+
+export interface SalaryChanges {
+  advance: Numeric | null;
+  correction: Generated<Numeric>;
+  created_at: Generated<Timestamp>;
+  created_by: string;
+  id: Generated<Int8>;
+  month: string;
+  paid_days: Numeric | null;
+  reason: string;
+  user_id: string;
+}
+
+export interface SalaryLines {
+  absent_days: Numeric;
+  advance: Numeric;
+  allowances: Numeric;
+  change_reason: string | null;
+  correction: Numeric;
+  days_in_month: number;
+  deductions: Numeric;
+  esi: Numeric;
+  expense_id: string | null;
+  full_name: string;
+  id: Generated<string>;
+  leave_days: Numeric;
+  month: string;
+  monthly_salary: Numeric;
+  net_pay: Numeric;
+  paid_days: Numeric;
+  pf: Numeric;
+  professional_tax: Numeric;
+  role_name: string;
+  salary: Numeric;
+  staff_code: string;
+  user_id: string;
+}
+
+export interface SalaryMonths {
+  branch_id: string;
+  company_address: string | null;
+  company_name: string;
+  mode: string;
+  month: string;
+  paid_at: Generated<Timestamp>;
+  paid_by: string;
+  paid_on: string;
+}
+
+export interface SalaryRates {
+  allowances: Generated<Numeric>;
+  created_at: Generated<Timestamp>;
+  created_by: string;
+  deductions: Generated<Numeric>;
+  esi: Numeric | null;
+  id: Generated<Int8>;
+  leave_paid: Generated<boolean>;
+  monthly_salary: Numeric;
+  pf: Numeric | null;
+  professional_tax: Numeric | null;
+  user_id: string;
+  valid_from: string;
+}
+
+export interface SalesDrafts {
+  application_id: string | null;
+  created_at: Generated<Timestamp>;
+  created_by: string;
+  data: Generated<Json>;
+  group_code: string | null;
+  group_id: string | null;
+  id: Generated<string>;
+  kind: string;
+  sent_at: Timestamp | null;
+  status: Generated<string>;
+  updated_at: Generated<Timestamp>;
+  version: Generated<number>;
+}
+
+export interface SavingsLedger {
+  credit: Generated<Numeric>;
+  debit: Generated<Numeric>;
+  entry_type: string;
+  id: Generated<Int8>;
+  loan_id: string;
+  narration: string;
+  payment_id: string | null;
+  posted_at: Generated<Timestamp>;
+  posted_by: string;
+  return_id: string | null;
+  reverses_entry_id: Int8 | null;
+  value_date: string;
+}
+
+export interface SavingsReturns {
+  amount: Numeric;
+  decided_at: Timestamp | null;
+  decided_by: string | null;
+  decision_note: string | null;
+  id: Generated<string>;
+  loan_id: string;
+  paid_at: Timestamp | null;
+  paid_by: string | null;
+  payment_mode: string | null;
+  reference: string | null;
+  requested_at: Generated<Timestamp>;
+  requested_by: string;
+  status: Generated<string>;
 }
 
 export interface Settings {
@@ -1015,19 +1591,27 @@ export interface UserRoles {
 }
 
 export interface Users {
+  address: string | null;
+  /**
+   * Not used since 0018: everyone works in all branches as far as their role allows.
+   */
+  branch_id: string | null;
   created_at: Generated<Timestamp>;
+  date_of_birth: string | null;
   email: string | null;
+  emergency_contact_name: string | null;
+  emergency_contact_phone: string | null;
   failed_login_count: Generated<number>;
   full_name: string;
   id: Generated<string>;
+  joining_date: string | null;
   last_login_at: Timestamp | null;
   locked_until: Timestamp | null;
-  mfa_enabled: Generated<boolean>;
-  mfa_recovery_hashes: Generated<string[]>;
-  mfa_secret_enc: Buffer | null;
   organization_id: string;
   password_hash: string;
   phone: string;
+  photo_file_id: string | null;
+  staff_code: Generated<string>;
   status: Generated<string>;
   updated_at: Generated<Timestamp>;
 }
@@ -1039,7 +1623,6 @@ export interface UserSessions {
   id: Generated<string>;
   ip_address: string | null;
   last_seen_at: Generated<Timestamp>;
-  mfa_passed_at: Timestamp | null;
   /**
    * When the user last confirmed their password or TOTP in this session. Sensitive actions need it within 5 minutes.
    */
@@ -1047,6 +1630,19 @@ export interface UserSessions {
   revoked_at: Timestamp | null;
   token_hash: string;
   user_id: string;
+}
+
+export interface VApplicationStage {
+  application_id: string | null;
+  group_id: string | null;
+  stage: string | null;
+}
+
+export interface VCustomerReady {
+  customer_id: string | null;
+  is_ready: boolean | null;
+  missing: string[] | null;
+  parts_done: string[] | null;
 }
 
 export interface VerificationAttempts {
@@ -1068,7 +1664,7 @@ export interface VerificationAttempts {
 export interface Verifications {
   consent_id: string | null;
   created_at: Generated<Timestamp>;
-  customer_id: string;
+  customer_id: string | null;
   id: Generated<string>;
   method: string | null;
   review_remarks: string | null;
@@ -1079,6 +1675,68 @@ export interface Verifications {
   updated_at: Generated<Timestamp>;
   valid_until: string | null;
   verification_type: string;
+  walk_in_id: string | null;
+}
+
+export interface VExpenses {
+  amount: Numeric | null;
+  branch_id: string | null;
+  category_id: string | null;
+  created_at: Timestamp | null;
+  created_by: string | null;
+  decided_at: Timestamp | null;
+  decided_by: string | null;
+  decision_reason: string | null;
+  expense_date: string | null;
+  id: string | null;
+  is_counted: boolean | null;
+  needs_ok: boolean | null;
+  note: string | null;
+  paid_to: string | null;
+  payment_mode: string | null;
+  receipt_file_id: string | null;
+  repeat_id: string | null;
+  repeat_month: string | null;
+  reverses_expense_id: string | null;
+  source: string | null;
+  source_id: string | null;
+  spent_by: string | null;
+  status: string | null;
+}
+
+export interface VExpensesPrepared {
+  amount: Numeric | null;
+  branch_id: string | null;
+  category_id: string | null;
+  due_on: string | null;
+  month: string | null;
+  note: string | null;
+  paid_to: string | null;
+  payment_mode: string | null;
+  repeat_id: string | null;
+}
+
+export interface VGroupMeeting {
+  accuracy_m: Numeric | null;
+  group_id: string | null;
+  latitude: Numeric | null;
+  longitude: Numeric | null;
+  no_pin_reason: string | null;
+  place: string | null;
+}
+
+export interface VGroupStage {
+  application_id: string | null;
+  group_id: string | null;
+  stage: string | null;
+}
+
+export interface VLiveMembers {
+  center_id: string | null;
+  customer_id: string | null;
+  group_id: string | null;
+  group_member_id: string | null;
+  stage: string | null;
 }
 
 export interface VLoanBalances {
@@ -1098,6 +1756,89 @@ export interface VOverdueLoans {
   unpaid_instalments: Int8 | null;
 }
 
+export interface VSavings {
+  balance: Numeric | null;
+  collected: Numeric | null;
+  customer_id: string | null;
+  loan_id: string | null;
+  returned: Numeric | null;
+}
+
+export interface VUserAccess {
+  base_role: string | null;
+  code: string | null;
+  cover_id: string | null;
+  cover_until: string | null;
+  name: string | null;
+  role_id: string | null;
+  sees_all: boolean | null;
+  user_id: string | null;
+}
+
+export interface WalkInDocuments {
+  document_type: string;
+  file_id: string | null;
+  id: Generated<string>;
+  is_masked: boolean;
+  page_no: Generated<number>;
+  photo_file_id: string | null;
+  printed_last4: string | null;
+  qr_found: Generated<boolean>;
+  /**
+   * Signed by a DUMMY test key, never by UIDAI. Cannot happen in production.
+   */
+  qr_is_test: Generated<boolean>;
+  qr_last4: string | null;
+  qr_made_on: string | null;
+  qr_mismatch: string[] | null;
+  /**
+   * genuine = signed by UIDAI. NULL on rows from before decision 0022.
+   */
+  qr_status: string | null;
+  uploaded_at: Generated<Timestamp>;
+  uploaded_by: string;
+  walk_in_id: string;
+}
+
+export interface WalkIns {
+  /**
+   * Names of the fields that came from a QR signed by UIDAI. They cannot be typed over; never the values.
+   */
+  aadhaar_fields: Generated<string[]>;
+  aadhaar_last4: string | null;
+  /**
+   * Address parts as printed on the Aadhaar: door_number, street, area, village, city, district, state, pin_code, landmark.
+   */
+  address: Json | null;
+  branch_id: string;
+  center_id: string | null;
+  created_at: Generated<Timestamp>;
+  created_by: string;
+  customer_id: string | null;
+  date_of_birth: string;
+  father_name: string | null;
+  full_name: string;
+  gender: string | null;
+  id: Generated<string>;
+  /**
+   * The typed mobile against the coded one in the QR. NULL: the QR has none.
+   */
+  mobile_matches_aadhaar: boolean | null;
+  organization_id: string;
+  /**
+   * Before 0020. The PAN is in id_cards now; kept only so 0020 can be undone.
+   */
+  pan_enc: Buffer | null;
+  pan_file_id: string | null;
+  pan_masked: string | null;
+  primary_mobile: string;
+  spouse_name: string | null;
+  status: Generated<string>;
+  updated_at: Generated<Timestamp>;
+  version: Generated<number>;
+  walk_in_code: string;
+}
+
 export interface DB {
   agent_assignments: AgentAssignments;
   agent_profiles: AgentProfiles;
@@ -1106,14 +1847,19 @@ export interface DB {
   application_members: ApplicationMembers;
   approval_history: ApprovalHistory;
   approvals: Approvals;
+  attendance_days: AttendanceDays;
+  attendance_rules: AttendanceRules;
   audit_logs: AuditLogs;
   auth_tokens: AuthTokens;
+  bank_statements: BankStatements;
   branches: Branches;
   business_documents: BusinessDocuments;
   business_financial_profiles: BusinessFinancialProfiles;
   businesses: Businesses;
   cash_handovers: CashHandovers;
+  center_leaders: CenterLeaders;
   centers: Centers;
+  co_borrowers: CoBorrowers;
   collection_assignments: CollectionAssignments;
   collection_receipts: CollectionReceipts;
   consent_records: ConsentRecords;
@@ -1128,6 +1874,11 @@ export interface DB {
   disbursement_transactions: DisbursementTransactions;
   disbursements: Disbursements;
   document_templates: DocumentTemplates;
+  expense_categories: ExpenseCategories;
+  expense_decisions: ExpenseDecisions;
+  expense_repeat_skips: ExpenseRepeatSkips;
+  expense_repeats: ExpenseRepeats;
+  expenses: Expenses;
   family_members: FamilyMembers;
   file_replicas: FileReplicas;
   files: Files;
@@ -1137,25 +1888,32 @@ export interface DB {
   group_leaders: GroupLeaders;
   group_members: GroupMembers;
   groups: Groups;
+  grt_dates: GrtDates;
+  grt_members: GrtMembers;
   guarantors: Guarantors;
   holidays: Holidays;
+  house_pins: HousePins;
   housing_assessments: HousingAssessments;
+  id_cards: IdCards;
   idempotency_keys: IdempotencyKeys;
   income_assessments: IncomeAssessments;
   integration_logs: IntegrationLogs;
   interest_policies: InterestPolicies;
   loan_applications: LoanApplications;
+  loan_branch_moves: LoanBranchMoves;
   loan_cycles: LoanCycles;
   loan_ledger: LoanLedger;
   loan_members: LoanMembers;
   loan_product_options: LoanProductOptions;
   loan_products: LoanProducts;
+  loan_requests: LoanRequests;
   loan_terms: LoanTerms;
   loans: Loans;
   nominees: Nominees;
   notifications: Notifications;
   number_sequences: NumberSequences;
   organizations: Organizations;
+  paid_checks: PaidChecks;
   payment_allocations: PaymentAllocations;
   payment_confirmations: PaymentConfirmations;
   payment_reversals: PaymentReversals;
@@ -1167,15 +1925,35 @@ export interface DB {
   repayment_schedules: RepaymentSchedules;
   report_export_results: ReportExportResults;
   report_exports: ReportExports;
+  role_covers: RoleCovers;
   role_permissions: RolePermissions;
   roles: Roles;
+  salary_advances: SalaryAdvances;
+  salary_changes: SalaryChanges;
+  salary_lines: SalaryLines;
+  salary_months: SalaryMonths;
+  salary_rates: SalaryRates;
+  sales_drafts: SalesDrafts;
+  savings_ledger: SavingsLedger;
+  savings_returns: SavingsReturns;
   settings: Settings;
   signed_documents: SignedDocuments;
   user_roles: UserRoles;
   user_sessions: UserSessions;
   users: Users;
+  v_application_stage: VApplicationStage;
+  v_customer_ready: VCustomerReady;
+  v_expenses: VExpenses;
+  v_expenses_prepared: VExpensesPrepared;
+  v_group_meeting: VGroupMeeting;
+  v_group_stage: VGroupStage;
+  v_live_members: VLiveMembers;
   v_loan_balances: VLoanBalances;
   v_overdue_loans: VOverdueLoans;
+  v_savings: VSavings;
+  v_user_access: VUserAccess;
   verification_attempts: VerificationAttempts;
   verifications: Verifications;
+  walk_in_documents: WalkInDocuments;
+  walk_ins: WalkIns;
 }

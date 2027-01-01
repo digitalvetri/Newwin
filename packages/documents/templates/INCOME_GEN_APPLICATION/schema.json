@@ -1,395 +1,249 @@
 {
   "fields": {
-    "document.agent_copy": {
-      "label": "Agent copy (masked values)",
-      "type": "boolean"
-    },
-    "document.document_no": {
-      "label": "Document number"
-    },
-    "document.template_label": {
-      "label": "Template code and version"
-    },
-    "lender.legal_name": {
-      "label": "Lender legal name"
-    },
-    "application.application_no": {
-      "label": "Application number"
-    },
-    "application.application_date": {
-      "label": "Application date",
-      "type": "date"
-    },
-    "customer.photo": {
-      "label": "Borrower Photograph",
-      "type": "image",
-      "section": "A"
-    },
-    "branch.city": {
-      "label": "City",
-      "section": "A"
-    },
-    "branch.name": {
-      "label": "Branch",
-      "section": "A"
-    },
-    "center.name": {
-      "label": "Center Name",
-      "section": "A"
-    },
-    "group.rc_no": {
-      "label": "RC No.",
-      "section": "A"
-    },
-    "group.vc_no": {
-      "label": "VC No.",
-      "section": "A"
-    },
-    "identifiers.aadhaar": {
-      "label": "Aadhaar Card No. (masked)",
-      "section": "A"
-    },
-    "identifiers.pan": {
-      "label": "PAN Card No.",
-      "section": "A"
-    },
-    "customer.customer_code": {
-      "label": "Customer ID",
-      "section": "A"
-    },
-    "member.cycle_type": {
-      "label": "First Cycle / Repeat Cycle",
-      "section": "A"
-    },
-    "customer.full_name": {
-      "label": "Borrower's Name",
-      "section": "B"
-    },
-    "customer.date_of_birth": {
-      "label": "Date of Birth",
-      "type": "date",
-      "section": "B"
-    },
-    "customer.age": {
-      "label": "Age",
-      "type": "number",
-      "section": "B"
-    },
-    "customer.marital_status": {
-      "label": "Marital Status",
-      "section": "B"
-    },
-    "demographics.collected": {
-      "label": "Religion and caste collected (Q-61)",
-      "type": "boolean",
-      "section": "B"
-    },
-    "demographics.religion": {
-      "label": "Religion",
-      "section": "B"
-    },
-    "demographics.caste_category": {
-      "label": "Caste",
-      "section": "B"
-    },
-    "customer.father_name": {
-      "label": "Father's Name",
-      "section": "B"
-    },
-    "customer.father_dob": {
-      "label": "Father's Date of Birth",
-      "type": "date",
-      "section": "B"
-    },
-    "customer.spouse_name": {
-      "label": "Husband's Name",
-      "section": "B"
-    },
-    "customer.spouse_dob": {
-      "label": "Husband's Date of Birth",
-      "type": "date",
-      "section": "B"
-    },
-    "guarantor.full_name": {
-      "label": "Guarantor Name",
-      "section": "B"
-    },
-    "guarantor.date_of_birth": {
-      "label": "Guarantor Date of Birth",
-      "type": "date",
-      "section": "B"
-    },
-    "guarantor.relationship": {
-      "label": "Guarantor Relationship",
-      "section": "B"
-    },
-    "guarantor.relationship_other": {
-      "label": "Guarantor Relationship (other)",
-      "section": "B"
-    },
-    "nominee.full_name": {
-      "label": "Nominee Name",
-      "section": "B"
-    },
-    "nominee.relationship": {
-      "label": "Nominee Relationship",
-      "section": "B"
-    },
-    "nominee.age": {
-      "label": "Nominee Age",
-      "type": "number",
-      "section": "B"
-    },
-    "address.door_no": {
-      "label": "Present Address: door number",
-      "section": "C"
-    },
-    "address.street": {
-      "label": "Present Address: street",
-      "section": "C"
-    },
-    "address.area": {
-      "label": "Present Address: area",
-      "section": "C"
+    "address.city": {
+      "label": "address city"
     },
     "address.landmark": {
-      "label": "Landmark",
-      "section": "C"
+      "label": "address landmark"
     },
-    "address.city": {
-      "label": "City",
-      "section": "C"
+    "address.line1": {
+      "label": "address line1"
     },
-    "address.village": {
-      "label": "Village",
-      "section": "C"
-    },
-    "address.state": {
-      "label": "State",
-      "section": "C"
-    },
-    "address.pin_code": {
-      "label": "PIN Code",
-      "section": "C"
-    },
-    "address.residence_years": {
-      "label": "Residence Stability in Years",
-      "section": "C"
+    "address.line2": {
+      "label": "address line2"
     },
     "address.ownership_status": {
-      "label": "Ownership Status",
-      "section": "C"
+      "label": "address ownership status"
     },
-    "customer.primary_mobile": {
-      "label": "Mobile Number",
-      "section": "C"
+    "address.pin_code": {
+      "label": "address pin code"
     },
-    "housing.pucca_tile_flooring": {
-      "label": "Pucca House with Tile Flooring",
-      "type": "boolean",
-      "section": "D"
+    "address.state": {
+      "label": "address state"
     },
-    "housing.pucca_cement_flooring": {
-      "label": "Pucca House with Cement Flooring",
-      "type": "boolean",
-      "section": "D"
+    "address.village": {
+      "label": "address village"
     },
-    "housing.patra_roof_wall": {
-      "label": "Patra Roof / Wall House",
-      "type": "boolean",
-      "section": "D"
-    },
-    "housing.pucca_with_slab": {
-      "label": "Pucca House with Slab",
-      "type": "boolean",
-      "section": "D"
-    },
-    "housing.toilet_available": {
-      "label": "Toilet Availability",
-      "type": "boolean",
-      "section": "D"
-    },
-    "assets.fridge": {
-      "label": "Fridge",
-      "type": "boolean",
-      "section": "E"
-    },
-    "assets.washing_machine": {
-      "label": "Washing Machine",
-      "type": "boolean",
-      "section": "E"
+    "address.years_digits": {
+      "label": "address years digits"
     },
     "assets.air_cooler": {
-      "label": "Air Cooler",
-      "type": "boolean",
-      "section": "E"
-    },
-    "assets.television": {
-      "label": "Television",
-      "type": "boolean",
-      "section": "E"
-    },
-    "assets.gas_cylinder": {
-      "label": "Gas Cylinder",
-      "type": "boolean",
-      "section": "E"
-    },
-    "assets.two_wheeler": {
-      "label": "Two-Wheeler",
-      "type": "boolean",
-      "section": "E"
+      "label": "assets air cooler"
     },
     "assets.auto_tempo": {
-      "label": "Auto / Tempo",
-      "type": "boolean",
-      "section": "E"
+      "label": "assets auto tempo"
     },
-    "assets.other_four_wheeler": {
-      "label": "Other Four-Wheeler",
-      "type": "boolean",
-      "section": "E"
+    "assets.fridge": {
+      "label": "assets fridge"
+    },
+    "assets.gas_cylinder": {
+      "label": "assets gas cylinder"
     },
     "assets.land": {
-      "label": "Land Ownership",
-      "type": "boolean",
-      "section": "E"
+      "label": "assets land"
     },
-    "assets.shop": {
-      "label": "Shop Ownership",
-      "type": "boolean",
-      "section": "E"
+    "assets.other_four_wheeler": {
+      "label": "assets other four wheeler"
     },
     "assets.other_property": {
-      "label": "Other Property",
-      "type": "boolean",
-      "section": "E"
+      "label": "assets other property"
+    },
+    "assets.other_specify": {
+      "label": "assets other specify"
+    },
+    "assets.shop": {
+      "label": "assets shop"
     },
     "assets.size_sqft": {
-      "label": "Property Size in Square Feet",
-      "type": "number",
-      "section": "E"
+      "label": "assets size sqft"
     },
-    "loan.options": {
-      "label": "Loan required options (legacy_form option set)",
-      "type": "list",
-      "section": "F"
+    "assets.television": {
+      "label": "assets television"
     },
-    "loan.options[].amount": {
-      "label": "Option amount",
-      "type": "money",
-      "section": "F"
+    "assets.two_wheeler": {
+      "label": "assets two wheeler"
     },
-    "loan.options[].selected": {
-      "label": "Option ticked",
-      "type": "boolean",
-      "section": "F"
-    },
-    "loan.amount_not_on_form": {
-      "label": "Amount not on the form",
-      "type": "boolean",
-      "section": "F"
-    },
-    "loan.amount_applied": {
-      "label": "Amount applied for",
-      "type": "money",
-      "section": "F"
-    },
-    "family.family_size": {
-      "label": "Number of Members in Family",
-      "type": "number",
-      "section": "G"
-    },
-    "family.earning_members": {
-      "label": "Number of Earning Members",
-      "type": "number",
-      "section": "G"
-    },
-    "family.dependent_members": {
-      "label": "Number of Dependent Members",
-      "type": "number",
-      "section": "G"
-    },
-    "family.members": {
-      "label": "Family table",
-      "type": "list",
-      "section": "G"
-    },
-    "family.members[].serial_no": {
-      "label": "Family table: Serial Number",
-      "section": "G"
-    },
-    "family.members[].name": {
-      "label": "Family table: Name",
-      "section": "G"
-    },
-    "family.members[].age": {
-      "label": "Family table: Age",
-      "section": "G"
-    },
-    "family.members[].relationship": {
-      "label": "Family table: Relationship",
-      "section": "G"
-    },
-    "family.members[].education": {
-      "label": "Family table: Education",
-      "section": "G"
-    },
-    "family.members[].occupation": {
-      "label": "Family table: Occupation",
-      "section": "G"
-    },
-    "income.rural_bands": {
-      "label": "Rural income bands (legacy_income_bands setting)",
-      "type": "list",
-      "section": "H"
-    },
-    "income.rural_bands[].label": {
-      "label": "Band",
-      "section": "H"
-    },
-    "income.rural_bands[].selected": {
-      "label": "Band ticked",
-      "type": "boolean",
-      "section": "H"
-    },
-    "income.urban_bands": {
-      "label": "Urban income bands (legacy_income_bands setting)",
-      "type": "list",
-      "section": "H"
-    },
-    "income.urban_bands[].label": {
-      "label": "Band",
-      "section": "H"
-    },
-    "income.urban_bands[].selected": {
-      "label": "Band ticked",
-      "type": "boolean",
-      "section": "H"
-    },
-    "income.annual_household_income": {
-      "label": "Actual annual household income",
-      "type": "money",
-      "section": "H"
+    "assets.washing_machine": {
+      "label": "assets washing machine"
     },
     "bank.account_holder_name": {
-      "label": "Account Holder Name",
-      "section": "I"
+      "label": "bank account holder name"
     },
     "bank.account_number": {
-      "label": "Account Number",
-      "section": "I"
+      "label": "bank account number"
     },
     "bank.bank_name": {
-      "label": "Bank Name",
-      "section": "I"
+      "label": "bank bank name"
     },
     "bank.branch_address": {
-      "label": "Branch Address",
-      "section": "I"
+      "label": "bank branch address"
     },
     "bank.ifsc": {
-      "label": "IFSC Code",
-      "section": "I"
+      "label": "bank ifsc"
+    },
+    "branch.city": {
+      "label": "branch city"
+    },
+    "branch.name": {
+      "label": "branch name"
+    },
+    "center.name": {
+      "label": "center name"
+    },
+    "customer.age_digits": {
+      "label": "customer age digits"
+    },
+    "customer.customer_code": {
+      "label": "customer customer code"
+    },
+    "customer.dob_digits": {
+      "label": "customer dob digits"
+    },
+    "customer.father_dob": {
+      "label": "customer father dob"
+    },
+    "customer.father_name": {
+      "label": "customer father name"
+    },
+    "customer.full_name": {
+      "label": "customer full name"
+    },
+    "customer.marital_status": {
+      "label": "customer marital status"
+    },
+    "customer.mobile_owner": {
+      "label": "customer mobile owner"
+    },
+    "customer.photo": {
+      "label": "customer photo"
+    },
+    "customer.primary_mobile": {
+      "label": "customer primary mobile"
+    },
+    "customer.spouse_dob": {
+      "label": "customer spouse dob"
+    },
+    "customer.spouse_name": {
+      "label": "customer spouse name"
+    },
+    "document.document_no": {
+      "label": "document document no"
+    },
+    "family.dependent_digits": {
+      "label": "family dependent digits"
+    },
+    "family.earning_digits": {
+      "label": "family earning digits"
+    },
+    "family.first": {
+      "label": "family first",
+      "type": "list"
+    },
+    "family.first[].age": {
+      "label": "first  age"
+    },
+    "family.first[].education": {
+      "label": "first  education"
+    },
+    "family.first[].full_name": {
+      "label": "first  full name"
+    },
+    "family.first[].no": {
+      "label": "first  no"
+    },
+    "family.first[].occupation": {
+      "label": "first  occupation"
+    },
+    "family.first[].relationship": {
+      "label": "first  relationship"
+    },
+    "family.more": {
+      "label": "family more",
+      "type": "list"
+    },
+    "family.more[].age": {
+      "label": "more  age"
+    },
+    "family.more[].education": {
+      "label": "more  education"
+    },
+    "family.more[].full_name": {
+      "label": "more  full name"
+    },
+    "family.more[].no": {
+      "label": "more  no"
+    },
+    "family.more[].occupation": {
+      "label": "more  occupation"
+    },
+    "family.more[].relationship": {
+      "label": "more  relationship"
+    },
+    "family.size_digits": {
+      "label": "family size digits"
+    },
+    "guarantor.date_of_birth": {
+      "label": "guarantor date of birth"
+    },
+    "guarantor.full_name": {
+      "label": "guarantor full name"
+    },
+    "guarantor.relationship": {
+      "label": "guarantor relationship"
+    },
+    "guarantor.relationship_other": {
+      "label": "guarantor relationship other"
+    },
+    "housing.patra_roof_wall": {
+      "label": "housing patra roof wall"
+    },
+    "housing.pucca_cement_flooring": {
+      "label": "housing pucca cement flooring"
+    },
+    "housing.pucca_tile_flooring": {
+      "label": "housing pucca tile flooring"
+    },
+    "housing.pucca_with_slab": {
+      "label": "housing pucca with slab"
+    },
+    "ids.aadhaar": {
+      "label": "ids aadhaar"
+    },
+    "ids.pan": {
+      "label": "ids pan"
+    },
+    "ids.ration_card": {
+      "label": "ids ration card"
+    },
+    "ids.voter_id": {
+      "label": "ids voter id"
+    },
+    "income.above": {
+      "label": "income above"
+    },
+    "income.band": {
+      "label": "income band"
+    },
+    "loan.amount_applied": {
+      "label": "loan amount applied"
+    },
+    "loan.amount_label": {
+      "label": "loan amount label"
+    },
+    "loan.amount_other": {
+      "label": "loan amount other"
+    },
+    "member.cycle_type": {
+      "label": "member cycle type"
+    },
+    "nominee.age": {
+      "label": "nominee age"
+    },
+    "nominee.full_name": {
+      "label": "nominee full name"
+    },
+    "nominee.relationship": {
+      "label": "nominee relationship"
     }
   }
 }

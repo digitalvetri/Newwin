@@ -1,0 +1,17 @@
+<div class="doc-head"><div class="who">{{logo}}<div><div class="lender">{{lender.legal_name}}</div>{{#if lender.address}}<div>{{lender.address}}</div>{{/if}}{{#if lender.phone}}<div>Phone {{lender.phone}}</div>{{/if}}{{#if lender.registration_no}}<div>Registration No. {{lender.registration_no}}</div>{{/if}}</div></div><div class="no">{{document.document_no}}</div></div>
+<h1>Payout receipt</h1><p class="sub">{{payout.no}} &nbsp; {{datetime payout.given_at}}</p>
+<table><tbody>
+<tr><th>Given to</th><td><b>{{customer.full_name}}</b></td></tr>
+<tr><th>Customer ID</th><td>{{customer.customer_code}}</td></tr>
+<tr><th>Loan</th><td>{{loan.loan_no}}</td></tr>
+{{#if loan.group}}<tr><th>Group</th><td>{{loan.group}}</td></tr>{{/if}}
+<tr><th>Paid by</th><td>{{payout.mode}} {{payout.reference}}</td></tr>
+<tr class="big"><th>Amount given</th><td>{{inr payout.amount}}</td></tr>
+</tbody></table>
+<p class="words">{{inr_words payout.amount}}</p>
+{{#if payout.has_charges}}<table><tbody>
+{{#each payout.charges}}<tr><th>{{name}}</th><td>{{inr amount}}</td></tr>{{/each}}
+<tr class="sum"><th>Charges received separately ({{payout.charges_mode}})</th><td>{{inr payout.charges_total}}</td></tr>
+</tbody></table>{{/if}}
+<div class="signs"><div>Given by {{payout.by_name}}</div><div>Customer signature</div></div>
+<div class="foot">{{#if lender.receipt_note}}<p class="note">{{lender.receipt_note}}</p>{{/if}}{{#if lender.grievance_contact}}<p>Complaints: {{lender.grievance_contact}}</p>{{/if}}</div>

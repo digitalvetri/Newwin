@@ -1,0 +1,9 @@
+{
+  "code": "GROUP_FORM",
+  "name": "Group form",
+  "language": "en",
+  "page_setup": {
+    "size": "A4",
+    "margin_mm": 10
+  }
+}

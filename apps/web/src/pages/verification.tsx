@@ -1,39 +1,40 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { api, ApiError, openFile, type List } from '../api';
-import { Button, Card, cx, DataTable, EmptyState, ErrorState, Field, fieldErrors, fmtDateTime, FormError, Input, PageHeader, Skeleton, StatusBadge, useLoad } from '../components/ui';
+import { agentShown, CheckStatus } from '../components/check-status';
+import { Button, Card, cx, DataTable, EmptyState, ErrorState, Field, fieldErrors, fmtDateTime, FormError, Input, last4Of, intoRow, PageHeader, Skeleton, useLoad } from '../components/ui';
 import { useSession } from '../session';
 
 // §27.17. An agent's rows carry id, customer, type and status only; the admin's carry the rest.
-interface Row { id: string; customer_id: string; verification_type: string; status: string; customer_name?: string; customer_code?: string; created_at?: string; is_mock?: boolean }
+interface Row { id: string; customer_id: string; verification_type: string; status: string; shown?: string; customer_name?: string; customer_code?: string; created_at?: string; is_mock?: boolean }
 interface Detail {
-  id: string; customer_id: string; verification_type: string; status: string; review_remarks: string | null; reviewed_at: string | null;
+  id: string; customer_id: string; verification_type: string; status: string; shown: string; aadhaar_masked: string | null; review_remarks: string | null; reviewed_at: string | null;
   customer: { customer_code: string; full_name: string; date_of_birth: string };
   document: { id: string; document_type: string; file_id: string; version: number; is_current: boolean } | null;
   consent: { purpose: string; granted_at: string; withdrawn_at: string | null } | null;
   attempts: { id: string; attempt_no: number; provider: string; is_mock: boolean; outcome: string; name_match_score: string | null; result_summary: Record<string, unknown>; error_code: string | null; completed_at: string; initiated_by: string }[];
 }
 
-const TONE: Record<string, 'grey' | 'blue' | 'green' | 'amber' | 'red'> = { verified: 'green', manual_review: 'amber', failed: 'red', rejected: 'red', processing: 'blue', pending: 'blue', expired: 'grey', not_submitted: 'grey' };
-export const CheckStatus = ({ status }: { status: string }) => <StatusBadge status={status} tone={TONE[status]} />;
+
 /** §8.7: a mock result is labelled wherever it is shown. */
 const MockLabel = () => <span className="rounded bg-danger px-2 py-0.5 text-xs font-bold text-white">MOCK – NOT A REAL CHECK</span>;
 const TABS = ['manual_review', 'failed', 'processing', 'verified', 'rejected', 'all'] as const;
+const TAB_LABEL: Record<string, string> = { manual_review: 'Waiting for the Admin', verified: 'Accepted' };
 const toApiError = (e: unknown) => (e instanceof ApiError ? e : new ApiError({ code: 'client', title: (e as Error).message, status: 0 }));
 
 export function VerificationPage() {
   const { session } = useSession();
-  const isAgent = session?.base_role === 'FIELD_AGENT';
+  const ownOnly = session?.sees_all === false;
   const [params, setParams] = useSearchParams();
-  const tab = (params.get('status') as (typeof TABS)[number] | null) ?? (isAgent ? 'all' : 'manual_review');
+  const tab = (params.get('status') as (typeof TABS)[number] | null) ?? (ownOnly ? 'all' : 'manual_review');
   const list = useLoad(() => api<List<Row>>('GET', `/verifications?limit=100${tab !== 'all' ? `&status=${tab}` : ''}`), [tab]);
   return (
     <>
-      <PageHeader title={isAgent ? 'My verifications' : 'Verification'} crumbs={['Verification']} />
+      <PageHeader title={ownOnly ? 'My checks' : 'Customer checks'} crumbs={['Verification', 'Checks']} />
       <div role="tablist" aria-label="Check status" className="mb-3 flex gap-1 overflow-x-auto">
         {TABS.map((t) => (
-          <button key={t} role="tab" aria-selected={t === tab} onClick={() => setParams({ status: t })} className={cx('min-h-11 shrink-0 rounded-full border px-3 text-sm capitalize', t === tab ? 'border-primary bg-primary text-white' : 'border-line')}>
-            {t.replace('_', ' ')}
+          <button key={t} role="tab" aria-selected={t === tab} ref={t === tab ? intoRow : undefined} onClick={() => setParams({ status: t })} className={cx('min-h-11 shrink-0 rounded-[var(--radius-control)] border px-3 text-sm capitalize', t === tab ? 'border-primary bg-primary text-white' : 'border-line')}>
+            {TAB_LABEL[t] ?? t}
           </button>
         ))}
       </div>
@@ -43,10 +44,10 @@ export function VerificationPage() {
           rowKey={(r) => r.id}
           empty={<EmptyState title="Nothing here">No checks with this status.</EmptyState>}
           columns={[
-            { key: 'customer', label: 'Customer', render: (r) => (isAgent ? <Link className="text-primary underline" to={`/customers/${r.customer_id}`}>Open customer</Link> : <Link className="text-primary underline" to={`/verification/${r.id}`}>{r.customer_name} <span className="font-mono text-xs">{r.customer_code}</span></Link>) },
+            { key: 'customer', label: 'Customer', render: (r) => (ownOnly ? <Link className="text-primary underline" to={`/customers/${r.customer_id}`}>Open customer</Link> : <Link className="text-primary underline" to={`/verification/checks/${r.id}`}>{r.customer_name} <span className="font-mono text-xs">{r.customer_code}</span></Link>) },
             { key: 'type', label: 'Check', render: (r) => <span className="uppercase">{r.verification_type.replace('_', ' ')}</span> },
-            { key: 'status', label: 'Status', render: (r) => <><CheckStatus status={r.status} /> {r.is_mock && <MockLabel />}</> },
-            ...(isAgent ? [] : [{ key: 'created', label: 'Started', render: (r: Row) => fmtDateTime(r.created_at) }]),
+            { key: 'status', label: 'Status', render: (r) => <><CheckStatus shown={r.shown ?? agentShown(r.status)} /> {r.is_mock && <MockLabel />}</> },
+            ...(ownOnly ? [] : [{ key: 'created', label: 'Started', render: (r: Row) => fmtDateTime(r.created_at) }]),
           ]}
         />
       )}
@@ -58,13 +59,15 @@ export function VerificationPage() {
 export function VerificationDetailPage() {
   const { id } = useParams();
   const { can } = useSession();
-  const d = useLoad(() => api<{ data: Detail }>('GET', `/verifications/${id}`).then((r) => r.data), [id]);
+  const d = useLoad(() => api<{ data: Detail | Row }>('GET', `/verifications/${id}`).then((r) => r.data), [id]);
   const [url, setUrl] = useState<string | null>(null);
   const [docError, setDocError] = useState<ApiError | null>(null);
   const [remarks, setRemarks] = useState('');
+  const [last4, setLast4] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
-  const fileId = d.data?.document?.file_id;
+  const full = d.data && 'attempts' in d.data ? d.data : null;
+  const fileId = full?.document?.file_id;
   useEffect(() => {
     if (!fileId) return;
     let made: string | null = null;
@@ -85,13 +88,25 @@ export function VerificationDetailPage() {
   };
   if (d.loading && !d.data) return <Skeleton />;
   if (d.error) return <ErrorState error={d.error} onRetry={d.reload} />;
-  const v = d.data!;
+  if (!full) {
+    // An agent receives the status only (§27.17).
+    const r = d.data!;
+    return (
+      <>
+        <PageHeader title={`${r.verification_type.replace('_', ' ').toUpperCase()} check`} crumbs={['Verification', 'Checks']}>
+          <CheckStatus shown={r.shown ?? agentShown(r.status)} />
+        </PageHeader>
+        <Link className="text-primary underline" to={`/customers/${r.customer_id}`}>Open customer</Link>
+      </>
+    );
+  }
+  const v = full;
   const mock = v.attempts.some((a) => a.is_mock);
   const fe = fieldErrors(error);
   return (
     <>
       <PageHeader title={`${v.verification_type.replace('_', ' ').toUpperCase()} check`} crumbs={['Verification', v.customer.customer_code]}>
-        <CheckStatus status={v.status} /> {mock && <MockLabel />} · {v.customer.full_name} · born {v.customer.date_of_birth}
+        <CheckStatus shown={v.shown} /> {mock && <MockLabel />} · {v.customer.full_name} · born {v.customer.date_of_birth}
       </PageHeader>
       <div className="grid gap-4 md:grid-cols-2">
         <Card>
@@ -99,6 +114,7 @@ export function VerificationDetailPage() {
           {!v.document ? <p className="text-sm text-muted">This check uses no document.</p> : docError ? <ErrorState error={docError} /> : url ? (
             <img src={url} alt={`${v.document.document_type.replace(/_/g, ' ')}, version ${v.document.version}`} className="w-full rounded-card border border-line" />
           ) : <Skeleton rows={3} />}
+          <p className="mt-2 text-sm"><Link className="text-primary underline" to={`/customers/${v.customer_id}`}>Open the customer</Link> to see every document, such as the other side of the card.</p>
           {v.document && !v.document.is_current && <p className="mt-2 text-sm text-warning">A newer version of this document exists.</p>}
         </Card>
         <Card>
@@ -116,12 +132,17 @@ export function VerificationDetailPage() {
           {v.review_remarks && <p className="mb-2 text-sm">Remarks: {v.review_remarks}</p>}
           {v.status === 'manual_review' && can('verification.review') && (
             <form onSubmit={(e) => e.preventDefault()} className="space-y-3">
+              {v.verification_type === 'aadhaar' && (
+                <Field label="Last four digits on the card" required={!v.aadhaar_masked} error={fe.aadhaar_last4} hint={v.aadhaar_masked ? `Saved: ${v.aadhaar_masked}. Type them only if that is wrong.` : 'Never type the full number.'}>
+                  <Input inputMode="numeric" autoComplete="off" value={last4} onChange={(e) => setLast4(last4Of(e.target.value))} />
+                </Field>
+              )}
               <Field label="Remarks" required error={fe.remarks} hint="Never type a full Aadhaar number.">
                 <Input value={remarks} onChange={(e) => setRemarks(e.target.value)} />
               </Field>
               <FormError error={error} />
               <div className="flex flex-col gap-2 md:flex-row">
-                <Button variant="primary" busy={busy} onClick={() => void act('review', { decision: 'verified', remarks })}>Verify</Button>
+                <Button variant="primary" busy={busy} onClick={() => void act('review', { decision: 'verified', remarks, ...(last4 ? { aadhaar_last4: last4 } : {}) })}>Accept</Button>
                 <Button variant="danger" busy={busy} onClick={() => void act('review', { decision: 'rejected', remarks })}>Reject</Button>
               </div>
             </form>

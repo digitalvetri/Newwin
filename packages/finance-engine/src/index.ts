@@ -3,7 +3,7 @@
  * policy value is a required input with no default (Appendix C, slice 2).
  */
 export { FinanceEngineError, type FinanceErrorCode } from './errors.js';
-export type { IsoDate } from './dates.js';
+export { firstDueDate, type IsoDate } from './dates.js';
 export { ROUNDING_MODES, type Rounding, type RoundingMode } from './rounding.js';
 export { HOLIDAY_RULES, MAX_SHIFT_DAYS, type HolidayRule, type WorkingCalendar } from './holidays.js';
 export { freezeTerms, MAX_WEEKS, METHODS, type LoanFacts, type LoanTerms, type Method, type SchedulePolicy } from './terms.js';

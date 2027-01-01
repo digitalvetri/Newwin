@@ -26,7 +26,7 @@ export class FilesController {
   }
 
   @Post('customers/:id/documents')
-  @RequirePermission('document.upload')
+  @RequirePermission('customer.write')
   async attach(@Ctx() ctx: RequestContext, @Param('id', UuidParam) id: string, @Body(new ZodPipe(documentAttachRequest)) b: z.infer<typeof documentAttachRequest>) {
     return { data: await this.files.attachDocument(ctx, id, b) };
   }

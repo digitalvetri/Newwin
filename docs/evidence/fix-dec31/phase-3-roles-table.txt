@@ -1,0 +1,17 @@
+✓ test/a7-table.test.ts > A7: every row of the table, on one loan from walk-in to closed > Walk-in, Aadhaar, PAN: the Branch Manager does it; Admin and Credit Manager view 1583ms
+✓ test/a7-table.test.ts > A7: every row of the table, on one loan from walk-in to closed > Accept an Aadhaar whose QR was not read: the Admin only 812ms
+✓ test/a7-table.test.ts > A7: every row of the table, on one loan from walk-in to closed > Customers, groups, documents: the Branch Manager adds and edits; the others view 143ms
+✓ test/a7-table.test.ts > A7: every row of the table, on one loan from walk-in to closed > Loan application: the Branch Manager creates and submits; the others view 69ms
+✓ test/a7-table.test.ts > A7: every row of the table, on one loan from walk-in to closed > Approve or reject a loan: the Admin only 101ms
+✓ test/a7-table.test.ts > A7: every row of the table, on one loan from walk-in to closed > Give the money and record it: the Credit Manager; Admin views, the Branch Manager does not see payouts 88ms
+✓ test/a7-table.test.ts > A7: every row of the table, on one loan from walk-in to closed > Record collections, print receipts: the Credit Manager; the others view 65ms
+✓ test/a7-table.test.ts > A7: every row of the table, on one loan from walk-in to closed > Confirm UPI and bank payments: the Admin those of the Credit Manager, the Credit Manager those of field agents 80ms
+✓ test/a7-table.test.ts > A7: every row of the table, on one loan from walk-in to closed > Ask for a payment reversal: the Credit Manager only. Approve it: the Admin only 36ms
+✓ test/a7-table.test.ts > A7: every row of the table, on one loan from walk-in to closed > Overdue follow-up: the Credit Manager does it; the others view 35ms
+✓ test/a7-table.test.ts > A7: every row of the table, on one loan from walk-in to closed > the last payment closes the loan, and every balance is zero 43ms
+✓ test/a7-table.test.ts > A7: every row of the table, on one loan from walk-in to closed > Expenses: the Credit Manager adds, the Admin views and corrects, the Branch Manager views 49ms
+✓ test/a7-table.test.ts > A7: every row of the table, on one loan from walk-in to closed > Reports: both managers their own branch, the Admin every branch 61ms
+✓ test/a7-table.test.ts > A7: every row of the table, on one loan from walk-in to closed > Users, loan products, interest, settings, audit log: the Admin only 58ms
+✓ test/a7-table.test.ts > A7: every row of the table, on one loan from walk-in to closed > rule 7: every refusal above is in the audit log, for each of the three people 4ms
+Test Files  1 passed (1)
+Tests  15 passed (15)

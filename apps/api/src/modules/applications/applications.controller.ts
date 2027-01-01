@@ -1,14 +1,5 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Put, Query } from '@nestjs/common';
-import {
-  applicationCreateRequest,
-  applicationListQuery,
-  applicationMembersRequest,
-  applicationPatchRequest,
-  applicationSubmitRequest,
-  requestCorrectionRequest,
-  responsibleAgentQuery,
-  startReviewRequest,
-} from '@newwin/contracts';
+import { Body, Controller, Get, HttpCode, Param, Post, Query } from '@nestjs/common';
+import { applicationListQuery, requestCorrectionRequest, startReviewRequest } from '@newwin/contracts';
 import type { z } from 'zod';
 import { Ctx, RequirePermission, type RequestContext } from '../../common/access';
 import { UuidParam, ZodPipe } from '../../common/zod.pipe';
@@ -25,49 +16,10 @@ export class ApplicationsController {
     return this.applications.list(ctx.principal!, q);
   }
 
-  @Post()
-  @RequirePermission('application.write')
-  async create(@Ctx() ctx: RequestContext, @Body(new ZodPipe(applicationCreateRequest)) b: z.infer<typeof applicationCreateRequest>) {
-    return { data: await this.applications.create(ctx, b) };
-  }
-
-  /** Decision 0009: who a new application would belong to, so the admin's form can fill it in. Before :id. */
-  @Get('responsible-agent')
-  @RequirePermission('application.write')
-  async responsibleAgent(@Ctx() ctx: RequestContext, @Query(new ZodPipe(responsibleAgentQuery)) q: z.infer<typeof responsibleAgentQuery>) {
-    return { data: await this.applications.responsibleAgent(ctx.principal!, q) };
-  }
-
   @Get(':id')
   @RequirePermission('application.read')
   async get(@Ctx() ctx: RequestContext, @Param('id', UuidParam) id: string) {
     return { data: await this.applications.get(ctx.principal!, id) };
-  }
-
-  @Patch(':id')
-  @RequirePermission('application.write')
-  async patch(@Ctx() ctx: RequestContext, @Param('id', UuidParam) id: string, @Body(new ZodPipe(applicationPatchRequest)) b: z.infer<typeof applicationPatchRequest>) {
-    return { data: await this.applications.patch(ctx, id, b) };
-  }
-
-  @Delete(':id')
-  @RequirePermission('application.write')
-  @HttpCode(204)
-  async discardDraft(@Ctx() ctx: RequestContext, @Param('id', UuidParam) id: string): Promise<void> {
-    await this.applications.discardDraft(ctx, id);
-  }
-
-  @Put(':id/members')
-  @RequirePermission('application.write')
-  async members(@Ctx() ctx: RequestContext, @Param('id', UuidParam) id: string, @Body(new ZodPipe(applicationMembersRequest)) b: z.infer<typeof applicationMembersRequest>) {
-    return { data: await this.applications.putMembers(ctx, id, b) };
-  }
-
-  @Post(':id/submit')
-  @RequirePermission('application.write')
-  @HttpCode(200)
-  async submit(@Ctx() ctx: RequestContext, @Param('id', UuidParam) id: string, @Body(new ZodPipe(applicationSubmitRequest)) b: z.infer<typeof applicationSubmitRequest>) {
-    return { data: await this.applications.submit(ctx, id, b.version) };
   }
 
   @Get(':id/history')

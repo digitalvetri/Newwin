@@ -103,15 +103,19 @@ export class SurepassCreditBureauProvider implements VerificationProvider {
     const scoreRaw = this.pickNumeric(data, ['credit_score', 'score', 'cibil_score', 'experian_score', 'equifax_score']);
     const scoreNote = this.pickString(data, ['score_name', 'score_type']) ?? `SurePass / ${this.config.bureau}`;
     const activeLoanCount = this.pickNumeric(data, ['active_loan_count', 'active_accounts', 'open_accounts']);
+    const payments = this.pickNumeric(data, ['total_monthly_payment_amount', 'monthly_payment_amount', 'total_emi', 'monthly_obligation']);
+    const late = this.pickNumeric(data, ['overdue_accounts', 'overdue_account_count', 'late_accounts', 'delinquent_accounts']);
     const noHistory = scoreRaw === null;
     const credit: CreditSummary | undefined =
-      scoreRaw === null && activeLoanCount === null
+      scoreRaw === null && activeLoanCount === null && !reference
         ? undefined
         : {
             reference: reference ?? `SUREPASS-${this.config.bureau.toUpperCase()}`,
             score: scoreRaw === null ? null : Math.round(scoreRaw),
             scoreNote,
             activeLoanCount: activeLoanCount === null ? null : Math.max(0, Math.round(activeLoanCount)),
+            monthlyPayments: payments === null ? null : Math.max(0, payments).toFixed(2),
+            lateLoanCount: late === null ? null : Math.max(0, Math.round(late)),
           };
     return {
       outcome: noHistory ? 'no_match' : 'verified',

@@ -5,7 +5,8 @@ import type pg from 'pg';
  * Reference seeds (§31 "database/seeds: roles, permissions, option sets; no rates").
  * Idempotent: safe to run on every deploy.
  *
- * - Permissions and system-role grants are synchronised to the catalogue in code.
+ * - Permissions are synchronised to the catalogue in code, and so are the rights of the roles that
+ *   are there from the start, until the Admin edits one on the Roles page (C-12).
  * - Settings are inserted once, unconfirmed. An existing row is never overwritten, so a value the
  *   company has confirmed survives every later deploy.
  * - Loan products are inserted inactive with the option sets from §10.2 (§24.3: inactive until the
@@ -32,12 +33,14 @@ export async function seed(client: pg.ClientBase, log: (m: string) => void = con
     }
 
     for (const r of SYSTEM_ROLES) {
-      const { rows } = await client.query<{ id: string }>(
-        `INSERT INTO roles (code, name, base_role, is_system) VALUES ($1, $2, $3, true)
-         ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name RETURNING id`,
-        [r.code, r.name, r.base_role],
+      const { rows } = await client.query<{ id: string; edited_at: Date | null }>(
+        `INSERT INTO roles (code, name, base_role, sees_all, is_system) VALUES ($1, $2, $3, $4, true)
+         ON CONFLICT (code) DO UPDATE SET name = CASE WHEN roles.edited_at IS NULL THEN EXCLUDED.name ELSE roles.name END RETURNING id, edited_at`,
+        [r.code, r.name, r.base_role, r.sees_all],
       );
       const roleId = rows[0]!.id;
+      // The Admin changed this role on the Roles page: their ticks stay (C-12).
+      if (rows[0]!.edited_at) continue;
       const grants = permissionsForBaseRole(r.base_role);
       await client.query('DELETE FROM role_permissions WHERE role_id = $1 AND NOT (permission_code = ANY($2::text[]))', [
         roleId,
@@ -80,26 +83,21 @@ export async function seed(client: pg.ClientBase, log: (m: string) => void = con
   }
 }
 
-/** §10.2 option sets, exactly as the document lists them. The two amount lists never merge (Q-22). */
+/** What the paper form offers one group member, and the counts of §10.2. The company's other amounts are not decided (Q-22). */
 export const PRODUCT_OPTIONS = {
-  crm_requested: ['10000', '15000', '20000', '25000', '30000', '35000', '40000', '50000', '60000', '80000', '100000'],
-  legacy_form: ['5000', '7000', '10000', '12000', '15000', '20000'],
-  tenure_weeks: ['10', '15', '20', '25', '30', '35', '40', '50'],
+  group_amounts: ['5000', '7000', '10000', '12000', '15000', '20000'],
+  times: ['10', '15', '20', '25', '30', '35', '40', '50'],
 } as const;
 
-/**
- * The three products of §6, inactive. Guarantor rule (Q-30) and required checks (Q-55) stay unset.
- * Individual amounts are TBD (Q-22), so the individual product gets tenures only; business loans are
- * "coming later" (§12) and get no options.
- */
+/** One product of each type (NEWWIN_FINAL C-14), off and without a rate: the Admin opens each one, enters what the company decided and saves it. */
 async function seedProducts(client: pg.ClientBase): Promise<number> {
   const { rows: orgs } = await client.query<{ id: string }>('SELECT id FROM organizations ORDER BY created_at LIMIT 1');
   const orgId = orgs[0]!.id;
   let added = 0;
   const defs = [
-    { code: 'GROUP', name: 'Group Loan', type: 'group', amounts: true, tenures: true },
-    { code: 'INDIVIDUAL', name: 'Individual Loan', type: 'individual', amounts: false, tenures: true },
-    { code: 'BUSINESS', name: 'Business Loan', type: 'business', amounts: false, tenures: false },
+    { code: 'GROUP', name: 'Group Loan', type: 'group', amounts: PRODUCT_OPTIONS.group_amounts, times: PRODUCT_OPTIONS.times },
+    { code: 'INDIVIDUAL', name: 'Individual Loan', type: 'individual', amounts: [], times: PRODUCT_OPTIONS.times },
+    { code: 'BUSINESS', name: 'Business Loan', type: 'business', amounts: [], times: PRODUCT_OPTIONS.times },
   ] as const;
   for (const d of defs) {
     const ins = await client.query<{ id: string }>(
@@ -110,14 +108,8 @@ async function seedProducts(client: pg.ClientBase): Promise<number> {
     if (!ins.rowCount) continue;
     added += 1;
     const id = ins.rows[0]!.id;
-    const opts: [string, string, string][] = [];
-    if (d.amounts) {
-      for (const v of PRODUCT_OPTIONS.crm_requested) opts.push(['crm_requested', 'amount', v]);
-      for (const v of PRODUCT_OPTIONS.legacy_form) opts.push(['legacy_form', 'amount', v]);
-    }
-    if (d.tenures) for (const v of PRODUCT_OPTIONS.tenure_weeks) opts.push(['crm_requested', 'tenure_weeks', v]);
-    for (const [set, type, v] of opts) {
-      await client.query('INSERT INTO loan_product_options (product_id, option_set, option_type, value) VALUES ($1, $2, $3, $4)', [id, set, type, v]);
+    for (const [type, values] of [['amount', d.amounts], ['tenure_weeks', d.times]] as const) {
+      for (const v of values) await client.query(`INSERT INTO loan_product_options (product_id, option_set, option_type, value) VALUES ($1, 'product', $2, $3)`, [id, type, v]);
     }
   }
   return added;

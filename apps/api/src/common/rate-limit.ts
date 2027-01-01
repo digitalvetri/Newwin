@@ -38,6 +38,6 @@ export const LIMITS = {
   loginPerAccount: { limit: 5, windowMs: 15 * 60_000 },
   loginPerIp: { limit: 20, windowMs: 15 * 60_000 },
   resetPerIp: { limit: 5, windowMs: 15 * 60_000 },
-  mfaPerChallenge: { limit: 5, windowMs: 5 * 60_000 },
-  perUser: { limit: 300, windowMs: 60_000 },
+  /** 300 was the starting value (§27.2). One page with photos is 30 or more calls, so a quick worker met it in a normal minute. */
+  perUser: { limit: 1000, windowMs: 60_000 },
 } as const;

@@ -1,0 +1,14 @@
+<div class="doc-head"><div class="nw-brand">{{logo}}<div><div class="lender">{{lender.legal_name}}</div><div class="reg">Registration No. {{lender.registration_no}}</div></div></div><div class="reg">{{document.document_no}}</div></div><div class="nw-dummy-banner">DUMMY LAYOUT – certificate format, any certificate wording and Tamil wording to be supplied by the company (§23.1 [R], §23.5)</div>
+<h1>No-dues certificate</h1>
+<table class="kv">
+<tr><th>Borrower</th><td>{{customer.full_name}} ({{customer.customer_code}})</td></tr>
+<tr><th>Loan ID</th><td>{{loan.loan_no}}</td></tr>
+<tr><th>Loan amount</th><td>{{inr loan.amount}}</td></tr>
+<tr><th>Disbursed on</th><td>{{date loan.disbursed_on}}</td></tr>
+<tr><th>Closed on</th><td>{{date loan.closed_on}}</td></tr>
+<tr><th>Total repaid</th><td>{{inr loan.total_repaid}}</td></tr>
+<tr><th>Outstanding</th><td>{{inr loan.outstanding}}</td></tr>
+<tr><th>Issued on</th><td>{{date certificate.issued_on}}</td></tr>
+</table>
+<div>{{signature "authorised_signatory"}}</div>
+<div class="grievance"><b>Grievance contact:</b> {{lender.grievance_contact}}</div><div class="foot">Template {{document.template_label}}</div>

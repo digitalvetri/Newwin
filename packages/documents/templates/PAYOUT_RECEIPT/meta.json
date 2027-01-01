@@ -1,0 +1,9 @@
+{
+  "code": "PAYOUT_RECEIPT",
+  "name": "Payout receipt",
+  "language": "en",
+  "page_setup": {
+    "size": "A5",
+    "margin_mm": 10
+  }
+}

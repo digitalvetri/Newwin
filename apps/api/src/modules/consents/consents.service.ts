@@ -59,12 +59,16 @@ export class ConsentsService {
    */
   async withdraw(ctx: RequestContext, id: string, reason: string) {
     return this.db.transaction().execute(async (trx) => {
-      const c = await trx.selectFrom('consent_records').select(['id', 'customer_id', 'purpose', 'withdrawn_at']).where('id', '=', id).forUpdate().executeTakeFirst();
-      if (!c || (await this.scope.customerAccess(ctx.principal!, c.customer_id, trx)) !== 'full') throw notFound();
+      const c = await trx.selectFrom('consent_records').select(['id', 'customer_id', 'walk_in_id', 'purpose', 'withdrawn_at']).where('id', '=', id).forUpdate().executeTakeFirst();
+      if (!c) throw notFound();
+      const visible = c.customer_id
+        ? (await this.scope.customerAccess(ctx.principal!, c.customer_id, trx)) === 'full'
+        : await this.scope.walkInVisible(ctx.principal!, c.walk_in_id!, trx);
+      if (!visible) throw notFound();
       if (c.withdrawn_at) throw new AppError(409, 'already_withdrawn');
       const at = new Date();
       await trx.updateTable('consent_records').set({ withdrawn_at: at, withdrawal_reason: reason }).where('id', '=', id).execute();
-      await this.audit.write(ctx, { action: 'consent.withdraw', entityType: 'customer', entityId: c.customer_id, after: { consent_id: id, purpose: c.purpose }, reason }, trx);
+      await this.audit.write(ctx, { action: 'consent.withdraw', entityType: c.customer_id ? 'customer' : 'walk_in', entityId: (c.customer_id ?? c.walk_in_id)!, after: { consent_id: id, purpose: c.purpose }, reason }, trx);
       return { id, withdrawn_at: at };
     });
   }

@@ -1,35 +1,15 @@
-body { font-family: 'Inter', Arial, sans-serif; color: #111; font-size: 8pt; line-height: 1.2; }
-.card { border: 0.5mm solid #000; padding: 2mm; }
-.card-head { display: grid; grid-template-columns: 22mm 1fr 28mm; align-items: center; gap: 3mm; border-bottom: 0.3mm solid #000; padding-bottom: 2mm; margin-bottom: 1mm; }
-.brand-mark { width: 20mm; height: 20mm; border: 0.3mm solid #666; display: flex; align-items: center; justify-content: center; font-size: 6.5pt; color: #4a2a6a; font-weight: 700; text-align: center; }
-.brand { text-align: center; }
-.brand h1 { margin: 0; font-size: 18pt; letter-spacing: 0.6mm; color: #4a2a6a; font-weight: 800; }
-.brand .foundation { font-size: 7pt; color: #6a2a2a; letter-spacing: 0.3mm; }
-.brand .branch { font-weight: 700; font-size: 9pt; margin-top: 0.8mm; }
-.brand .contact { font-size: 7pt; }
-.photo-slot { width: 26mm; height: 32mm; border: 0.3mm solid #000; display: flex; align-items: center; justify-content: center; font-size: 7pt; color: #666; }
-.photo-slot .nw-photo { width: 100%; height: 100%; object-fit: cover; }
-.photo-slot .nw-photo-empty { font-size: 7pt; color: #666; }
-.strip { display: grid; grid-template-columns: 18mm 32mm 18mm 1fr 32mm 18mm; border: 0.3mm solid #000; margin-top: 1mm; font-size: 7.5pt; }
-.strip > div { border-right: 0.2mm solid #000; padding: 1mm; }
-.strip > div:last-child { border-right: none; }
-.strip .k { font-weight: 700; display: block; font-size: 6.8pt; color: #333; }
-.strip .v { font-weight: 600; display: block; }
-.info { display: grid; grid-template-columns: 1fr 1fr; border: 0.3mm solid #000; border-top: none; }
-.info .row { display: grid; grid-template-columns: 38mm 1fr; border-right: 0.2mm solid #000; border-bottom: 0.2mm solid #000; }
-.info .row:nth-child(2n) { border-right: none; }
-.info .k { background: #f1f1f1; padding: 0.8mm 1.5mm; font-weight: 700; font-size: 7.5pt; border-right: 0.2mm solid #000; }
-.info .v { padding: 0.8mm 1.5mm; font-size: 7.8pt; min-height: 4mm; }
-h2.rep { text-align: center; font-size: 8.5pt; font-weight: 700; background: #e3d3ef; margin: 1mm 0 0; padding: 1mm; border: 0.3mm solid #000; border-bottom: none; letter-spacing: 0.4mm; text-transform: uppercase; }
-table.grid { width: 100%; border-collapse: collapse; font-size: 7pt; }
-table.grid th, table.grid td { border: 0.2mm solid #000; padding: 0.4mm 0.8mm; text-align: center; height: 5.2mm; vertical-align: middle; }
-table.grid th { background: #efe4f7; font-weight: 700; font-size: 6.8pt; line-height: 1.1; }
-.num { text-align: right; padding-right: 1mm; }
-.foot-grid { display: grid; grid-template-columns: 28mm 1fr 42mm; gap: 2mm; margin-top: 1.5mm; border: 0.3mm solid #000; padding: 1.5mm; }
-.qr-cell { border: 0.2mm solid #000; width: 100%; height: 34mm; display: flex; align-items: center; justify-content: center; font-size: 7pt; color: #444; text-align: center; background: #faf5ff; padding: 1mm; flex-direction: column; }
-.qr-cell .scan { font-weight: 700; font-size: 6.8pt; color: #4a2a6a; margin: 0.4mm 0; }
-.note { font-size: 7.5pt; }
-.note b { display: block; margin-bottom: 1mm; }
-.cust-sign { text-align: center; margin-top: 5mm; font-size: 7.5pt; border-top: 0.2mm solid #000; padding-top: 1mm; }
-.auth-sign { text-align: center; font-size: 7.5pt; display: flex; align-items: flex-end; justify-content: center; border-left: 0.2mm solid #000; padding-left: 2mm; }
-.foot { margin-top: 1.5mm; font-size: 6.5pt; color: #555; }
+.nw-sheet.lc{left:40px;top:40px;width:958px;height:1070px;zoom:0.7653;font-family:"NW Card","NW Tamil",sans-serif;color:#000;font-size:16px;line-height:19px}
+.lc .no{padding:0}.x{border:1.3px solid #000;white-space:nowrap;padding-left:2px;overflow:hidden;font-size:15px}.lc .x b,.lc .x span{position:static}
+
+.br{white-space:normal;font-size:14px;line-height:16px}.mid{display:flex;align-items:center;justify-content:center;text-align:center;padding:0;font-size:15.5px}.sm{white-space:normal;font-size:14.4px;padding:0 4px}
+.lg{font-size:18px}.k b{letter-spacing:-.25px}
+.lc .pic .nw-photo{position:absolute;left:0;top:0;width:100%;height:100%;border:0;object-fit:contain}.lc .pic .ph{position:absolute;left:0;right:0;top:66px;text-align:center;font-size:14px}
+.office{left:0;right:0;top:66px;height:88px;text-align:center;color:#3d1152;font-family:"NW Black",sans-serif}.office div{position:static}
+.ad{font-size:20px;line-height:28px;white-space:normal;padding:0 14px}.ad .nw-fit{white-space:normal}.ct{font-size:16px;line-height:22px}
+.rows{left:0;top:439px;width:958px}.lc .rows .row{position:relative;height:22px}.lc .row b,.lc .row i{position:absolute;top:0;height:21px;border:1.3px solid #000;text-align:center;font-style:normal;white-space:nowrap}.k9 small{position:absolute;left:0;right:0;font-size:9.5px;line-height:10px;white-space:nowrap}.k9 small+small{top:10px}.row em{color:#777;font-style:normal}
+.k1{left:1px;width:63px}.k2{left:65px;width:125px}.k3{left:191px;width:69px}.k4{left:261px;width:63px}.k5{left:325px;width:72px}.k6{left:398px;width:125px}.k7{left:524px;width:125px}.k8{left:650px;width:125px}.k9{left:776px;width:125px}.k10{left:902px;width:56px}
+.foot{border-top-width:2px;border-bottom-width:2px;padding:0}.q{text-align:center;font-size:14.5px}.lc .foot u{position:static}
+.scan{left:0;top:22px;width:100%;font-size:8.8px;text-align:center;font-family:"NW Sans",sans-serif}.lc .foot .lg2{display:inline-block;position:relative;width:12px;height:12px;vertical-align:-2px;margin-right:3px}
+.qr{left:9px;top:45px;width:108px;height:108px}
+.lc .foot .note{text-decoration:underline;position:absolute;left:11px;top:22px}.lc .foot .acc{position:absolute;left:79px;top:42px}.lc .foot .cs{position:absolute;left:396px;top:82px}.lc .foot .as{position:absolute;left:0;right:0;top:0;text-align:center;font-size:15px}
+.no{text-align:right;font:400 11.5px/14px "NW Sans",sans-serif;color:#444}

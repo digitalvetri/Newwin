@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   analyseTemplate,
@@ -14,6 +16,8 @@ import {
   readAllTemplates,
   renderHtml,
   sha256,
+  tamilNumber,
+  templatesDir,
   TemplateError,
   type TemplateVersion,
 } from '../src/index.js';
@@ -113,11 +117,8 @@ describe('fields: every field the template reads must be declared (422 unknown_f
 
 describe('the shipped templates', () => {
   const all = readAllTemplates();
-  it('are the ten §23.1 codes of this slice, the business receipt and the §33.6 check', () => {
-    expect(all.map((t) => t.code)).toEqual([
-      'BUSINESS_RECEIPT', 'CLOSURE_CERTIFICATE', 'DISBURSEMENT_ACK', 'GROUP_STATEMENT', 'INCOME_GEN_APPLICATION', 'INDIVIDUAL_RECEIPT',
-      'LOAN_CARD', 'SANCTION_LETTER', 'TAMIL_RENDER_CHECK', 'TAMIL_UNDERTAKING', 'TERMS_STATEMENT', 'WEEKLY_RECEIPT',
-    ]);
+  it('are the forms of the work order (C-24, C-26) and the §33.6 check', () => {
+    expect(all.map((t) => t.code)).toEqual(['GROUP_FORM', 'INCOME_GEN_APPLICATION', 'LOAN_CARD', 'LOAN_TERMS_SHEET', 'PAYMENT_RECEIPT', 'PAYOUT_RECEIPT', 'TAMIL_LOAN_FORM', 'TAMIL_RENDER_CHECK']);
     expect(all.filter((t) => t.test_only).map((t) => t.code)).toEqual(['TAMIL_RENDER_CHECK']);
   });
   for (const t of all) {
@@ -142,21 +143,27 @@ describe('the shipped templates', () => {
         const b = renderHtml(v, structuredClone(t.sample));
         expect(sha256(a)).toBe(sha256(b));
       });
-      it('uses no Tamil wording of its own (rule 7)', () => {
+      it('uses no Tamil wording outside the page New Win gave (rule 7)', () => {
         const tamil = /[\u0B80-\u0BFF]/;
-        if (t.code === 'TAMIL_RENDER_CHECK') return; // §33.6 test strings, quoted verbatim
+        if (t.code === 'TAMIL_RENDER_CHECK' || t.code === 'TAMIL_LOAN_FORM') return; // quoted verbatim; the second is compared below
         expect(tamil.test(t.html_body)).toBe(false);
       });
     });
   }
-  it('keeps every undertaking block PENDING, so it cannot be activated', () => {
-    const u = all.find((t) => t.code === 'TAMIL_UNDERTAKING')!;
-    expect(u.html_body.match(/PENDING VERIFIED TRANSCRIPTION/g)).toHaveLength(13);
-    for (let i = 1; i <= 11; i++) expect(u.html_body).toContain(`TERM_${String(i).padStart(2, '0')}_TA – PENDING VERIFIED TRANSCRIPTION`);
-    expect(hasPendingText(u.html_body, u.css_body)).toBe(true);
+  it('no layout carries a DUMMY LAYOUT marker: they follow New Win\u2019s own papers', () => {
+    expect(all.filter((t) => hasDummyMarker(t.html_body)).map((t) => t.code)).toEqual([]);
   });
-  it('marks every layout not signed off as DUMMY LAYOUT, which production refuses', () => {
-    const dummy = all.filter((t) => hasDummyMarker(t.html_body)).map((t) => t.code);
-    expect(dummy).toEqual(all.filter((t) => !['TAMIL_UNDERTAKING', 'TAMIL_RENDER_CHECK'].includes(t.code)).map((t) => t.code));
+  it('the Tamil page is the work order\u2019s text, letter for letter (C-26, rule 7)', () => {
+    const order = readFileSync(join(templatesDir(), '..', '..', '..', 'docs', 'NEWWIN_FINAL.md'), 'utf8');
+    const tamil = (x: string) => x.replace(/<!--[\s\S]*?-->/g, '').replace(/<[^>]*>/g, ' ').match(/[\u0B80-\u0BFF]+/g) ?? [];
+    const quoted = order.slice(order.indexOf('## C-26')).split('\n## ')[0]!.split('\n').filter((l) => l.startsWith('>')).join('\n');
+    const words = tamil(all.find((t) => t.code === 'TAMIL_LOAN_FORM')!.html_body);
+    expect(words.length).toBeGreaterThan(100);
+    expect(words).toEqual(tamil(quoted));
+  });
+  it('writes amounts in Tamil number words', () => {
+    expect(tamilNumber(10000)).toBe('பத்தாயிரம்');
+    expect(tamilNumber(0)).toBeNull();
+    expect(tamilNumber(10_000_000)).toBeNull();
   });
 });

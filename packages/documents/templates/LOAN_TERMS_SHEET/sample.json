@@ -1,0 +1,32 @@
+{
+  "document": {
+    "document_no": "NWD-DUMMY-000005",
+    "printed_at": "2027-01-07T10:30:00Z"
+  },
+  "customer": {
+    "full_name": "DUMMY Lakshmi Sundaram",
+    "customer_code": "NWC-1001"
+  },
+  "group": {
+    "name": "DUMMY One (GRP-0012)"
+  },
+  "loan": {
+    "loan_no": "NWL-2026-000001",
+    "approved_on": "2026-12-31",
+    "product_name": "DUMMY Group Loan",
+    "amount": "10000.00",
+    "method": "flat",
+    "rate": "12.00",
+    "interest": "460.00",
+    "processing_charges": "200.00",
+    "document_charges": "50.00",
+    "all_costs": "710.00",
+    "yearly_rate": "36.50",
+    "emi_mode": "Weekly",
+    "count": 20,
+    "instalment": "523.00",
+    "last_differs": false,
+    "last_instalment": "523.00",
+    "to_pay": "10460.00"
+  }
+}

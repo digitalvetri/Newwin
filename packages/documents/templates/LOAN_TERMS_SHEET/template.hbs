@@ -1,0 +1,24 @@
+{{! Made from the loan's own numbers (C-24). New Win has sent no paper for it, so it holds figures only and no legal wording. }}
+<div class="sheet">
+<div class="top"><div class="logo">{{logo_print}}</div><div><div class="word">{{wordmark "foundation"}}</div><h1>LOAN TERMS SHEET</h1><p>{{loan.loan_no}} &nbsp; approved on {{date loan.approved_on}}</p></div></div>
+<div class="pair"><div><span>Customer</span><b>{{customer.full_name}}</b></div><div><span>Customer ID</span><b>{{customer.customer_code}}</b></div><div><span>Loan</span><b>{{loan.product_name}}</b></div><div><span>Group</span><b>{{group.name}}</b></div></div>
+<h2>WHAT THE LOAN COSTS</h2>
+<table class="main"><tbody>
+<tr class="big"><td>Loan amount</td><td class="n">{{inr loan.amount}}</td></tr>
+<tr><td>Interest rate for a year ({{loan.method}})</td><td class="n">{{loan.rate}}%</td></tr>
+<tr><td>Total interest</td><td class="n">{{inr loan.interest}}</td></tr>
+<tr><td>Loan processing charges</td><td class="n">{{inr loan.processing_charges}}</td></tr>
+<tr><td>Document charges</td><td class="n">{{inr loan.document_charges}}</td></tr>
+<tr class="big"><td>All costs together</td><td class="n">{{inr loan.all_costs}}</td></tr>
+<tr class="big"><td>Yearly rate with all costs</td><td class="n">{{loan.yearly_rate}}%</td></tr>
+</tbody></table>
+<h2>HOW IT IS PAID BACK</h2>
+<table class="main"><tbody>
+<tr><td>How often</td><td class="n">{{loan.emi_mode}}</td></tr>
+<tr><td>Number of payments</td><td class="n">{{loan.count}}</td></tr>
+<tr class="big"><td>Each payment</td><td class="n">{{inr loan.instalment}}</td></tr>
+{{#if loan.last_differs}}<tr><td>Last payment</td><td class="n">{{inr loan.last_instalment}}</td></tr>{{/if}}
+<tr class="big"><td>Loan and interest to pay back</td><td class="n">{{inr loan.to_pay}}</td></tr>
+</tbody></table>
+<div class="signs"><div>Customer signature</div><div>For Authorised Signature</div></div>
+</div><p class="no2">{{document.document_no}}</p>

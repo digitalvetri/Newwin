@@ -1,9 +1,9 @@
 {
   "code": "LOAN_CARD",
-  "name": "Borrower's loan card (DUMMY layout)",
+  "name": "Loan card",
   "language": "en",
   "page_setup": {
     "size": "A4",
-    "margin_mm": 12
+    "margin_mm": 0
   }
 }

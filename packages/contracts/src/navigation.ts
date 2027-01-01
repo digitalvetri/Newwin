@@ -1,85 +1,55 @@
 import type { PermissionCode } from './permissions.js';
 
 /**
- * Sidebar from §5.1. Visibility follows permissions, never the role name, so a narrowed
- * admin bundle (for example a cashier) gets the right menu automatically.
- * `slice` is the build slice (§32.4) in which the module's screens arrive.
+ * The menu (NEWWIN_FINAL A3). What a person sees follows the ticks of the role, never its name.
+ * Profile stands under the photo.
  */
 export interface NavItem {
   readonly key: string;
   readonly label: string;
-  readonly agentLabel?: string;
+  /** For the narrow bar on a phone. */
+  readonly short?: string;
   readonly path: string;
   /** Shown when the user holds any of these permissions. */
   readonly anyOf: readonly PermissionCode[];
   /** Needed to open `path` itself; without it the item opens its first visible child instead. */
   readonly pathAnyOf?: readonly PermissionCode[];
-  readonly slice: number;
-  readonly children?: readonly { label: string; path: string; anyOf: readonly PermissionCode[]; adminOnly?: boolean; agentOnly?: boolean }[];
+  readonly children?: readonly { label: string; path: string; anyOf: readonly PermissionCode[] }[];
 }
 
 export const NAVIGATION: readonly NavItem[] = [
-  { key: 'dashboard', label: 'Dashboard', agentLabel: 'My dashboard', path: '/', anyOf: ['dashboard.view'], slice: 8 },
-  { key: 'customers', label: 'Customers', agentLabel: 'My customers', path: '/customers', anyOf: ['customer.read'], slice: 3 },
-  { key: 'sales', label: 'Sales', path: '/sales', anyOf: ['application.read', 'application.write'], slice: 5 },
+  { key: 'dashboard', label: 'Dashboard', short: 'Home', path: '/', anyOf: ['dashboard.view'] },
+  { key: 'verification', label: 'Verification', short: 'Verify', path: '/verification', anyOf: ['verification.read'] },
+  { key: 'customers', label: 'Customers', path: '/customers', anyOf: ['customer.read'] },
+  { key: 'sales', label: 'Sales', path: '/sales', anyOf: ['application.read', 'application.write'], children: [{ label: 'Groups', path: '/sales/groups', anyOf: ['group.read'] }, { label: 'Centers', path: '/sales/centers', anyOf: ['application.read'] }] },
+  { key: 'grt', label: 'GRT', path: '/grt', anyOf: ['grt.read'] },
+  { key: 'approval', label: 'Loan Approval', short: 'Approve', path: '/approval', anyOf: ['approval.read'] },
   {
-    key: 'approval',
-    label: 'Loan Approval',
-    path: '/approval',
-    anyOf: ['approval.decide', 'policy.manage'],
-    // The heading itself opens the approval queue; there is no separate "Queue" item.
-    pathAnyOf: ['approval.decide'],
-    slice: 6,
-    children: [{ label: 'Interest policies', path: '/approval/policies', anyOf: ['policy.manage'] }],
+    key: 'disbursement', label: 'Disbursement', short: 'Pay out', path: '/disbursement', anyOf: ['disbursement.read'],
   },
+  { key: 'collection', label: 'Collection', short: 'Collect', path: '/collection', anyOf: ['collection.read', 'collection.record', 'overdue.read'] },
+  { key: 'expenses', label: 'Expenses', path: '/expenses', anyOf: ['expense.read'] },
+  { key: 'reports', label: 'Reports', path: '/reports', anyOf: ['report.run'] },
+  { key: 'attendance', label: 'Attendance', short: 'Days', path: '/attendance', anyOf: ['attendance.read'] },
+  { key: 'salary', label: 'Salary', path: '/salary', anyOf: ['salary.manage'] },
   {
-    key: 'disbursement',
-    label: 'Disbursement',
-    agentLabel: 'Loans',
-    path: '/disbursement',
-    anyOf: ['disbursement.prepare', 'disbursement.authorise', 'loan.read'],
-    slice: 6,
+    key: 'settings', label: 'Settings', path: '/settings', anyOf: ['settings.manage'],
     children: [
-      { label: 'Loans', path: '/disbursement/loans', anyOf: ['loan.read'] },
-      { label: 'Reconciliation', path: '/disbursement/reconciliation', anyOf: ['disbursement.authorise'], adminOnly: true },
-    ],
-  },
-  {
-    key: 'collection',
-    label: 'Collection',
-    path: '/collection',
-    anyOf: ['collection.read', 'collection.record'],
-    slice: 7,
-    children: [],
-  },
-  { key: 'overdue', label: 'Overdue Management', agentLabel: 'Overdue', path: '/overdue', anyOf: ['overdue.read'], slice: 7 },
-  { key: 'reports', label: 'Reports', path: '/reports', anyOf: ['report.run'], slice: 8 },
-  {
-    key: 'settings',
-    label: 'Settings',
-    path: '/settings',
-    anyOf: ['settings.manage', 'branch.manage', 'user.manage', 'audit.read', 'template.manage', 'agent.manage', 'assignment.manage'],
-    slice: 1,
-    children: [
-      { label: 'Organization', path: '/settings/organization', anyOf: ['settings.manage'] },
-      { label: 'Branches and centers', path: '/settings/branches', anyOf: ['branch.manage'] },
-      { label: 'Field agents', path: '/agents', anyOf: ['agent.manage'] },
-      { label: 'Agent assignments', path: '/agents/assignments', anyOf: ['assignment.manage'] },
-      { label: 'Users', path: '/settings/users', anyOf: ['user.manage'] },
-      { label: 'Holidays', path: '/settings/holidays', anyOf: ['settings.manage'] },
-      { label: 'System settings', path: '/settings/system', anyOf: ['settings.manage'] },
-      { label: 'Document templates', path: '/settings/templates', anyOf: ['template.manage'] },
+      { label: 'Company details', path: '/settings/company', anyOf: ['settings.manage'] },
+      { label: 'Branches', path: '/settings/branches', anyOf: ['branch.manage'] },
+      { label: 'Users and Roles', path: '/settings/users', anyOf: ['user.manage'] },
+      { label: 'Loan products', path: '/settings/products', anyOf: ['product.manage'] },
+      { label: 'Integrations', path: '/settings/integrations', anyOf: ['settings.manage'] },
       { label: 'Audit log', path: '/settings/audit', anyOf: ['audit.read'] },
     ],
   },
-  { key: 'profile', label: 'Profile', path: '/profile', anyOf: [], slice: 1 },
 ];
 
-/** Phone bottom bar for agents (§5.1). */
-export const AGENT_BOTTOM_BAR = [
-  { label: 'Home', path: '/' },
-  { label: 'Customers', path: '/customers' },
-  { label: 'Sales', path: '/sales' },
-  { label: 'Collect', path: '/collection' },
-  { label: 'More', path: '/more' },
-] as const;
+/** The four pages a person uses most, for the bar at the bottom of a phone. */
+const MOST_USED = ['dashboard', 'collection', 'customers', 'sales', 'verification', 'disbursement', 'approval', 'grt', 'expenses', 'reports', 'attendance'];
+export function bottomBar(can: (...anyOf: PermissionCode[]) => boolean): NavItem[] {
+  return MOST_USED.map((k) => NAVIGATION.find((n) => n.key === k)!).filter((n) => can(...n.anyOf)).slice(0, 4);
+}
+
+/** The first page after signing in: the Dashboard, or the first page the person may open. */
+export const firstPage = (can: (...anyOf: PermissionCode[]) => boolean): string => NAVIGATION.find((n) => can(...n.anyOf))?.path ?? '/profile';

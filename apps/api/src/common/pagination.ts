@@ -21,15 +21,24 @@ export function decodeOffsetCursor(cursor: string | undefined, limit: number): P
   throw new AppError(422, 'validation_failed', { errors: [{ field: 'cursor', message: 'This cursor is not valid' }] });
 }
 
+export const encodeOffsetCursor = (offset: number) => Buffer.from(JSON.stringify({ o: offset })).toString('base64url');
+
 export function pageResult<T>(rows: T[], page: Page, total: number) {
   const hasMore = page.offset + rows.length < total;
   return {
     data: rows,
-    meta: { next_cursor: hasMore ? Buffer.from(JSON.stringify({ o: page.offset + rows.length })).toString('base64url') : null, total },
+    meta: { next_cursor: hasMore ? encodeOffsetCursor(page.offset + rows.length) : null, total },
   };
 }
 
 /** A LIKE/ILIKE "contains" pattern with %, _ and \\ escaped, so user input cannot widen the match. */
 export function likePattern(input: string): string {
   return `%${input.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+}
+
+/** Finds a mobile number by a part of it. Who sees only masked numbers must know the whole one, or the hidden digits could be tried out. */
+export function mobileLike(principal: { permissions: ReadonlySet<string> }, input: string): string {
+  const digits = input.replace(/\s/g, '');
+  if (principal.permissions.has('customer.mobile')) return likePattern(digits);
+  return /^\d{10}$/.test(digits) ? digits : '-';
 }

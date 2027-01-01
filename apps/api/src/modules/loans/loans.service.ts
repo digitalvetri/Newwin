@@ -10,6 +10,8 @@ import { AppError, notFound } from '../../common/errors';
 import { decodeOffsetCursor, likePattern, pageResult } from '../../common/pagination';
 import { ScopeService } from '../../common/scope.service';
 import { DATABASE, type Database } from '../../db/database';
+import { SettingsService } from '../settings/settings.service';
+import { build, firstDueOn, loadPolicy, termsMissing, workingCalendar } from './terms';
 
 const money = (v: unknown) => new Decimal(String(v ?? 0)).toFixed(2);
 
@@ -22,6 +24,7 @@ export class LoansService {
   constructor(
     @Inject(DATABASE) private readonly db: Database,
     private readonly scope: ScopeService,
+    private readonly settings: SettingsService,
   ) {}
 
   private async visible(principal: Principal, id: string) {
@@ -36,7 +39,7 @@ export class LoansService {
       .innerJoin('customers as c', 'c.id', 'l.customer_id')
       .innerJoin('v_loan_balances as b', 'b.loan_id', 'l.id')
       .leftJoin('groups as g', 'g.id', 'l.group_id');
-    if (scope.kind === 'agent') base = base.where('l.id', 'in', sql<string>`(SELECT id FROM (${this.scope.loansOf(scope.agentId)}) s)`);
+    if (!scope.all) base = base.where('l.id', 'in', sql<string>`(SELECT id FROM (${this.scope.loansOf(scope)}) s)`);
     if (q.status) base = base.where('l.status', '=', q.status);
     if (q.loan_type) base = base.where('l.loan_type', '=', q.loan_type);
     if (q.group_id) base = base.where('l.group_id', '=', q.group_id);
@@ -87,8 +90,8 @@ export class LoansService {
       .innerJoin('customers as c', 'c.id', 'l.customer_id')
       .innerJoin('loan_applications as a', 'a.id', 'l.application_id')
       .innerJoin('loan_products as p', 'p.id', 'a.product_id')
-      .innerJoin('loan_terms as t', 't.loan_id', 'l.id')
-      .innerJoin('interest_policies as ip', 'ip.id', 't.interest_policy_id')
+      .leftJoin('loan_terms as t', 't.loan_id', 'l.id')
+      .leftJoin('interest_policies as ip', 'ip.id', 't.interest_policy_id')
       .innerJoin('v_loan_balances as b', 'b.loan_id', 'l.id')
       .leftJoin('groups as g', 'g.id', 'l.group_id')
       .select([
@@ -119,6 +122,7 @@ export class LoansService {
         't.periods_per_year',
         't.tenure_weeks',
         't.processing_fee',
+        't.document_charge',
         't.effective_annual_rate_pct',
         't.allocation_order',
         't.rounding_unit',
@@ -162,13 +166,15 @@ export class LoansService {
         closure_type: l.closure_type,
         closed_at: l.closed_at,
         certificate: cert ?? null,
-        reason: cert ? null : active ? 'The certificate was not generated; generate it again from Documents' : 'Certificate template is a draft: activate it in Templates',
+        reason: cert ? null : active ? 'The certificate was not made. Make it again under Documents' : 'New Win has not approved the wording of the certificate yet',
       };
     }
     return {
       ...rest,
       closure,
-      is_dummy_policy: l.policy_code.startsWith('DUMMY'),
+      /** F-01: no approved terms. The page says so instead of failing; the loan cannot be paid. */
+      terms_missing: l.policy_code === null,
+      is_dummy_policy: l.policy_code?.startsWith('DUMMY') ?? false,
       balances: {
         principal_outstanding: money(principal_outstanding),
         interest_due_unpaid: money(interest_due_unpaid),
@@ -213,6 +219,16 @@ export class LoansService {
       page,
       total,
     );
+  }
+
+  async firstDue(principal: Principal, id: string, givenOn: string) {
+    await this.visible(principal, id);
+    const l = await this.db.selectFrom('loans as l').leftJoin('loan_terms as t', 't.loan_id', 'l.id').select(['l.branch_id', 'l.sanctioned_amount', 't.interest_policy_id', 't.tenure_weeks']).where('l.id', '=', id).executeTakeFirstOrThrow();
+    const policy = l.interest_policy_id ? await loadPolicy(this.db, l.interest_policy_id) : null;
+    if (!policy || !l.tenure_weeks) throw termsMissing();
+    const { schedule } = build(policy, l.sanctioned_amount, l.tenure_weeks, givenOn, await workingCalendar(this.db, this.settings, l.branch_id, policy.holiday_rule));
+    const due = schedule.instalments[0]!.dueDate;
+    return { first_due_date: due, moved_for_holiday: due !== firstDueOn(givenOn, policy.periods_per_year) };
   }
 
   async schedule(principal: Principal, id: string, q: z.infer<typeof scheduleQuery>) {
@@ -264,9 +280,10 @@ export class LoansService {
       .innerJoin('loans as l', 'l.id', 't.loan_id')
       .select(['t.prepayment_rule', 'l.status'])
       .where('t.loan_id', '=', id)
-      .executeTakeFirstOrThrow();
+      .executeTakeFirst();
+    if (!t) throw termsMissing();
     const rule = t.prepayment_rule as { future_interest?: 'drop' | 'charge_in_full' } | null;
-    if (!rule?.future_interest) throw new AppError(409, 'policy_tbd', { detail: 'The early-closure rule is not set for this loan (Q-35)' });
+    if (!rule?.future_interest) throw new AppError(409, 'policy_tbd', { detail: 'The early-closure rule is not set for this loan' });
     if (t.status !== 'active') throw new AppError(409, 'invalid_transition', { detail: `A ${t.status} loan has no closure quote` });
     const today = todayIst();
     const r = await this.db

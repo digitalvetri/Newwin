@@ -12,26 +12,28 @@ export type AccessRule =
   | { kind: 'permission'; permission: PermissionCode };
 
 export const ACCESS_KEY = 'newwin:access';
-export const MFA_SETUP_ALLOWED_KEY = 'newwin:mfa-setup-allowed';
 
 export const Public = () => SetMetadata(ACCESS_KEY, { kind: 'public' } satisfies AccessRule);
 export const SignedIn = () => SetMetadata(ACCESS_KEY, { kind: 'signed_in' } satisfies AccessRule);
 export const RequirePermission = (permission: PermissionCode) =>
   SetMetadata(ACCESS_KEY, { kind: 'permission', permission } satisfies AccessRule);
-/** Reachable by an admin who has not set up MFA yet (§4.5: only MFA setup, plus sign-out). */
-export const AllowDuringMfaSetup = () => SetMetadata(MFA_SETUP_ALLOWED_KEY, true);
 
 export interface Principal {
   userId: string;
   sessionId: string;
   fullName: string;
+  /** The person's round photo, when they have one. */
+  photoFileId?: string | null;
   baseRole: BaseRole;
   roles: string[];
   permissions: ReadonlySet<string>;
-  /** Set when the user is a field agent: their agent_profiles.user_id (same as userId). */
+  roleName: string;
+  /** The role sees every customer; without it, only the customers given to this person (C-12). */
+  seesAll: boolean;
+  /** Set when the role does not see everything: whose customers they see (the same as userId). */
   agentId: string | null;
-  /** True for an admin who must finish TOTP setup before anything else. */
-  mfaSetupRequired: boolean;
+  /** The last day of a temporary role, when that is what `baseRole` comes from. */
+  coverUntil: string | null;
   expiresAt: Date;
   csrfToken: string;
 }

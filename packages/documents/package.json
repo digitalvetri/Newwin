@@ -2,7 +2,7 @@
   "name": "@newwin/documents",
   "version": "0.1.0",
   "private": true,
-  "description": "Document template engine (\u00a723): restricted Handlebars, safety checks, field checks, and the official templates loaded by script.",
+  "description": "Document template engine (§23): restricted Handlebars, safety checks, field checks, and the official templates loaded by script.",
   "type": "module",
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
@@ -28,11 +28,17 @@
     "htmlparser2": "^10.0.0"
   },
   "devDependencies": {
+    "@fontsource/archivo-black": "^6.0.1",
+    "@fontsource/arimo": "^6.0.2",
+    "@fontsource/carlito": "^6.0.2",
+    "@fontsource/comic-neue": "^6.0.0",
+    "@fontsource/noto-sans-tamil": "^5.3.1",
+    "@fontsource/roboto-condensed": "^6.0.1",
     "@types/node": "^22.0.0",
     "tsup": "^8.5.0",
+    "tsx": "^4.20.0",
     "typescript": "^5.9.0",
-    "vitest": "^4.0.0",
-    "tsx": "^4.20.0"
+    "vitest": "^4.0.0"
   },
   "files": [
     "dist",

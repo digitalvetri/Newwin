@@ -1,10 +1,9 @@
 // Slice 4 screen check: Settings > Document templates as the DUMMY Admin, at 360 px and at desktop width.
 // Lists the loaded drafts, opens the sandboxed DUMMY preview, makes a PDF preview, and shows that
 // the Tamil undertaking cannot be activated while its text is PENDING. Activates nothing.
-// Runs against the local Compose stack from a fresh start (the admin has not set up TOTP yet).
+// Runs against the local Compose stack from a fresh start .
 // Usage: node tests/e2e/templates-screen.mjs [baseUrl] [screenshotDir]
 import { createRequire } from 'node:module';
-import { createHmac } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,21 +18,6 @@ mkdirSync(shots, { recursive: true });
 const ADMIN = { identifier: '9000000001', password: 'Dummy-Passw0rd-2026' }; // DUMMY demo login
 const log = (m) => console.log(`[templates] ${m}`);
 
-function base32Decode(s) {
-  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
-  let bits = '';
-  for (const c of s.replace(/=+$/, '').toUpperCase()) bits += alphabet.indexOf(c).toString(2).padStart(5, '0');
-  const out = [];
-  for (let i = 0; i + 8 <= bits.length; i += 8) out.push(parseInt(bits.slice(i, i + 8), 2));
-  return Buffer.from(out);
-}
-function totp(secret) {
-  const msg = Buffer.alloc(8);
-  msg.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)));
-  const mac = createHmac('sha1', secret).update(msg).digest();
-  const o = mac[mac.length - 1] & 0x0f;
-  return String((((mac[o] & 0x7f) << 24) | (mac[o + 1] << 16) | (mac[o + 2] << 8) | mac[o + 3]) % 1_000_000).padStart(6, '0');
-}
 
 /** Calls the API from inside the page, so the browser keeps the session cookie as it would for a user. */
 async function api(page, method, path, csrf, body) {
@@ -45,17 +29,11 @@ async function api(page, method, path, csrf, body) {
   return r.text ? JSON.parse(r.text).data : null;
 }
 
-/** Signs the admin in (first sign-in sets up TOTP), so the browser context holds the session. */
+/** Signs the admin in (password only, decision 0010), so the browser context holds the session. */
 async function signIn(ctx) {
   const page = await ctx.newPage();
   await page.goto(`${base}/login`);
-  const s = await api(page, 'POST', '/auth/login', null, ADMIN);
-  if (s.challenge_id) throw new Error('admin already has TOTP from an earlier run; start the stack fresh (dev:down, dev:up)');
-  if (s.mfa_setup_required) {
-    const setup = await api(page, 'POST', '/auth/mfa/setup', s.csrf_token, {});
-    await api(page, 'POST', '/auth/mfa/setup', s.csrf_token, { code: totp(base32Decode(setup.secret)) });
-    log('admin TOTP set up');
-  }
+  await api(page, 'POST', '/auth/login', null, ADMIN);
   await page.close();
 }
 

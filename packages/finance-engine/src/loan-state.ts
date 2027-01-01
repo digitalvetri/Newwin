@@ -130,7 +130,7 @@ export function loanState(input: LoanStateInput): LoanState {
     if (left.gt(0)) {
       const when = `payment of ${money(payment.amount)} on ${fromDay(payment.day)} is ${money(left)} above`;
       if (policy === 'not_set') {
-        throw new FinanceEngineError('excess_payment_refused', 'payments', `${when} what is due to that date, and no excess-payment policy is set (Q-45)`);
+        throw new FinanceEngineError('excess_payment_refused', 'payments', `${when} what is due to that date, and no excess-payment policy is set`);
       }
       if (policy === 'pay_next_instalments') pay(buckets.filter((b) => b.day > payment.day));
       if (left.gt(sum(buckets.map(outstanding)).minus(advance))) {

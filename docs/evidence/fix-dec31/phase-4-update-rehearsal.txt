@@ -1,0 +1,32 @@
+PostgreSQL 16.14
+[old migrate] exit 0: seeded 51 permissions, 2 roles, 37 new settings, 3 new products (inactive)
+[old demo] exit 0: DUMMY demo data loaded. Every demo user's password is the one in DEMO_LOGIN_PASSWORD.
+[old templates] exit 0: templates: 3 loaded, 0 unchanged, 0 skipped
+== old version (e77707d)
+policy DUMMY-FLAT v1 draft rounding 1.00
+product BUSINESS on=false policy=NONE checks={}
+product DUMMY-GROUP on=true policy=NONE checks={pan}
+product DUMMY-IND on=true policy=NONE checks={pan}
+product GROUP on=false policy=NONE checks={}
+product INDIVIDUAL on=false policy=NONE checks={}
+migration 0016
+users 4
+[new migrate] exit 0: seeded 52 permissions, 4 roles, 1 new settings, 0 new products (inactive)
+[new demo] exit 0: demo data already loaded; added 2 DUMMY office users
+[new templates] exit 0: templates: 0 loaded, 3 unchanged, 0 skipped
+== after the update
+policy DUMMY-FLAT v1 draft rounding 1.00
+product BUSINESS on=false policy=NONE checks={}
+product DUMMY-GROUP on=true policy=NONE checks={pan}
+product DUMMY-IND on=true policy=NONE checks={pan}
+product GROUP on=false policy=NONE checks={}
+product INDIVIDUAL on=false policy=NONE checks={}
+migration 0017
+users 6
+schedules unchanged
+DUMMY Admin Two: ADMIN 
+DUMMY Admin: ADMIN 
+DUMMY Agent A: FIELD_AGENT 
+DUMMY Agent B: FIELD_AGENT 
+DUMMY Branch Manager: BRANCH_MANAGER BR-01
+DUMMY Credit Manager: CREDIT_MANAGER BR-01

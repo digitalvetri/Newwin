@@ -3,29 +3,35 @@
 @import '@fontsource/noto-sans-tamil/600.css';
 @import 'tailwindcss';
 
-/* §28.1 design tokens — Cherry primary + type scale revised by decision 0008 (UI refresh) */
+/* The look of NEWWIN_FINAL C-32: dark cherry and gold. Every colour of the app is named here. */
 @theme {
-  --color-bg: #faf8f8;
+  --color-bg: #fafaf8;
   --color-surface: #ffffff;
-  --color-line: #ebe1e2;
-  --color-ink: #1a1012;
-  --color-muted: #6a5c5e;
-  --color-primary: #d2042d;
-  --color-primary-soft: #fbe6eb;
-  --color-primary-hover: #a50320;
-  --color-success: #1e7a46;
-  --color-warning: #8f5b00;
-  --color-danger: #7f1d1d;
-  --color-info: #2a5fa5;
-  --color-chart-1: #d2042d;
-  --color-chart-2: #ff7a8a;
-  --color-chart-3: #ffd1d8;
-  --color-chart-4: #2a5fa5;
-  --color-chart-5: #1e7a46;
+  --color-line: #e7e3dc;
+  --color-ink: #1c1917;
+  --color-muted: #57534e;
+  --color-primary: #7a1026;
+  --color-primary-soft: #f7eef0;
+  --color-primary-hover: #5a0b1b;
+  --color-success: #166534;
+  --color-warning: #b45309;
+  --color-danger: #b42318;
+  --color-info: #57534e;
+  /* On cherry: sidebar, sign-in side, check in bar */
+  --color-cherry: #5a0b1b;
+  --color-cherry-low: #430713;
+  --color-gold: #d9b45b;
+  --color-gold-dark: #8a6516;
+  --color-cream: #f3e3c0;
+  --color-chart-1: #7a1026;
+  --color-chart-2: #d9b45b;
+  --color-chart-3: #8a6516;
+  --color-chart-4: #57534e;
+  --color-chart-5: #166534;
   --font-sans: 'Inter Variable', 'Noto Sans Tamil', system-ui, sans-serif;
-  --radius-card: 16px;
-  --radius-control: 12px;
-  --radius-pill: 999px;
+  --radius-card: 10px;
+  --radius-control: 10px;
+  --radius-pill: 10px;
   /* Type scale 13 / 15 / 17 / 22 / 32 px (was 12 / 14 / 16 / 20 / 28) */
   --text-xs: 13px;
   --text-xs--line-height: 18px;
@@ -43,7 +49,7 @@
   --text-3xl--line-height: 40px;
   --shadow-card: 0 1px 2px rgb(23 32 31 / 0.04), 0 4px 16px rgb(23 32 31 / 0.05);
   --shadow-soft: 0 1px 2px rgba(26, 16, 18, 0.04), 0 4px 16px rgba(26, 16, 18, 0.05);
-  --shadow-ring: 0 0 0 4px rgba(210, 4, 45, 0.12);
+  --shadow-ring: 0 0 0 4px rgba(122, 16, 38, 0.14);
   --breakpoint-md: 768px;
   --breakpoint-xl: 1200px;
 }
@@ -56,6 +62,14 @@ h1 { font-size: clamp(1.4rem, 1.0rem + 0.8vw, 1.9rem); font-weight: 700; letter-
 h2 { font-size: clamp(1.1rem, 0.85rem + 0.5vw, 1.35rem); font-weight: 600; letter-spacing: -0.01em; }
 h3 { font-size: clamp(0.95rem, 0.75rem + 0.3vw, 1.1rem); font-weight: 600; }
 
+/* A name of one very long word goes on to the next line; it never makes the page wider than the phone.
+   Buttons, figures and tables on a wide screen keep their words whole as long as there is room. */
+@layer base {
+  body { overflow-wrap: break-word; }
+  h1, h2, h3, p, dl, li, nav, label, legend, summary, caption { overflow-wrap: anywhere; }
+  button, table, .tabular { overflow-wrap: break-word; }
+}
+
 .tabular { font-variant-numeric: tabular-nums; }
 :focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 
@@ -65,10 +79,7 @@ h3 { font-size: clamp(0.95rem, 0.75rem + 0.3vw, 1.1rem); font-weight: 600; }
 
 /* ---------- Card + button polish ---------- */
 .nw-card { background: var(--color-surface); border-radius: var(--radius-card); border: 1px solid var(--color-line); box-shadow: var(--shadow-card); }
-.nw-card-dark { background: #1a1012; color: #fff; border-radius: var(--radius-card); box-shadow: var(--shadow-card); }
-.nw-kpi-pill { display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.15rem 0.55rem; border-radius: var(--radius-pill); font-size: 0.7rem; font-weight: 600; background: var(--color-primary-soft); color: var(--color-primary); }
-.nw-kpi-pill.up { background: rgba(30, 122, 70, 0.1); color: var(--color-success); }
-.nw-kpi-pill.down { background: rgba(127, 29, 29, 0.1); color: var(--color-danger); }
+.nw-card-dark { background: var(--color-cherry); color: #fff; border-radius: var(--radius-card); box-shadow: var(--shadow-card); }
 
 /* Hatched fill for scheduled-but-not-yet-collected bars in the weekly chart. */
 .hatch { background-image: repeating-linear-gradient(135deg, var(--color-line) 0 2px, transparent 2px 7px); }
@@ -78,6 +89,23 @@ h3 { font-size: clamp(0.95rem, 0.75rem + 0.3vw, 1.1rem); font-weight: 600; }
 .recharts-cartesian-axis-tick text { fill: var(--color-muted); font-size: 11px; }
 .recharts-cartesian-grid line { stroke: var(--color-line); }
 
+/* ---------- Kolam behind the menu: very light, stronger towards the bottom ---------- */
+.nw-cherry { background: linear-gradient(var(--color-cherry), var(--color-cherry-low)); }
+.nw-kolam { position: absolute; inset: 0; pointer-events: none; background: url('/kolam.svg') center bottom / 88px; opacity: 0.1; mask-image: linear-gradient(rgb(0 0 0 / 0.3), #000); }
+
 /* ---------- Animations ---------- */
 @keyframes nw-fade-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
-.nw-fade-in { animation: nw-fade-in 0.25s ease-out both; }
+.nw-fade-in { animation: nw-fade-in 0.18s ease-out both; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+}
+
+@keyframes nw-slide-in { from { transform: translateX(-100%); } to { transform: none; } }
+.nw-slide-in { animation: nw-slide-in 0.18s ease-out both; }
+
+/* A tick box keeps its size beside long words. */
+input[type='checkbox'],
+input[type='radio'] {
+  flex-shrink: 0;
+}

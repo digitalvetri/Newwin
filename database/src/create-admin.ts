@@ -4,8 +4,7 @@ import type pg from 'pg';
 /**
  * Creates the first admin on a new installation (there is no admin yet to use POST /users).
  * The account starts as `invited` with an unusable password. A one-time invite token is printed
- * once to the operator's terminal; the admin sets a password with it at /reset-password and must
- * then set up TOTP before any other page opens (§4.4, §4.5).
+ * once to the operator's terminal; the admin sets a password with it at /reset-password.
  */
 export async function createAdmin(
   client: pg.ClientBase,

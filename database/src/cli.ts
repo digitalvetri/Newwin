@@ -5,6 +5,7 @@ import { seed } from '../seeds/seed.js';
 import { appEnv, ownerConfig, readSecret } from './connection.js';
 import { createAdmin } from './create-admin.js';
 import { migrate, setAppRolePassword, setBackupRolePassword } from './migrate.js';
+import { listSettings, setSetting } from './settings.js';
 import { loadTemplates } from './templates.js';
 
 async function main(): Promise<void> {
@@ -41,6 +42,24 @@ async function main(): Promise<void> {
       case 'templates':
         await loadTemplates(client, appEnv());
         break;
+      case 'setting': {
+        const { values, positionals } = parseArgs({ args: rest, allowPositionals: true, options: { by: { type: 'string' }, reason: { type: 'string' }, confirm: { type: 'boolean' } } });
+        const [what, key, raw] = positionals;
+        if (what === 'list') {
+          for (const x of await listSettings(client)) console.log(`${x.key} = ${JSON.stringify(x.value)}${x.confirmed ? '' : '  (not confirmed)'}\n    ${x.description}`);
+          break;
+        }
+        if (what !== 'set' || !key || raw === undefined) throw new Error('Usage: setting list | setting set <key> <value as JSON> --by "Name" --reason "Why" [--confirm]');
+        let value: unknown;
+        try {
+          value = JSON.parse(raw);
+        } catch {
+          throw new Error(`The value must be JSON: 18, true, "text", ["a"] or null; got ${raw}`);
+        }
+        const r = await setSetting(client, { key, value, by: values.by ?? '', reason: values.reason ?? '', ...(values.confirm ? { confirmed: true } : {}) });
+        console.log(`${key}: ${JSON.stringify(r.before)} -> ${JSON.stringify(r.after)} (written to the audit log)`);
+        break;
+      }
       case 'create-admin': {
         const { values } = parseArgs({
           args: rest,
@@ -54,7 +73,7 @@ async function main(): Promise<void> {
         break;
       }
       default:
-        throw new Error(`Unknown command ${JSON.stringify(command)}. Use migrate, seed, demo, templates or create-admin.`);
+        throw new Error(`Unknown command ${JSON.stringify(command)}. Use migrate, seed, demo, templates, setting or create-admin.`);
     }
   } finally {
     await client.end();

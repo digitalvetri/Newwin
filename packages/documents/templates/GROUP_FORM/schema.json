@@ -1,0 +1,65 @@
+{
+  "fields": {
+    "application.application_no": {
+      "label": "application application no"
+    },
+    "branch.name": {
+      "label": "branch name"
+    },
+    "center.name": {
+      "label": "center name"
+    },
+    "document.document_no": {
+      "label": "document document no"
+    },
+    "executive.name": {
+      "label": "executive name"
+    },
+    "group.center_leader": {
+      "label": "group center leader"
+    },
+    "group.code": {
+      "label": "group code"
+    },
+    "group.formed_on": {
+      "label": "group formed on"
+    },
+    "group.leader": {
+      "label": "group leader"
+    },
+    "group.name": {
+      "label": "group name"
+    },
+    "group.total": {
+      "label": "group total"
+    },
+    "loan.emi_mode": {
+      "label": "loan emi mode"
+    },
+    "loan.product_name": {
+      "label": "loan product name"
+    },
+    "members": {
+      "label": "members",
+      "type": "list"
+    },
+    "members[].amount": {
+      "label": "members  amount"
+    },
+    "members[].count": {
+      "label": "members  count"
+    },
+    "members[].customer_code": {
+      "label": "members  customer code"
+    },
+    "members[].full_name": {
+      "label": "members  full name"
+    },
+    "members[].no": {
+      "label": "members  no"
+    },
+    "members[].primary_mobile": {
+      "label": "members  primary mobile"
+    }
+  }
+}

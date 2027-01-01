@@ -4,8 +4,8 @@
  *   - the group sheet example: 1,023 / 1,023 / 600 / 0 / 1,023 → four payments, four receipts,
  *     no payment row for member 4, whose reason is kept as a follow-up;
  *   - the same request twice creates one payment; 20 parallel payments leave a correct balance (T-19);
- *   - a reversal asked by an admin is refused to that admin and restores the balance when another
- *     admin approves it (T-13); reversing an older payment rebuilds the instalments (T-14);
+ *   - a reversal asked by the credit manager is refused to that person, even while they stand in for
+ *     the admin, and restores the balance when an admin approves it (T-13); reversing an older payment rebuilds the instalments (T-14);
  *   - payments at 23:59 and 00:01 IST fall on their own business dates (T-20);
  *   - the interest job twice posts one demand per instalment (T-15);
  *   - with the pdf service unreachable the payment still posts and the receipt renders later.
@@ -16,7 +16,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { runInterestDemand } from '../../worker/src/jobs/interest-demand';
 import { CONFIG, type AppConfig } from '../src/config/config';
 import { DocumentsService } from '../src/modules/documents/documents.service';
-import { adminSession, agentSession, DEMO, loadShippedTemplates, ownerQuery, startHarness, startPdfService, type Harness, type Session } from './harness';
+import { adminSession, agentSession, DEMO, loadShippedTemplates, officeSession, ownerQuery, startHarness, startPdfService, type Harness, type Session } from './harness';
 import { activeGroupLoans, reauth, type ActiveLoan } from './loan-fixtures';
 
 const csrf = (s: Session) => ({ 'X-CSRF-Token': s.csrf });
@@ -26,7 +26,7 @@ const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) 
 let h: Harness;
 let pdf: { url: string; close: () => Promise<void> };
 let admin: Session;
-let admin2: Session;
+let credit: Session;
 let agentA: Session;
 let agentB: Session;
 let groupId: string;
@@ -67,7 +67,7 @@ beforeAll(async () => {
   pdf = await startPdfService();
   h = await startHarness('api_collect', { pdf: { url: pdf.url, timeoutMs: 30000 } } as Partial<AppConfig>);
   admin = await adminSession(h);
-  admin2 = await adminSession(h, DEMO.admin2.phone);
+  credit = await officeSession(h, 'credit');
   agentA = await agentSession(h, 'agentA');
   agentB = await agentSession(h, 'agentB');
   await loadShippedTemplates(h);
@@ -81,8 +81,8 @@ beforeAll(async () => {
   while ([0, 6].includes(new Date(`${first}T00:00:00Z`).getUTCDay())) first = addDays(first, -1);
   const f = await activeGroupLoans(
     h,
-    { admin, admin2, agentA },
-    { names: [1, 2, 3, 4, 5].map((n) => `DUMMY Gate7 Member 0${n}`), amount: '10000.00', weeks: 10, firstDueDate: first, disbursedAt: `${addDays(first, -7)}T10:00:00+05:30`, groupName: 'DUMMY Gate7 Group', prefix: 'T7' },
+    { admin, agentA },
+    { names: [1, 2, 3, 4, 5].map((n) => `DUMMY Gate7 Member 0${n}`), amount: '10000.00', weeks: 10, disbursedAt: `${addDays(first, -7)}T10:00:00+05:30`, groupName: 'DUMMY Gate7 Group', prefix: 'T7' },
   );
   groupId = f.groupId;
   loans = f.loans;
@@ -135,8 +135,8 @@ describe('gate: the five-member group sheet', () => {
     expect([after.body.data.collected, after.body.data.short]).toEqual(['3669.00', '1446.00']);
     const alloc = await ownerQuery(h, "SELECT a.component, a.amount::text FROM payment_allocations a JOIN payments p ON p.id = a.payment_id WHERE p.loan_id = $1 ORDER BY a.component", [loans[0]!.id]);
     expect(alloc).toEqual([
-      { component: 'interest', amount: '23.08' },
-      { component: 'principal', amount: '999.92' },
+      { component: 'interest', amount: '23.00' },
+      { component: 'principal', amount: '1000.00' },
     ]);
   });
 });
@@ -159,12 +159,12 @@ describe('gate: retries and parallel payments', () => {
 
   it('posts two payments sent at the same moment in turn (T-19)', async () => {
     const at = `${due[2]}T10:30:00+05:30`;
-    const [x, y] = await Promise.all([pay(admin, loans[1]!.id, '1023.00', at), pay(admin, loans[1]!.id, '1023.00', at)]);
+    const [x, y] = await Promise.all([pay(credit, loans[1]!.id, '1023.00', at), pay(credit, loans[1]!.id, '1023.00', at)]);
     console.log('[gate] T-19 two at once:', x.status, x.body.data?.payment_no, y.status, y.body.data?.payment_no);
     expect([x.status, y.status]).toEqual([201, 201]);
     const b = await balances(loans[1]!.id);
     console.log('[gate] T-19 instalments after:', b.paid);
-    expect(b.paid.split(' ').slice(0, 3)).toEqual(['1:999.92+23.08', '2:999.92+23.08', '3:999.92+23.08']);
+    expect(b.paid.split(' ').slice(0, 3)).toEqual(['1:1000.00+23.00', '2:1000.00+23.00', '3:1000.00+23.00']);
     const k = await consistent(loans[1]!.id);
     expect(k).toEqual({ ledger: '3069.00', allocations: '3069.00', cache: '3069.00', posted: '3069.00' });
   });
@@ -190,11 +190,14 @@ describe('gate: retries and parallel payments', () => {
 
 describe('gate: rules on the amount and the mode', () => {
   it('refuses more than is due (Q-45), a partial when switched off (Q-39), payment through the leader (Q-38) and a loan that is not active', async () => {
-    const big = await pay(admin, loans[0]!.id, '99999.00', new Date().toISOString());
+    // C-02: money above what is due goes to savings; with savings switched off it is refused as before.
+    await ownerQuery(h, "UPDATE settings SET value = 'false'::jsonb WHERE key = 'savings_enabled'");
+    const big = await pay(credit, loans[0]!.id, '99999.00', new Date().toISOString());
+    await ownerQuery(h, "UPDATE settings SET value = 'true'::jsonb WHERE key = 'savings_enabled'");
     console.log('[gate] more than due:', big.status, big.body.code, big.body.detail);
     expect([big.status, big.body.code]).toEqual([422, 'amount_exceeds_due']);
     await ownerQuery(h, "UPDATE settings SET value = 'false'::jsonb WHERE key = 'partial_payment_allowed'");
-    const part = await pay(admin, loans[0]!.id, '10.00', new Date().toISOString());
+    const part = await pay(credit, loans[0]!.id, '10.00', new Date().toISOString());
     await ownerQuery(h, "UPDATE settings SET value = 'true'::jsonb WHERE key = 'partial_payment_allowed'");
     expect([part.status, part.body.code]).toEqual([422, 'partial_not_allowed']);
     const leader = await agentA.agent.post('/api/v1/collections/group').set(csrf(agentA)).send({ batch_id: randomUUID(), group_id: groupId, collected_at: new Date().toISOString(), confirmed_total: '10.00', lines: [{ client_uuid: randomUUID(), loan_id: loans[0]!.id, amount: '10.00', payment_mode: 'cash', paid_through_leader: true }] });
@@ -202,13 +205,13 @@ describe('gate: rules on the amount and the mode', () => {
     expect(leader.status).toBe(207);
     expect(leader.body.data.results[0]).toMatchObject({ status: 'failed', code: 'validation_failed' });
     const [demo] = await ownerQuery(h, "SELECT id FROM loans WHERE loan_no = 'DUMMY-LN-0001'");
-    const inactive = await pay(admin, demo.id, '10.00', new Date().toISOString());
+    const inactive = await pay(credit, demo.id, '10.00', new Date().toISOString());
     expect([inactive.status, inactive.body.code]).toEqual([409, 'loan_not_active']);
-    const noRef = await pay(admin, loans[2]!.id, '10.00', new Date().toISOString(), { payment_mode: 'upi' });
+    const noRef = await pay(credit, loans[2]!.id, '10.00', new Date().toISOString(), { payment_mode: 'upi' });
     expect([noRef.status, noRef.body.code]).toEqual([422, 'reference_required']);
   });
 
-  it('keeps UPI waiting for an admin: rejected leaves the balance unchanged; confirmed posts with a receipt', async () => {
+  it("keeps a field agent's UPI waiting for the Credit Manager: rejected leaves the balance unchanged; confirmed posts with a receipt", async () => {
     const now = new Date().toISOString();
     const before = await balances(loans[2]!.id);
     const upi = await pay(agentA, loans[2]!.id, '200.00', now, { payment_mode: 'upi', transaction_reference: 'DUMMY-UPI-7001' });
@@ -222,25 +225,50 @@ describe('gate: rules on the amount and the mode', () => {
     expect(list.body.data.find((p: { id: string }) => p.id === upi.body.data.payment_id).same_reference).toEqual({ count: 2, total: '350.00' });
 
     expect((await agentA.agent.post(`/api/v1/collections/${upi.body.data.payment_id}/confirm`).set(csrf(agentA)).send({ decision: 'posted' })).status).toBe(403);
-    const rej = await admin.agent.post(`/api/v1/collections/${upi.body.data.payment_id}/confirm`).set(csrf(admin)).send({ decision: 'rejected', remarks: 'DUMMY: not on the statement' });
+    // R-06: a field agent's payment is the Credit Manager's to confirm, not the Admin's.
+    const byAdmin = await admin.agent.post(`/api/v1/collections/${upi.body.data.payment_id}/confirm`).set(csrf(admin)).send({ decision: 'posted' });
+    expect([byAdmin.status, byAdmin.body.code, byAdmin.body.detail]).toEqual([403, 'forbidden', 'This payment is confirmed by the Branch Credit Manager']);
+    const rej = await credit.agent.post(`/api/v1/collections/${upi.body.data.payment_id}/confirm`).set(csrf(credit)).send({ decision: 'rejected', remarks: 'DUMMY: not on the statement' });
     expect(rej.body.data).toMatchObject({ status: 'rejected' });
     const afterReject = await balances(loans[2]!.id);
     console.log('[gate] UPI rejected, balance before/after:', JSON.stringify(before), JSON.stringify(afterReject));
     expect(afterReject).toEqual(before);
-    const twice = await admin.agent.post(`/api/v1/collections/${upi.body.data.payment_id}/confirm`).set(csrf(admin)).send({ decision: 'posted' });
+    const twice = await credit.agent.post(`/api/v1/collections/${upi.body.data.payment_id}/confirm`).set(csrf(credit)).send({ decision: 'posted' });
     expect([twice.status, twice.body.code]).toEqual([409, 'not_pending']);
-    const ok = await admin.agent.post(`/api/v1/collections/${shared.body.data.payment_id}/confirm`).set(csrf(admin)).send({ decision: 'posted', remarks: 'DUMMY: seen on statement' });
+    const ok = await credit.agent.post(`/api/v1/collections/${shared.body.data.payment_id}/confirm`).set(csrf(credit)).send({ decision: 'posted', remarks: 'DUMMY: seen on statement' });
     console.log('[gate] UPI confirmed:', ok.status, JSON.stringify(ok.body.data));
     expect(ok.body.data).toMatchObject({ status: 'posted' });
     expect(ok.body.data.receipt_no).toMatch(/^NWR-BR-01-\d{4}-\d{6}$/);
+  });
+
+  it("R-06: a Credit Manager's UPI is confirmed by the Admin, never by who recorded it", async () => {
+    const mine = await pay(credit, loans[4]!.id, '10.00', new Date().toISOString(), { payment_mode: 'upi', transaction_reference: 'DUMMY-UPI-7002' });
+    const id = mine.body.data.payment_id as string;
+    const send = (s: Session, decision: string) => s.agent.post(`/api/v1/collections/${id}/confirm`).set(csrf(s)).send({ decision });
+    const before = await balances(loans[4]!.id);
+    for (const decision of ['posted', 'rejected']) {
+      const r = await send(credit, decision);
+      expect([r.status, r.body.code]).toEqual([403, 'same_person']);
+    }
+    // The branch's Admin of today: even with the Admin's role for the day, the recorder stays refused.
+    await ownerQuery(h, "INSERT INTO role_covers (user_id, role_id, from_date, to_date, reason, granted_by) SELECT $1, r.id, (now() AT TIME ZONE 'Asia/Kolkata')::date, (now() AT TIME ZONE 'Asia/Kolkata')::date, 'DUMMY leave', $2 FROM roles r WHERE r.code = 'ADMIN'", [credit.userId, admin.userId]);
+    const covering = await send(credit, 'posted');
+    expect([covering.status, covering.body.code]).toEqual([403, 'same_person']);
+    await ownerQuery(h, 'UPDATE role_covers SET ended_at = now(), ended_by = $2 WHERE user_id = $1', [credit.userId, admin.userId]);
+    expect(await balances(loans[4]!.id)).toEqual(before);
+    const seen = async (s: Session) => (await s.agent.get('/api/v1/collections?status=pending_confirmation')).body.data.find((p: { id: string }) => p.id === id).cannot_confirm;
+    expect([await seen(credit), await seen(admin)]).toEqual(['You recorded this payment, so another person must confirm it', null]);
+    const refused = await ownerQuery(h, "SELECT count(*)::int AS n FROM audit_logs WHERE action = 'access.refused' AND actor_id = $1 AND entity_id LIKE '%confirm%'", [credit.userId]);
+    expect(refused[0].n).toBe(3);
+    expect((await send(admin, 'posted')).body.data).toMatchObject({ status: 'posted' });
   });
 });
 
 describe('gate: business dates (T-20)', () => {
   it('puts a payment at 23:59 IST on that day and one at 00:01 IST on the next', async () => {
     const day = addDays(due[1]!, -1);
-    const late = await pay(admin, loans[2]!.id, '50.00', `${day}T23:59:00+05:30`);
-    const early = await pay(admin, loans[2]!.id, '50.00', `${due[1]}T00:01:00+05:30`);
+    const late = await pay(credit, loans[2]!.id, '50.00', `${day}T23:59:00+05:30`);
+    const early = await pay(credit, loans[2]!.id, '50.00', `${due[1]}T00:01:00+05:30`);
     const rows = await ownerQuery(h, "SELECT p.payment_no, p.collected_at AT TIME ZONE 'UTC' AS utc, g.value_date::text FROM payments p JOIN loan_ledger g ON g.payment_id = p.id WHERE p.id IN ($1,$2) ORDER BY p.collected_at", [late.body.data.payment_id, early.body.data.payment_id]);
     console.log('[gate] T-20:', JSON.stringify(rows.map((r) => ({ payment: r.payment_no, utc: (r.utc as Date).toISOString?.() ?? r.utc, value_date: r.value_date }))));
     expect([late.body.data.value_date, early.body.data.value_date]).toEqual([day, due[1]]);
@@ -263,22 +291,27 @@ describe('gate: interest job and reversal', () => {
     }
   });
 
-  it('refuses the requester and restores the balance when another admin approves (T-13)', async () => {
+  it('refuses the requester and restores the balance when an admin approves (T-13)', async () => {
     const id = loans[0]!.id;
     const before = await balances(id);
     const p = await pay(agentA, id, '1023.00', new Date().toISOString());
     expect(p.status, JSON.stringify(p.body)).toBe(201);
     const mid = await balances(id);
-    const req = await admin.agent.post(`/api/v1/collections/${p.body.data.payment_id}/reversal-requests`).set(csrf(admin)).send({ reason: 'DUMMY: entered on the wrong loan' });
+    const req = await credit.agent.post(`/api/v1/collections/${p.body.data.payment_id}/reversal-requests`).set(csrf(credit)).send({ reason: 'DUMMY: entered on the wrong loan' });
     expect(req.status, JSON.stringify(req.body)).toBe(201);
     const open = await agentA.agent.post(`/api/v1/collections/${p.body.data.payment_id}/reversal-requests`).set(csrf(agentA)).send({ reason: 'DUMMY: again' });
     expect([open.status, open.body.code]).toEqual([409, 'reversal_open']);
-    await reauth(admin);
-    const self = await admin.agent.post(`/api/v1/reversal-requests/${req.body.data.id}/decide`).set(csrf(admin)).send({ decision: 'approved' });
+    await reauth(credit);
+    const decide = () => credit.agent.post(`/api/v1/reversal-requests/${req.body.data.id}/decide`).set(csrf(credit)).send({ decision: 'approved' });
+    expect((await decide()).body.code).toBe('forbidden');
+    // Standing in for the admin does not let them approve their own request (A7 rule 5).
+    const [cover] = await ownerQuery(h, "INSERT INTO role_covers (user_id, role_id, from_date, to_date, reason, granted_by) SELECT $1, id, (now() AT TIME ZONE 'Asia/Kolkata')::date, (now() AT TIME ZONE 'Asia/Kolkata')::date, 'DUMMY leave', $2 FROM roles WHERE code = 'ADMIN' RETURNING id", [credit.userId, admin.userId]);
+    const self = await decide();
+    await ownerQuery(h, 'UPDATE role_covers SET ended_at = now(), ended_by = $2 WHERE id = $1', [cover.id, admin.userId]);
     console.log('[gate] reversal decided by the requester:', self.status, self.body.code, self.body.detail);
     expect([self.status, self.body.code]).toEqual([403, 'same_person']);
-    await reauth(admin2);
-    const ok = await admin2.agent.post(`/api/v1/reversal-requests/${req.body.data.id}/decide`).set(csrf(admin2)).send({ decision: 'approved', remarks: 'DUMMY: checked' });
+    await reauth(admin);
+    const ok = await admin.agent.post(`/api/v1/reversal-requests/${req.body.data.id}/decide`).set(csrf(admin)).send({ decision: 'approved', remarks: 'DUMMY: checked' });
     expect(ok.body.data, JSON.stringify(ok.body)).toMatchObject({ status: 'approved', payment_status: 'reversed' });
     const after = await balances(id);
     console.log('[gate] T-13 balance before payment:', JSON.stringify(before), '\n        after payment:', JSON.stringify(mid), '\n        after reversal:', JSON.stringify(after));
@@ -292,19 +325,19 @@ describe('gate: interest job and reversal', () => {
 
   it('reverses an older payment after a newer one: ledger correct, instalments rebuilt, loan overdue (T-14)', async () => {
     const id = loans[3]!.id;
-    const older = await pay(admin, id, '1023.00', `${due[0]}T11:00:00+05:30`);
-    const newer = await pay(admin, id, '1023.00', `${due[1]}T11:00:00+05:30`);
+    const older = await pay(credit, id, '1023.00', `${due[0]}T11:00:00+05:30`);
+    const newer = await pay(credit, id, '1023.00', `${due[1]}T11:00:00+05:30`);
     expect([older.status, newer.status]).toEqual([201, 201]);
     const req = await agentA.agent.post(`/api/v1/collections/${older.body.data.payment_id}/reversal-requests`).set(csrf(agentA)).send({ reason: 'DUMMY: cash was counterfeit' });
     expect(req.status, JSON.stringify(req.body)).toBe(201);
-    await reauth(admin2);
-    const ok = await admin2.agent.post(`/api/v1/reversal-requests/${req.body.data.id}/decide`).set(csrf(admin2)).send({ decision: 'approved' });
+    await reauth(admin);
+    const ok = await admin.agent.post(`/api/v1/reversal-requests/${req.body.data.id}/decide`).set(csrf(admin)).send({ decision: 'approved' });
     expect(ok.status, JSON.stringify(ok.body)).toBe(200);
     const b = await balances(id);
     const k = await consistent(id);
     const [o] = await ownerQuery(h, 'SELECT oldest_unpaid_due_date::text AS d, days_overdue FROM v_overdue_loans WHERE loan_id = $1', [id]);
     console.log('[gate] T-14 instalments:', b.paid, '\n        ledger/allocations/cache/posted:', JSON.stringify(k), '\n        overdue from', o?.d, 'days', o?.days_overdue);
-    expect(b.paid.split(' ').slice(0, 2)).toEqual(['1:0.00+0.00', '2:999.92+23.08']);
+    expect(b.paid.split(' ').slice(0, 2)).toEqual(['1:0.00+0.00', '2:1000.00+23.00']);
     expect(k).toEqual({ ledger: '1023.00', allocations: '1023.00', cache: '1023.00', posted: '1023.00' });
     expect(o.d).toBe(due[0]);
   });
@@ -329,7 +362,8 @@ describe('gate: receipts survive the pdf service being down', () => {
     const link = await agentA.agent.post(`/api/v1/receipts/${p.body.data.receipt_no}/print-link`).set(csrf(agentA)).send({});
     expect([link.status, link.body.code]).toEqual([409, 'document_not_ready']);
     const picked = await h.built.app.get(DocumentsService).retryQueued(0);
-    await drainDocs();
+    // The step of a restart: a paper that was started is finished before the database closes.
+    await h.built.app.get(DocumentsService).onModuleDestroy();
     const [r] = await ownerQuery(h, 'SELECT status, attempts, error_message FROM generated_documents WHERE payment_id = $1', [p.body.data.payment_id]);
     console.log('[gate] pdf back: retry picked', picked, 'document', JSON.stringify(r));
     expect(r).toMatchObject({ status: 'ready', attempts: 2, error_message: null });
@@ -375,10 +409,18 @@ describe('overdue and follow-ups', () => {
     expect(n.n).toBeGreaterThan(0);
     const noDate = await agentA.agent.post('/api/v1/followups').set(csrf(agentA)).send({ loan_id: loans[3]!.id, channel: 'meeting', contacted_at: `${day}T03:30:00Z`, outcome: 'promise_to_pay' });
     expect([noDate.status, noDate.body.code]).toEqual([422, 'validation_failed']);
+    const noDay = await agentA.agent.post('/api/v1/collections/not-paid').set(csrf(agentA)).send({ loan_id: loans[3]!.id, reason: 'not_available', promised_amount: '500.00' });
+    expect(noDay.body.errors, JSON.stringify(noDay.body)).toEqual([expect.objectContaining({ field: 'promised_date' })]);
     const promise = await agentA.agent.post('/api/v1/followups').set(csrf(agentA)).send({ loan_id: loans[3]!.id, channel: 'meeting', contacted_at: `${addDays(day, -1)}T05:30:00Z`, outcome: 'promise_to_pay', promised_amount: '1023.00', promised_date: addDays(day, 3) });
     expect(promise.status, JSON.stringify(promise.body)).toBe(201);
     const hist = await agentA.agent.get(`/api/v1/loans/${loans[3]!.id}/followups`);
     expect(hist.body.data.map((f: { outcome: string }) => f.outcome)).toEqual(['not_available', 'promise_to_pay', 'not_available']);
     expect((await agentB.agent.get(`/api/v1/loans/${loans[3]!.id}/followups`)).status).toBe(404);
   });
+
+  it('thirty follow-ups at the same moment are all answered', async () => {
+    const at = `${addDays(istToday(), -1)}T05:30:00Z`;
+    const all = await Promise.all(Array.from({ length: 30 }, () => agentA.agent.post('/api/v1/followups').set(csrf(agentA)).set('Idempotency-Key', randomUUID()).send({ loan_id: loans[2]!.id, channel: 'phone', contacted_at: at, outcome: 'not_available' })));
+    expect(all.map((r) => r.status)).toEqual(Array(30).fill(201));
+  }, 30_000);
 });

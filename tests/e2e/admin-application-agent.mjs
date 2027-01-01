@@ -3,10 +3,9 @@
 // refused under the field; choosing Agent A creates the application. The admin then starts the PAN
 // check from "Before submitting" and finds the borrower in the Verification queue. A second
 // borrower in a center served by one agent gets that agent filled in. Screenshots at 1280 and 360.
-// Runs against the local Compose stack from a fresh start (the admin has not set up TOTP yet).
+// Runs against the local Compose stack from a fresh start .
 // Usage: node tests/e2e/admin-application-agent.mjs [baseUrl] [screenshotDir]
 import { createRequire } from 'node:module';
-import { createHmac } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -34,21 +33,6 @@ async function shot(page, name) {
   log(`screenshot ${file} (no horizontal overflow at ${width}px)`);
 }
 
-function base32Decode(s) {
-  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
-  let bits = '';
-  for (const c of s.replace(/=+$/, '').toUpperCase()) bits += alphabet.indexOf(c).toString(2).padStart(5, '0');
-  const out = [];
-  for (let i = 0; i + 8 <= bits.length; i += 8) out.push(parseInt(bits.slice(i, i + 8), 2));
-  return Buffer.from(out);
-}
-function totp(secret) {
-  const msg = Buffer.alloc(8);
-  msg.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)));
-  const mac = createHmac('sha1', secret).update(msg).digest();
-  const o = mac[mac.length - 1] & 0x0f;
-  return String((((mac[o] & 0x7f) << 24) | (mac[o + 1] << 16) | (mac[o + 2] << 8) | mac[o + 3]) % 1_000_000).padStart(6, '0');
-}
 
 let csrf = null;
 async function api(page, method, path, body) {
@@ -108,8 +92,6 @@ try {
   await page.goto(`${base}/login`);
   const s = await page.evaluate(async (b) => (await (await fetch('/api/v1/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) })).json()).data, ADMIN);
   csrf = s.csrf_token;
-  const setup = await api(page, 'POST', '/auth/mfa/setup', {});
-  await api(page, 'POST', '/auth/mfa/setup', { code: totp(base32Decode(setup.secret)) });
 
   // A new center that no agent serves: the case the user hit.
   const branch = (await api(page, 'GET', '/branches'))[0];

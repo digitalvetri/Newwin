@@ -82,7 +82,7 @@ beforeAll(async () => {
 
   ids.product = await one(`INSERT INTO loan_products (organization_id, code, name, loan_type) VALUES ($1,'P-T','DUMMY','individual') RETURNING id`, [ids.org]);
   ids.app = await one(`INSERT INTO loan_applications (application_no, product_id, loan_type, branch_id, agent_id, requested_total, tenure_weeks, purpose, status) VALUES ('A-T',$1,'individual',$2,$3,10000.00,10,'DUMMY','approved') RETURNING id`, [ids.product, ids.branch, ids.agent]);
-  ids.appMember = await one(`INSERT INTO application_members (application_id, customer_id, member_application_no, requested_amount, sanctioned_amount, member_status, cycle_type) VALUES ($1,$2,'A-T-1',10000.00,10000.00,'approved','first') RETURNING id`, [ids.app, ids.cust1]);
+  ids.appMember = await one(`INSERT INTO application_members (application_id, customer_id, member_application_no, requested_amount, sanctioned_amount, member_status, cycle_type, tenure_weeks, purpose) VALUES ($1,$2,'A-T-1',10000.00,10000.00,'approved','first',10,'DUMMY purpose') RETURNING id`, [ids.app, ids.cust1]);
   ids.loan = await one(`INSERT INTO loans (loan_no, application_id, application_member_id, customer_id, branch_id, loan_type, sanctioned_amount, disbursed_amount, status, sanctioned_at, activated_at) VALUES ('L-T',$1,$2,$3,$4,'individual',10000.00,10000.00,'active',now(),now()) RETURNING id`, [ids.app, ids.appMember, ids.cust1, ids.branch]);
   ids.schedule = await one(`INSERT INTO repayment_schedules (loan_id, version_no, principal_total, interest_total, instalment_count, reason, engine_version, created_by) VALUES ($1,1,10000.00,0,1,'DUMMY','test',$2) RETURNING id`, [ids.loan, ids.admin]);
   ids.instalment = await one(`INSERT INTO repayment_instalments (schedule_id, loan_id, instalment_no, due_date, principal_due, interest_due) VALUES ($1,$2,1,'2027-01-04',10000.00,100.00) RETURNING id`, [ids.schedule, ids.loan]);
@@ -113,6 +113,12 @@ const postPrincipal = (disbursementId: string) =>
 describe('§24.6 rule tests: the database refuses each attempt', () => {
   it('1. mark disbursement successful with no transaction evidence', async () => {
     await blocked(() => insertDisbursement('D-1', 'successful'), /no matching successful transaction/);
+    // Decision 0020: a success with no proof file is refused unless the row itself says without_proof.
+    const bare = async (withoutProof: boolean) => {
+      const d = (await insertDisbursement('D-0', 'processing')).rows[0].id;
+      await c.query(`INSERT INTO disbursement_transactions (disbursement_id, attempt_no, amount, result, transaction_reference, without_proof, occurred_at, recorded_by) VALUES ($1,1,10000.00,'successful','D-0',$2,now(),$3)`, [d, withoutProof, ids.admin]);
+    };
+    await blocked(() => bare(false), /disbursement_transactions_proof_check/);
     await allowed(async () => {
       const d = (await insertDisbursement('D-1', 'processing')).rows[0].id;
       await c.query(`INSERT INTO disbursement_transactions (disbursement_id, attempt_no, amount, result, transaction_reference, evidence_file_id, occurred_at, recorded_by) VALUES ($1,1,10000.00,'successful','UTR-DUMMY-1',$2,now(),$3)`, [d, ids.evidenceFile, ids.admin]);
@@ -217,10 +223,12 @@ describe('§24.6 rule tests: the database refuses each attempt', () => {
     await allowed(() => c.query(`INSERT INTO customer_addresses (customer_id, city, pin_code) VALUES ($1,'Coimbatore','641001')`, [ids.cust1]));
   });
 
-  it('18. approve an interest policy with no signed document', async () => {
-    const policy = (file: string | null) => c.query(`INSERT INTO interest_policies (code, version, method, annual_rate_pct, periods_per_year, processing_fee_type, allocation_order, rounding_unit, rounding_mode, holiday_rule, status, approved_by, effective_from, approval_document_file_id, created_by) VALUES ('DUMMY',1,'flat',0,52,'none','{interest,principal}',1.00,'half_up','no_shift','approved',$1,'2027-01-01',$2,$1)`, [ids.admin, file]);
-    await blocked(() => policy(null), /interest_policies_check/);
-    await allowed(() => policy(ids.evidenceFile!));
+  it('18. approve an interest policy with no approver or start date (a signed document is optional, decision 0016)', async () => {
+    const policy = (by: string | null, from: string | null, file: string | null) => c.query(`INSERT INTO interest_policies (code, version, method, annual_rate_pct, periods_per_year, processing_fee_type, allocation_order, rounding_unit, rounding_mode, holiday_rule, status, approved_by, effective_from, approval_document_file_id, created_by) VALUES ('DUMMY',1,'flat',0,52,'none','{interest,principal}',1.00,'half_up','no_shift','approved',$1,$2,$3,$4)`, [by, from, file, ids.admin]);
+    await blocked(() => policy(null, '2027-01-01', null), /interest_policies_approved_check/);
+    await blocked(() => policy(ids.admin!, null, null), /interest_policies_approved_check/);
+    await allowed(() => policy(ids.admin!, '2027-01-01', null));
+    await allowed(() => policy(ids.admin!, '2027-01-01', ids.evidenceFile!));
   });
 
   it('19. activate the Tamil undertaking without confirmed text', async () => {
@@ -272,11 +280,11 @@ describe('limited application user (migration 0002, §34.3)', () => {
 });
 
 describe('schema shape', () => {
-  it('has the 71 tables of §24.3, plus application_correction_items (0004), the two reconciliation tables (0005) and payment_confirmations (0006), the two report export tables (0007), and the two views', async () => {
+  it('has the 71 tables of §24.3, plus application_correction_items (0004), the two reconciliation tables (0005) and payment_confirmations (0006), the two report export tables (0007), walk_ins and walk_in_documents (0010), expense_categories and expenses (0012), attendance_days and attendance_rules (0019), the ID cards, statements, paid checks, house pins, co-borrowers and branch moves (0020), center leaders, the two GRT tables and the unfinished sales forms (0022), the decisions, repeating expenses and skipped months of expenses (0026), the five salary tables (0024), the savings tables (0025), and the views', async () => {
     const t = await c.query(`SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'`);
     const v = await c.query(`SELECT count(*)::int AS n FROM information_schema.views WHERE table_schema='public'`);
-    expect(t.rows[0].n).toBe(77);
-    expect(v.rows[0].n).toBe(2);
+    expect(t.rows[0].n).toBe(105);
+    expect(v.rows[0].n).toBe(11);
     const added = await c.query(`SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='application_correction_items'`);
     expect(added.rowCount).toBe(1);
   });
@@ -298,7 +306,7 @@ describe('Slice 5 rules (migration 0004): the database refuses each attempt', ()
   });
 
   it("S5-3. start a check with another customer's consent", async () => {
-    await blocked(async () => start(ids.cust2!, 'pan', await consent(ids.cust3!, 'pan_verification')), /belongs to another customer/);
+    await blocked(async () => start(ids.cust2!, 'pan', await consent(ids.cust3!, 'pan_verification')), /belongs to another person/);
   });
 
   it('S5-4. restart a failed check after the consent was withdrawn', async () => {
@@ -527,5 +535,136 @@ describe('Slice 9 rules (migration 0008): the database refuses each attempt', ()
         has_function_privilege('newwin_backup', 'pg_ls_dir(text)', 'EXECUTE') AS ls_dir
       FROM pg_roles WHERE rolname = 'newwin_backup'`);
     expect(r.rows[0]).toEqual({ rolreplication: true, rolsuper: false, customers: false, ledger: false, files_insert: false, storage_key: true, original_name: false, archive_status: true, ls_dir: false });
+  });
+});
+
+describe('Walk-in rules (migration 0010): the database refuses each attempt', () => {
+  const walkIn = () =>
+    one(`INSERT INTO walk_ins (walk_in_code, organization_id, branch_id, center_id, full_name, date_of_birth, primary_mobile, created_by)
+         VALUES ('NWW-T' || floor(random()*1e9)::text, $1, $2, $3, 'DUMMY Walk In', '1990-01-01', '9876500000', $4) RETURNING id`, [ids.org, ids.branch, ids.center, ids.agent]);
+
+  it('W-1. MFA columns are gone', async () => {
+    const r = await c.query(`SELECT count(*)::int AS n FROM information_schema.columns WHERE table_schema='public' AND column_name LIKE 'mfa%'`);
+    expect(r.rows[0].n).toBe(0);
+  });
+
+  it('W-2. a consent or a check must belong to a customer or a walk-in', async () => {
+    await blocked(() => c.query(`INSERT INTO consent_records (purpose, notice_version, language, method, captured_by) VALUES ('aadhaar_verification','DUMMY-v1','ta','in_app',$1)`, [ids.agent]), /consent_has_subject/);
+    await blocked(() => c.query(`INSERT INTO verifications (verification_type) VALUES ('aadhaar')`), /verification_has_subject/);
+  });
+
+  it("W-3. a walk-in check cannot use another walk-in's consent", async () => {
+    const a = await walkIn();
+    const b = await walkIn();
+    const consentB = await one(`INSERT INTO consent_records (walk_in_id, purpose, notice_version, language, method, captured_by) VALUES ($1,'aadhaar_verification','DUMMY-v1','ta','in_app',$2) RETURNING id`, [b, ids.agent]);
+    await blocked(() => c.query(`INSERT INTO verifications (walk_in_id, verification_type, status, consent_id) VALUES ($1,'aadhaar','manual_review',$2)`, [a, consentB]), /belongs to another person/);
+    await allowed(() => c.query(`INSERT INTO verifications (walk_in_id, verification_type, status, consent_id) VALUES ($1,'aadhaar','manual_review',$2)`, [b, consentB]));
+  });
+
+  it('W-4. a walk-in becomes a customer only with a verified Aadhaar check', async () => {
+    const w = await walkIn();
+    await blocked(() => c.query(`UPDATE walk_ins SET status='converted', customer_id=$2 WHERE id=$1`, [w, ids.cust2]), /no verified Aadhaar check/);
+  });
+
+  it('W-5. walk-in Aadhaar images must be flagged masked', async () => {
+    const w = await walkIn();
+    const f = await one(`INSERT INTO files (storage_key, original_name, mime_type, size_bytes, sha256, classification, uploaded_by) VALUES ('t/w5','x.jpg','image/jpeg',1,repeat('a',64),'identity',$1) RETURNING id`, [ids.agent]);
+    await blocked(() => c.query(`INSERT INTO walk_in_documents (walk_in_id, document_type, file_id, is_masked, uploaded_by) VALUES ($1,'aadhaar_front',$2,false,$3)`, [w, f, ids.agent]), /walk_in_documents_is_masked_check/);
+  });
+});
+
+describe('C-31 salary rules (migration 0024): the database refuses each attempt', () => {
+  const by = () => ids.admin ?? ids.agent;
+  const pay = (over: Record<string, unknown> = {}) => {
+    const v = { month: '2026-11-01', user_id: by(), staff_code: 'DUMMY', full_name: 'DUMMY', role_name: 'DUMMY', days_in_month: 30, paid_days: 28.5, leave_days: 0, absent_days: 1.5, monthly_salary: '18250', salary: '17338', allowances: '1000', correction: '0', advance: '2000', deductions: '250', pf: '0', esi: '0', professional_tax: '0', net_pay: '16088', ...over };
+    return one(`INSERT INTO salary_lines (${Object.keys(v).join(',')}) VALUES (${Object.keys(v).map((_k, i) => `$${i + 1}`).join(',')}) RETURNING id`, Object.values(v));
+  };
+  it('a pay slip that does not add up, a month paid twice, and any later edit', async () => {
+    await blocked(() => pay(), /salary_lines_month_fkey/);
+    await c.query(`INSERT INTO salary_months (month, paid_on, mode, branch_id, company_name, paid_by) VALUES ('2026-11-01','2026-12-01','bank',$1,'DUMMY',$2)`, [ids.branch, by()]);
+    await blocked(() => pay({ salary: '17337', net_pay: '16087' }), /salary_for_paid_days/);
+    await blocked(() => pay({ net_pay: '16089' }), /net_pay_adds_up/);
+    await blocked(() => pay({ advance: '20000', net_pay: '-1912' }), /net_pay_check/);
+    const id = await pay();
+    await blocked(() => pay(), /salary_lines_month_user_id_key/);
+    await blocked(() => c.query(`INSERT INTO salary_months (month, paid_on, mode, branch_id, company_name, paid_by) VALUES ('2026-11-01','2026-12-01','bank',$1,'DUMMY',$2)`, [ids.branch, by()]), /salary_months_pkey/);
+    await blocked(() => c.query('UPDATE salary_lines SET net_pay = 1 WHERE id = $1', [id]), /salary_lines is append-only/);
+    await blocked(() => c.query('DELETE FROM salary_months'), /salary_months is append-only/);
+  });
+});
+
+describe('Expense rules (migration 0012): the database refuses each attempt', () => {
+  const by = () => ids.admin ?? ids.agent;
+  const category = (name: string) => one(`INSERT INTO expense_categories (name, created_by) VALUES ($1, $2) RETURNING id`, [name, by()]);
+
+  it('X-1. expenses are append-only', async () => {
+    const cat = await category('DUMMY X1');
+    const e = await one(`INSERT INTO expenses (branch_id, category_id, expense_date, amount, created_by) VALUES ($1,$2,'2027-01-01',10,$3) RETURNING id`, [ids.branch, cat, by()]);
+    await blocked(() => c.query(`UPDATE expenses SET amount = 11 WHERE id = $1`, [e]), /append-only/);
+    await blocked(() => c.query(`DELETE FROM expenses WHERE id = $1`, [e]), /append-only/);
+  });
+
+  it('X-2. only a correction is negative, it needs a reason, and an entry is corrected once', async () => {
+    const cat = await category('DUMMY X2');
+    const e = await one(`INSERT INTO expenses (branch_id, category_id, expense_date, amount, created_by) VALUES ($1,$2,'2027-01-01',10,$3) RETURNING id`, [ids.branch, cat, by()]);
+    await blocked(() => c.query(`INSERT INTO expenses (branch_id, category_id, expense_date, amount, created_by) VALUES ($1,$2,'2027-01-01',-10,$3)`, [ids.branch, cat, by()]), /expenses_check/);
+    await blocked(() => c.query(`INSERT INTO expenses (branch_id, category_id, expense_date, amount, created_by) VALUES ($1,$2,'2027-01-01',0,$3)`, [ids.branch, cat, by()]), /expenses_amount_check/);
+    await blocked(() => c.query(`INSERT INTO expenses (branch_id, category_id, expense_date, amount, reverses_expense_id, created_by) VALUES ($1,$2,'2027-01-01',-10,$3,$4)`, [ids.branch, cat, e, by()]), /expenses_check1/);
+    await c.query(`INSERT INTO expenses (branch_id, category_id, expense_date, amount, reverses_expense_id, note, created_by) VALUES ($1,$2,'2027-01-01',-10,$3,'DUMMY typo',$4)`, [ids.branch, cat, e, by()]);
+    await blocked(() => c.query(`INSERT INTO expenses (branch_id, category_id, expense_date, amount, reverses_expense_id, note, created_by) VALUES ($1,$2,'2027-01-01',-10,$3,'again',$4)`, [ids.branch, cat, e, by()]), /expenses_reverses_expense_id_key/);
+  });
+
+  it('X-3. category names are unique, ignoring case and spaces', async () => {
+    await category('DUMMY Rent X3');
+    await blocked(() => category(' dummy rent x3 '), /ux_expense_category_name/);
+  });
+
+  it('X-4. a new expense waits; its answer comes from someone else, once, and is never changed (0026)', async () => {
+    const cat = await category('DUMMY X4');
+    const other = ids.agent === by() ? ids.agent2 ?? ids.admin : ids.agent;
+    const add = (extra = '') => one(`INSERT INTO expenses (branch_id, category_id, expense_date, amount, created_by${extra ? ', needs_ok' : ''}) VALUES ($1,$2,'2027-01-01',10,$3${extra}) RETURNING id`, [ids.branch, cat, by()]);
+    const status = async (id: string) => (await c.query('SELECT status, is_counted FROM v_expenses WHERE id = $1', [id])).rows[0];
+    const decide = (id: string, who: unknown, decision = 'approved', reason: string | null = null) => c.query('INSERT INTO expense_decisions (expense_id, decision, reason, decided_by) VALUES ($1,$2,$3,$4)', [id, decision, reason, who]);
+    const e = await add();
+    expect(await status(e)).toEqual({ status: 'waiting', is_counted: false });
+    await blocked(() => decide(e, by()), /does not wait for the OK of this person/);
+    await blocked(() => decide(e, other, 'rejected'), /expense_decisions_check/);
+    await decide(e, other);
+    expect(await status(e)).toEqual({ status: 'counted', is_counted: true });
+    await blocked(() => decide(e, other), /expense_decisions_pkey/);
+    await blocked(() => c.query(`UPDATE expense_decisions SET decision = 'rejected', reason = 'DUMMY' WHERE expense_id = $1`, [e]), /append-only/);
+    await blocked(() => c.query('DELETE FROM expense_decisions WHERE expense_id = $1', [e]), /append-only/);
+    const counted = await add(', false');
+    await blocked(() => decide(counted, other), /does not wait/);
+    // In use: hidden, not deleted.
+    await blocked(() => c.query('DELETE FROM expense_categories WHERE id = $1', [cat]), /foreign key/);
+  });
+
+  it('X-5. one salary or credit check, and one month of a repeating expense, comes in once (0026)', async () => {
+    const cat = await category('DUMMY X5');
+    const auto = (id: string) => c.query(`INSERT INTO expenses (branch_id, category_id, expense_date, amount, created_by, source, source_id) VALUES ($1,$2,'2027-01-01',10,$3,'salary',$4)`, [ids.branch, cat, by(), id]);
+    const paid = '00000000-0000-4000-8000-00000000c029';
+    await auto(paid);
+    await blocked(() => auto(paid), /expenses_source_once/);
+    const r = await one(`INSERT INTO expense_repeats (category_id, branch_id, amount, payment_mode, day_of_month, first_month, created_by) VALUES ($1,$2,500,'cash',31,'2026-11-01',$3) RETURNING id`, [cat, ids.branch, by()]);
+    const month = () => c.query(`INSERT INTO expenses (branch_id, category_id, expense_date, amount, created_by, repeat_id, repeat_month) VALUES ($1,$2,'2026-11-30',500,$3,$4,'2026-11-01')`, [ids.branch, cat, by(), r]);
+    expect((await c.query("SELECT due_on::text FROM v_expenses_prepared WHERE repeat_id = $1 AND month = '2026-11-01'", [r])).rows).toEqual([{ due_on: '2026-11-30' }]);
+    await month();
+    await blocked(month, /expenses_repeat_once/);
+    expect((await c.query("SELECT 1 FROM v_expenses_prepared WHERE repeat_id = $1 AND month = '2026-11-01'", [r])).rowCount).toBe(0);
+    await c.query(`INSERT INTO expense_repeat_skips (repeat_id, month, reason, skipped_by) VALUES ($1,'2026-12-01','DUMMY free',$2)`, [r, by()]);
+    await blocked(() => c.query('DELETE FROM expense_repeat_skips WHERE repeat_id = $1', [r]), /append-only/);
+  });
+});
+
+describe('sales (migration 0022): the database refuses each attempt', () => {
+  it('a second leader of one center at the same time', async () => {
+    const lead = (customer: string) => c.query(`INSERT INTO center_leaders (center_id, customer_id, effective_from, appointed_by) VALUES ($1,$2,'2026-12-01',$3)`, [ids.center, customer, ids.admin]);
+    await blocked(async () => { await lead(ids.cust1!); await lead(ids.cust2!); }, /duplicate key/);
+  });
+  it('changing or removing the history of the GRT dates', async () => {
+    const add = () => one(`INSERT INTO grt_dates (group_id, old_on, new_on, reason, changed_by) VALUES ($1,'2026-12-02','2026-12-03','DUMMY',$2) RETURNING id`, [ids.group1, ids.admin]);
+    await blocked(async () => c.query(`UPDATE grt_dates SET reason = 'x' WHERE id = $1`, [await add()]), /grt_dates is append-only/);
+    await blocked(async () => c.query(`DELETE FROM grt_dates WHERE id = $1`, [await add()]), /grt_dates is append-only/);
   });
 });

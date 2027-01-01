@@ -1,0 +1,146 @@
+/** Faults found by the permissions review of the 31 December branch (docs/NEW_WIN_FIX_LOG.md, Phase 4). DUMMY data only. */
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { adminSession, officeSession, ownerQuery, startHarness, type Harness, type Session } from './harness';
+import { cleanFile, completeCustomer, csrf, makeSale, reauth, startReview } from './loan-fixtures';
+
+let h: Harness;
+let admin: Session;
+let manager: Session;
+let productId: string;
+const today = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+const post = (s: Session, path: string, body: object = {}) => s.agent.post(`/api/v1${path}`).set(csrf(s)).send(body);
+const get = (s: Session, path: string) => s.agent.get(`/api/v1${path}`);
+const aadhaar = async (customerId: string) => (await ownerQuery(h, "SELECT status FROM verifications WHERE customer_id = $1 AND verification_type = 'aadhaar'", [customerId]))[0]!.status;
+const version = async (app: string) => (await ownerQuery(h, 'SELECT version FROM loan_applications WHERE id = $1', [app]))[0]!.version;
+const attach = async (customerId: string, type: string) => {
+  const file = await cleanFile(h, manager.userId, 'identity');
+  const r = await post(manager, `/customers/${customerId}/documents`, { document_type: type, file_id: file });
+  expect(r.status, r.text).toBe(201);
+  return file;
+};
+const cover = async (code: string) => {
+  const [role] = await ownerQuery(h, 'SELECT id FROM roles WHERE code = $1', [code]);
+  const r = await post(admin, `/users/${manager.userId}/covers`, { role_id: role!.id, from_date: today, to_date: today, reason: 'DUMMY leave' });
+  expect(r.status, r.text).toBe(201);
+  return async () => {
+    const e = await post(admin, `/users/${manager.userId}/covers/${r.body.data.id}/end`, { reason: 'DUMMY back' });
+    expect(e.status, e.text).toBeLessThan(300);
+  };
+};
+
+beforeAll(async () => {
+  h = await startHarness('api_review_access');
+  [admin, manager] = [await adminSession(h), await officeSession(h, 'manager')];
+  await reauth(admin);
+  // Only the Aadhaar, which every loan needs, so the application reaches the Admin at once.
+  await ownerQuery(h, "UPDATE loan_products SET required_verifications = '{}' WHERE loan_type = 'individual'");
+  productId = (await ownerQuery(h, "SELECT id FROM loan_products WHERE loan_type = 'individual' AND is_active"))[0]!.id as string;
+});
+afterAll(async () => { await h?.close(); });
+
+async function underReview(name: string, prefix: string) {
+  const c = await completeCustomer(h, name, prefix);
+  const { appId: app } = await makeSale(h, manager, { kind: 'individual', productId, members: [{ id: c.id, amount: '10000', times: 10 }] });
+  await startReview(h, admin, app);
+  const [m] = await ownerQuery(h, 'SELECT id FROM application_members WHERE application_id = $1', [app]);
+  const approve = async () => {
+    return post(admin, `/applications/${app}/approve`, { members: [{ application_member_id: m!.id, decision: 'approved', tenure_weeks: 10, sanctioned_amount: '10000' }], remarks: 'DUMMY', version: await version(app) });
+  };
+  return { customerId: c.id as string, app, approve };
+}
+const codes = async (app: string) => ((await get(admin, `/approvals/${app}`)).body.data.warnings as { code: string }[]).map((w) => w.code);
+
+describe('the borrower’s record changes while the Admin is reviewing', () => {
+  it('a new Aadhaar picture stops the approval, and the page says so', async () => {
+    const { customerId, app, approve } = await underReview('DUMMY Swapped Card', 'RVA');
+    expect(await codes(app)).not.toContain('check_reopened');
+    await attach(customerId, 'aadhaar_front');
+    expect(await aadhaar(customerId)).toBe('pending');
+    expect(await codes(app)).toContain('check_reopened');
+    const r = await approve();
+    expect([r.status, r.body.code, r.body.errors?.[0]?.field], r.text).toEqual([422, 'submission_incomplete', 'aadhaar']);
+    expect(await ownerQuery(h, 'SELECT count(*)::int AS n FROM loans WHERE application_id = $1', [app])).toEqual([{ n: 0 }]);
+    // The way back, with the application still under review: the manager starts the check, the Admin looks at the card.
+    const consent = await post(manager, `/customers/${customerId}/consents`, { purpose: 'aadhaar_verification', version: 'DUMMY-v1', language: 'en', method: 'paper' });
+    const [saved] = await ownerQuery(h, "SELECT id FROM consent_records WHERE customer_id = $1 AND purpose = 'aadhaar_verification' AND withdrawn_at IS NULL LIMIT 1", [customerId]);
+    expect(saved, consent.text).toBeTruthy();
+    const check = await post(manager, '/verifications', { customer_id: customerId, verification_type: 'aadhaar', consent_id: saved!.id });
+    expect([check.status, check.body.data?.status], check.text).toEqual([202, 'manual_review']);
+    expect((await approve()).status).toBe(422);
+    const looked = await post(admin, `/verifications/${check.body.data.id}/review`, { decision: 'verified', remarks: 'DUMMY card seen', aadhaar_last4: '8642' });
+    expect(looked.status, looked.text).toBe(200);
+    expect(await codes(app)).not.toContain('check_reopened');
+    const done = await approve();
+    expect(done.status, done.text).toBe(200);
+  });
+
+  it('a borrower who is too young by the corrected birth date is not approved', async () => {
+    const { customerId, approve } = await underReview('DUMMY Too Young', 'RVB');
+    await ownerQuery(h, 'UPDATE customers SET date_of_birth = $2 WHERE id = $1', [customerId, `${Number(today.slice(0, 4)) - 12}-01-01`]);
+    const r = await approve();
+    expect([r.status, r.body.errors?.map((e: { field: string }) => e.field)], r.text).toEqual([422, ['date_of_birth']]);
+  });
+
+  it('an unchanged borrower is approved as before', async () => {
+    const { approve } = await underReview('DUMMY Unchanged', 'RVC');
+    const r = await approve();
+    expect(r.status, r.text).toBe(200);
+  });
+});
+
+it('the first Aadhaar picture put on file after the check opens the check again', async () => {
+  const c = await completeCustomer(h, 'DUMMY First Picture', 'RVD');
+  await ownerQuery(h, "DELETE FROM customer_documents WHERE customer_id = $1 AND document_type LIKE 'aadhaar%'", [c.id]);
+  expect(await aadhaar(c.id)).toBe('verified');
+  await attach(c.id, 'aadhaar_front');
+  expect(await aadhaar(c.id)).toBe('pending');
+});
+
+describe('files after a temporary role ends', () => {
+  const link = (file: string) => post(manager, `/files/${file}/view-link`, { purpose: 'DUMMY look' });
+
+  it('a group photo opens for whoever sees the group, whoever uploaded it', async () => {
+    const own = await officeSession(h, 'credit', 'own');
+    const photo = await cleanFile(h, admin.userId, 'photo');
+    const [g] = await ownerQuery(h, 'SELECT id, center_id FROM groups LIMIT 1');
+    await ownerQuery(h, 'UPDATE groups SET photo_file_id = $2 WHERE id = $1', [g!.id, photo]);
+    expect([(await link(photo)).status, (await post(own, `/files/${photo}/view-link`, { purpose: 'DUMMY look' })).status]).toEqual([200, 404]);
+    await ownerQuery(h, 'UPDATE groups SET center_id = $2 WHERE id = $1', [g!.id, h.ids.center3]);
+    expect((await post(own, `/files/${photo}/view-link`, { purpose: 'DUMMY look' })).status).toBe(200);
+    await ownerQuery(h, 'UPDATE groups SET center_id = $2 WHERE id = $1', [g!.id, g!.center_id]);
+  });
+
+  it('a file on a customer who is no longer theirs closes, although they uploaded it', async () => {
+    const own = await officeSession(h, 'manager', 'own');
+    const c = await completeCustomer(h, 'DUMMY Moved Away', 'RVE');
+    await ownerQuery(h, 'UPDATE customers SET center_id = $2 WHERE id = $1', [c.id, h.ids.center3]);
+    const file = await cleanFile(h, own.userId, 'identity');
+    expect((await post(own, `/customers/${c.id}/documents`, { document_type: 'aadhaar_back', file_id: file })).status).toBe(201);
+    const see = async () => [(await get(own, `/customers/${c.id}`)).status, (await post(own, `/files/${file}/view-link`, { purpose: 'DUMMY look' })).status];
+    expect(await see()).toEqual([200, 200]);
+    await ownerQuery(h, 'UPDATE customers SET center_id = $2 WHERE id = $1', [c.id, h.ids.center1]);
+    expect(await see()).toEqual([404, 404]);
+    // The manager sees every branch, so for them it stays open.
+    expect((await link(file)).status).toBe(200);
+  });
+
+  it('a report made while covering the Admin cannot be downloaded afterwards; their own report can', async () => {
+    const ready = async () => {
+      const r = await manager.agent.post('/api/v1/reports/daily_collection/export').set(csrf(manager)).set('Idempotency-Key', randomUUID()).send({ format: 'xlsx', final: false, filters: { from: today, to: today } });
+      expect(r.status, r.text).toBe(202);
+      for (let i = 0; i < 60; i += 1) {
+        const j = await get(manager, `/jobs/${r.body.data.job_id}`);
+        if (j.body.data?.status !== 'queued') { expect(j.body.data.status, j.text).toBe('ready'); return r.body.data.job_id as string; }
+        await new Promise((ok) => setTimeout(ok, 100));
+      }
+      throw new Error('export did not finish');
+    };
+    const mine = await ready();
+    const end = await cover('ADMIN');
+    const wide = await ready();
+    await end();
+    expect((await get(manager, `/jobs/${wide}`)).status).toBe(404);
+    expect((await get(manager, `/jobs/${mine}`)).status).toBe(200);
+  });
+});

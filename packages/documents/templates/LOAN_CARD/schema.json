@@ -1,70 +1,135 @@
 {
   "fields": {
-    "document.document_no": {
-      "label": "Document no"
+    "branch.address": {
+      "label": "branch address"
     },
-    "document.template_label": {
-      "label": "Template label"
+    "branch.code": {
+      "label": "branch code"
     },
-    "lender.legal_name": {
-      "label": "Legal name"
+    "branch.label": {
+      "label": "branch label"
     },
-    "lender.registration_no": {
-      "label": "Registration no"
+    "center.meeting": {
+      "label": "center meeting"
     },
-    "lender.grievance_contact": {
-      "label": "Grievance contact"
+    "company.contact": {
+      "label": "company contact"
+    },
+    "customer.alternate_mobile": {
+      "label": "customer alternate mobile"
+    },
+    "customer.alternate_whose": {
+      "label": "customer alternate whose"
     },
     "customer.customer_code": {
-      "label": "Customer code"
+      "label": "customer customer code"
     },
     "customer.full_name": {
-      "label": "Full name"
+      "label": "customer full name"
     },
-    "loan.loan_no": {
-      "label": "Loan no"
+    "customer.photo": {
+      "label": "customer photo"
     },
-    "loan.amount": {
-      "label": "Amount",
-      "type": "money"
+    "customer.primary_mobile": {
+      "label": "customer primary mobile"
     },
-    "loan.interest_method": {
-      "label": "Interest method"
+    "document.document_no": {
+      "label": "document document no"
     },
-    "loan.interest_rate": {
-      "label": "Interest rate"
+    "document.printed_at": {
+      "label": "document printed at"
     },
-    "loan.disbursed_on": {
-      "label": "Disbursed on",
-      "type": "date"
+    "group.code": {
+      "label": "group code"
+    },
+    "group.count": {
+      "label": "group count"
     },
     "group.name": {
-      "label": "Name"
+      "label": "group name"
     },
-    "center.name": {
-      "label": "Name"
+    "guarantor.full_name": {
+      "label": "guarantor full name"
     },
-    "agent.name": {
-      "label": "Name"
+    "guarantor.phone": {
+      "label": "guarantor phone"
     },
-    "agent.code": {
-      "label": "Code"
+    "loan.amount": {
+      "label": "loan amount"
     },
-    "schedule": {
-      "label": "Schedule",
+    "loan.count": {
+      "label": "loan count"
+    },
+    "loan.disbursed_on": {
+      "label": "loan disbursed on"
+    },
+    "loan.document_charges": {
+      "label": "loan document charges"
+    },
+    "loan.emi_mode": {
+      "label": "loan emi mode"
+    },
+    "loan.end_emi_date": {
+      "label": "loan end emi date"
+    },
+    "loan.first_emi_date": {
+      "label": "loan first emi date"
+    },
+    "loan.number_name": {
+      "label": "loan number name"
+    },
+    "loan.periods_name": {
+      "label": "loan periods name"
+    },
+    "loan.processing_charges": {
+      "label": "loan processing charges"
+    },
+    "page_count": {
+      "label": "page count"
+    },
+    "pages": {
+      "label": "pages",
       "type": "list"
     },
-    "schedule[].instalment_no": {
-      "label": "Instalment no",
-      "type": "number"
+    "pages[].page": {
+      "label": "pages  page"
     },
-    "schedule[].due_date": {
-      "label": "Due date",
-      "type": "date"
+    "pages[].rows": {
+      "label": "pages  rows",
+      "type": "list"
     },
-    "schedule[].total": {
-      "label": "Total",
-      "type": "money"
+    "pages[].rows[].before": {
+      "label": "rows  before"
+    },
+    "pages[].rows[].day": {
+      "label": "rows  day"
+    },
+    "pages[].rows[].due_date": {
+      "label": "rows  due date"
+    },
+    "pages[].rows[].interest": {
+      "label": "rows  interest"
+    },
+    "pages[].rows[].no": {
+      "label": "rows  no"
+    },
+    "pages[].rows[].note": {
+      "label": "rows  note"
+    },
+    "pages[].rows[].paid_on": {
+      "label": "rows  paid on"
+    },
+    "pages[].rows[].part": {
+      "label": "rows  part"
+    },
+    "pages[].rows[].principal": {
+      "label": "rows  principal"
+    },
+    "pages[].rows[].total": {
+      "label": "rows  total"
+    },
+    "qr": {
+      "label": "qr"
     }
   }
 }

@@ -1,8 +1,9 @@
 import { useState, type ReactNode } from 'react';
 import { api, ApiError, uploadFile } from '../api';
-import { Button, cx, Field, FormError, Input } from './ui';
+import { Button, cx, Field, FormError, Input, intoRow } from './ui';
 
-export const rupees = (v: string | number | null | undefined) => (v === null || v === undefined ? '—' : `₹${Number(v).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+/** ₹1,02,300; paise only when there are any. Works on the text, so no figure is rounded. */
+export { rupees } from '@newwin/contracts';
 export const toApiError = (e: unknown) => (e instanceof ApiError ? e : new ApiError({ code: 'client', title: (e as Error).message, status: 0 }));
 
 /** DUMMY policies and documents are labelled wherever they appear (rule 6). */
@@ -12,7 +13,7 @@ export function Tabs<T extends string>({ tabs, value, onChange, label }: { tabs:
   return (
     <div role="tablist" aria-label={label} className="mb-3 flex gap-1 overflow-x-auto">
       {tabs.map((t) => (
-        <button key={t.key} role="tab" aria-selected={t.key === value} onClick={() => onChange(t.key)} className={cx('min-h-11 shrink-0 rounded-full border px-3 text-sm', t.key === value ? 'border-primary bg-primary text-white' : 'border-line')}>
+        <button key={t.key} role="tab" aria-selected={t.key === value} ref={t.key === value ? intoRow : undefined} onClick={() => onChange(t.key)} className={cx('min-h-11 shrink-0 rounded-[var(--radius-control)] border px-3 text-sm', t.key === value ? 'border-primary bg-primary text-white' : 'border-line')}>
           {t.label}
         </button>
       ))}
@@ -21,11 +22,10 @@ export function Tabs<T extends string>({ tabs, value, onChange, label }: { tabs:
 }
 
 /**
- * Runs a sensitive action; when the server answers 403 reauth_required it asks for the password
- * (or an authenticator code), confirms it with POST /auth/reauth and runs the action again
- * (§27.10 "password or TOTP within 5 minutes").
+ * Runs a sensitive action; when the server answers 403 reauth_required it asks for the password,
+ * confirms it with POST /auth/reauth and runs the action again (§27.10, within 5 minutes).
  */
-export function useSensitive() {
+export function useSensitive(onStale?: () => void) {
   const [pending, setPending] = useState<(() => Promise<void>) | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const [busy, setBusy] = useState(false);
@@ -38,6 +38,7 @@ export function useSensitive() {
       const err = toApiError(e);
       if (err.problem.code === 'reauth_required') setPending(() => action);
       else setError(err);
+      if (err.status === 409) onStale?.();
     } finally {
       setBusy(false);
     }
@@ -59,7 +60,6 @@ function ReauthForm({ onConfirmed, onCancel }: { onConfirmed: () => Promise<void
   const [value, setValue] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
-  const isCode = /^\d{6}$/.test(value);
   return (
     <form
       className="mt-3 space-y-3 rounded-card border border-warning/40 bg-warning/5 p-3"
@@ -68,7 +68,7 @@ function ReauthForm({ onConfirmed, onCancel }: { onConfirmed: () => Promise<void
         setBusy(true);
         setError(null);
         try {
-          await api('POST', '/auth/reauth', isCode ? { totp_code: value } : { password: value });
+          await api('POST', '/auth/reauth', { password: value });
           await onConfirmed();
         } catch (err) {
           setError(toApiError(err));
@@ -77,8 +77,8 @@ function ReauthForm({ onConfirmed, onCancel }: { onConfirmed: () => Promise<void
         }
       }}
     >
-      <p className="text-sm font-medium">Confirm it is you: this action needs your password or a 6-digit authenticator code from the last 5 minutes.</p>
-      <Field label="Password or authenticator code" required>
+      <p className="text-sm font-medium">Confirm it is you: this action needs your password from the last 5 minutes.</p>
+      <Field label="Password" required>
         <Input type="password" autoComplete="current-password" value={value} onChange={(e) => setValue(e.target.value)} autoFocus />
       </Field>
       <FormError error={error} />
@@ -91,17 +91,17 @@ function ReauthForm({ onConfirmed, onCancel }: { onConfirmed: () => Promise<void
 }
 
 /** A plain file picker that uploads privately and reports the file ID. */
-export function FilePick({ label, classification, accept, onUploaded, hint }: { label: string; classification: 'financial' | 'signed_document'; accept: string; onUploaded: (id: string, name: string) => void; hint?: string }) {
+export function FilePick({ label, classification, accept, onUploaded, hint, optional }: { label: string; classification: 'financial' | 'signed_document'; accept: string; onUploaded: (id: string, name: string) => void; hint?: string; optional?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
   const [name, setName] = useState<string | null>(null);
   return (
     <div>
-      <Field label={label} required hint={hint}>
+      <Field label={label} required={!optional} hint={hint}>
         <input
           type="file"
           accept={accept}
-          className="block min-h-11 w-full text-sm"
+          className="block min-h-11 w-full cursor-pointer text-sm file:mr-3 file:min-h-11 file:cursor-pointer file:rounded-[10px] file:border file:border-solid file:border-primary file:bg-surface file:px-5 file:text-sm file:font-semibold file:text-primary"
           onChange={async (e) => {
             const f = e.target.files?.[0];
             if (!f) return;
@@ -120,7 +120,44 @@ export function FilePick({ label, classification, accept, onUploaded, hint }: { 
         />
       </Field>
       {busy && <p className="text-xs text-muted">Uploading…</p>}
-      {name && !busy && <p className="text-xs text-success">Uploaded {name}. It is checked for viruses before use.</p>}
+      {name && !busy && <p className="text-xs text-success">Uploaded {name}. Saving waits a few seconds for its virus check.</p>}
+      <FormError error={error} />
+    </div>
+  );
+}
+
+/** One large button that uploads a photo at once. On a phone it offers the camera. */
+export function PhotoButton({ label, classification, onUploaded }: { label: string; classification: 'financial' | 'signed_document'; onUploaded: (id: string) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<ApiError | null>(null);
+  const [name, setName] = useState<string | null>(null);
+  return (
+    <div>
+      <label className={cx('flex min-h-14 w-full cursor-pointer items-center justify-center rounded-card border-2 border-dashed px-4 text-center font-semibold focus-within:ring-2 focus-within:ring-primary', name && !busy ? 'border-success text-success' : 'border-primary text-primary', busy && 'pointer-events-none opacity-60')}>
+        <input
+          type="file"
+          accept="image/jpeg,image/png,application/pdf"
+          className="sr-only"
+          disabled={busy}
+          onChange={async (e) => {
+            const f = e.target.files?.[0];
+            e.target.value = '';
+            if (!f) return;
+            setBusy(true);
+            setError(null);
+            try {
+              const id = await uploadFile(f, f.name, classification);
+              setName(f.name);
+              onUploaded(id);
+            } catch (err) {
+              setError(toApiError(err));
+            } finally {
+              setBusy(false);
+            }
+          }}
+        />
+        <span aria-live="polite">{busy ? 'Uploading…' : name ? `✓ ${name} added. Tap to replace` : label}</span>
+      </label>
       <FormError error={error} />
     </div>
   );

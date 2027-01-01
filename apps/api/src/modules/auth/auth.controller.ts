@@ -2,8 +2,6 @@ import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Req, Res 
 import {
   reauthRequest,
   loginRequest,
-  mfaSetupRequest,
-  mfaVerifyRequest,
   passwordChangeRequest,
   passwordResetRequest,
   passwordResetRequestRequest,
@@ -11,7 +9,7 @@ import {
 import type { Response } from 'express';
 import type { z } from 'zod';
 import { CONFIG, type AppConfig } from '../../config/config';
-import { AllowDuringMfaSetup, Ctx, CurrentPrincipal, Public, SignedIn, type AppRequest, type Principal, type RequestContext } from '../../common/access';
+import { Ctx, CurrentPrincipal, Public, SignedIn, type AppRequest, type Principal, type RequestContext } from '../../common/access';
 import { AuditService } from '../../common/audit.service';
 import { notFound } from '../../common/errors';
 import { UuidParam, ZodPipe } from '../../common/zod.pipe';
@@ -41,22 +39,12 @@ export class AuthController {
   @HttpCode(200)
   async login(@Ctx() ctx: RequestContext, @Req() req: AppRequest, @Res({ passthrough: true }) res: Response, @Body(new ZodPipe(loginRequest)) body: z.infer<typeof loginRequest>) {
     const result = await this.auth.login(ctx, body.identifier, body.password, req.header('user-agent') ?? null);
-    if (result.kind === 'session') this.setCookie(res, result.session.token, result.session.expiresAt);
+    this.setCookie(res, result.session.token, result.session.expiresAt);
     return { data: result.body };
-  }
-
-  @Post('mfa/verify')
-  @Public()
-  @HttpCode(200)
-  async verify(@Ctx() ctx: RequestContext, @Req() req: AppRequest, @Res({ passthrough: true }) res: Response, @Body(new ZodPipe(mfaVerifyRequest)) body: z.infer<typeof mfaVerifyRequest>) {
-    const r = await this.auth.verifyMfa(ctx, body.challenge_id, body.code, body.recovery_code, req.header('user-agent') ?? null);
-    this.setCookie(res, r.token, r.expiresAt);
-    return { data: r.body };
   }
 
   @Post('logout')
   @SignedIn()
-  @AllowDuringMfaSetup()
   @HttpCode(204)
   async logout(@Ctx() ctx: RequestContext, @CurrentPrincipal() p: Principal, @Res({ passthrough: true }) res: Response): Promise<void> {
     await this.sessions.revoke(p.sessionId);
@@ -66,17 +54,19 @@ export class AuthController {
 
   @Get('session')
   @SignedIn()
-  @AllowDuringMfaSetup()
   session(@CurrentPrincipal() p: Principal) {
     return {
       data: {
         user_id: p.userId,
         full_name: p.fullName,
+        photo_file_id: p.photoFileId ?? null,
         roles: p.roles,
         base_role: p.baseRole,
+        role_name: p.roleName,
+        sees_all: p.seesAll,
         permissions: [...p.permissions].sort(),
         agent_id: p.agentId,
-        mfa_setup_required: p.mfaSetupRequired,
+        cover_until: p.coverUntil,
         expires_at: p.expiresAt,
         csrf_token: p.csrfToken,
         environment: this.config.env,
@@ -128,13 +118,5 @@ export class AuthController {
   @HttpCode(204)
   async reset(@Ctx() ctx: RequestContext, @Body(new ZodPipe(passwordResetRequest)) body: z.infer<typeof passwordResetRequest>): Promise<void> {
     await this.auth.resetPassword(ctx, body.token, body.new_password);
-  }
-
-  @Post('mfa/setup')
-  @SignedIn()
-  @AllowDuringMfaSetup()
-  @HttpCode(200)
-  async mfaSetup(@Ctx() ctx: RequestContext, @CurrentPrincipal() p: Principal, @Body(new ZodPipe(mfaSetupRequest)) body: z.infer<typeof mfaSetupRequest>) {
-    return { data: await this.auth.setupMfa(ctx, p, body.code) };
   }
 }

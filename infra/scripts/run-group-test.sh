@@ -213,7 +213,6 @@ echo
 echo "=== prepare + authorise + result each loan ==="
 TODAY=$(date -u +%Y-%m-%d)
 NOW=$(date -u +%Y-%m-%dT%H:%M:%S+00:00)
-NEXT_WEEK=$(date -u -d "+7 days" +%Y-%m-%d)
 for LOAN_ID in $(python -c "import json; print(' '.join(json.load(open('/tmp/loans.json'))))"); do
   echo
   echo "--- loan $LOAN_ID ---"
@@ -230,7 +229,7 @@ for LOAN_ID in $(python -c "import json; print(' '.join(json.load(open('/tmp/loa
   IDEM="idem-$LOAN_SHORT"
   RES=$(curl -s -b "$ADMIN_COOKIE" -X POST "$API/disbursements/$DISB_ID/result" \
     -H "x-csrf-token: $ADMIN_CSRF" -H 'content-type: application/json' -H "idempotency-key: $IDEM" \
-    -d "{\"result\":\"successful\",\"transaction_reference\":\"UTR-TEST-$LOAN_SHORT\",\"evidence_file_id\":\"$EV_FID\",\"occurred_at\":\"$NOW\",\"first_due_date\":\"$NEXT_WEEK\"}")
+    -d "{\"result\":\"successful\",\"transaction_reference\":\"UTR-TEST-$LOAN_SHORT\",\"evidence_file_id\":\"$EV_FID\",\"occurred_at\":\"$NOW\"}")
   echo "result: $(echo "$RES" | head -c 300)"
 done
 

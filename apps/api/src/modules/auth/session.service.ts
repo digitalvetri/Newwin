@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { BaseRole } from '@newwin/contracts';
+import { isBaseRole, type BaseRole } from '@newwin/contracts';
 import { CONFIG, type AppConfig } from '../../config/config';
 import { DATABASE, type Database, type Executor } from '../../db/database';
 import type { Principal } from '../../common/access';
@@ -10,8 +10,12 @@ export const SESSION_COOKIE = 'nw_session';
 
 export interface UserAccess {
   baseRole: BaseRole;
+  roleName: string;
   roles: string[];
   permissions: Set<string>;
+  /** The role sees every customer; without it only those given to the person (C-12). */
+  seesAll: boolean;
+  coverUntil: string | null;
 }
 
 /**
@@ -31,29 +35,29 @@ export class SessionService {
     return hmacBase64Url(this.config.keys.session, `csrf:${tokenHash}`);
   }
 
+  /** A temporary role that is running replaces the person's own role (A7 rule 5): see v_user_access. */
   async access(userId: string, db: Executor = this.db): Promise<UserAccess> {
     const rows = await db
-      .selectFrom('user_roles as ur')
-      .innerJoin('roles as r', 'r.id', 'ur.role_id')
-      .leftJoin('role_permissions as rp', 'rp.role_id', 'r.id')
-      .select(['r.code', 'r.base_role', 'rp.permission_code'])
-      .where('ur.user_id', '=', userId)
+      .selectFrom('v_user_access as a')
+      .leftJoin('role_permissions as rp', 'rp.role_id', 'a.role_id')
+      .select(['a.code', 'a.name', 'a.base_role', 'a.sees_all', 'a.cover_until', 'rp.permission_code'])
+      .where('a.user_id', '=', userId)
       .execute();
-    const roles = [...new Set(rows.map((r) => r.code))];
+    const roles = [...new Set(rows.map((r) => r.code!))];
     const permissions = new Set(rows.map((r) => r.permission_code).filter((x): x is string => !!x));
-    // Field-agent bundles may never be combined with admin bundles; ADMIN wins only if every role is ADMIN-based.
     const bases = new Set(rows.map((r) => r.base_role));
-    const baseRole: BaseRole = bases.size === 1 && bases.has('ADMIN') ? 'ADMIN' : 'FIELD_AGENT';
-    if (bases.size > 1) throw new Error(`User ${userId} mixes ADMIN and FIELD_AGENT roles`);
-    return { baseRole, roles, permissions };
+    if (bases.size > 1) throw new Error(`User ${userId} mixes ${[...bases].join(' and ')} roles`);
+    const [baseRole] = bases;
+    if (!isBaseRole(baseRole)) throw new Error(`User ${userId} has no known role`);
+    return { baseRole, roleName: rows[0]!.name!, roles, permissions, seesAll: rows.every((r) => r.sees_all === true), coverUntil: rows[0]!.cover_until };
   }
 
   /** Returns the raw token for the cookie. Call inside the transaction that authenticated the user. */
   async create(
     db: Executor,
-    input: { userId: string; baseRole: BaseRole; mfaPassed: boolean; ip: string | null; deviceLabel: string | null },
+    input: { userId: string; seesAll: boolean; ip: string | null; deviceLabel: string | null },
   ): Promise<{ token: string; sessionId: string; expiresAt: Date; csrfToken: string }> {
-    const hours = await this.settings.get<number>(input.baseRole === 'ADMIN' ? 'session_admin_absolute_hours' : 'session_agent_absolute_hours');
+    const hours = await this.settings.get<number>(input.seesAll ? 'session_admin_absolute_hours' : 'session_agent_absolute_hours');
     const token = randomToken(32);
     const tokenHash = sha256Hex(token);
     const expiresAt = new Date(Date.now() + hours * 3_600_000);
@@ -64,7 +68,6 @@ export class SessionService {
         token_hash: tokenHash,
         device_label: input.deviceLabel?.slice(0, 200) ?? null,
         ip_address: input.ip,
-        mfa_passed_at: input.mfaPassed ? new Date() : null,
         expires_at: expiresAt,
       })
       .returning('id')
@@ -79,27 +82,23 @@ export class SessionService {
     const s = await this.db
       .selectFrom('user_sessions as s')
       .innerJoin('users as u', 'u.id', 's.user_id')
-      .leftJoin('agent_profiles as ap', 'ap.user_id', 'u.id')
       .select([
-        's.id', 's.user_id', 's.expires_at', 's.revoked_at', 's.last_seen_at', 's.mfa_passed_at',
-        'u.full_name', 'u.status', 'u.mfa_enabled', 'ap.user_id as agent_id', 'ap.deactivated_at as agent_deactivated_at',
+        's.id', 's.user_id', 's.expires_at', 's.revoked_at', 's.last_seen_at',
+        'u.full_name', 'u.photo_file_id', 'u.status',
       ])
       .where('s.token_hash', '=', tokenHash)
       .executeTakeFirst();
     const now = new Date();
-    if (!s || s.revoked_at || s.expires_at <= now || s.status !== 'active' || s.agent_deactivated_at) return null;
+    if (!s || s.revoked_at || s.expires_at <= now || s.status !== 'active') return null;
 
     const access = await this.access(s.user_id);
-    if (access.baseRole === 'ADMIN') {
+    if (access.seesAll) {
       const idleMinutes = await this.settings.get<number>('session_admin_idle_minutes');
       if (now.getTime() - s.last_seen_at.getTime() > idleMinutes * 60_000) {
         await this.revoke(s.id);
         return null;
       }
     }
-    // A user with MFA on must have passed it in this session; anything else is a broken session.
-    if (s.mfa_enabled && !s.mfa_passed_at) return null;
-    const mfaRequired = await this.agentMfaRequired();
     if (now.getTime() - s.last_seen_at.getTime() > 60_000) {
       await this.db.updateTable('user_sessions').set({ last_seen_at: now }).where('id', '=', s.id).execute();
     }
@@ -107,22 +106,12 @@ export class SessionService {
       userId: s.user_id,
       sessionId: s.id,
       fullName: s.full_name,
-      baseRole: access.baseRole,
-      roles: access.roles,
-      permissions: access.permissions,
-      agentId: access.baseRole === 'FIELD_AGENT' ? s.agent_id : null,
-      mfaSetupRequired: mfaRequired && !s.mfa_enabled,
+      photoFileId: s.photo_file_id,
+      ...access,
+      agentId: access.seesAll ? null : s.user_id,
       expiresAt: s.expires_at,
       csrfToken: this.csrfFor(tokenHash),
     };
-  }
-
-  async agentMfaRequired(): Promise<boolean> {
-    return this.settings.get<boolean>('agent_mfa_enabled');
-  }
-
-  async markMfaPassed(sessionId: string, db: Executor = this.db): Promise<void> {
-    await db.updateTable('user_sessions').set({ mfa_passed_at: new Date() }).where('id', '=', sessionId).execute();
   }
 
   async revoke(sessionId: string, db: Executor = this.db): Promise<void> {
