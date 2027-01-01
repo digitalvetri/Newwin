@@ -178,8 +178,9 @@ describe('A4: the money check', () => {
     const [r] = await ownerQuery(h, 'SELECT id FROM payment_reversals WHERE payment_id = $1', [upi]);
     const pay = { client_uuid: randomUUID(), loan_id: loan.id, amount: '500.00', payment_mode: 'cash', collected_at: new Date().toISOString() };
     const steps: [string, Session[], string, object][] = [
-      ['verify', [admin, cm], '/verifications', { customer_id: m.customer_id, verification_type: 'pan', consent_id: randomUUID() }],
-      ['submit', [admin, cm], `/sales/${randomUUID()}/submit`, { version: 1 }],
+      // The Admin may verify and submit too (decision 0027); what they then may not do is in admin-creates.test.ts.
+      ['verify', [cm], '/verifications', { customer_id: m.customer_id, verification_type: 'pan', consent_id: randomUUID() }],
+      ['submit', [cm], `/sales/${randomUUID()}/submit`, { version: 1 }],
       ['approve', [bm, cm], `/applications/${m.application_id}/approve`, { members: [{ application_member_id: m.id, decision: 'approved', tenure_weeks: 10, sanctioned_amount: '10000.00' }], version: 1 }],
       ['pay', [bm], '/disbursements', { loan_id: loan.id, payment_method: 'cash' }],
       ['say that a payout is wrong', [bm], '/disbursements/requests', { kind: 'wrong_payout', loan_id: loan.id, reason: 'DUMMY: money check' }],
