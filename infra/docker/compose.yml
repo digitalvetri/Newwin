@@ -9,10 +9,11 @@ services:
     environment: { POSTGRES_DB: newwin, POSTGRES_PASSWORD_FILE: /run/secrets/db_owner_password }
     # The change log is copied to the second disk only while its marker is there: with the disk out,
     # the copy fails (and is alerted) and PostgreSQL keeps the segments until the disk is back,
-    # instead of writing them to the first disk's empty mount point. The disk's parent folder is
+    # instead of writing them to the first disk's empty mount point. It is written under another name
+    # first, so the backup service never takes half a file. The disk's parent folder is
     # bound with rslave so a disk put back is seen without a restart (Slice 9).
     command: ["postgres", "-c", "archive_mode=on", "-c", "archive_timeout=300", "-c", "hba_file=/etc/postgresql/pg_hba.conf",
-      "-c", "archive_command=test -f /host-disks/second-disk/.newwin-second-disk && test ! -f /host-disks/second-disk/wal/%f && cp %p /host-disks/second-disk/wal/%f"]
+      "-c", "archive_command=test -f /host-disks/second-disk/.newwin-second-disk && test ! -f /host-disks/second-disk/wal/%f && cp %p /host-disks/second-disk/wal/%f.tmp && mv /host-disks/second-disk/wal/%f.tmp /host-disks/second-disk/wal/%f"]
     volumes:
       - "db_data:/var/lib/postgresql/data"
       - { type: bind, source: "${SECOND_DISK:?set}/..", target: /host-disks, bind: { propagation: rslave } }

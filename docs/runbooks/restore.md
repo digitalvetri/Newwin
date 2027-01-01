@@ -3,6 +3,8 @@
 Use when the office computer is dead, stolen, or its database is damaged, and for the quarterly
 restore test. Target: one working day with a spare computer ready (Q-69).
 
+The live site on Coolify has its own steps: [go-live-coolify.md](go-live-coolify.md), "Bring it back".
+
 You need: a computer with Ubuntu 24.04 and Docker; this repository at the release tag that was
 running (`TAG` in the settings backup, or the latest release); **one** named person's age private
 key (USB stick); for Drive, the service account file (USB stick) and the Shared Drive id.
