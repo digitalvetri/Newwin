@@ -1,7 +1,7 @@
 # 0023. Test site on the owner's Coolify
 
 Status: accepted (owner, chat 20 Dec 2026: "Test site first", then "i have my coolify i need to
-deploy it in"; the domain is attached later).
+deploy it in"; the domain is attached later). Decision 0025 adds a live site in the same app.
 
 - `infra/coolify/docker-compose.yml` runs New Win as `APP_ENV=staging` with DUMMY data only (§34.1).
   It is not production: real loans need the office computer and the signed launch checklist (§30.7).

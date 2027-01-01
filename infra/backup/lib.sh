@@ -4,7 +4,7 @@
 # Layout on the second disk (mounted at /backup):
 #   .newwin-second-disk   marker written once at set-up; without it nothing runs (§34.3)
 #   wal/                  WAL segments copied there by PostgreSQL's archive_command (plain; the disk is LUKS-encrypted)
-#   enc/wal/              each WAL segment encrypted with age
+#   enc/wal/              each WAL segment compressed and encrypted with age
 #   enc/base/             nightly pg_basebackup, encrypted
 #   enc/files/            uploaded files added since the previous run, encrypted, hourly
 #   enc/config/           Compose files, .env files and secrets, encrypted, when they change (each release)
@@ -35,6 +35,9 @@ REMOTE_MIN_FREE_PCT=${REMOTE_MIN_FREE_PCT:-10}
 KEEP_WAL_DAYS=${KEEP_WAL_DAYS:-14}
 KEEP_BASE_DAYS=${KEEP_BASE_DAYS:-35}
 KEEP_MONTHLY=${KEEP_MONTHLY:-12}
+# 1 = remove each plain 16 MB change-log file once its compressed, encrypted copy is written. Used on the
+# rented server (decision 0025), whose one disk is shared with other sites.
+DROP_PLAIN_WAL=${DROP_PLAIN_WAL:-0}
 
 log() { # level message [extra-json]
   local x=${3:-}
@@ -96,6 +99,12 @@ disk_present() {
   [[ -f $MARKER ]] || return 1
   mkdir -p "$STATE" 2>/dev/null || return 1
   dd if=/dev/zero of="$STATE/.probe" bs=4096 count=1 conv=fsync status=none 2>/dev/null
+}
+
+# Change-log files PostgreSQL has handed over, plain or already encrypted, older than this many minutes.
+wal_names() { # minutes
+  { find "$BACKUP_DIR/wal" -maxdepth 1 -type f -mmin +"$1" -printf '%f\n'
+    find "$ENC/wal" -maxdepth 1 -type f -name '*.age' -mmin +"$1" -printf '%f\n' | sed 's/\.age$//'; } | sort -u
 }
 
 disk_ok() {
