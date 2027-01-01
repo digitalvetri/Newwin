@@ -706,6 +706,9 @@ let payments = 0;
 let compared = 0;
 /** Every difference of the whole run, so that one run shows them all. It must end empty. */
 const differences: string[] = [];
+/** The money half way, and at the end: what, the app in paise, by hand in paise. */
+type Side = [string, number, number];
+let half: { day: string; rows: Side[] } | null = null;
 
 /** Read as the Admin's own browser reads it. */
 async function read(p: Page, path: string) {
@@ -765,6 +768,7 @@ async function sameEverywhere(l: Loan, step: string, receipt?: string) {
   }
   const wrong = Object.entries(places).filter(([, [got, want]]) => paise(got) !== want).map(([k, [got, want]]) => `${k}: app ${String(got)}, by hand ${want / 100}`);
   compared += Object.keys(places).length;
+  if (payments === 55) half = { day, rows: [['Still owed, principal', paise(summary.left.principal_outstanding), all.principal], ['Savings held', paise(add(savings.rows, 'closing')), all.savings], ['Overdue', paise(overdue.totals.overdue_amount), all.late]] };
   differences.push(...wrong.map((w) => `${day} ${l.who.name}, ${step}: ${w}`));
   // The loan card, row by row, and the page itself.
   const rows = card.rows.map((r: { status: string; paid?: string }) => r.status);
@@ -1003,6 +1007,24 @@ describe('12: expenses, salaries, pay slips and the profit', () => {
     const profit = (earned[now] ?? 0) - expense;
     await expect.poll(async () => (await a.locator('main').innerText()).replace(/\s+/g, ' ')).toContain(inr(Math.abs(profit)));
     await shot(a, 'A5-12-profit');
-    console.log(`[working month]\n${table.join('\n')}`);
+    // The whole period in one table: the app's own reports beside the sums of this file.
+    const all = '?from=2027-02-01&to=2027-05-31';
+    const [given, got, saved, books, owed] = await Promise.all([read(a, `/reports/disbursement${all}`), read(a, `/reports/daily_collection${all}`), read(a, `/reports/savings${all}`), read(a, `/reports/income_expenses${all}`), read(a, '/dashboard/summary')]);
+    const sum = (f: (l: Loan) => number) => loans.reduce((t, l) => t + f(l), 0);
+    const earnedAll = Object.values(earned).reduce((t, x) => t + x, 0) + 15000;
+    const sides: Side[] = [
+      ['Given', paise(given.totals.net_disbursed), sum((l) => l.amount * 100)],
+      ['Collected for loans', paise(got.totals.net_collected), sum((l) => l.rows.reduce((t, r) => t + r.paid, 0))],
+      ['Savings collected', paise(add(saved.rows, 'collected')), sum((l) => l.savings)],
+      ['Savings given back', paise(add(saved.rows, 'returned')), sum((l) => l.returned)],
+      ['Income', paise(add(books.rows, 'income')), earnedAll],
+      ['Expenses', paise(add(books.rows, 'expense')), expense],
+      ['Profit', paise(add(books.rows, 'income')) - paise(add(books.rows, 'expense')), earnedAll - expense],
+      ['Still owed, principal', paise(owed.left.principal_outstanding), sum(principalLeft)],
+    ];
+    const line = ([what, app, hand]: Side) => `${what}: app ${inr(app)}, by hand ${inr(hand)}`;
+    console.log(`[working month]\n${table.join('\n')}\nAfter 55 payments, ${half?.day}\n${(half?.rows ?? []).map(line).join('\n')}\nThe whole period\n${sides.map(line).join('\n')}`);
+    for (const [what, app, hand] of [...(half?.rows ?? []), ...sides]) expect([what, app]).toEqual([what, hand]);
+    expect(half).not.toBeNull();
   }, W);
 });
