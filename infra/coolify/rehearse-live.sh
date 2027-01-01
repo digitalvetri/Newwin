@@ -67,8 +67,8 @@ h "3 start: the API refuses until the company's settings are confirmed"
 # The whole file at once, as Coolify does it: the deploy must finish and leave the console running.
 quiet "${DC[@]}" up -d --no-build
 con() { "${DC[@]}" exec -T console node_modules/.bin/tsx src/cli.ts "$@"; }
-for _ in $(seq 30); do "${DC[@]}" logs api 2>&1 | grep -q "unconfirmed settings" && break; sleep 2; done
-"${DC[@]}" logs api 2>&1 | grep -m1 -o "Refusing to start in production with unconfirmed settings[^.]*" || bad "the API did not refuse"
+for _ in $(seq 30); do "${DC[@]}" logs api 2>&1 | grep "unconfirmed settings" >/dev/null && break; sleep 2; done
+"${DC[@]}" logs api 2>&1 | grep -o "Refusing to start in production with unconfirmed settings[^.]*" | sed -n 1p || bad "the API did not refuse"
 Q() { "${DC[@]}" exec -T db psql -U postgres -d newwin -Atc "$1"; }
 [[ $(Q "SELECT count(*) FROM users")$(Q "SELECT count(*) FROM customers")$(Q "SELECT count(*) FROM loans") == 000 ]] || bad "the live database is not empty"
 echo "no users, customers or loans in the new database"
@@ -83,7 +83,7 @@ set_ok session_agent_absolute_hours 12
 set_ok hierarchy_model '"organization > branch > center > group"'
 set_ok duplicate_name_similarity 60
 set_ok consent_notice_versions '{"loan_processing":"R-1","aadhaar_verification":"R-1","pan_verification":"R-1","credit_bureau":"R-1","location_capture":"R-1","demographics":"R-1","communications":"R-1","third_party_sharing":"R-1"}' >/dev/null
-con create-admin --name "Rehearsal Admin" --phone 9000000099 | head -1
+con create-admin --name "Rehearsal Admin" --phone 9000000099 | sed -n 1p # reads to the end: "head" would break the pipe
 con templates | tail -1
 healthy() {
   for _ in $(seq 90); do "${DC[@]}" exec -T proxy wget -qO- http://127.0.0.1/api/v1/healthz 2>/dev/null && echo && return; sleep 2; done
