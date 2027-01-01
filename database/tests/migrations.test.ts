@@ -5,7 +5,7 @@ import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { MIGRATIONS_DIR, migrate } from '../src/migrate.js';
 import { seed } from '../seeds/seed.js';
-import { DEMO_PASSWORD, demoPassword, loadDemo } from '../demo/demo.js';
+import { DEMO_PASSWORD, addDemo, demoPassword, loadDemo } from '../demo/demo.js';
 import { freshDatabase } from './helpers.js';
 
 let db: { url: string; drop: () => Promise<void> };
@@ -84,6 +84,13 @@ describe('demo data', () => {
     expect(r.rows[0].n).toBe(0);
     const b = await c.query(`SELECT count(*)::int n FROM branches`);
     expect(b.rows[0].n).toBe(2);
+  });
+  it('a renamed DUMMY customer does not stop the next deploy', async () => {
+    // The test site has the older name "Of Agent B"; people there can rename a customer too.
+    await c.query(`UPDATE customers SET full_name = 'DUMMY Customer Of Agent B' WHERE full_name = 'DUMMY Customer Of Executive B'`);
+    await addDemo(c, 'test', () => undefined);
+    const r = await c.query(`SELECT count(*)::int n FROM customers WHERE full_name = 'DUMMY Customer Of Agent B'`);
+    expect(r.rows[0].n).toBe(1);
   });
 });
 
