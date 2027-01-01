@@ -26,13 +26,15 @@ SOURCE="" IDENTITY="" DRIVE_SA="" TARGET_TIME="" OLD_STOPPED=0 KEEP_WORK=0
 ENV_FILE=".env"
 COMPOSE_FILES=${COMPOSE_FILES:--f compose.yml}
 WORK=${RESTORE_WORK:-$DOCKER_DIR/.restore-work}
+# Another name only for a test restore beside a running copy (infra/coolify/rehearse-live.sh).
+PROJECT=${RESTORE_PROJECT:-newwin}
 
 say() { printf '[restore] %s\n' "$*"; }
 die() { printf '[restore] STOPPED: %s\n' "$*" >&2; exit 1; }
 
 while [[ $# -gt 0 ]]; do
   case $1 in
-    --source) SOURCE=$2; [[ $SOURCE == drive:* ]] || SOURCE=$(realpath -m "$SOURCE"); shift 2 ;;
+    --source) SOURCE=$2; [[ $SOURCE == drive:* ]] || SOURCE=$(cd "$2" 2>/dev/null && pwd -P) || die "source folder $2 not found"; shift 2 ;;
     --identity) IDENTITY=$(realpath "$2"); shift 2 ;;
     --drive-sa) DRIVE_SA=$(realpath "$2"); shift 2 ;;
     --target-time) TARGET_TIME=$2; shift 2 ;;
@@ -49,13 +51,13 @@ done
 command -v docker >/dev/null || die "Docker is not installed"
 cd "$DOCKER_DIR"
 
-dc() { docker compose --env-file "$ENV_FILE" $COMPOSE_FILES "$@"; }
+dc() { docker compose -p "$PROJECT" --env-file "$ENV_FILE" $COMPOSE_FILES "$@"; }
 
 # ---------- 1. nothing may be running ----------
-running=$(docker ps --filter label=com.docker.compose.project=newwin --format '{{.Names}}')
+running=$(docker ps --filter label=com.docker.compose.project=$PROJECT --format '{{.Names}}')
 [[ -z $running ]] || die "NEW WIN containers are running here: $(echo $running). Stop them first (docker compose down, without -v)"
-if docker volume inspect newwin_db_data >/dev/null 2>&1; then
-  die "a database volume (newwin_db_data) already exists here. The restore never writes over a database: if this computer's database is the one being replaced, move it aside first (runbook step 4)"
+if docker volume inspect "${PROJECT}_db_data" >/dev/null 2>&1; then
+  die "a database volume (${PROJECT}_db_data) already exists here. The restore never writes over a database: if this computer's database is the one being replaced, move it aside first (runbook step 4)"
 fi
 
 # The backup image has age, rclone and tar; the database image restores the data folder.
@@ -79,7 +81,7 @@ chmod 700 "$WORK"
 cleanup() { if [[ $KEEP_WORK -eq 0 ]]; then wipe_work; fi; }
 trap cleanup EXIT
 
-tool() { docker run --rm -u 0 --network none -v "$WORK:/work" -v "$IDENTITY:/key:ro" "$BACKUP_IMAGE" sh -ec "$1"; }
+tool() { docker run --rm -u 0 --network none -v "$WORK:/work" -v "$IDENTITY:/key:ro" "$BACKUP_IMAGE" bash -ec "$1"; }
 
 # ---------- 2. copy and decrypt ----------
 if [[ $SOURCE == drive:* ]]; then
@@ -113,21 +115,26 @@ BASE=$(pick_base)
 say "full backup: $BASE"
 
 tool "age -d -i /key /work/enc/base/$BASE | tar -x -C /work/base" || die "could not decrypt $BASE with this key"
-tool 'for f in /work/enc/wal/*.age; do n=$(basename "$f" .age); age -d -i /key -o "/work/wal/$n" "$f"; done' || die "could not decrypt the change log"
+# Change-log copies are compressed since 2 January 2027; gzip -f passes older, plain ones through as they are.
+tool 'set -o pipefail; for f in /work/enc/wal/*.age; do n=$(basename "$f" .age); age -d -i /key "$f" | gzip -dcf >"/work/wal/$n"; done' || die "could not decrypt the change log"
 tool 'for f in $(ls /work/enc/files/ 2>/dev/null | sort); do age -d -i /key "/work/enc/files/$f" | tar -x -C /work/files; done' || die "could not decrypt the file archives"
 CONFIG=$(ls -t "$WORK/enc/config" | head -1)
-tool "age -d -i /key /work/enc/config/$CONFIG | tar -x -C /work/config" || die "could not decrypt $CONFIG"
+tool "age -d -i /key /work/enc/config/$CONFIG | tar -x -C /work/config && chown -R $(id -u):$(id -g) /work/config && chmod -R u+rwX /work/config" || die "could not decrypt $CONFIG"
 say "decrypted: $(ls "$WORK/wal" | wc -l) change log files, $(find "$WORK/files" -type f | wc -l) uploaded files, settings $CONFIG"
 
 # ---------- 3. settings: only what is missing here ----------
-mkdir -p secrets
+for n in db_owner_password app_db_password backup_db_password field_key index_key session_key; do
+  [[ -s $WORK/config/secrets/$n || -s secrets/$n ]] || die "the settings copy has no secrets/$n: without it the restored data cannot be used"
+done
+# As setup.sh: the folder is closed to others, the files are read by the containers' own users.
+mkdir -p secrets && chmod 0700 secrets
 for f in "$WORK"/config/secrets/*; do
   [[ -e $f ]] || continue
   n=$(basename "$f")
   if [[ -s secrets/$n ]]; then
     cmp -s "$f" "secrets/$n" || say "kept this computer's secrets/$n (differs from the backup copy: check it is intended)"
   else
-    cp "$f" "secrets/$n"; chmod 0600 "secrets/$n"; say "put back secrets/$n"
+    cp "$f" "secrets/$n"; chmod 0644 "secrets/$n"; say "put back secrets/$n"
   fi
 done
 for n in .env .env.app; do
@@ -143,8 +150,8 @@ PG_IMAGE=postgres:16.$PG_MINOR
 mkdir -p "$SECOND_DISK/wal" "$FILES_DISK/files"
 
 # ---------- 4. database: unpack, replay the change log, promote ----------
-docker volume create --label com.docker.compose.project=newwin --label com.docker.compose.volume=db_data newwin_db_data >/dev/null
-docker run --rm -v newwin_db_data:/var/lib/postgresql/data -v "$WORK/base:/base:ro" "$PG_IMAGE" sh -ec '
+docker volume create --label com.docker.compose.project=$PROJECT --label com.docker.compose.volume=db_data "${PROJECT}_db_data" >/dev/null
+docker run --rm -v "$PROJECT"_db_data:/var/lib/postgresql/data -v "$WORK/base:/base:ro" "$PG_IMAGE" sh -ec '
   D=/var/lib/postgresql/data
   tar -xzf /base/base.tar.gz -C $D
   tar -xzf /base/pg_wal.tar.gz -C $D/pg_wal
@@ -161,27 +168,27 @@ done
 [[ $hist -eq 0 ]] || say "added $hist timeline history file(s) from this computer's second disk"
 target_opts=(-c recovery_target_timeline=current)
 [[ -z $TARGET_TIME ]] || target_opts+=(-c "recovery_target_time=$TARGET_TIME")
-docker rm -f newwin-restore-db >/dev/null 2>&1 || true
+docker rm -f "$PROJECT-restore-db" >/dev/null 2>&1 || true
 # Archiving stays on, to this computer's second disk as in normal running, so the new timeline's
 # history file is kept and the backup service copies it off-site.
-docker run -d --name newwin-restore-db --network none -v newwin_db_data:/var/lib/postgresql/data -v "$WORK/wal:/restore-wal:ro" \
+docker run -d --name "$PROJECT-restore-db" --network none -v "$PROJECT"_db_data:/var/lib/postgresql/data -v "$WORK/wal:/restore-wal:ro" \
   -v "$(realpath "$SECOND_DISK")/wal:/wal" "$PG_IMAGE" \
   postgres -c listen_addresses='' -c archive_mode=on -c "archive_command=test ! -f /wal/%f && cp %p /wal/%f" \
   -c "restore_command=cp /restore-wal/%f %p" \
   -c recovery_target_action=promote "${target_opts[@]}" >/dev/null
 say "replaying the change log"
 for i in $(seq 1 360); do
-  if s=$(docker exec newwin-restore-db psql -U postgres -d newwin -Atc "SELECT pg_is_in_recovery()" 2>/dev/null) && [[ $s == f ]]; then break; fi
-  if [[ $(docker inspect -f '{{.State.Running}}' newwin-restore-db) != true ]]; then
-    docker logs --tail 30 newwin-restore-db >&2
-    docker rm -f newwin-restore-db >/dev/null
+  if s=$(docker exec "$PROJECT-restore-db" psql -U postgres -d newwin -Atc "SELECT pg_is_in_recovery()" 2>/dev/null) && [[ $s == f ]]; then break; fi
+  if [[ $(docker inspect -f '{{.State.Running}}' "$PROJECT-restore-db") != true ]]; then
+    docker logs --tail 30 "$PROJECT-restore-db" >&2
+    docker rm -f "$PROJECT-restore-db" >/dev/null
     die "the database stopped during recovery (log above)"
   fi
-  [[ $i -lt 360 ]] || { docker logs --tail 30 newwin-restore-db >&2; die "recovery did not finish in 30 minutes"; }
+  [[ $i -lt 360 ]] || { docker logs --tail 30 "$PROJECT-restore-db" >&2; die "recovery did not finish in 30 minutes"; }
   sleep 5
 done
-docker logs newwin-restore-db 2>&1 | grep -E "redo done|last completed transaction|selected new timeline|recovery stopping" | sed 's/^/[restore] postgres: /'
-docker stop -t 60 newwin-restore-db >/dev/null && docker rm newwin-restore-db >/dev/null
+docker logs "$PROJECT-restore-db" 2>&1 | grep -E "redo done|last completed transaction|selected new timeline|recovery stopping" | sed 's/^/[restore] postgres: /'
+docker stop -t 60 "$PROJECT-restore-db" >/dev/null && docker rm "$PROJECT-restore-db" >/dev/null
 say "database restored and promoted"
 
 # ---------- 5. uploaded files ----------

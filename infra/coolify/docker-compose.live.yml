@@ -1,0 +1,161 @@
+# NEW WIN LIVE SITE on Coolify (decision 0025). Real customers and real money: APP_ENV=production.
+# Same Coolify app as the test site: change "Docker Compose Location" to
+# /infra/coolify/docker-compose.live.yml. Steps: docs/runbooks/go-live-coolify.md
+# Every volume has a new name, so the live site starts with an empty database and the test site's
+# data stays where it is until the owner has it deleted.
+# No mock is used here. A missing backup value stops the start (init-live.sh).
+x-app: &app
+  APP_ENV: production
+  PGHOST: db
+  PGPORT: "5432"
+  PGDATABASE: newwin
+  PGUSER: newwin_app
+  APP_DB_PASSWORD_FILE: /run/secrets/app_db_password
+  FIELD_KEY_FILE: /run/secrets/field_key
+  INDEX_KEY_FILE: /run/secrets/index_key
+  SESSION_KEY_FILE: /run/secrets/session_key
+  PROVIDER_AADHAAR: "off"
+  PROVIDER_PAN: "off"
+  PROVIDER_CREDIT_BUREAU: "off"
+  PROVIDER_MESSAGING: "off"
+  COOKIE_SECURE: "true"
+  TRUST_PROXY: "true"
+  FILES_DIR: /files
+  SCAN_PROVIDER: clamd
+  CLAMD_HOST: scan
+  CLAMD_PORT: "3310"
+x-owner: &owner
+  APP_ENV: production
+  PGHOST: db
+  PGUSER: postgres
+  PGDATABASE: newwin
+  PGPASSWORD_FILE: /run/secrets/db_owner_password
+  APP_DB_PASSWORD_FILE: /run/app-secrets/app_db_password
+  BACKUP_DB_PASSWORD_FILE: /run/secrets/backup_db_password
+x-log: &log
+  logging: { driver: json-file, options: { max-size: "10m", max-file: "5" } }
+services:
+  init:
+    build: { context: ., dockerfile: infra/docker/Dockerfile, target: migrate }
+    user: "0:0"
+    entrypoint: ["sh", "/app/src/init-live.sh"]
+    environment:
+      APP_ENV: production
+      AGE_PUBLIC_KEYS: ${AGE_PUBLIC_KEYS:?}
+      BACKUP_REMOTE: ${BACKUP_REMOTE:?}
+      DRIVE_SHARED_DRIVE_ID: ${DRIVE_SHARED_DRIVE_ID:?}
+      DRIVE_SERVICE_ACCOUNT_B64: ${DRIVE_SERVICE_ACCOUNT_B64:?}
+      HEARTBEAT_URL: ${HEARTBEAT_URL:?}
+    volumes: ["live-secrets-app:/secrets/app", "live-secrets-owner:/secrets/owner", "live-config:/config", "live-files:/files", "live-backup:/backup", "live-db:/pgdata:ro"]
+    restart: "no"
+    exclude_from_hc: true
+  db:
+    <<: *log
+    mem_limit: 768m
+    cpus: 1.0
+    image: postgres:16.6
+    environment: { POSTGRES_DB: newwin, POSTGRES_PASSWORD_FILE: /run/secrets/db_owner_password }
+    command: ["postgres", "-c", "archive_mode=on", "-c", "archive_timeout=300", "-c", "hba_file=/run/secrets/pg_hba.conf",
+      "-c", "archive_command=test -f /backup/.newwin-second-disk && test ! -f /backup/wal/%f && cp %p /backup/wal/%f.tmp && mv /backup/wal/%f.tmp /backup/wal/%f"]
+    volumes: ["live-db:/var/lib/postgresql/data", "live-secrets-owner:/run/secrets:ro", "live-backup:/backup"]
+    depends_on: { init: { condition: service_completed_successfully } }
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d newwin"], interval: 10s, timeout: 5s, retries: 12 }
+    restart: unless-stopped
+  # No sample data and no sample logins: only "migrate".
+  migrate:
+    build: { context: ., dockerfile: infra/docker/Dockerfile, target: migrate }
+    environment: { <<: *owner }
+    volumes: ["live-secrets-owner:/run/secrets:ro", "live-secrets-app:/run/app-secrets:ro"]
+    depends_on: { db: { condition: service_healthy } }
+    restart: "no"
+    exclude_from_hc: true
+  # Does nothing by itself. Its terminal in Coolify is where DigitalVetri confirms the company's
+  # settings, makes the first Admin and loads the papers, before the API agrees to start.
+  console:
+    <<: *log
+    mem_limit: 256m
+    cpus: 0.5
+    build: { context: ., dockerfile: infra/docker/Dockerfile, target: migrate }
+    entrypoint: ["sleep", "infinity"]
+    command: []
+    init: true
+    environment: { <<: *owner }
+    volumes: ["live-secrets-owner:/run/secrets:ro", "live-secrets-app:/run/app-secrets:ro"]
+    depends_on: { migrate: { condition: service_completed_successfully } }
+    restart: unless-stopped
+  api:
+    <<: *log
+    mem_limit: 1g
+    cpus: 1.5
+    build: { context: ., dockerfile: infra/docker/Dockerfile, target: api }
+    environment: { <<: *app }
+    volumes: ["live-files:/files", "live-secrets-app:/run/secrets:ro"]
+    depends_on: { migrate: { condition: service_completed_successfully } }
+    restart: unless-stopped
+  worker:
+    <<: *log
+    mem_limit: 384m
+    cpus: 0.5
+    build: { context: ., dockerfile: infra/docker/Dockerfile, target: worker }
+    environment: { <<: *app }
+    volumes: ["live-files:/files", "live-secrets-app:/run/secrets:ro"]
+    depends_on: { migrate: { condition: service_completed_successfully } }
+    restart: unless-stopped
+  pdf:
+    <<: *log
+    mem_limit: 1g
+    cpus: 1.0
+    build: { context: ., dockerfile: infra/docker/Dockerfile, target: pdf }
+    restart: unless-stopped
+  # Virus scan of every upload. Without concurrent reload it needs about half the memory, and scans
+  # wait for some seconds while new signatures are read; uploads stay "waiting for scan" until then.
+  scan:
+    <<: *log
+    mem_limit: 2g
+    cpus: 1.0
+    image: clamav/clamav:1.4.3
+    # Neither the daily signature update nor its test loads a second copy of the signatures.
+    environment: { CLAMD_CONF_ConcurrentDatabaseReload: "no", FRESHCLAM_CONF_TestDatabases: "no" }
+    volumes: ["live-signatures:/var/lib/clamav"]
+    healthcheck: { test: ["CMD", "clamdcheck.sh"], interval: 30s, timeout: 10s, start_period: 10m, retries: 4 }
+    restart: unless-stopped
+  # Encrypted copies to Google Drive: the change log every minute, uploads hourly, the full database
+  # nightly. Google Drive is the second place, so this server keeps only a short history.
+  backup:
+    <<: *log
+    mem_limit: 512m
+    cpus: 0.5
+    build: { context: ., dockerfile: infra/docker/Dockerfile, target: backup }
+    environment:
+      APP_ENV: production
+      AGE_PUBLIC_KEYS: ${AGE_PUBLIC_KEYS:?}
+      BACKUP_REMOTE: ${BACKUP_REMOTE:?}
+      DRIVE_SHARED_DRIVE_ID: ${DRIVE_SHARED_DRIVE_ID:?}
+      HEARTBEAT_URL: ${HEARTBEAT_URL:?}
+      HEARTBEAT_WAL_URL: ${HEARTBEAT_WAL_URL:-}
+      HEARTBEAT_NIGHTLY_URL: ${HEARTBEAT_NIGHTLY_URL:-}
+      DROP_PLAIN_WAL: "1"
+      KEEP_WAL_DAYS: "0"
+      KEEP_BASE_DAYS: "3"
+      KEEP_MONTHLY: "1"
+    volumes: ["live-backup:/backup", "live-files:/files:ro", "live-config:/config:ro", "live-secrets-owner:/run/secrets:ro"]
+    depends_on: { migrate: { condition: service_completed_successfully } }
+    restart: unless-stopped
+  proxy:
+    <<: *log
+    mem_limit: 128m
+    cpus: 0.5
+    build: { context: ., dockerfile: infra/docker/Dockerfile, target: web }
+    environment: { SERVICE_URL_PROXY_80: / }
+    # Not "healthy": on the first start the API waits for the company's settings, and the deploy must
+    # still finish so that the console is there to enter them.
+    depends_on: { api: { condition: service_started } }
+    restart: unless-stopped
+volumes:
+  live-db: {}
+  live-files: {}
+  live-secrets-app: {}
+  live-secrets-owner: {}
+  live-config: {}
+  live-backup: {}
+  live-signatures: {}

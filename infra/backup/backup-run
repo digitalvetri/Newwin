@@ -23,8 +23,16 @@ step_wal() {
     [[ $name =~ ^[0-9A-F]{24}(\.[0-9A-F]{8}\.backup|\.partial)?$|^[0-9A-F]{8}\.history$ ]] || continue
     [[ $name == *.partial ]] && continue
     if [[ ! -f $ENC/wal/$name.age ]]; then
-      encrypt_to "$ENC/wal/$name.age" <"$f"
+      # A quiet site closes one every 5 minutes, mostly zeros: 16 MB becomes some kilobytes. Compressed
+      # to a file first, so a failure never leaves half a copy under the final name.
+      gzip -c "$f" >"$BACKUP_DIR/tmp/wal.gz" || { log error "change log could not be compressed" '{"alert":"wal_failed"}'; return 1; }
+      encrypt_to "$ENC/wal/$name.age" <"$BACKUP_DIR/tmp/wal.gz" || { log error "change log could not be encrypted" '{"alert":"wal_failed"}'; return 1; }
+      rm -f "$BACKUP_DIR/tmp/wal.gz"
     fi
+    if [[ $DROP_PLAIN_WAL == 1 && $name != *.history ]]; then rm -f "$f"; fi
+  done
+  for f in "$ENC"/wal/*.age; do
+    name=$(basename "$f" .age)
     grep -qxF "$name.age" "$STATE/wal.uploaded" || new+=("$name.age")
   done
   if [[ ${#new[@]} -gt 0 ]]; then
@@ -91,15 +99,22 @@ step_config() {
   tar -C "$CONFIG_DIR" --sort=name --mtime='2000-01-01 00:00Z' --owner=0 --group=0 --numeric-owner \
     --exclude=./.dev --exclude=./.drive-standin -cf "$tmp" .
   hash=$(sha256sum "$tmp" | cut -c1-16)
-  if [[ -f $ENC/config/config-$hash.tar.age ]] && grep -qxF "config-$hash.tar.age" "$STATE/config.uploaded" 2>/dev/null; then
+  if grep -q "^config-$hash" "$STATE/config.uploaded" 2>/dev/null; then
     rm -f "$tmp"
     return 0
   fi
-  encrypt_to "$ENC/config/config-$hash.tar.age" <"$tmp"
+  # The time is in the name: after a restore on a new computer the same settings are encrypted again,
+  # and an off-site copy is never overwritten.
+  local name
+  name=$(find "$ENC/config" -maxdepth 1 -name "config-$hash*.tar.age" -printf '%f\n' | sort | tail -1)
+  if [[ -z $name ]]; then
+    name="config-$hash-$(stamp).tar.age"
+    encrypt_to "$ENC/config/$name" <"$tmp"
+  fi
   rm -f "$tmp"
-  upload config "config-$hash.tar.age" || return 1
-  echo "config-$hash.tar.age" >>"$STATE/config.uploaded"
-  log info "settings and Compose files encrypted and copied off-site" "$(jq -cn --arg f "config-$hash.tar.age" '{file:$f}')"
+  upload config "$name" || return 1
+  echo "$name" >>"$STATE/config.uploaded"
+  log info "settings and Compose files encrypted and copied off-site" "$(jq -cn --arg f "$name" '{file:$f}')"
 }
 
 # ---------- retention, second disk only (the off-site copy is never deleted from here) ----------
@@ -107,11 +122,11 @@ step_retention() {
   disk_ok || return 1
   local removed=0 f
   # Change logs: 14 days, and only once copied off-site.
-  while IFS= read -r -d '' f; do
-    local name
-    name=$(basename "$f")
-    if grep -qxF "$name.age" "$STATE/wal.uploaded" 2>/dev/null; then rm -f "$f" "$ENC/wal/$name.age"; removed=$((removed + 1)); fi
-  done < <(find "$BACKUP_DIR/wal" -maxdepth 1 -type f -mtime +"$KEEP_WAL_DAYS" -print0)
+  # Timeline history files are some bytes each and stay: a later restore needs every number used.
+  while IFS= read -r f; do
+    [[ $f != *.history ]] || continue
+    if grep -qxF "$f.age" "$STATE/wal.uploaded" 2>/dev/null; then rm -f "$BACKUP_DIR/wal/$f" "$ENC/wal/$f.age"; removed=$((removed + 1)); fi
+  done < <(wal_names $(((KEEP_WAL_DAYS + 1) * 1440)))
   # Nightly: 35 days. Older ones: the first of each month is kept for 12 months.
   local keep_months
   keep_months=$(for i in $(seq 0 $((KEEP_MONTHLY - 1))); do date -u -d "$(date -u +%Y-%m-01) -$i month" +%Y%m; done)
@@ -170,7 +185,7 @@ step_check() {
     fi
     # 2. The encrypted off-site copy of the change log.
     local stale
-    stale=$(find "$BACKUP_DIR/wal" -maxdepth 1 -type f -mmin +"$WAL_MAX_MINUTES" -printf '%f\n' 2>/dev/null | while read -r n; do grep -qxF "$n.age" "$STATE/wal.uploaded" 2>/dev/null || echo "$n"; done | head -n 3)
+    stale=$(wal_names "$WAL_MAX_MINUTES" 2>/dev/null | while read -r n; do grep -qxF "$n.age" "$STATE/wal.uploaded" 2>/dev/null || echo "$n"; done | head -n 3)
     [[ -z $stale ]] || problems+=("change log not copied off-site for ${WAL_MAX_MINUTES}+ minutes: $(echo "$stale" | tr '\n' ' ')")
     # 3. Full backup age.
     local m
