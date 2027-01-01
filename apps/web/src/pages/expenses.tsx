@@ -516,7 +516,7 @@ function AddExpense({ branches, categories, people, onClose, onDone }: { branche
   const set = (k: keyof typeof f) => (v: string) => setF({ ...f, [k]: v });
   return (
     <Dialog title="Add expense" wide onClose={onClose}>
-      <form onSubmit={s.submit} className="grid gap-4 sm:grid-cols-2">
+      <form onSubmit={s.submit} noValidate className="grid gap-4 sm:grid-cols-2">
         <Field label="Date" required error={errs.expense_date}><Input type="date" required max={istToday()} value={f.expense_date} onChange={(e) => set('expense_date')(e.target.value)} /></Field>
         <Choose label="Category" value={f.category_id} onChange={set('category_id')} options={categories} error={errs.category_id} />
         <Field label="Amount (₹)" required error={errs.amount}><Input inputMode="decimal" required value={f.amount} onChange={(e) => set('amount')(e.target.value)} /></Field>
@@ -537,7 +537,7 @@ function ReasonForm({ title, children, label, save, danger, send, onClose, onDon
   const s = useSubmit(() => send(reason.trim()), onDone);
   return (
     <Dialog title={title} onClose={onClose}>
-      <form onSubmit={s.submit} className="flex flex-col gap-4">
+      <form onSubmit={s.submit} noValidate className="flex flex-col gap-4">
         <div className="text-sm text-muted">{children}</div>
         <Field label={label} required error={fieldErrors(s.error).reason}><Input required minLength={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
         <FormError error={s.error} />
@@ -583,7 +583,7 @@ function ConfirmRepeat({ p, onClose, onDone }: { p: Prepared; onClose: () => voi
   const errs = fieldErrors(s.error);
   return (
     <Dialog title={`${p.category} for ${fmtMonth(p.month)}`} onClose={onClose}>
-      <form onSubmit={s.submit} className="flex flex-col gap-4">
+      <form onSubmit={s.submit} noValidate className="flex flex-col gap-4">
         <p className="text-sm text-muted">{[p.paid_to, p.branch, p.note].filter(Boolean).join(' · ')}</p>
         <Field label="Date it was paid" required error={errs.expense_date}><Input type="date" required max={today} value={f.expense_date} onChange={(e) => setF({ ...f, expense_date: e.target.value })} /></Field>
         <Field label="Amount (₹)" required error={errs.amount}><Input inputMode="decimal" required value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></Field>
@@ -610,7 +610,7 @@ function CategoryForm({ c, onDone, onClose }: { c?: Category; onDone: () => void
   });
   const errs = fieldErrors(s.error);
   return (
-    <form onSubmit={s.submit} className="py-2">
+    <form onSubmit={s.submit} noValidate className="py-2">
       <div className="grid items-end gap-3 sm:grid-cols-[1fr_12rem_auto]">
         <Field label={c ? 'Name' : 'New category'} required error={errs.name}><Input required minLength={2} maxLength={60} value={name} onChange={(e) => setName(e.target.value)} /></Field>
         <Field label="Monthly limit (₹)" error={errs.monthly_limit}><Input inputMode="decimal" placeholder="No limit" value={limit} onChange={(e) => setLimit(e.target.value)} /></Field>
@@ -708,7 +708,7 @@ function Repeats({ branches, categories, onChange, onClose }: { branches: Named[
         </ul>
       )}
       <FormError error={error} />
-      <form onSubmit={s.submit} className="grid gap-4 border-t border-line pt-4 sm:grid-cols-2">
+      <form onSubmit={s.submit} noValidate className="grid gap-4 border-t border-line pt-4 sm:grid-cols-2">
         <h3 className="font-semibold sm:col-span-2">Add a repeating expense</h3>
         <Choose label="Category" value={f.category_id} onChange={set('category_id')} options={categories} error={errs.category_id} />
         <Field label="Amount (₹)" required error={errs.amount}><Input inputMode="decimal" required value={f.amount} onChange={(e) => set('amount')(e.target.value)} /></Field>

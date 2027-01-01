@@ -80,21 +80,22 @@ export function fieldErrors(e: ApiError | null): Record<string, string> {
 
 export function FormError({ error }: { error: ApiError | null }) {
   if (!error) return null;
-  const errs = error.problem.errors ?? [];
+  // One line for each box, in the order of the form.
+  const errs = Object.entries(fieldErrors(error));
   return (
     <div role="alert" className="rounded-card border border-danger/30 bg-danger/5 p-3 text-sm text-danger">
       <p className="font-medium">{error.problem.title}</p>
       {error.problem.detail && <p>{error.problem.detail}</p>}
       {errs.length > 0 && (
         <ul className="mt-1 list-disc pl-5">
-          {errs.map((f) => (
-            <li key={f.field + f.message}>
-              <span className="first-letter:uppercase inline-block">{f.field.replace(/[._]/g, ' ')}</span>: {f.message}
+          {errs.map(([field, message]) => (
+            <li key={field}>
+              <span className="first-letter:uppercase inline-block">{field.replace(/[._]/g, ' ').replace(/ ids?$/, '')}</span>: {message}
             </li>
           ))}
         </ul>
       )}
-      {error.problem.request_id && <p className="mt-1 text-xs text-muted">Request ID {error.problem.request_id}</p>}
+      {errs.length === 0 && error.problem.request_id && <p className="mt-1 text-xs text-muted">Request ID {error.problem.request_id}</p>}
     </div>
   );
 }

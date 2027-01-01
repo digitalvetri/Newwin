@@ -162,3 +162,23 @@ describe('C-29 on the screen', () => {
     expect(faults).toEqual([]);
   });
 });
+
+describe('an empty form', () => {
+  it('says under each box what is needed, in the words of the app', async () => {
+    const words = async (who: string, open: string, title: string, press: string) => {
+      const p = await ui.open(who, '/expenses');
+      await p.getByRole('button', { name: open }).first().click();
+      const d = p.getByRole('dialog', { name: title });
+      await d.getByRole('button', { name: press, exact: true }).first().click();
+      await d.getByRole('alert').first().waitFor();
+      const all = (await d.getByRole('alert').allInnerTexts()).map((x) => x.trim()).filter(Boolean);
+      await p.keyboard.press('Escape');
+      await d.waitFor({ state: 'detached' });
+      return all;
+    };
+    for (const all of [await words(DEMO.credit.phone, 'Add expense', 'Add expense', 'Save expense'), await words(DEMO.admin.phone, 'Categories', 'Categories', 'Add'), await words(DEMO.admin.phone, 'Repeating expenses', 'Repeating expenses', 'Add repeating expense')]) {
+      expect(all[0]).toBe('Fill this in');
+      expect(all.join(' ')).not.toMatch(/\bid\b|Request ID|undefined/i);
+    }
+  });
+});
