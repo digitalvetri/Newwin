@@ -2,8 +2,8 @@
 
 The work order is [NEWWIN_FINAL.md](NEWWIN_FINAL.md). Branch `newwin-final`, started from `fix/new-win-dec31`.
 
-**Current phase:** 10 Prove it
-**Next step:** two clean full rounds in a row, then the report
+**Current phase:** All phases done
+**Next step:** nothing; the report is docs/NEWWIN_REPORT.md. Not pushed, not deployed
 
 ## Items
 
@@ -82,6 +82,8 @@ The work order is [NEWWIN_FINAL.md](NEWWIN_FINAL.md). Branch `newwin-final`, sta
 | 10 round 2 | 62 of 63 suites passed with everything running at once. The speed suite failed by 0.09 s because three browsers ran beside it; alone, as in the later rounds, it passed 8 of 8. Nothing new found in the app, also not on the screens as Branch Manager, Credit Manager, Admin and Field Executive |
 | 5 to 9 | Built one after another on the same branch. Each was checked with its own suites on the way; all of them together in the full run on 071245e and in the rounds below |
 | 10 round 3 | Does not count. The computer was closed and asleep from 12:17 to 15:13, so 22 suites ran out of time. Before that the month test failed once: it typed into the part before, because the address changes a moment before the page. Proved 16 of 16 times on a slowed browser; the test now waits for the heading. Nothing found in the app |
+| 10 round 4 | 63 of 63 suites passed, 1,007 tests, none skipped; no fault on the screens |
+| 10 round 5 | 63 of 63 suites passed, 1,007 tests, none skipped. The second clean round in a row; the app did not change since round 2. Type check, lint and build clean |
 
 ## Choices I made
 

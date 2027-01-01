@@ -12,12 +12,14 @@ No item of the work order was left out. These things could not be tried here, or
 | Login codes by SMS | No message provider. The Admin sees the code once and passes it on. Production refuses the stand-in |
 | Map | Drawn by the app itself and marked MOCK MAP. Streets need a map provider |
 | Real phones | The screens were tested in Chrome at phone, tablet and computer width. The camera was tested with a made-up picture of a QR code. No real phone and no real Aadhaar card was used |
-| Speed on the test site | Measured on this computer only |
+| Speed on the test site | Measured on this computer only, with nothing else running. When three other browser tests filled the computer at the same time, a Field Executive's dashboard once took 2.09 seconds; the limit is 2 |
+| Numbers that only look like an Aadhaar number | The app refuses them in boxes for words, such as notes. About one in ten of all 12-digit numbers that start with 2 to 9 looks like one. The message says to use the box for references or account numbers |
+| A very large UPI or bank payment | No upper limit was made up. It counts only after it is checked |
 | Production | It still refuses approvals, payments and consent until New Win confirms the values and the wording in part 7. That is on purpose |
 | Tamil page | Printed as on New Win's paper, for weekly group loans only. All other loans print it marked SAMPLE. A Tamil reader should check the number words |
 | Extra days before the first payment | Term 9 of the Tamil page takes interest for extra days. The app charges nothing extra, because the first payment is always 7, 14 or 30 days after the money is given |
 | An individual borrower who already has a running loan | Allowed, as before. The list, the form and the approver now say so |
-| Customers given to one person instead of a center | The list depends on the data at the time of the update. On the test site, run the command in part 9, step 5 |
+| Customers given to one person instead of a center | On the sample data these are two: DUMMY Customer Of Executive B (Executive B) and DUMMY Customer Direct (Executive A). For the test site, run the command in part 9, step 5 |
 | Going back after the update | New records (savings, salaries, second IDs) cannot be kept in the older version. That is why part 9 starts with a backup |
 | Old API addresses without a screen | Customer assignments, draft templates, system health and the old due lists are still there, each with its own permission. The tests use them to compare figures |
 
@@ -100,13 +102,282 @@ These 20 were fixed before this run. Their tests run again in every full run. Th
 
 ## 3. The final run
 
-@@RUNS
+Each round runs every test again, on a fresh database: the working month, every server address as each role, pressing twice, wrong input, every link and button, speed, phone to computer width, and the keyboard. After each round the app was also used by hand as Branch Manager, Credit Manager, Admin and Field Executive.
+
+| Round | Result |
+|---|---|
+| 1 | 58 of 63 suites passed. What it found was fixed, together with nine points from a separate review |
+| 2 | 62 of 63 suites passed. Only the speed suite failed, by 0.09 seconds, because other tests ran beside it. Run alone it passed. Nothing new found in the app |
+| 3 | Does not count. The computer was closed and slept for three hours in the middle. One test also typed a moment too early, into the page before; the test was put right. Nothing found in the app |
+| 4 | 63 of 63 suites passed, 1,007 tests, none left out. Nothing new found |
+| 5 | 63 of 63 suites passed, 1,007 tests, none left out. Nothing new found |
+
+The app itself did not change between round 2 and round 5; only the tests did.
+
+### Round 4
+
+63 test suites, 0 failed. 1007 tests passed.
+
+```text
+api-a7-table: 15 passed (15)
+api-aadhaar-details: 3 passed (3)
+api-aadhaar-first: 14 passed (14)
+api-aadhaar-qr: 27 passed (27)
+api-audit-words: 2 passed (2)
+api-auth: 11 passed (11)
+api-base: 9 passed (9)
+api-break-double: 15 passed (15)
+api-break-input: 134 passed (134)
+api-break-speed: 8 passed (8)
+api-collections: 15 passed (15)
+api-customers: 18 passed (18)
+api-dashboard: 9 passed (9)
+api-endpoints: 13 passed (13)
+api-expenses: 16 passed (16)
+api-fix-list-money: 8 passed (8)
+api-forms: 9 passed (9)
+api-lending-controls: 4 passed (4)
+api-links: 4 passed (4)
+api-loans: 7 passed (7)
+api-minimum-age: 6 passed (6)
+api-money-check: 5 passed (5)
+api-month: 13 passed (13)
+api-pages: 9 passed (9)
+api-people-rules: 20 passed (20)
+api-people: 24 passed (24)
+api-products: 17 passed (17)
+api-reports-all: 43 passed (43)
+api-reports: 7 passed (7)
+api-review-access: 7 passed (7)
+api-review-final: 13 passed (13)
+api-review-money: 5 passed (5)
+api-roles: 6 passed (6)
+api-salary: 13 passed (13)
+api-sales: 23 passed (23)
+api-savings: 10 passed (10)
+api-scenarios: 9 passed (9)
+api-scope-startup: 9 passed (9)
+api-screens-base: 8 passed (8)
+api-screens-collection: 11 passed (11)
+api-screens-customers: 11 passed (11)
+api-screens-expenses: 6 passed (6)
+api-screens-forms: 1 passed (1)
+api-screens-lending: 3 passed (3)
+api-screens-login: 5 passed (5)
+api-screens-money: 7 passed (7)
+api-screens-people: 11 passed (11)
+api-screens-products: 3 passed (3)
+api-screens-reports: 35 passed (35)
+api-screens-review: 6 passed (6)
+api-screens-roles: 7 passed (7)
+api-screens-salary: 2 passed (2)
+api-screens-sales: 8 passed (8)
+api-templates: 14 passed (14)
+api-users-roles: 10 passed (10)
+api-walk-ins: 26 passed (26)
+pkg-contracts: 43 passed (43)
+pkg-database: 67 passed (67)
+pkg-documents: 47 passed (47)
+pkg-finance-engine: 73 passed (73)
+pkg-integrations: 7 passed (7)
+pkg-pdf: 4 passed (4)
+pkg-worker: 12 passed (12)
+```
+
+### Round 5
+
+63 test suites, 0 failed. 1007 tests passed.
+
+```text
+api-a7-table: 15 passed (15)
+api-aadhaar-details: 3 passed (3)
+api-aadhaar-first: 14 passed (14)
+api-aadhaar-qr: 27 passed (27)
+api-audit-words: 2 passed (2)
+api-auth: 11 passed (11)
+api-base: 9 passed (9)
+api-break-double: 15 passed (15)
+api-break-input: 134 passed (134)
+api-break-speed: 8 passed (8)
+api-collections: 15 passed (15)
+api-customers: 18 passed (18)
+api-dashboard: 9 passed (9)
+api-endpoints: 13 passed (13)
+api-expenses: 16 passed (16)
+api-fix-list-money: 8 passed (8)
+api-forms: 9 passed (9)
+api-lending-controls: 4 passed (4)
+api-links: 4 passed (4)
+api-loans: 7 passed (7)
+api-minimum-age: 6 passed (6)
+api-money-check: 5 passed (5)
+api-month: 13 passed (13)
+api-pages: 9 passed (9)
+api-people-rules: 20 passed (20)
+api-people: 24 passed (24)
+api-products: 17 passed (17)
+api-reports-all: 43 passed (43)
+api-reports: 7 passed (7)
+api-review-access: 7 passed (7)
+api-review-final: 13 passed (13)
+api-review-money: 5 passed (5)
+api-roles: 6 passed (6)
+api-salary: 13 passed (13)
+api-sales: 23 passed (23)
+api-savings: 10 passed (10)
+api-scenarios: 9 passed (9)
+api-scope-startup: 9 passed (9)
+api-screens-base: 8 passed (8)
+api-screens-collection: 11 passed (11)
+api-screens-customers: 11 passed (11)
+api-screens-expenses: 6 passed (6)
+api-screens-forms: 1 passed (1)
+api-screens-lending: 3 passed (3)
+api-screens-login: 5 passed (5)
+api-screens-money: 7 passed (7)
+api-screens-people: 11 passed (11)
+api-screens-products: 3 passed (3)
+api-screens-reports: 35 passed (35)
+api-screens-review: 6 passed (6)
+api-screens-roles: 7 passed (7)
+api-screens-salary: 2 passed (2)
+api-screens-sales: 8 passed (8)
+api-templates: 14 passed (14)
+api-users-roles: 10 passed (10)
+api-walk-ins: 26 passed (26)
+pkg-contracts: 43 passed (43)
+pkg-database: 67 passed (67)
+pkg-documents: 47 passed (47)
+pkg-finance-engine: 73 passed (73)
+pkg-integrations: 7 passed (7)
+pkg-pdf: 4 passed (4)
+pkg-worker: 12 passed (12)
+```
+
+### Speed with 5,000 customers and 2,000 loans
+
+Lists, the dashboard and search must open in under 2 seconds, reports in under 3.
+
+```text
+rows: 5014 customers, 2006 active loans, 20060 instalments, 8024 payments, 1501 walk-ins
+Admin, dashboard: 652 ms
+Admin, customers: 229 ms
+Admin, verification: 212 ms
+Admin, sales: 213 ms
+Admin, groups: 270 ms
+Admin, centers: 221 ms
+Admin, grt: 209 ms
+Admin, loans: 212 ms
+Admin, disbursement, paid: 852 ms
+Admin, collection: 354 ms
+Admin, collection, collected: 449 ms
+Admin, collection, overdue: 357 ms
+Admin, collection, part paid: 329 ms
+Admin, collection, promises: 360 ms
+Admin, customer search by name: 237 ms
+Admin, collection search: 248 ms
+Branch Manager, dashboard: 314 ms
+Branch Manager, customers: 235 ms
+Branch Manager, verification: 219 ms
+Branch Manager, sales: 215 ms
+Branch Manager, groups: 265 ms
+Branch Manager, centers: 214 ms
+Branch Manager, grt: 111 ms
+Branch Manager, loans: 213 ms
+Branch Manager, collection: 392 ms
+Branch Manager, collection, collected: 450 ms
+Branch Manager, collection, overdue: 354 ms
+Branch Manager, collection, part paid: 330 ms
+Branch Manager, collection, promises: 359 ms
+Branch Manager, customer search by name: 219 ms
+Branch Manager, collection search: 264 ms
+Field Executive, dashboard: 854 ms
+Field Executive, customers: 836 ms
+Field Executive, verification: 186 ms
+Field Executive, sales: 196 ms
+Field Executive, groups: 230 ms
+Field Executive, centers: 119 ms
+Field Executive, grt: 53 ms
+Field Executive, loans: 829 ms
+Field Executive, collection: 861 ms
+Field Executive, collection, collected: 578 ms
+Field Executive, collection, overdue: 838 ms
+Field Executive, collection, part paid: 412 ms
+Field Executive, collection, promises: 835 ms
+Field Executive, customer search by name: 828 ms
+Field Executive, collection search: 325 ms
+Admin, customer search by full_name: 104 ms
+Admin, customer search by customer_code: 86 ms
+Admin, customer search by primary_mobile: 80 ms
+Admin, report daily_collection: 847 ms, 100 rows on the page
+Admin, report weekly_collection: 148 ms, 9 rows on the page
+Admin, report collection_by_agent: 246 ms, 2 rows on the page
+Admin, report collection_by_center: 188 ms, 41 rows on the page
+Admin, report part_paid: 283 ms, 100 rows on the page
+Admin, report promise_to_pay: 317 ms, 100 rows on the page
+Admin, report advance: 257 ms, 0 rows on the page
+Admin, report sales: 392 ms, 100 rows on the page
+Admin, report disbursement: 298 ms, 100 rows on the page
+Admin, report active_loan: 840 ms, 100 rows on the page
+Admin, report closed_loan: 108 ms, 0 rows on the page
+Admin, report loans_by_product: 143 ms, 2 rows on the page
+Admin, report group_report: 265 ms, 100 rows on the page
+Admin, report overdue: 398 ms, 100 rows on the page
+Admin, report followup: 222 ms, 100 rows on the page
+Admin, report savings: 231 ms, 100 rows on the page
+Admin, report financial_summary: 238 ms, 4 rows on the page
+Admin, report income_expenses: 124 ms, 4 rows on the page
+Admin, report expenses_by_category: 115 ms, 0 rows on the page
+Admin, report charges: 116 ms, 0 rows on the page
+Admin, report expenses: 114 ms, 0 rows on the page
+Admin, report customers: 831 ms, 100 rows on the page
+Admin, report enrolment: 213 ms, 100 rows on the page
+Admin, report attendance: 107 ms, 4 rows on the page
+Admin, report salary: 109 ms, 0 rows on the page
+Field Executive, report daily_collection: 860 ms, 100 rows on the page
+Field Executive, report weekly_collection: 341 ms, 9 rows on the page
+Field Executive, report collection_by_agent: 337 ms, 1 rows on the page
+Field Executive, report collection_by_center: 315 ms, 21 rows on the page
+Field Executive, report part_paid: 394 ms, 100 rows on the page
+Field Executive, report promise_to_pay: 438 ms, 100 rows on the page
+Field Executive, report advance: 344 ms, 0 rows on the page
+Field Executive, report sales: 367 ms, 100 rows on the page
+Field Executive, report active_loan: 828 ms, 100 rows on the page
+Field Executive, report closed_loan: 55 ms, 0 rows on the page
+Field Executive, report loans_by_product: 310 ms, 2 rows on the page
+Field Executive, report group_report: 222 ms, 100 rows on the page
+Field Executive, report overdue: 431 ms, 100 rows on the page
+Field Executive, report followup: 346 ms, 100 rows on the page
+Field Executive, report savings: 327 ms, 100 rows on the page
+Field Executive, report customers: 833 ms, 100 rows on the page
+Field Executive, report enrolment: 321 ms, 100 rows on the page
+Field Executive, report attendance: 74 ms, 1 rows on the page
+```
 
 ## 4. The money of the working month
 
 One test does the whole business on the real screens, from company details to the profit: two groups, one individual and one business loan, 12 borrowers, until every loan is closed. Beside the app, the test keeps its own sums. Dates are moved only inside the test.
 
-@@MONEY
+**After 55 payments, 2027-03-15**
+
+| | The app | By hand | Difference |
+|---|---:|---:|---:|
+| Still owed, principal | ₹73,097.20 | ₹73,097.20 | ₹0.00 |
+| Savings held | ₹500 | ₹500 | ₹0.00 |
+| Overdue | ₹1,027 | ₹1,027 | ₹0.00 |
+
+**The whole period**
+
+| | The app | By hand | Difference |
+|---|---:|---:|---:|
+| Given | ₹1,38,000 | ₹1,38,000 | ₹0.00 |
+| Collected for loans | ₹1,41,487 | ₹1,41,487 | ₹0.00 |
+| Savings collected | ₹1,200 | ₹1,200 | ₹0.00 |
+| Savings given back | ₹1,200 | ₹1,200 | ₹0.00 |
+| Income | ₹3,637 | ₹3,637 | ₹0.00 |
+| Expenses | ₹97,476.50 | ₹97,476.50 | ₹0.00 |
+| Profit | -₹93,839.50 | -₹93,839.50 | ₹0.00 |
+| Still owed, principal | ₹0 | ₹0 | ₹0.00 |
 
 ## 5. Pictures
 
