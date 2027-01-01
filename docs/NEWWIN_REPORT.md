@@ -444,8 +444,6 @@ Removed: legal name, registration number and complaints contact (now under Compa
 | The most one Admin may approve, and whether part payments are accepted | Production refuses approvals and payments until these are confirmed |
 | How long records are kept | Nothing is deleted until this is decided |
 | Domain name, and the signed launch checklist | For the live site |
-| What | Why |
-|---|---|
 | Logo | The original logo drawing (SVG, AI or PDF). The app uses a copy traced from a picture |
 | Text messages | A messaging provider for login codes. Until then the Admin hands the code over |
 | Credit provider | Account, price and written confirmation; CRIF High Mark is prepared but cannot be switched on |
