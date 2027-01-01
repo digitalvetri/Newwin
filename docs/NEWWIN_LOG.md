@@ -79,11 +79,11 @@ The work order is [NEWWIN_FINAL.md](NEWWIN_FINAL.md). Branch `newwin-final`, sta
 | 4 Loan rules | 43 suites, 614 tests passed; finance engine coverage 100%; 0021 kept counts, payments, ledger, schedules and balances, and products keep their rate, amounts and counts |
 | 10 Prove it, full run on 071245e | 59 of 59 suites pass (52 of the app, 7 of the packages), with the working month and every link of every role |
 | 10 round 1 | 58 of 63 suites passed. Found and fixed: a paper in print lost its connection at a restart, the Field Executive's daily collection report was slow, a door number could hold a full Aadhaar number, and eight smaller points of a fresh review. Two tests had a fixed date or a race |
-| 10 round 2 | 62 of 63 suites passed with everything running at once. The speed suite failed by 0.09 s because three browsers ran beside it; alone, as in the later rounds, it passed 8 of 8. Nothing new found in the app, also not on the screens as Branch Manager, Credit Manager, Admin and Field Executive |
+| 10 round 2 | 62 of 63 suites passed. The speed suite failed by 0.09 s, because three browsers and a forgotten hunt server of ours ran beside it; alone it passed 8 of 8. A script opened pages as all four roles and every picture was looked at: nothing new |
 | 5 to 9 | Built one after another on the same branch. Each was checked with its own suites on the way; all of them together in the full run on 071245e and in the rounds below |
-| 10 round 3 | Does not count. The computer was closed and asleep from 12:17 to 15:13, so 22 suites ran out of time. Before that the month test failed once: it typed into the part before, because the address changes a moment before the page. Proved 16 of 16 times on a slowed browser; the test now waits for the heading. Nothing found in the app |
-| 10 round 4 | 63 of 63 suites passed, 1,007 tests, none skipped; no fault on the screens |
-| 10 round 5 | 63 of 63 suites passed, 1,007 tests, none skipped. The second clean round in a row; the app did not change since round 2. Type check, lint and build clean |
+| 10 round 3 | Does not count. The month test failed once: it typed into the part before, because the address changes a moment before the page. Proved 16 of 16 times on a slowed browser; the test now waits for the heading. Then the computer was closed from 12:00 to 15:13, and every other failure came after that. Nothing found in the app |
+| 10 round 4 | 63 of 63 suites passed, 1,007 tests, none skipped. Hunt: expense dated ahead refused, a right one saved, a payment taken, product, user and payout opened. Nothing found |
+| 10 round 5 | 63 of 63 suites passed, 1,007 tests, none skipped. Hunt: that payment reported as wrong and cancelled by the Admin (collected, overdue and income went back), the expense approved, a used phone number, a wrong rate and a page not allowed refused. Nothing found. The second clean round in a row; the app did not change since round 2. Type check, lint and build clean |
 
 ## Choices I made
 

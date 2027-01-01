@@ -12,7 +12,7 @@ No item of the work order was left out. These things could not be tried here, or
 | Login codes by SMS | No message provider. The Admin sees the code once and passes it on. Production refuses the stand-in |
 | Map | Drawn by the app itself and marked MOCK MAP. Streets need a map provider |
 | Real phones | The screens were tested in Chrome at phone, tablet and computer width. The camera was tested with a made-up picture of a QR code. No real phone and no real Aadhaar card was used |
-| Speed on the test site | Measured on this computer only, with nothing else running. When three other browser tests filled the computer at the same time, a Field Executive's dashboard once took 2.09 seconds; the limit is 2 |
+| Speed on the test site | Measured on this computer only, with nothing else running. When other programs filled the computer at the same time, a Field Executive's dashboard once took 2.09 seconds; the limit is 2 |
 | Numbers that only look like an Aadhaar number | The app refuses them in boxes for words, such as notes. About one in ten of all 12-digit numbers that start with 2 to 9 looks like one. The message says to use the box for references or account numbers |
 | A very large UPI or bank payment | No upper limit was made up. It counts only after it is checked |
 | Production | It still refuses approvals, payments and consent until New Win confirms the values and the wording in part 7. That is on purpose |
@@ -102,15 +102,15 @@ These 20 were fixed before this run. Their tests run again in every full run. Th
 
 ## 3. The final run
 
-Each round runs every test again, on a fresh database: the working month, every server address as each role, pressing twice, wrong input, every link and button, speed, phone to computer width, and the keyboard. After each round the app was also used by hand as Branch Manager, Credit Manager, Admin and Field Executive.
+Each round runs every test again, on a fresh database: the working month, every server address as each role, pressing twice, wrong input, every link and button, speed, phone to computer width, and the keyboard. Beside rounds 2 to 5 a small script also used the app as Branch Manager, Credit Manager, Admin and Field Executive, and every picture of it was looked at. In rounds 2 and 3 it mostly opened pages. In rounds 4 and 5 it did real work: an expense dated ahead (refused) and a right one (approved by the Admin), a payment taken, reported as wrong and cancelled, a phone number already in use, a wrong interest rate, and a page that is not allowed.
 
 | Round | Result |
 |---|---|
 | 1 | 58 of 63 suites passed. What it found was fixed, together with nine points from a separate review |
-| 2 | 62 of 63 suites passed. Only the speed suite failed, by 0.09 seconds, because other tests ran beside it. Run alone it passed. Nothing new found in the app |
-| 3 | Does not count. The computer was closed and slept for three hours in the middle. One test also typed a moment too early, into the page before; the test was put right. Nothing found in the app |
-| 4 | 63 of 63 suites passed, 1,007 tests, none left out. Nothing new found |
-| 5 | 63 of 63 suites passed, 1,007 tests, none left out. Nothing new found |
+| 2 | 62 of 63 suites passed. Only the speed suite failed, by 0.09 seconds, because other tests and a forgotten test program of ours ran beside it. Run alone it passed. Nothing new found in the app |
+| 3 | Does not count. One test typed a moment too early, into the page before; the test was put right. Then the computer was closed from 12:00 to 15:13, and every other failure came after that. Nothing found in the app |
+| 4 | 63 of 63 suites passed, 1,007 tests, none skipped. Nothing new found |
+| 5 | 63 of 63 suites passed, 1,007 tests, none skipped. Nothing new found |
 
 The app itself did not change between round 2 and round 5; only the tests did.
 
