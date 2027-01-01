@@ -157,6 +157,12 @@ describe('C-29: categories', () => {
 });
 
 describe('C-29: the OK of the Admin', () => {
+  it('a date that has not come yet is refused', async () => {
+    const r = await post(credit, '/api/v1/expenses', { branch_id: h.ids.branch1, category_id: await category('other'), expense_date: new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10), amount: '10' });
+    expect(r.status).toBe(422);
+    expect(r.body.errors).toEqual([expect.objectContaining({ field: 'expense_date', message: 'Cannot be in the future' })]);
+  });
+
   it('counts after OK, never after a no; each entry is answered once; only the Admin answers', async () => {
     // The bill of the test above still waits; it is answered first.
     for (const e of (await read(admin, '/expenses?month=2024-07')).waiting.entries) expect((await post(admin, `/api/v1/expenses/${e.id}/decide`, { decision: 'approved' })).status).toBe(200);

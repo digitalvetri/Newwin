@@ -143,9 +143,11 @@ export function FollowupBox({ who, onClose, onDone }: { who: Person; onClose: ()
   const s = useSubmit(async () => {
     const form = JSON.stringify(f);
     if (pressed.current.form !== form) pressed.current = { form, at: new Date().toISOString() };
+    // A date typed for a promise goes only with a promise.
+    const promised = f.outcome === 'promise_to_pay' && f.date;
     const body = {
       loan_id: who.loan_id, channel: f.channel, outcome: f.outcome, contacted_at: f.at ? iso(f.at) : pressed.current.at,
-      ...(f.date ? { promised_date: f.date } : {}), ...(f.date && f.amount.trim() ? { promised_amount: typedMoney(f.amount) } : {}), ...(f.next ? { next_followup_at: iso(`${f.next}T09:00`) } : {}), ...(f.notes.trim() ? { notes: f.notes.trim() } : {}), ...(f.late.trim() ? { outside_hours_reason: f.late.trim() } : {}),
+      ...(promised ? { promised_date: f.date } : {}), ...(promised && f.amount.trim() ? { promised_amount: typedMoney(f.amount) } : {}), ...(f.next ? { next_followup_at: iso(`${f.next}T09:00`) } : {}), ...(f.notes.trim() ? { notes: f.notes.trim() } : {}), ...(f.late.trim() ? { outside_hours_reason: f.late.trim() } : {}),
     };
     const r = await api<{ data: { warnings: string[] } }>('POST', '/followups', body, key.of(body));
     key.done();

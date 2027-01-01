@@ -122,8 +122,14 @@ export class ExpensesService {
     if (fileId && !(await this.files.visible(principal, fileId))) throw new AppError(404, 'not_found', { detail: 'The bill was not found' });
   }
 
+  /** Money that is not spent yet is no expense. */
+  private notAhead(date: string) {
+    if (date > todayIst()) throw invalid('expense_date', 'Cannot be in the future');
+  }
+
   async create(ctx: RequestContext, key: string | undefined, b: z.infer<typeof expenseCreateRequest>) {
     const me = ctx.principal!;
+    this.notAhead(b.expense_date);
     await this.usable(b);
     if (b.spent_by && !(await this.db.selectFrom('users').select('id').where('id', '=', b.spent_by).executeTakeFirst())) throw invalid('spent_by', 'Choose who spent it');
     await this.billOf(me, b.receipt_file_id);
@@ -247,6 +253,7 @@ export class ExpensesService {
 
   async confirmRepeat(ctx: RequestContext, id: string, b: z.infer<typeof expenseRepeatConfirmRequest>) {
     const me = ctx.principal!;
+    this.notAhead(b.expense_date);
     await this.billOf(me, b.receipt_file_id);
     const row = await this.db.transaction().execute(async (trx) => {
       const r = await this.preparedMonth(trx, id, b.month);

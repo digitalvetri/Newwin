@@ -311,7 +311,13 @@ describe('the forms on the screen of a phone', () => {
       await p.waitForTimeout(400);
       const own = part.locator('form').filter({ has: p.getByRole('button', { name: f.save, exact: typeof f.save === 'string' }) });
       const root = (await own.count()) ? own.nth(f.nth ?? -1) : part;
-      for (const s of await root.locator('select:visible:enabled').all()) if (!(await s.inputValue())) { const v = await s.evaluate((x) => [...(x as unknown as { options: { value: string }[] }).options].map((o) => o.value).find(Boolean)); if (v) await s.selectOption(v); }
+      for (const s of await root.locator('select:visible:enabled').all()) if (!(await s.inputValue())) {
+        // "+ New center" opens a box of its own, so the list itself is waited for.
+        const first = () => s.evaluate((x) => [...(x as unknown as { options: { value: string }[] }).options].map((o) => o.value).filter(Boolean));
+        for (let n = 0; n < 20 && (await first())[0] === '+'; n++) await p.waitForTimeout(100);
+        const v = (await first()).find((o) => o !== '+');
+        if (v) await s.selectOption(v);
+      }
       const all = root.locator('input:visible:enabled:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=date]):not([type=time]):not([type=month]):not([type=number]):not([type=datetime-local]):not([type=search]), textarea:visible:enabled');
       const names: string[] = [];
       const n = await all.count();
@@ -339,6 +345,13 @@ describe('the forms on the screen of a phone', () => {
         if (kept >= 20 && !say) wrong.push(`${called}: nothing said beside the box`);
         if (names.includes(called) && !kept) wrong.push(`${called}: the typed words are gone`);
       }
+      // The summary calls each box what stands on the form.
+      wrong.push(...(await root.evaluate((x) => {
+        const sum = [...x.querySelectorAll('[role=alert] li > span:first-child')];
+        const list = new Set(sum.map((s) => s.closest('[role=alert]')));
+        const own = [...x.querySelectorAll('label, legend, h2, h3, p, span, [aria-label]')].filter((y) => ![...list].some((l) => l!.contains(y))).flatMap((y) => [y.textContent ?? '', y.getAttribute('aria-label') ?? '']).join('|').toLowerCase();
+        return sum.map((s) => s.textContent ?? '').filter((name) => !own.includes(name.toLowerCase())).map((name) => `the summary says "${name}", a name that is not on the form`);
+      })));
       const said = await p.locator('[role=alert]:visible').allInnerTexts();
       if (!said.length) wrong.push('no message at all');
       for (const t of said) if (NOT_PLAIN.test(t)) wrong.push(`not plain: ${t.slice(0, 200)}`);
