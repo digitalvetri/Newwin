@@ -78,7 +78,8 @@ The work order is [NEWWIN_FINAL.md](NEWWIN_FINAL.md). Branch `newwin-final`, sta
 | 3 People | 42 suites, 595 tests passed; rehearsal of 0020 kept counts, payments, ledger, schedules and balances |
 | 4 Loan rules | 43 suites, 614 tests passed; finance engine coverage 100%; 0021 kept counts, payments, ledger, schedules and balances, and products keep their rate, amounts and counts |
 | 10 Prove it, full run on 071245e | 59 of 59 suites pass (52 of the app, 7 of the packages), with the working month and every link of every role |
-| 10 round 1 | 61 of 66 suites passed. Found and fixed: a paper in print lost its connection at a restart, the Field Executive's daily collection report was slow, a door number could hold a full Aadhaar number, and eight smaller points of a fresh review. Two tests had a fixed date or a race |
+| 10 round 1 | 58 of 63 suites passed. Found and fixed: a paper in print lost its connection at a restart, the Field Executive's daily collection report was slow, a door number could hold a full Aadhaar number, and eight smaller points of a fresh review. Two tests had a fixed date or a race |
+| 10 round 2 | 62 of 63 suites passed with everything running at once. The speed suite failed by 0.09 s because three browsers ran beside it; alone, as in the later rounds, it passed 8 of 8. Nothing new found in the app, also not on the screens as Branch Manager, Credit Manager, Admin and Field Executive |
 
 ## Choices I made
 
