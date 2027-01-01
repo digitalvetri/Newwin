@@ -239,7 +239,6 @@ export class WalkInsService {
         'w.id', 'w.walk_in_code', 'w.full_name', 'w.date_of_birth', 'w.gender', 'w.primary_mobile', 'w.status', 'w.aadhaar_last4', 'w.address', 'w.father_name', 'w.spouse_name', 'w.aadhaar_fields', 'w.mobile_matches_aadhaar',
         'w.branch_id', 'w.customer_id', 'w.version', 'w.created_at', 'b.name as branch_name',
         'u.full_name as created_by_name', 'cu.customer_code',
-        sql<boolean>`w.created_by = ${principal.userId}`.as('added_by_me'),
       ])
       .where('w.id', '=', id)
       .executeTakeFirstOrThrow();
@@ -284,6 +283,7 @@ export class WalkInsService {
       repayment: await this.repayment.of(subject),
       verification: verification ?? null,
       attempts,
+      cannot_review: w.status === 'in_review' ? await this.whyNotReview(this.db, id, principal.userId) : null,
       ready_to_submit: this.hasEvidence(latest),
     };
   }
@@ -536,14 +536,35 @@ export class WalkInsService {
 
   // ---------- Manual review (admin) ----------
 
+  /** Nobody passes a card they brought in: the one who added the person, uploaded the card or sent it for checking (decision 0027). */
+  private async whyNotReview(db: Executor, id: string, userId: string): Promise<string | null> {
+    const w = await db.selectFrom('walk_ins').select('created_by').where('id', '=', id).executeTakeFirstOrThrow();
+    if (w.created_by === userId) return 'You added this person, so somebody else must check the Aadhaar';
+    const docs = await db.selectFrom('walk_in_documents').select(['document_type', 'uploaded_by']).where('walk_in_id', '=', id).orderBy('uploaded_at', 'desc').execute();
+    const latest = new Map<string, string>();
+    for (const d of docs) if (!latest.has(d.document_type)) latest.set(d.document_type, d.uploaded_by);
+    if ([...latest.values()].includes(userId)) return 'You uploaded this card, so somebody else must check the Aadhaar';
+    const sent = await db
+      .selectFrom('verification_attempts as a')
+      .innerJoin('verifications as v', 'v.id', 'a.verification_id')
+      .select('a.initiated_by')
+      .where('v.walk_in_id', '=', id)
+      .where('v.verification_type', '=', 'aadhaar')
+      .where('v.status', '=', 'manual_review')
+      .orderBy('a.attempt_no', 'desc')
+      .executeTakeFirst();
+    return sent?.initiated_by === userId ? 'You sent this card for checking, so somebody else must check the Aadhaar' : null;
+  }
+
   async review(ctx: RequestContext, id: string, b: z.infer<typeof walkInReviewRequest>) {
     const principal = ctx.principal!;
     if (!(await this.scope.walkInVisible(principal, id))) throw notFound();
     // Remarks are stored and audited: a full Aadhaar number must never get in (rule 5).
     if (countAadhaarLike(b.remarks) > 0) throw new AppError(422, 'full_aadhaar_refused', { errors: [{ field: 'remarks', message: 'Do not type the Aadhaar number in the remarks' }] });
     return this.db.transaction().execute(async (trx) => {
-      const w = await trx.selectFrom('walk_ins').select(['status', 'aadhaar_last4', 'created_by']).where('id', '=', id).forUpdate().executeTakeFirstOrThrow();
-      if (w.created_by === principal.userId) throw new AppError(403, 'same_person', { detail: 'You added this person, so somebody else must check the Aadhaar' });
+      const w = await trx.selectFrom('walk_ins').select(['status', 'aadhaar_last4']).where('id', '=', id).forUpdate().executeTakeFirstOrThrow();
+      const why = await this.whyNotReview(trx, id, principal.userId);
+      if (why) throw new AppError(403, 'same_person', { detail: why });
       const v = await trx
         .selectFrom('verifications')
         .select(['id', 'status'])

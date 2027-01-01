@@ -411,6 +411,11 @@ export class SalesService {
       const left = new Set(now.members.map((m) => m.customer_id));
       if (now.leader_id && !left.has(now.leader_id)) now.leader_id = null;
       if (now.center_leader_id && !left.has(now.center_leader_id)) now.center_leader_id = null;
+      // Who changed somebody else's form may not decide that loan (`loanPeople`). One line for each person: the form saves as it is typed.
+      if (p.userId !== d.created_by && JSON.stringify(was) !== JSON.stringify(now)) {
+        const known = await trx.selectFrom('audit_logs').select('id').where('entity_type', '=', 'sales_draft').where('entity_id', '=', id).where('action', '=', 'sale.edit').where('actor_id', '=', p.userId).executeTakeFirst();
+        if (!known) await this.audit.write(ctx, { action: 'sale.edit', entityType: 'sales_draft', entityId: id }, trx);
+      }
       const row = await trx.updateTable('sales_drafts').set({ data: JSON.stringify(now), version: d.version + 1, updated_at: new Date() }).where('id', '=', id).returning(['version', 'updated_at']).executeTakeFirstOrThrow();
       return (await this.work(p, { ...d, data: now, version: row.version, updated_at: row.updated_at }, trx)).view;
     });
