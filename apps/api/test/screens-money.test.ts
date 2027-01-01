@@ -171,3 +171,57 @@ describe('F-06: what the loan costs, while it is typed', () => {
     await shot(a, 'F-06-products');
   });
 });
+
+describe('the loan form keeps what is typed', () => {
+  const start = async (name: string) => {
+    const c = await completeCustomer(h, name, 'SK');
+    const p = await ui.open(DEMO.agentA.phone, '/sales/new/individual');
+    const fresh = p.getByRole('button', { name: 'New loan' });
+    const product = p.getByRole('combobox', { name: /^Product/ });
+    await fresh.or(product).first().waitFor();
+    if (await fresh.isVisible()) await fresh.click();
+    await product.waitFor();
+    return { p, c, product };
+  };
+  const add = async (p: Page, name: string) => {
+    await p.locator('#sale-members').click();
+    const d = p.getByRole('dialog');
+    // One borrower: choosing the name adds them.
+    await d.getByText(name).first().click();
+    await d.waitFor({ state: 'detached' });
+  };
+
+  it('does not move the cursor away from a box the person has already gone to', async () => {
+    const { p, product } = await start('DUMMY Cursor Stays');
+    await add(p, 'DUMMY Cursor Stays');
+    await product.focus();
+    await p.waitForTimeout(700);
+    expect(await product.evaluate((e) => e === document.activeElement)).toBe(true);
+  });
+
+  it('does not lose a box that was being saved when a refused Submit brings back the older form', async () => {
+    const { p, product } = await start('DUMMY Nothing Lost');
+    await add(p, 'DUMMY Nothing Lost');
+    await product.selectOption({ index: 1 });
+    await p.waitForTimeout(700);
+    await p.getByText(/^Saved /).waitFor();
+    const gate = () => { let open!: () => void; const wait = new Promise<void>((k) => { open = k; }); return { open, wait }; };
+    const refused = gate(); const save = gate();
+    await p.route(/\/sales\/[^/]+\/submit$/, async (r) => { const a = await r.fetch(); await refused.wait; await r.fulfill({ response: a }); });
+    await p.route(/\/api\/v1\/sales\/[^/]+$/, async (r) => { if (r.request().method() === 'PUT') await save.wait; await r.continue(); });
+    await p.getByRole('button', { name: 'Submit application' }).click();
+    const putSent = p.waitForRequest((r) => r.method() === 'PUT');
+    await p.getByRole('combobox', { name: /^Loan amount/ }).fill('10000');
+    await putSent;
+    const older = p.waitForResponse((r) => r.request().method() === 'GET' && /\/sales\/[^/]+$/.test(r.url()));
+    refused.open();
+    await older;
+    await p.waitForTimeout(200);
+    await p.getByRole('combobox', { name: /^Weeks/ }).selectOption('10');
+    save.open();
+    await p.waitForTimeout(700);
+    await p.getByText(/^Saved /).waitFor();
+    expect(await p.getByRole('combobox', { name: /^Loan amount/ }).inputValue()).toMatch(/^10,?000/);
+    await p.getByText('₹10,230 in all').waitFor();
+  });
+});

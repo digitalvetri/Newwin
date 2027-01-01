@@ -112,7 +112,8 @@ function useSale(id: string, user: string | undefined) {
     try {
       const r = await api<{ data: SaleView }>('GET', `/sales/${id}`);
       if (r.data.version < n.version) return;
-      const typed = !serverWins && n.data !== null && (n.dirty || n.edits !== edits);
+      // A save on its way counts as typed: this answer may be from before it.
+      const typed = !serverWins && n.data !== null && (n.dirty || n.running !== null || n.edits !== edits);
       // Saved on another screen meanwhile: the next save here is told so, and does not write over it.
       if (typed && r.data.version !== n.version) return;
       if (!typed) n.dirty = false;
@@ -164,7 +165,7 @@ function useSale(id: string, user: string | undefined) {
   const flush = useCallback(async (): Promise<boolean> => {
     const n = now.current;
     window.clearTimeout(n.timer);
-    if (n.running) await n.running;
+    while (n.running) await n.running;
     if (!n.dirty) return true;
     n.running = run();
     const ok = await n.running;
@@ -213,7 +214,9 @@ function next(from: HTMLElement) {
   const all = [...(from.closest('[data-sale]')?.querySelectorAll<HTMLElement>('input:not([type=file]):not([type=hidden]), select, [data-next]') ?? [])].filter((x) => !(x as HTMLInputElement).disabled && x.offsetParent !== null);
   all[all.indexOf(from) + 1]?.focus();
 }
-const chose = (el: HTMLElement) => { if (!el.matches(':focus-visible')) window.setTimeout(() => next(el), 0); };
+/** The person is already in another box: the page does not move them, or what they type would land in the wrong one. */
+const elsewhere = (from?: HTMLElement) => { const at = document.activeElement; return at !== from && !!at?.matches('input, select, textarea'); };
+const chose = (el: HTMLElement) => { if (!el.matches(':focus-visible')) window.setTimeout(() => { if (!elsewhere(el)) next(el); }, 0); };
 
 export function SaleFormPage() {
   const { id = '' } = useParams();
@@ -393,7 +396,7 @@ export function SaleFormPage() {
       {adding && <AddPeople saleId={id} group={group} has={new Set(d.members.map((m) => m.customer_id))} onClose={() => setAdding(false)} onAdd={(ids) => {
         setAdding(false);
         change((x) => ({ ...x, members: [...x.members, ...ids.filter((c) => !x.members.some((m) => m.customer_id === c)).map(blank)] }), 0);
-        window.setTimeout(() => jump('amount', ids[0]), 400);
+        window.setTimeout(() => { if (!elsewhere()) jump('amount', ids[0]); }, 400);
       }} />}
       {dropping && (
         <Dialog title="Delete this form" onClose={() => setDropping(false)}>
