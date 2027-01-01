@@ -61,8 +61,10 @@ export class VerificationsService implements OnModuleInit, OnModuleDestroy {
     this.timer.unref();
   }
 
-  onModuleDestroy() {
+  /** What has been started is finished before the database closes. */
+  async onModuleDestroy() {
     if (this.timer) clearInterval(this.timer);
+    await this.drain();
   }
 
   /** Tests wait for background checks with this. */

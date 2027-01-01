@@ -362,7 +362,8 @@ describe('gate: receipts survive the pdf service being down', () => {
     const link = await agentA.agent.post(`/api/v1/receipts/${p.body.data.receipt_no}/print-link`).set(csrf(agentA)).send({});
     expect([link.status, link.body.code]).toEqual([409, 'document_not_ready']);
     const picked = await h.built.app.get(DocumentsService).retryQueued(0);
-    await drainDocs();
+    // The step of a restart: a paper that was started is finished before the database closes.
+    await h.built.app.get(DocumentsService).onModuleDestroy();
     const [r] = await ownerQuery(h, 'SELECT status, attempts, error_message FROM generated_documents WHERE payment_id = $1', [p.body.data.payment_id]);
     console.log('[gate] pdf back: retry picked', picked, 'document', JSON.stringify(r));
     expect(r).toMatchObject({ status: 'ready', attempts: 2, error_message: null });

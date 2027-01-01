@@ -397,7 +397,8 @@ export function validateSettingValue(def: SettingDef, value: unknown): string | 
     case 'text':
       if (typeof value !== 'string' || !value.trim()) return 'Fill this in';
       if (value.length > 500) return 'Too long. At most 500 characters';
-      return def.key.endsWith('_base_url') && !/^https:\/\/[^\s/]+/.test(value.trim()) ? 'Type a web address that starts with https://' : null;
+      // Keys and personal details travel to this address. Plain http only inside this computer.
+      return def.key.endsWith('_base_url') && !/^(https:\/\/[^\s/]+|http:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$))/.test(value.trim()) ? 'Type a web address that starts with https://' : null;
     case 'json':
       return typeof value === 'object' ? null : 'Expected an object or list';
   }
