@@ -175,7 +175,7 @@ export class SalesService {
     const rows = await db
       .selectFrom('customers as c')
       .leftJoin('centers as ct', 'ct.id', 'c.center_id')
-      .select(['c.id', 'c.customer_code', 'c.full_name', 'c.primary_mobile', 'c.photo_file_id', 'ct.name as center_name', this.blocked(d, branchId).as('blocked')])
+      .select(['c.id', 'c.customer_code', 'c.full_name', 'c.primary_mobile', 'c.photo_file_id', 'ct.name as center_name', this.blocked(d, branchId).as('blocked'), sql<boolean>`EXISTS (SELECT 1 FROM loans l WHERE l.customer_id = c.id AND l.status IN ('sanctioned','active'))`.as('running_loan')])
       .where('c.id', 'in', ids)
       .execute();
     const missing = await gaps(db, ids, { pan, minimumAge: await minimumAge(this.settings, db), refuseMock: refusesMock(this.config) });
@@ -184,7 +184,7 @@ export class SalesService {
       const age = all.find((g) => g.field === 'date_of_birth');
       return [c.id, {
         customer_id: c.id, customer_code: c.customer_code, full_name: c.full_name, primary_mobile: mobileFor(p, c.primary_mobile), photo_file_id: c.photo_file_id, center_name: c.center_name,
-        cannot: c.blocked ?? age?.message ?? null,
+        cannot: c.blocked ?? age?.message ?? null, running_loan: c.running_loan,
         missing: all.filter((g) => g !== age && g.message !== 'the customer record is not active').map((g) => g.message),
       }];
     }));
@@ -328,7 +328,7 @@ export class SalesService {
         loan = previews.get(key)!;
         if (!loan || new Decimal(loan.each).lt(1)) need('amount', `an amount that can be shared over ${counted(m.times, 'payment')}${of}`, { ...more, wrong: true });
       }
-      members.push({ ...who, loan, ask_changed: ask.has(m.customer_id), note: who.missing.length ? who.missing[0]! : statements.has(m.customer_id) ? 'Ready' : 'No bank statement' });
+      members.push({ ...who, loan, ask_changed: ask.has(m.customer_id), note: who.missing.length ? who.missing[0]! : d.status === 'open' && who.running_loan ? 'Has a running loan' : statements.has(m.customer_id) ? 'Ready' : 'No bank statement' });
     });
     if (new Set(ids).size !== ids.length) need('members', 'each person only once', { wrong: true });
     if (d.kind === 'group' && data.members.length) {

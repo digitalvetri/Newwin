@@ -23,7 +23,7 @@ The work order is [NEWWIN_FINAL.md](NEWWIN_FINAL.md). Branch `newwin-final`, sta
 | C-12 | Settings: one "Users" page, and roles made by the Admin | done | users, roles, 0018 | `4e4173f` | `screens-base.test.ts`, `users-roles.test.ts`: own role with only Collection sees only Collection, API refuses the rest | [phase-2](proof/phase-2) C-12 |
 | C-13 | Staff code, attendance, check in and check out | done | attendance, check-in-bar, 0019 | `4e4173f` | `screens-base.test.ts`, `base.test.ts`, `attendance.test.ts` | [phase-2](proof/phase-2) C-13, C-31 |
 | C-14 | Settings: loan products, made simple | done | 0021_products.sql, products module and page, terms.ts, finance-engine dates | `33c0eff` | products, screens-products, pay-ways, money-check | phase-4/C-14-* |
-| C-15 | Settings: what stays and what goes | part: page layout done, starting values with the items they belong to | settings | `4e4173f` | `pages.test.ts` |  |
+| C-15 | Settings: what stays and what goes | done | modules/settings, database/src/settings.ts | `fc26c28` | pages, endpoints, database settings tests |  |
 | C-16 | Profile: each person keeps their own details up to date | done | profile, photo-crop | `4e4173f` | `screens-base.test.ts`: photo with move and zoom, own details, reload | [phase-2](proof/phase-2) C-16 |
 | C-17 | The app's name | done | index.html, logo files | `4e4173f` | `pages.test.ts` | [phase-2](proof/phase-2) |
 | C-18 | Sales: group loan, first the group and the center | done | sales.tsx, sale-form.tsx, sales.service.ts, 0022_sales.sql | `1bfae83` | sales, screens-sales | phase-5/C18-* |
@@ -38,7 +38,7 @@ The work order is [NEWWIN_FINAL.md](NEWWIN_FINAL.md). Branch `newwin-final`, sta
 | C-27 | Disbursement: simple and complete | done | payouts.tsx, disbursements.service.ts, 0025_money.sql | `1bfae83` | loans, screens-collection, screens-roles | phase-6/C-27-* |
 | C-28 | Collection: everything on the first page | done | collection.tsx, desk.service.ts, collections.service.ts | `1bfae83` | collections, savings, screens-collection | phase-6/C-28-* |
 | C-29 | Expenses: from A to Z | done | expenses.tsx, expenses module, 0026_expenses.sql | `1bfae83` | expenses, screens-expenses | phase-8/C-29-* |
-| C-30 | Reports: complete and good to look at | not started | | | | |
+| C-30 | Reports: complete and good to look at | done | pages/reports.tsx, modules/reports | `fc26c28` | reports-all, reports, screens-reports, pages, break-speed | docs/proof/phase-7 |
 | C-31 | Staff: check in at the top, attendance, salary and pay slip | done | salary.tsx, salary module, attendance, 0024_salary.sql | `1bfae83` | salary, screens-salary | phase-8/C-31-* |
 | C-32 | The logo is traced from the 512 px picture | done | styles.css, AppShell.tsx, sway-tree.tsx, auth.tsx, ui.tsx | `234e320` | screens-login, pages (contrast, widths, errors) | docs/proof/phase-9 |
 | F-01 | The loan opens and says "This loan has no approved terms". Payment page, payment, closure quote and documents answer with the same reason (c | done before this run | see NEW_WIN_FIX_LOG.md | `87791e4` | `fix-list-money.test.ts`: 3 failed before, 3 pass after. loans 6, collections 13, templates 14 pass | |
@@ -65,7 +65,7 @@ The work order is [NEWWIN_FINAL.md](NEWWIN_FINAL.md). Branch `newwin-final`, sta
 | R-02 | The server refuses to approve or reject an application for the person who created it or submitted it, also while they hold the Admin role fo | done before this run | see NEW_WIN_FIX_LOG.md | `07d37e3` | `lending-controls.test.ts` 2 pass (created it; submitted it). loans 6, sales 14 pass | |
 | R-03 | The approval page and the list of applications warn with the days late and the unpaid amount of each loan the borrower has here, the same fi | done before this run | see NEW_WIN_FIX_LOG.md | `e29cc03` | `lending-controls.test.ts` 4 pass (11 days late, ₹1,546.00 unpaid, ₹4,433.00 a month, all worked out by hand); `screens- | |
 | R-04 | A result from a MOCK, or from a card signed with the DUMMY test key, says "Not checked" on the walk-in, customer, application, approval and | done before this run | see NEW_WIN_FIX_LOG.md | `a170047` | `aadhaar-first.test.ts` 14 pass, 3 of them for R-04, 2 with the app switched to production; scenarios 9, sales 14, loans | |
-| R-05 | 37 settings New Win still has to confirm; replaced in this run by C-15 | not started | | | | |
+| R-05 | 37 settings New Win still has to confirm; replaced in this run by C-15 | done by C-15 | see C-15 | `fc26c28` | see C-15 | see C-15 |
 | R-06 | One rule in `apps/api/src/modules/collections/confirmer.ts`: a field agent's UPI or bank payment is confirmed by the Credit Manager, a Credi | done before this run | see NEW_WIN_FIX_LOG.md | `22502ba` | `collections.test.ts` 14 pass (one new, one now confirms as the Credit Manager), scenarios 9, money check 4, `roles.test | |
 
 ## Gates
@@ -77,6 +77,7 @@ The work order is [NEWWIN_FINAL.md](NEWWIN_FINAL.md). Branch `newwin-final`, sta
 | 2, Base | All 34 API and screen suites, database 62, contracts 43 pass; type check, lint and build clean; 4 roles x every page x 3 widths without a console error |
 | 3 People | 42 suites, 595 tests passed; rehearsal of 0020 kept counts, payments, ledger, schedules and balances |
 | 4 Loan rules | 43 suites, 614 tests passed; finance engine coverage 100%; 0021 kept counts, payments, ledger, schedules and balances, and products keep their rate, amounts and counts |
+| 10 Prove it, full run on 071245e | 59 of 59 suites pass (52 of the app, 7 of the packages), with the working month and every link of every role |
 
 ## Choices I made
 
@@ -153,6 +154,7 @@ The work order is [NEWWIN_FINAL.md](NEWWIN_FINAL.md). Branch `newwin-final`, sta
 | Expenses page and a role that sees only its own customers | Refused: the page shows the money of the whole company |
 | Mobile search without the right to see mobile numbers | Finds only the whole number, so hidden digits cannot be tried out |
 | API routes that no screen calls (customer assignments, draft templates, system health, old due and overdue lists) | Kept: each has its own permission, and the tests use them as a second way to compare the figures |
+| An individual loan for somebody with a running loan | Allowed as before, but the list and the form now say 'Has a running loan' |
 
 ## Needed from New Win
 

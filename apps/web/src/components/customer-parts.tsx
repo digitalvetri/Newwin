@@ -165,7 +165,7 @@ export function PersonalPart({ p, onSaved, onLater, onChanged }: PartProps) {
         <div className="space-y-2">
           <Field label="Alternate mobile (optional)" error={s.fe.alternate_mobile}><Input inputMode="numeric" value={f.alternate_mobile} onChange={(e) => set({ alternate_mobile: mobileOf(e.target.value) })} /></Field>
           {f.extra.map((m, i) => <div key={i} className="flex gap-2"><Input aria-label={`More mobile ${i + 1}`} inputMode="numeric" value={m} onChange={(e) => set({ extra: f.extra.map((x, j) => (j === i ? mobileOf(e.target.value) : x)) })} /><Button variant="ghost" className="px-3!" aria-label={`Remove mobile ${i + 1}`} onClick={() => set({ extra: f.extra.filter((_, j) => j !== i) })}>Remove</Button></div>)}
-          {s.fe.extra_mobiles && <p role="alert" className="text-xs text-danger">{s.fe.extra_mobiles}</p>}
+          {s.fe.extra_mobiles && <p role="alert" data-label={s.fe.extra_mobiles} data-name="More mobiles" className="text-xs text-danger">{s.fe.extra_mobiles}</p>}
           {f.alternate_mobile && f.extra.length < 5 && <Button variant="ghost" className="px-2!" onClick={() => set({ extra: [...f.extra, ''] })}>+ Add another</Button>}
         </div>
       </div>
@@ -173,7 +173,7 @@ export function PersonalPart({ p, onSaved, onLater, onChanged }: PartProps) {
         <div className="mt-4 rounded-card border border-line p-3 text-sm">
           <div className="flex flex-wrap items-center gap-x-5"><label className="flex min-h-11 items-center gap-2 font-medium"><input type="checkbox" className="size-5 accent-primary" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />The customer agreed to loan processing</label>
             <label className="flex min-h-11 items-center gap-2">Notice read in<Select aria-label="Loan notice read in" className="w-auto!" value={language} onChange={(e) => setLanguage(e.target.value as 'ta' | 'en')}><option value="ta">Tamil</option><option value="en">English</option></Select></label></div>
-          {s.fe.consent && <p role="alert" className="text-xs text-danger">{s.fe.consent}</p>}
+          {s.fe.consent && <p role="alert" data-label={s.fe.consent} data-name="Consent" className="text-xs text-danger">{s.fe.consent}</p>}
         </div>
       )}
       <Foot busy={s.busy} onLater={onLater} error={s.error} />
@@ -465,7 +465,7 @@ export function FamilyPart({ p, onSaved, onLater, onChanged }: PartProps) {
       </div>
       <h3 className="mt-5 text-sm font-semibold">Any other loan now? <span className="text-danger">*</span></h3>
       <div role="group" aria-label="Any other loan now?">{yesNo('loans', f.loans === '' ? null : f.loans === 'yes', (v) => set({ loans: v ? 'yes' : 'no', ...(v && !f.rows.length ? { rows: [{ lender: '', loan_amount: '', instalment: '' }] } : {}) }))}</div>
-      {s.fe.has_existing_loans && <p role="alert" className="text-xs text-danger">{s.fe.has_existing_loans}</p>}
+      {s.fe.has_existing_loans && <p role="alert" data-label={s.fe.has_existing_loans} data-name="Any other loan now?" className="text-xs text-danger">{s.fe.has_existing_loans}</p>}
       {f.loans === 'yes' && (
         <div className="space-y-3">
           {f.rows.map((l, i) => (
@@ -537,7 +537,7 @@ export function CoBorrowerPart({ p, onSaved, onLater }: PartProps) {
         <Field label="Age" required error={s.fe.age} hint="18 or older"><Input inputMode="numeric" value={f.age} onChange={(e) => set({ age: e.target.value.replace(/\D/g, '') })} /></Field>
         <Field label="Phone" required error={s.fe.phone}><Input inputMode="numeric" value={f.phone} onChange={(e) => set({ phone: mobileOf(e.target.value) })} /></Field>
         <Field label="Photo ID" error={s.fe.id_type}><Select value={f.id_type} onChange={(e) => set({ id_type: e.target.value, id_file: null })}><option value="">Choose the kind of ID</option>{['aadhaar', 'voter_id', 'pan', 'driving_licence', 'ration_card', 'passport'].map((t) => <option key={t} value={t}>{SECOND_ID_NAMES[t as SecondIdType | 'aadhaar']}</option>)}</Select></Field>
-        <div className="self-end">{f.id_type === 'aadhaar' && !f.id_file ? null : picker('id_file', 'Photo of the ID', !f.id_type)}{s.fe.id_file_id && <p role="alert" className="mt-1 text-xs text-danger">{s.fe.id_file_id}</p>}</div>
+        <div className="self-end">{f.id_type === 'aadhaar' && !f.id_file ? null : picker('id_file', 'Photo of the ID', !f.id_type)}{s.fe.id_file_id && <p role="alert" data-label={s.fe.id_file_id} data-name="Photo of the ID" className="mt-1 text-xs text-danger">{s.fe.id_file_id}</p>}</div>
         {f.id_type === 'aadhaar' && !f.id_file && <div className="md:col-span-2"><DocumentUploader label="Co-borrower’s Aadhaar" classification="identity" mask onUploaded={(id) => set({ id_file: id })} /></div>}
         <div className="md:col-span-2">{picker('sign', 'Photo of the signature')}</div>
       </div>

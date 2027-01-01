@@ -95,6 +95,8 @@ export interface SalePerson {
   missing: string[];
   /** Why this person cannot be on this loan, or null. */
   cannot: string | null;
+  /** A loan of their own still runs. It does not stop an individual loan, but whoever fills in the form should know. */
+  running_loan: boolean;
 }
 export interface SaleMemberView extends SalePerson {
   note: string; loan: LoanPreview | null;

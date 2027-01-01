@@ -401,7 +401,7 @@ export class UsersService {
 
   /** The Expenses page shows the income and profit of the whole company. */
   private companyTicks(ticks: string[], seesAll: boolean) {
-    if (!seesAll && ticks.includes('expenses.see')) throw new AppError(422, 'validation_failed', { errors: [{ field: 'sees_all', message: 'Expenses shows the whole company. Choose "All customers", or take Expenses away' }] });
+    if (!seesAll && ticks.includes('expenses.see')) throw new AppError(422, 'validation_failed', { errors: [{ field: 'sees_all', message: 'Expenses shows the whole company. Choose "Sees all customers", or take Expenses away' }] });
   }
 
   async createRole(ctx: RequestContext, b: { name: string; ticks: string[]; sees_all: boolean }) {

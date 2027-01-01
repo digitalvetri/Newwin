@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react';
 import { createPortal } from 'react-dom';
 import { ApiError, type FieldError, uuid } from '../api';
 
@@ -62,7 +62,7 @@ export function Field({ label, error, required, hint, children }: { label: strin
   return (
     <label className="block">
       <span className="mb-1 block text-sm font-medium text-ink">
-        {label}
+        <span data-label={error}>{label}</span>
         {required && <span className="text-danger"> *</span>}
       </span>
       {children}
@@ -102,19 +102,35 @@ export function fieldErrors(e: ApiError | null): Record<string, string> {
   return out;
 }
 
+const named = (m: HTMLElement) => m.dataset.name ?? m.textContent ?? '';
+
 export function FormError({ error }: { error: ApiError | null }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [names, setNames] = useState<Record<string, string>>({});
+  // The server knows a box by its own name; here it is called what stands above it on the screen.
+  useLayoutEffect(() => {
+    const form = box.current?.closest('form, [role=dialog], main');
+    if (!error || !form) return;
+    const marked = [...form.querySelectorAll<HTMLElement>('[data-label]')];
+    const found: Record<string, string> = {};
+    for (const [field, message] of Object.entries(fieldErrors(error))) {
+      const at = marked.findIndex((m) => m.dataset.label === message);
+      if (at >= 0) found[field] = named(marked.splice(at, 1)[0]!).replace(/ \(optional\)|, optional| \(₹\)/, '');
+    }
+    setNames(found);
+  }, [error]);
   if (!error) return null;
   // One line for each box, in the order of the form.
   const errs = Object.entries(fieldErrors(error));
   return (
-    <div role="alert" className="rounded-card border border-danger/30 bg-danger/5 p-3 text-sm text-danger">
+    <div ref={box} role="alert" className="rounded-card border border-danger/30 bg-danger/5 p-3 text-sm text-danger">
       <p className="font-medium">{error.problem.title}</p>
       {error.problem.detail && <p>{error.problem.detail}</p>}
       {errs.length > 0 && (
         <ul className="mt-1 list-disc pl-5">
           {errs.map(([field, message]) => (
             <li key={field}>
-              <span className="first-letter:uppercase inline-block">{field.replace(/[._]/g, ' ').replace(/ ids?$/, '')}</span>: {message}
+              <span className="first-letter:uppercase inline-block">{names[field] ?? field.replace(/[._]/g, ' ').replace(/ ids?$/, '')}</span>{(names[field] ?? '').endsWith('?') ? '' : ':'} {message}
             </li>
           ))}
         </ul>

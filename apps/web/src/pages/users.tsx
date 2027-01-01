@@ -324,10 +324,11 @@ function RoleForm({ role, roles, onClose, onDone }: { role: Role | null; roles: 
           {!role && <Field label="Start from"><Select defaultValue="" onChange={(e) => { const r = roles.find((x) => x.id === e.target.value); setTicks(r?.ticks ?? []); if (r) setSeesAll(r.sees_all); }}><option value="">Nothing ticked</option>{roles.filter((r) => !r.fixed).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</Select></Field>}
         </div>
         <fieldset className="flex flex-wrap gap-x-6">
-          <legend className="mb-1 text-sm font-medium">Which customers?</legend>
+          <legend className="mb-1 text-sm font-medium"><span data-label={fe.sees_all}>Which customers?</span></legend>
           {([[true, 'Sees all customers'], [false, 'Only the customers given to them']] as const).map(([v, l]) => <label key={l} className="flex min-h-11 items-center gap-2 text-sm"><input type="radio" name="sees" className="size-5 accent-primary" checked={seesAll === v} onChange={() => setSeesAll(v)} />{l}</label>)}
         </fieldset>
-        {fe.ticks && <p role="alert" className="text-sm text-danger">{fe.ticks}</p>}
+        {fe.sees_all && <p role="alert" className="text-sm text-danger">{fe.sees_all}</p>}
+        {fe.ticks && <p role="alert" data-label={fe.ticks} data-name="Pages" className="text-sm text-danger">{fe.ticks}</p>}
         <div className="overflow-x-auto rounded-card border border-line">
           <table className="block w-full text-left text-sm sm:table">
             <thead className="block border-b border-line bg-bg text-xs text-muted sm:table-header-group"><tr className="grid grid-cols-[1fr_3rem_5rem] sm:table-row"><th scope="col" className="px-4 py-2 font-medium">Page</th><th scope="col" className="px-2 py-2 font-medium">See</th><th scope="col" className="px-2 py-2 font-medium">Add or edit</th><th scope="col" className="hidden px-2 py-2 font-medium sm:table-cell">Special</th></tr></thead>
