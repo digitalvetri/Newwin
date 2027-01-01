@@ -11,7 +11,7 @@ Date: 1 January 2027. Status: approved by the owner from a picture they sent. Re
 - **Dashboard**: tinted boxes with round badges. The small bars and hills in the boxes are only
   pictures and stand for no figure. Names stay as agreed in C-01.
 - **Bell**: the app sends no notices. The bell shows the sum of the tabs of Work to do and opens that
-  list. It asks again after two minutes at most, and says so when the count could not be read.
+  list. It asks only after the page itself is there and not more than once in two minutes, and says so when the count could not be read.
 - **Everywhere**: one style each for cards, buttons, tabs and heads of tables, in `styles.css`.
 - **Artwork**: the lamp, coins, clipboard and ribbons are our own SVG drawings in `apps/web/public`.
   No AI or outside service made them, and the pages load nothing from outside.

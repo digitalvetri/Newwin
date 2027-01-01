@@ -143,7 +143,7 @@ function Bell({ pathname }: { pathname: string }) {
   const { can } = useSession();
   const n = useWaiting(pathname);
   if (!can('dashboard.view')) return null;
-  const words = n === 'failed' ? 'The waiting work could not be counted. Open Work to do' : n === null ? 'Open Work to do' : n === 0 ? 'Nothing waits for you. Open Work to do' : `${n} waiting. Open Work to do`;
+  const words = n === 'failed' ? 'The waiting work could not be counted. See Work to do' : n === null ? 'Work to do' : n === 0 ? 'Nothing waits for you. See Work to do' : `${n} waiting. See Work to do`;
   return (
     <Link to="/#work" aria-label={words} title={words} className="relative grid size-11 shrink-0 place-items-center rounded-full border border-line bg-surface shadow-pill hover:border-primary/40 hover:text-primary">
       <Icon name="bell" />

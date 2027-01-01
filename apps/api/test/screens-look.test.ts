@@ -18,7 +18,7 @@ afterAll(async () => {
 describe('the bell', () => {
   it('shows the sum of the tabs of Work to do, and opens that list from another page', async () => {
     const p = await ui.open(DEMO.manager.phone, '/customers');
-    const bell = p.getByRole('link', { name: /^\d+ waiting\. Open Work to do$/ });
+    const bell = p.getByRole('link', { name: /^\d+ waiting\. See Work to do$/ });
     await bell.waitFor();
     const n = Number(/^\d+/.exec((await bell.getAttribute('aria-label'))!)![0]);
     await bell.click();
