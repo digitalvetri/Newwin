@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { aadhaarAt } from '../src/common/zod.pipe';
 import { looksLikeAadhaar, normalizeIdentifier } from '../src/modules/customers/identifiers';
 import { parseIdCard, readDate } from '../src/modules/people/id-card-text';
 import { repayment, type RepaymentFacts, type RepaymentRules } from '../src/modules/people/repayment';
@@ -110,4 +111,16 @@ describe('C-05: words on ID cards (DUMMY)', () => {
     const made = [...'0123456789'].map((d) => `22222222222${d}`).find(looksLikeAadhaar)!;
     expect(() => normalizeIdentifier('ration_card', made)).toThrow(/Aadhaar/i);
   });
+});
+
+it('finds a full Aadhaar number however it is typed, and lets other numbers pass', () => {
+  // DUMMY: made to fit the check digit, nobody's number.
+  for (const v of ['2341 2341 2346', '234123412346', 'AADHAAR234123412346', 'UID-234123412346', '2341  2341  2346', '2341.2341.2346', '2341–2341–2346', '234123412346-copy', 'in 2024 2341 2341 2346']) {
+    expect(aadhaarAt({ note: v }), v).toBe('note');
+    expect(aadhaarAt({ address: { door_number: v } }), v).toBe('address.door_number');
+  }
+  const mobile = [...'0123456789'].map((d) => `91987654321${d}`).find(looksLikeAadhaar)!;
+  for (const v of [`+${mobile}`, '234123412346.50', '1234567890123456', 'e7b0f3a2-1111-4222-8333-234123412346', '12/4 New Street']) expect(aadhaarAt({ note: v }), v).toBeNull();
+  // Boxes that hold another long number have checks of their own.
+  expect(aadhaarAt({ account_number: '234123412346', transaction_reference: '234123412346' })).toBeNull();
 });

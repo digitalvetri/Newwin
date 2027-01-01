@@ -2,13 +2,14 @@ import {
   addMoney, BUSINESS_KINDS, counted, dateWords, howLong, LOAN_PURPOSES, parseMoney, PAY_WAYS, PRODUCT_TYPES, rupees, STAGES,
   type PayWay, type Product, type ProductType, type SaleData, type SaleMemberView, type SalePerson, type SaleResult, type SaleView,
 } from '@newwin/contracts';
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
 import { api, ApiError, type List } from '../api';
 import { CenterSelect } from '../components/center-box';
 import { StoredPhoto } from '../components/aadhaar-card';
 import { istToday, toApiError } from '../components/loan-ui';
 import { spaced } from '../components/mobile';
+import { unsaved } from '../components/draft';
 import { PhotoField } from '../components/photo-field';
 import { Button, Card, cx, Dialog, EmptyState, ErrorState, Field, fieldErrors, fmtDate, fmtTime, FormError, Input, PageHeader, Select, sentence, Skeleton, StatusBadge, useLoad } from '../components/ui';
 import { useSession } from '../session';
@@ -88,7 +89,8 @@ export function NewSalePage() {
 type SaveNow = 'saved' | 'saving' | 'offline' | 'refused';
 
 /** Keeps what is typed and what the server worked out from it together. One save at a time, the newest wins. */
-function useSale(id: string) {
+function useSale(id: string, user: string | undefined) {
+  const tab = useMemo(() => unsaved(`${user}:${id}:sale`), [user, id]);
   const [view, setView] = useState<SaleView | null>(null);
   const [data, setData] = useState<SaleData | null>(null);
   const [state, setState] = useState<SaveNow>('saved');
@@ -111,6 +113,8 @@ function useSale(id: string) {
       const r = await api<{ data: SaleView }>('GET', `/sales/${id}`);
       if (r.data.version < n.version) return;
       const typed = !serverWins && n.data !== null && (n.dirty || n.edits !== edits);
+      // Saved on another screen meanwhile: the next save here is told so, and does not write over it.
+      if (typed && r.data.version !== n.version) return;
       if (!typed) n.dirty = false;
       take(r.data, typed);
       setFailed(null);
@@ -131,6 +135,7 @@ function useSale(id: string) {
         if (err.problem.status === 0) {
           // The typed text stays on the page and is sent again by itself.
           n.dirty = true;
+          tab.keep({ version: n.version, data: n.data });
           setState('offline');
           window.clearTimeout(n.timer);
           n.timer = window.setTimeout(() => void flush(), 3000);
@@ -139,20 +144,23 @@ function useSale(id: string) {
         if (err.problem.status === 422) {
           // The typed text stays in its box, with what is wrong beside it, and is sent again after the next change.
           n.dirty = true;
+          tab.keep({ version: n.version, data: n.data });
           setError(err);
           setState('refused');
           return false;
         }
+        tab.drop();
         await reload(true);
         setError(err.problem.code === 'version_conflict' ? new ApiError({ ...err.problem, title: 'This form was changed on another screen. Its newest state is shown now; check it and go on.' }) : err);
         setState('saved');
         return false;
       }
     }
+    tab.drop();
     setState('saved');
     return true;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, reload]);
+  }, [id, reload, tab]);
   const flush = useCallback(async (): Promise<boolean> => {
     const n = now.current;
     window.clearTimeout(n.timer);
@@ -169,13 +177,22 @@ function useSale(id: string) {
     n.data = work(n.data);
     n.edits += 1;
     n.dirty = true;
+    tab.keep({ version: n.version, data: n.data });
     setData(n.data);
     setState('saving');
     window.clearTimeout(n.timer);
     n.timer = window.setTimeout(() => void flush(), wait);
-  }, [flush]);
+  }, [flush, tab]);
 
-  useEffect(() => { void reload(); }, [reload]);
+  useEffect(() => {
+    void reload().then(() => {
+      if (!now.current.version) return;
+      // What was typed here before the page was left, and could not be saved, unless the form was changed since.
+      const kept = tab.read<{ version: number; data: SaleData }>();
+      if (kept && kept.version === now.current.version) change(() => kept.data, 0);
+      else tab.drop();
+    });
+  }, [reload, change, tab]);
   useEffect(() => {
     const away = () => { if (document.visibilityState === 'hidden') void flush(); };
     document.addEventListener('visibilitychange', away);
@@ -203,7 +220,7 @@ export function SaleFormPage() {
   const { can, session } = useSession();
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
-  const sale = useSale(id);
+  const sale = useSale(id, session?.user_id);
   const products = useLoad(() => api<List<Product>>('GET', '/products').then((r) => r.data));
   const branches = useLoad(loadOpenBranches);
   const people = useLoad(() => api<List<{ id: string; full_name: string }>>('GET', '/agents?status=active&limit=200').then((r) => r.data));

@@ -123,7 +123,8 @@ export const followupRequest = z
     notes: text(1000).optional(),
     outside_hours_reason: text(500).optional(),
   })
-  .refine((b) => b.outcome !== 'promise_to_pay' || !!b.promised_date, { path: ['promised_date'], message: 'A promise to pay needs a date' });
+  .refine((b) => b.outcome !== 'promise_to_pay' || !!b.promised_date, { path: ['promised_date'], message: 'A promise to pay needs a date' })
+  .refine((b) => !b.promised_amount || !!b.promised_date, { path: ['promised_date'], message: 'Choose the promised date too' });
 
 // ---------- The Collection page (C-28) ----------
 export const DESK_TABS = ['to_collect', 'collected', 'not_collected', 'part_paid', 'promises', 'overdue', 'advance', 'unpaid'] as const;
@@ -151,7 +152,8 @@ export const deskExportQuery = z.strictObject({ ...deskFilters, promise: z.enum(
 /** "Did not pay" on a row: the reason, and the day the person promised. */
 export const notPaidRequest = z
   .strictObject({ loan_id: uuid, reason: z.enum(UNPAID_REASONS), promised_date: isoDate.optional(), promised_amount: moneyAbove.optional(), notes: text(500).optional(), outside_hours_reason: text(500).optional() })
-  .refine((u) => u.reason !== 'promise_to_pay' || !!u.promised_date, { path: ['promised_date'], message: 'A promise to pay needs a date' });
+  .refine((u) => u.reason !== 'promise_to_pay' || !!u.promised_date, { path: ['promised_date'], message: 'A promise to pay needs a date' })
+  .refine((u) => !u.promised_amount || !!u.promised_date, { path: ['promised_date'], message: 'Choose the promised date too' });
 
 // ---------- Savings (C-02) ----------
 export const savingsReturnRequest = z.strictObject({ loan_id: uuid });

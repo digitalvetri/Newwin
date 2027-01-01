@@ -231,4 +231,31 @@ describe('an individual and a business loan', () => {
     await p.getByRole('button', { name: 'Nothing changed' }).click();
     await p.getByText(/Is anything changed since the last one/).waitFor({ state: 'detached' });
   });
+
+  it('keeps what could not be saved when the page is left, and never writes over another screen', async () => {
+    const p = await ui.open(DEMO.agentA.phone, '/sales/new/business');
+    const q = await ui.open(DEMO.agentA.phone, '/sales');
+    const name = (x: Page) => x.getByRole('textbox', { name: /^Business name/ });
+    await p.getByRole('button', { name: 'New loan' }).click();
+    await name(p).fill('DUMMY First');
+    await saved(p);
+    const url = new URL(p.url()).pathname;
+    const long = 'DUMMY '.repeat(900).trim();
+    await name(p).fill(long);
+    await p.getByText('Not saved yet. Put right what is marked below.').waitFor();
+    // Away and back: still there, still marked.
+    await p.goto('/customers');
+    await p.goto(url);
+    await p.getByText('Not saved yet. Put right what is marked below.').waitFor();
+    expect(await name(p).inputValue()).toBe(long);
+    // Another screen saves the same form.
+    await q.goto(url);
+    await name(q).fill('DUMMY Other Screen');
+    await saved(q);
+    await name(p).fill('DUMMY Late');
+    await p.getByText(/This form was changed on another screen/).first().waitFor();
+    expect(await name(p).inputValue()).toBe('DUMMY Other Screen');
+    const id = url.split('/').pop()!;
+    expect((await s.agentA.agent.get(`/api/v1/sales/${id}`)).body.data.data.business.name).toBe('DUMMY Other Screen');
+  });
 });

@@ -10,7 +10,7 @@ import { ScopeService } from '../../common/scope.service';
 import { DATABASE, type Database } from '../../db/database';
 import { SettingsService } from '../settings/settings.service';
 import { countedTotal, expenseEntries } from '../expenses/expenses.queries';
-import { applicationWhere, dayBefore, istDate, loanWhere, rangeOf, type Range } from './filters';
+import { applicationWhere, dayBefore, istDate, loansOnce, loanWhere, rangeOf, type Range } from './filters';
 import { MoreReportsService } from './more-reports.service';
 import { add, barsBy, barsInTime, col, columnTotals, count, CUSTOMER, D, LOAN, m, money, sorted, sum, TYPE, type ReportBody } from './report-parts';
 
@@ -103,30 +103,27 @@ export class ReportsService {
   // ---------- §22.3 reconciliation ----------
 
   async reconcile(principal: Principal, f: Partial<ReportFilters>, r: Range): Promise<Reconciliation> {
-    const where = loanWhere(this.scope, principal, f);
-    const ledgerAt = async (date: string) =>
-      (await sql<{ v: string }>`SELECT coalesce(sum(g.debit - g.credit), 0)::text AS v FROM loan_ledger g JOIN loans l ON l.id = g.loan_id WHERE g.component = 'principal' AND g.value_date <= ${date} ${where}`.execute(this.db)).rows[0]!.v;
-    const one = async (q: ReturnType<typeof sql<{ v: string }>>) => (await q.execute(this.db)).rows[0]!.v;
-    const opening = await ledgerAt(dayBefore(r.from));
-    const disbursed = await one(sql<{ v: string }>`
-      SELECT coalesce(sum(d.approved_amount), 0)::text AS v FROM disbursements d JOIN loans l ON l.id = d.loan_id
-       WHERE d.status IN ('successful','reversed') AND d.disbursed_on BETWEEN ${r.from} AND ${r.to} ${where}`);
-    const reversedDisb = await one(sql<{ v: string }>`
-      SELECT coalesce(sum(d.approved_amount), 0)::text AS v FROM disbursement_transactions t JOIN disbursements d ON d.id = t.disbursement_id JOIN loans l ON l.id = d.loan_id
-       WHERE t.result = 'reversed' AND ${istDate(sql`t.occurred_at`)} BETWEEN ${r.from} AND ${r.to} ${where}`);
-    const collected = await one(sql<{ v: string }>`
-      SELECT coalesce(sum(a.amount), 0)::text AS v FROM payment_allocations a JOIN payments p ON p.id = a.payment_id JOIN loans l ON l.id = p.loan_id
-       WHERE a.component = 'principal' AND a.amount > 0 AND p.status IN ('posted','reversed') AND ${istDate(sql`p.collected_at`)} BETWEEN ${r.from} AND ${r.to} ${where}`);
-    const reversed = await one(sql<{ v: string }>`
-      SELECT coalesce(-sum(a.amount), 0)::text AS v FROM payment_allocations a JOIN payments p ON p.id = a.payment_id JOIN loans l ON l.id = p.loan_id
+    const where = loanWhere(this.scope, principal, f, { once: true });
+    const ledgerAt = (date: string) => sql`SELECT coalesce(sum(g.debit - g.credit), 0)::text FROM loan_ledger g JOIN loans l ON l.id = g.loan_id WHERE g.component = 'principal' AND g.value_date <= ${date} ${where}`;
+    // One question, so that a payment saved meanwhile is in all of its parts or in none.
+    const { opening, disbursed, reversed_disbursed: reversedDisb, collected, reversed, ledger_closing } = (await sql<Record<'opening' | 'disbursed' | 'reversed_disbursed' | 'collected' | 'reversed' | 'ledger_closing', string>>`
+      WITH ${loansOnce(this.scope, principal)} here AS (SELECT 1)
+      SELECT (${ledgerAt(dayBefore(r.from))}) AS opening, (${ledgerAt(r.to)}) AS ledger_closing,
+      (SELECT coalesce(sum(d.approved_amount), 0)::text FROM disbursements d JOIN loans l ON l.id = d.loan_id
+       WHERE d.status IN ('successful','reversed') AND d.disbursed_on BETWEEN ${r.from} AND ${r.to} ${where}) AS disbursed,
+      (SELECT coalesce(sum(d.approved_amount), 0)::text FROM disbursement_transactions t JOIN disbursements d ON d.id = t.disbursement_id JOIN loans l ON l.id = d.loan_id
+       WHERE t.result = 'reversed' AND ${istDate(sql`t.occurred_at`)} BETWEEN ${r.from} AND ${r.to} ${where}) AS reversed_disbursed,
+      (SELECT coalesce(sum(a.amount), 0)::text FROM payment_allocations a JOIN payments p ON p.id = a.payment_id JOIN loans l ON l.id = p.loan_id
+       WHERE a.component = 'principal' AND a.amount > 0 AND p.status IN ('posted','reversed') AND ${istDate(sql`p.collected_at`)} BETWEEN ${r.from} AND ${r.to} ${where}) AS collected,
+      (SELECT coalesce(-sum(a.amount), 0)::text FROM payment_allocations a JOIN payments p ON p.id = a.payment_id JOIN loans l ON l.id = p.loan_id
         JOIN payment_reversals x ON x.payment_id = p.id AND x.status = 'approved'
-       WHERE a.component = 'principal' AND a.amount < 0 AND ${istDate(sql`x.decided_at`)} BETWEEN ${r.from} AND ${r.to} ${where}`);
+       WHERE a.component = 'principal' AND a.amount < 0 AND ${istDate(sql`x.decided_at`)} BETWEEN ${r.from} AND ${r.to} ${where}) AS reversed`.execute(this.db)).rows[0]!;
     // Principal waiver and write-off are not built yet (Q-47): none exist in the records, so any
     // such ledger entry shows up as a difference rather than being explained away.
     const waived = '0.00';
     const writtenOff = '0.00';
     const closing = D(opening).plus(disbursed).minus(reversedDisb).minus(collected).plus(reversed).minus(waived).minus(writtenOff);
-    const ledgerClosing = D(await ledgerAt(r.to));
+    const ledgerClosing = D(ledger_closing);
     const difference = closing.minus(ledgerClosing);
     return {
       opening_principal: m(opening),

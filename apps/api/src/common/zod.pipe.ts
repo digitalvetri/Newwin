@@ -1,5 +1,5 @@
 import type { ArgumentMetadata, PipeTransform } from '@nestjs/common';
-import { NO_AADHAAR } from '@newwin/contracts';
+import { LIKE_AADHAAR } from '@newwin/contracts';
 import { z } from 'zod';
 import { looksLikeAadhaar } from '../modules/customers/identifiers';
 import { AppError } from './errors';
@@ -38,10 +38,13 @@ const atBoxes = (issues: readonly z.core.$ZodIssue[], at: PropertyKey[] = []): {
   });
 
 /** Boxes that hold another long number, or are never kept: an account, a transfer, a phone, a password. */
-const OTHER_NUMBER = /number|reference|phone|mobile|whatsapp|amount|_no$|_id$|upi|uuid|password|token|check|qr_text|file_name|^value$/;
+const OTHER_NUMBER = /(?<!door_)number|reference|phone|mobile|whatsapp|amount|_no$|_id$|upi|uuid|password|token|check|qr_text|file_name|^value$/;
+const UUID = /[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/gi;
+/** Every place where 12 digits may start, in groups of four or not. An amount with paise and a mobile after +91 are something else. */
+const TWELVE = /(?<!\d|\d\.)(?<!\+(?=91[6-9]))(?=(\d{4}[\s.\-–—]{0,3}\d{4}[\s.\-–—]{0,3}\d{4})(?!\d|\.\d))/g;
 /** Rule 5: the box where somebody typed a full Aadhaar number into words that would be kept. */
 export function aadhaarAt(v: unknown, at: string[] = []): string | null {
-  if (typeof v === 'string') return (v.match(/(?<![\w-]|\d\.)\d{4}[ -]?\d{4}[ -]?\d{4}(?![\w-]|\.\d)/g) ?? []).some(looksLikeAadhaar) ? at.join('.') : null;
+  if (typeof v === 'string') return [...v.replace(UUID, '').matchAll(TWELVE)].some((m) => looksLikeAadhaar(m[1]!.replace(/\D/g, ''))) ? at.join('.') : null;
   if (v === null || typeof v !== 'object') return null;
   for (const [k, x] of Object.entries(v)) {
     const found = OTHER_NUMBER.test(k) ? null : aadhaarAt(x, [...at, k]);
@@ -58,7 +61,7 @@ export class ZodPipe<S extends z.ZodType> implements PipeTransform<unknown, z.in
     const result = this.schema.safeParse(value ?? {});
     if (result.success) {
       const field = meta?.type === 'body' ? aadhaarAt(result.data) : null;
-      if (field !== null) throw new AppError(422, 'full_aadhaar_refused', { errors: [{ field, message: NO_AADHAAR }] });
+      if (field !== null) throw new AppError(422, 'full_aadhaar_refused', { errors: [{ field, message: LIKE_AADHAAR }] });
       return result.data;
     }
     throw new AppError(422, 'validation_failed', {

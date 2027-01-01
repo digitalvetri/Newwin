@@ -177,7 +177,7 @@ describe('C-32: when the server does not answer', () => {
       const again = p.getByRole('button', { name: 'Try again' });
       if (!(await again.count())) { wrong.push(`${who} ${path}: no "Try again" (${(await p.locator('main').innerText()).replace(/\s+/g, ' ').slice(0, 90)})`); await p.context().close(); continue; }
       broken = false;
-      for (let i = 0; i < 8 && (await again.count()); i++) { await again.first().click(); await p.waitForLoadState('networkidle'); await p.waitForTimeout(60); }
+      for (let i = 0; i < 8 && (await again.count()); i++) { await again.first().click({ timeout: 3000 }).catch(() => undefined /* gone by itself: checked below */); await p.waitForLoadState('networkidle'); await p.waitForTimeout(60); }
       if (await again.count()) wrong.push(`${who} ${path}: still broken after "Try again"`);
       await p.context().close();
     }

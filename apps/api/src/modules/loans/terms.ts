@@ -3,6 +3,7 @@ import Decimal from 'decimal.js';
 import { sql } from 'kysely';
 import type { Executor } from '../../db/database';
 import { AppError } from '../../common/errors';
+import { log } from '../../common/logger';
 import type { SettingsService } from '../settings/settings.service';
 
 /** The engine release recorded on each schedule (repayment_schedules.engine_version). */
@@ -108,6 +109,8 @@ export interface BuiltTerms {
 const plain = (e: FinanceEngineError) =>
   e.field.startsWith('fee') ? { field: 'processing_charge', message: 'The charges must be less than the loan' }
   : e.field === 'weeks' ? { field: 'times', message: 'Type a number of payments from 1 to 520' }
+  : e.code === 'calendar_unusable' ? { field: 'calendar', message: 'The holidays and weekly days off leave no day for a payment. The Admin can change them in Settings' }
+  : e.code === 'rounding_unfit' ? { field: 'amount', message: 'The amount is too small for this many payments' }
   : { field: e.field, message: 'These numbers do not make a loan. Check the amount, the interest and the number of payments' };
 
 /** Frozen terms → schedule and effective rate, for money given on this day. `times` is the number of payments. Engine input errors become 422 in plain words. */
@@ -118,7 +121,10 @@ export function build(policy: PolicyRow, principal: string, times: number, given
     const ear = effectiveAnnualRate(schedule, feeOf(policy, principal), policy.periods_per_year);
     return { schedule, effectiveAnnualRatePct: ear.annualPercent, processingFee: feeAmount(policy, principal), amountReceived: ear.amountReceived };
   } catch (e) {
-    if (e instanceof FinanceEngineError) throw new AppError(422, 'validation_failed', { errors: [plain(e)] });
+    if (e instanceof FinanceEngineError) {
+      log.warn('a loan could not be worked out', { code: e.code, field: e.field, error: e.message });
+      throw new AppError(422, 'validation_failed', { errors: [plain(e)] });
+    }
     throw e;
   }
 }

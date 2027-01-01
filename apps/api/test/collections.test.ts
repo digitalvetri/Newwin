@@ -409,10 +409,18 @@ describe('overdue and follow-ups', () => {
     expect(n.n).toBeGreaterThan(0);
     const noDate = await agentA.agent.post('/api/v1/followups').set(csrf(agentA)).send({ loan_id: loans[3]!.id, channel: 'meeting', contacted_at: `${day}T03:30:00Z`, outcome: 'promise_to_pay' });
     expect([noDate.status, noDate.body.code]).toEqual([422, 'validation_failed']);
+    const noDay = await agentA.agent.post('/api/v1/collections/not-paid').set(csrf(agentA)).send({ loan_id: loans[3]!.id, reason: 'not_available', promised_amount: '500.00' });
+    expect(noDay.body.errors, JSON.stringify(noDay.body)).toEqual([expect.objectContaining({ field: 'promised_date' })]);
     const promise = await agentA.agent.post('/api/v1/followups').set(csrf(agentA)).send({ loan_id: loans[3]!.id, channel: 'meeting', contacted_at: `${addDays(day, -1)}T05:30:00Z`, outcome: 'promise_to_pay', promised_amount: '1023.00', promised_date: addDays(day, 3) });
     expect(promise.status, JSON.stringify(promise.body)).toBe(201);
     const hist = await agentA.agent.get(`/api/v1/loans/${loans[3]!.id}/followups`);
     expect(hist.body.data.map((f: { outcome: string }) => f.outcome)).toEqual(['not_available', 'promise_to_pay', 'not_available']);
     expect((await agentB.agent.get(`/api/v1/loans/${loans[3]!.id}/followups`)).status).toBe(404);
   });
+
+  it('thirty follow-ups at the same moment are all answered', async () => {
+    const at = `${addDays(istToday(), -1)}T05:30:00Z`;
+    const all = await Promise.all(Array.from({ length: 30 }, () => agentA.agent.post('/api/v1/followups').set(csrf(agentA)).set('Idempotency-Key', randomUUID()).send({ loan_id: loans[2]!.id, channel: 'phone', contacted_at: at, outcome: 'not_available' })));
+    expect(all.map((r) => r.status)).toEqual(Array(30).fill(201));
+  }, 30_000);
 });

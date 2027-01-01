@@ -15,11 +15,13 @@ export function useLoad<T>(load: () => Promise<T>, deps: unknown[] = []) {
   const run = useCallback(load, deps);
   // Only the newest question may fill the screen: a slow answer to the one before is dropped.
   const newest = useRef(0);
+  // Also a reload that was started from an older view asks the question of now.
+  const asked = useRef(run);
   const reload = useCallback(async () => {
     const mine = ++newest.current;
     setLoading(true);
     try {
-      const answer = await run();
+      const answer = await asked.current();
       if (mine !== newest.current) return;
       setData(answer);
       setError(null);
@@ -28,10 +30,11 @@ export function useLoad<T>(load: () => Promise<T>, deps: unknown[] = []) {
     } finally {
       if (mine === newest.current) setLoading(false);
     }
-  }, [run]);
+  }, []);
   useEffect(() => {
+    asked.current = run;
     void reload();
-  }, [reload]);
+  }, [run, reload]);
   return { data, error, loading, reload };
 }
 

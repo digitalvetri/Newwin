@@ -25,6 +25,8 @@ export function createDatabase(config: AppConfig['database']): Database {
     password: config.password,
     ssl: config.ssl ? { rejectUnauthorized: true } : undefined,
     max: 10,
+    // A question that gets no connection is answered with an error, never left waiting for ever.
+    connectionTimeoutMillis: 15_000,
     application_name: 'newwin-api',
   });
   pool.on('error', (err) => {

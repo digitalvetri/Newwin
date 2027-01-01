@@ -30,6 +30,16 @@ export function useDraft<T extends object>(key: string, start: T): { f: T; set: 
   };
 }
 
+/** The same for a page that saves by itself: what has not reached the server yet, with the version it was typed on. */
+export const unsaved = (key: string) => {
+  const name = PREFIX + key;
+  return {
+    keep: (v: unknown) => sessionStorage.setItem(name, JSON.stringify(v)),
+    drop: () => sessionStorage.removeItem(name),
+    read: <T,>(): T | null => { try { return JSON.parse(sessionStorage.getItem(name) ?? 'null') as T | null; } catch { return null; } },
+  };
+};
+
 export const clearDrafts = () => {
   for (const k of Object.keys(sessionStorage)) if (k.startsWith(PREFIX)) sessionStorage.removeItem(k);
 };

@@ -16,6 +16,8 @@ const nullableText = (max: number) => z.string().trim().max(max, `At most ${max}
 /** 12 digits in a box for words: refused before the database refuses them (rule 5). */
 export const noAadhaar = (v: string | null | undefined) => !v || !/\d{4} ?\d{4} ?\d{4}/.test(v);
 export const NO_AADHAAR = 'Do not type an Aadhaar number here';
+/** A long number in a box for words: one in ten of other 12-digit numbers looks the same. */
+export const LIKE_AADHAAR = 'This looks like an Aadhaar number, which is never kept. A payment reference or an account number has a box of its own';
 
 export const GENDERS = ['female', 'male', 'other', 'undisclosed'] as const;
 export const MARITAL_STATUSES = ['married', 'divorced', 'widow', 'single'] as const;
@@ -60,17 +62,18 @@ export const customerPatchRequest = z
   })
   .refine((v) => Object.keys(v).some((k) => k !== 'version' && k !== 'correction_reason'), { message: 'Change at least one field', path: ['version'] });
 
+const place = (max: number) => optionalText(max).refine(noAadhaar, NO_AADHAAR);
 export const OWNERSHIP = ['self_owned', 'rented', 'parental'] as const;
 const addressParts = {
-  door_number: optionalText(30),
-  street: optionalText(120),
-  area: optionalText(120),
-  village: optionalText(120),
-  city: text(80),
-  district: optionalText(80),
-  state: text(80),
+  door_number: place(30),
+  street: place(120),
+  area: place(120),
+  village: place(120),
+  city: text(80).refine(noAadhaar, NO_AADHAAR),
+  district: place(80),
+  state: text(80).refine(noAadhaar, NO_AADHAAR),
   pin_code: z.string().regex(/^[1-9]\d{5}$/, 'Six digits, not starting with 0'),
-  landmark: optionalText(120),
+  landmark: place(120),
 };
 const lives = { residence_years: z.number().min(0).max(99.9).multipleOf(0.1), ownership_status: z.enum(OWNERSHIP) };
 const streetOrArea = (v: { street?: string | undefined; area?: string | undefined }) => Boolean(v.street || v.area);

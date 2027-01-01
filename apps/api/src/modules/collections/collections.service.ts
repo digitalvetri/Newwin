@@ -384,19 +384,19 @@ export class CollectionsService {
   private async nothingNew(trx: Executor, loanId: string, before: number) {
     if ((await this.countPayments(trx, loanId)) === before) return;
     const p = await this.latestPayment(trx, loanId);
-    throw new AppError(409, 'loan_changed', { detail: `${rupees(p!.amount)} was entered by ${p!.by} at ${p!.at} on ${dateWords(p!.on)}. Look at what is due now. Save again only if more money was paid` });
+    throw new AppError(409, 'loan_changed', { detail: `${p ? `${rupees(p.amount)} was entered by ${p.by} at ${p.at} on ${dateWords(p.on)}` : 'The payments of this loan have changed'}. Look at what is due now. Save again only if more money was paid` });
   }
 
   private async countPayments(db: Executor, loanId: string) {
     return Number((await db.selectFrom('payments').select((eb) => eb.fn.countAll<string>().as('n')).where('loan_id', '=', loanId).executeTakeFirstOrThrow()).n);
   }
 
-  /** The payment entered last, by the time it was entered. */
-  private async latestPayment(db: Executor, loanId: string) {
-    const p = await db.selectFrom('payments as p').innerJoin('users as u', 'u.id', 'p.collected_by').select(['p.amount', 'p.received_at', 'p.status', 'u.full_name']).where('p.loan_id', '=', loanId).orderBy('p.received_at', 'desc').limit(1).executeTakeFirst();
+  /** The payment entered last, by the time it was entered. `counting`: not one that was rejected or taken back. */
+  private async latestPayment(db: Executor, loanId: string, counting = false) {
+    const p = await db.selectFrom('payments as p').innerJoin('users as u', 'u.id', 'p.collected_by').select(['p.amount', 'p.received_at', 'p.status', 'u.full_name']).where('p.loan_id', '=', loanId).$if(counting, (q) => q.where('p.status', 'in', ['posted', 'pending_confirmation'])).orderBy('p.received_at', 'desc').limit(1).executeTakeFirst();
     if (!p) return null;
     const at = p.received_at as Date;
-    return { amount: money(p.amount), by: p.full_name, on: todayIst(at), at: new Date(at.getTime() + 330 * 60_000).toISOString().slice(11, 16), counts: p.status === 'posted' || p.status === 'pending_confirmation' };
+    return { amount: money(p.amount), by: p.full_name, on: todayIst(at), at: new Date(at.getTime() + 330 * 60_000).toISOString().slice(11, 16) };
   }
 
   private async lockLoan(trx: Executor, loanId: string) {
@@ -476,11 +476,11 @@ export class CollectionsService {
     const s = splitPayment(all, order, new Decimal(q.amount ?? full), date, next, later);
     const loan = await this.db.selectFrom('loans as l').innerJoin('v_savings as v', 'v.loan_id', 'l.id').select(['l.usual_savings', 'v.balance']).where('l.id', '=', loanId).executeTakeFirstOrThrow();
     const left = s.due.plus(s.ahead.amount).minus(s.loan);
-    const last = await this.latestPayment(this.db, loanId);
+    const last = await this.latestPayment(this.db, loanId, true);
     return {
       /** Sent back with the payment, so a payment entered meanwhile on another screen is noticed. */
       payments: await this.countPayments(this.db, loanId),
-      taken_today: last?.counts && last.on === todayIst() ? { amount: last.amount, at: last.at, by: last.by } : null,
+      taken_today: last && last.on === todayIst() ? { amount: last.amount, at: last.at, by: last.by } : null,
       date,
       due: s.due.toFixed(2),
       ahead: { count: s.ahead.count, amount: s.ahead.amount.toFixed(2) },
@@ -983,18 +983,18 @@ export class CollectionsService {
   }
 
   private async saveFollowup(trx: Executor, ctx: RequestContext, b: FollowupInput, opts: { fromSheet?: boolean } = {}) {
-    if (!(await this.scope.loanVisible(ctx.principal!, b.loan_id))) throw notFound();
+    if (!(await this.scope.loanVisible(ctx.principal!, b.loan_id, trx))) throw notFound();
     const at = new Date(b.contacted_at);
     if (at.getTime() > Date.now() + CLOCK_SKEW_MS) throw invalid('contacted_at', 'Cannot be in the future');
     if (b.promised_date && b.promised_date < todayIst(at)) throw invalid('promised_date', 'Cannot be before the contact');
-    const hours = await this.settings.get<{ from: string; to: string }>('contact_hours');
+    const hours = await this.settings.get<{ from: string; to: string }>('contact_hours', trx);
     const ist = new Date(at.getTime() + 330 * 60_000).toISOString().slice(11, 16);
     const outside = ist < hours.from || ist >= hours.to;
     if (outside && !b.outside_hours_reason) {
       throw new AppError(422, 'outside_contact_hours', { detail: `Contacts are allowed from ${hours.from} to ${hours.to} IST; this one is at ${ist}. Give a reason to record it; admins are told`, errors: [{ field: 'outside_hours_reason', message: 'Say why the contact was outside the permitted hours' }] });
     }
     const warnings: string[] = [];
-    const limit = await this.settings.getOrNull<number>('contacts_per_week_limit');
+    const limit = await this.settings.getOrNull<number>('contacts_per_week_limit', trx);
     const week = await trx
       .selectFrom('followups')
       .select((eb) => eb.fn.countAll<string>().as('n'))

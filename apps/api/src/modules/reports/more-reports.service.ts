@@ -11,7 +11,7 @@ import { DeskService } from '../collections/desk.service';
 import { figures, FiguresService, weekOf } from '../collections/figures.service';
 import { countedTotal, expenseEntries, incomeByPart, incomeEntries, INCOME_PARTS, monthlyTotals } from '../expenses/expenses.queries';
 import { SalaryService } from '../salary/salary.service';
-import { customerWhere, istDate, loanWhere, type Range } from './filters';
+import { customerWhere, istDate, loansOnce, loanWhere, type Range } from './filters';
 import { add, barsBy, barsInTime, col, count, CUSTOMER, D, LOAN, m, money, sum, TYPE, type ReportBody } from './report-parts';
 
 type F = Partial<ReportFilters>;
@@ -157,10 +157,10 @@ export class MoreReportsService {
   }
 
   private async byProduct(p: Principal, f: F, r: Range): Promise<ReportBody> {
-    const given = loanWhere(this.scope, p, f, { status: false, at: sql`g.posted_at` });
-    const now = loanWhere(this.scope, p, f, { status: false });
+    const given = loanWhere(this.scope, p, f, { status: false, once: true, at: sql`g.posted_at` });
+    const now = loanWhere(this.scope, p, f, { status: false, once: true });
     const rows = await this.rows(sql<ReportRow>`
-      WITH parts AS (
+      WITH ${loansOnce(this.scope, p)} parts AS (
         SELECT g.loan_id, (CASE WHEN g.entry_type = 'disbursement' THEN 1 ELSE -1 END) AS given, g.debit - g.credit AS disbursed, 0 AS running, 0::numeric AS balance
           FROM loan_ledger g JOIN loans l ON l.id = g.loan_id
          WHERE g.component = 'principal' AND g.entry_type IN ('disbursement','disbursement_reversal') AND g.value_date BETWEEN ${r.from} AND ${r.to} ${given}

@@ -412,7 +412,7 @@ export function FamilyPart({ p, onSaved, onLater, onChanged }: PartProps) {
   });
   const { f, set } = d;
   const s = useSave(async () => { d.done(); await onSaved(); });
-  const people = f.family.filter((m) => m.full_name.trim() || m.relationship.trim() || m.age || (m.earns && m.income.trim()));
+  const people = f.family.filter((m) => m.full_name.trim() || m.relationship.trim() || m.age || m.work_place?.trim() || (m.earns && m.income.trim()));
   const earners = people.filter((m) => m.earns);
   const sum = addMoney([f.mine, ...earners.map((m) => m.income)].map((v) => (isMoney(v) ? typed(v) : '0')));
   const house = f.house ?? (isMoney(f.mine) ? sum.replace(/\.00$/, '') : '');
