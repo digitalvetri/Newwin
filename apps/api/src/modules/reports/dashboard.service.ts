@@ -60,7 +60,7 @@ export class DashboardService {
       total_customers: n(sql`SELECT count(*)::int AS v FROM customers c WHERE c.status IN ('active','inactive') ${customerWhere(this.scope, principal, f)}`),
       total_active_customers: n(sql`SELECT count(DISTINCT l.customer_id)::int AS v FROM loans l WHERE l.status = 'active' ${lwAny}`),
       total_active_groups: n(sql`
-        SELECT count(*)::int AS v FROM groups g WHERE g.status = 'active'
+        SELECT count(*)::int AS v FROM groups g WHERE EXISTS (SELECT 1 FROM loans l WHERE l.group_id = g.id AND l.status = 'active')
           ${f.branch_id ? sql`AND g.branch_id = ${f.branch_id}` : sql``}
           ${f.center_id ? sql`AND g.center_id = ${f.center_id}` : sql``}
           ${f.agent_id ? sql`AND g.id IN (SELECT id FROM (${this.scope.groupsOf(f.agent_id)}) x)` : sql``}
@@ -82,7 +82,7 @@ export class DashboardService {
         SELECT coalesce(sum(i.interest_due - i.interest_paid), 0) AS v FROM repayment_instalments i JOIN repayment_schedules sc ON sc.id = i.schedule_id AND sc.is_current
           JOIN loans l ON l.id = i.loan_id WHERE l.status = 'active' AND i.due_date <= ${r.today} ${lwAny}`),
       total_active_agents: n(sql`
-        SELECT count(*)::int AS v FROM (${this.scope.handlers()}) h WHERE true
+        SELECT count(*)::int AS v FROM (${this.scope.handlers()}) h WHERE EXISTS (SELECT 1 FROM agent_assignments x WHERE x.agent_id = h.id AND x.effective_to IS NULL)
           ${f.agent_id ? sql`AND h.id = ${f.agent_id}` : sql``}
           ${s.all ? sql`` : sql`AND h.id = ${s.agentId}`}`),
     });

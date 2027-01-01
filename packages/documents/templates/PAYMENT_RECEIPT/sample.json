@@ -1,0 +1,42 @@
+{
+  "document": {
+    "document_no": "NWD-2027-000001"
+  },
+  "lender": {
+    "legal_name": "DUMMY Microfinance",
+    "address": "DUMMY 1 Test Street, Coimbatore 641001",
+    "phone": "0422 1234567",
+    "registration_no": "DUMMY-REG-1",
+    "receipt_note": "DUMMY Thank you",
+    "grievance_contact": "DUMMY Officer, 9000000000"
+  },
+  "customer": {
+    "full_name": "DUMMY Customer",
+    "customer_code": "NWC-1001"
+  },
+  "loan": {
+    "loan_no": "NWL-2027-000001",
+    "group": "DUMMY Malligai",
+    "business": ""
+  },
+  "receipt": {
+    "receipt_no": "NWR-GNP-2027-000001",
+    "duplicate": false,
+    "void": false,
+    "received_at": "2027-02-08T04:45:00.000Z",
+    "payment_label": "1 of 10",
+    "amount": "1123.00",
+    "loan": "1023.00",
+    "principal": "1000.00",
+    "interest": "23.00",
+    "savings": "100.00",
+    "savings_total": "100.00",
+    "mode": "Cash",
+    "reference": "",
+    "paid_by_name": "",
+    "balance": "9000.00"
+  },
+  "agent": {
+    "name": "DUMMY Credit Ravi"
+  }
+}

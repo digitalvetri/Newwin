@@ -1,0 +1,10 @@
+.doc-head{display:flex;justify-content:space-between;gap:4mm;border-bottom:.6mm solid #7a1026;padding-bottom:2.5mm;margin-bottom:3mm;font-size:8pt}
+.who{display:flex;align-items:center;gap:3mm}.lender{font-weight:700;font-size:12pt}.no{white-space:nowrap;color:#444}
+h1{font-size:13pt;margin:0 0 1mm;border:0;padding:0}.sub{margin:0 0 3mm;color:#333}
+.mark{font-size:16pt;font-weight:700;border:.6mm solid #7a1026;color:#7a1026;display:inline-block;padding:0 3mm;margin:0 0 2mm}
+td,th{padding:1.2mm 1.5mm;border:0;border-bottom:.2mm solid #ccc;text-align:left}th{width:66%;font-weight:400;color:#333}td{text-align:right}
+.big th,.big td{font-weight:700;font-size:12pt;color:#000;background:#f7eef0}.sum th,.sum td{font-weight:700;color:#000}
+.words{margin:1.5mm 0 3mm;font-weight:700}
+.signs{display:flex;justify-content:space-between;margin-top:12mm}.signs div{border-top:.25mm solid #222;width:50mm;text-align:center;padding-top:1mm;font-size:8.5pt}
+.foot{margin-top:5mm;font-size:8.5pt;color:#333}.foot p{margin:0 0 1mm}.note{font-weight:700}
+.small{font-size:8.5pt;color:#333;margin:1mm 0 0}

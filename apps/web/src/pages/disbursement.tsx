@@ -1,9 +1,9 @@
-import { counted, payments, payWay } from '@newwin/contracts';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { payments, payWay } from '@newwin/contracts';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
-import { afterScan, api, openFile, type List } from '../api';
-import { DummyLabel, FilePick, istToday, PhotoButton, rupees, Tabs, toApiError, useSensitive } from '../components/loan-ui';
-import { Button, Card, DataTable, EmptyState, ErrorState, Field, fieldErrors, fmtDate, fmtDateTime, FormError, Input, PageHeader, Select, Skeleton, StatusBadge, useLoad } from '../components/ui';
+import { api, openFile, type List } from '../api';
+import { DummyLabel, rupees, Tabs, toApiError } from '../components/loan-ui';
+import { Card, DataTable, EmptyState, ErrorState, fmtDate, fmtDateTime, Input, PageHeader, Select, Skeleton, StatusBadge, useLoad } from '../components/ui';
 import { useSession } from '../session';
 import { ApplicationForms, LoanCard } from '../components/customer-forms';
 import { WAYS } from './payouts';

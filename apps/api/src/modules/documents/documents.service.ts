@@ -18,6 +18,7 @@ import { FilesService } from '../files/files.service';
 import { build, feeAmount, loadPolicy, type PolicyRow, termsMissing } from '../loans/terms';
 import { CompanyService } from '../organization/company.service';
 import { PdfClient, PdfUnavailable } from '../templates/pdf.client';
+import { splitOf } from '../collections/split';
 import { FormDataService } from './form-data.service';
 
 const RETRY_EVERY_MS = 30_000;
@@ -25,7 +26,7 @@ const RETRY_EVERY_MS = 30_000;
 const MAX_ATTEMPTS = 120;
 
 export interface QueuedReceipt {
-  template_code: 'WEEKLY_RECEIPT' | 'INDIVIDUAL_RECEIPT' | 'BUSINESS_RECEIPT';
+  template_code: 'PAYMENT_RECEIPT';
   id: string | null;
   document_no: string | null;
   status: 'queued' | 'not_generated';
@@ -50,6 +51,9 @@ export interface QueuedDocument {
  * document, one row per signer.
  */
 type KeptCode = (typeof KEPT_FORMS)[number];
+/** The app's own receipts: figures and the company's details, no legal wording. */
+type ReceiptCode = 'PAYMENT_RECEIPT' | 'PAYOUT_RECEIPT';
+const MODES: Readonly<Record<string, string>> = { cash: 'Cash', upi: 'UPI', bank_transfer: 'Bank' };
 const isKept = (code: string): code is KeptCode => (KEPT_FORMS as readonly string[]).includes(code);
 const notMade = (code: string) => `${formName(code)}: New Win has given no paper for this, so none is made`;
 
@@ -64,7 +68,7 @@ const said = (snapshot: unknown) => {
 
 let shipped: Map<string, TemplateFiles> | null = null;
 /** The forms that ship with the app. Read once. */
-const shippedForm = (code: FormCode): TemplateFiles => {
+const shippedForm = (code: FormCode | ReceiptCode): TemplateFiles => {
   shipped ??= new Map(readAllTemplates().map((t) => [t.code, t]));
   const t = shipped.get(code);
   if (!t) throw new Error(`The form ${code} is missing from this build`);
@@ -133,7 +137,7 @@ export class DocumentsService implements OnModuleInit, OnModuleDestroy {
    */
   async queue(trx: Executor, ctx: RequestContext, code: LoanDocumentCode, loanId: string): Promise<QueuedDocument> {
     if (isKept(code)) return this.queueForLoan(trx, ctx, code, loanId);
-    const template = await trx.selectFrom('document_templates').select(['id', 'version']).where('code', '=', code).where('status', '=', 'active').executeTakeFirst();
+    const template = code === 'PAYOUT_RECEIPT' ? await this.builtIn(trx, ctx, code) : await trx.selectFrom('document_templates').select(['id', 'version']).where('code', '=', code).where('status', '=', 'active').executeTakeFirst();
     // C-24: with the approval come the terms sheet and, when the approved figures differ, a new Tamil page and group form.
     if (!template && code === 'SANCTION_LETTER') return this.queueForLoan(trx, ctx, 'LOAN_TERMS_SHEET', loanId);
     if (!template) return { template_code: code, id: null, document_no: null, status: 'not_generated', reason: notMade(code) };
@@ -237,7 +241,7 @@ export class DocumentsService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** The row of a form that ships with the app, added the first time and whenever a new release changed the form. */
-  private async builtIn(trx: Executor, ctx: RequestContext, code: KeptCode): Promise<{ id: string; version: number }> {
+  private async builtIn(trx: Executor, ctx: RequestContext, code: KeptCode | ReceiptCode): Promise<{ id: string; version: number }> {
     const t = shippedForm(code);
     await sql`SELECT pg_advisory_xact_lock(hashtext(${`template:${code}`}))`.execute(trx);
     const last = await trx.selectFrom('document_templates').select(['id', 'version', 'status', 'built_in', 'html_body', 'css_body', 'field_schema', 'page_setup']).where('code', '=', code).orderBy('version', 'desc').limit(1).executeTakeFirst();
@@ -275,8 +279,7 @@ export class DocumentsService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * A receipt for a posted payment (§23.6): WEEKLY_RECEIPT for group loans, INDIVIDUAL_RECEIPT or
-   * BUSINESS_RECEIPT otherwise. `variant` marks a reprint DUPLICATE or a reversed receipt VOID.
+   * A receipt for a posted payment (§23.6). `variant` marks a reprint DUPLICATE or a reversed receipt VOID.
    */
   async queueReceipt(trx: Executor, ctx: RequestContext, paymentId: string, variant: { duplicate: boolean; void: boolean } = { duplicate: false, void: false }): Promise<QueuedReceipt> {
     const p = await trx
@@ -292,27 +295,25 @@ export class DocumentsService implements OnModuleInit, OnModuleDestroy {
         'p.amount',
         'p.payment_mode',
         'p.transaction_reference',
+        'p.paid_by_name',
         'p.collected_at',
         'l.id as loan_id',
         'l.loan_no',
-        'l.loan_type',
         'l.application_id',
         'l.application_member_id',
         'c.customer_code',
         'c.full_name',
         'u.full_name as agent_name',
-        'u.staff_code',
         'g.name as group_name',
-        'g.group_code',
         'b.name as business_name',
         'r.receipt_no',
         'r.outstanding_after',
       ])
       .where('p.id', '=', paymentId)
       .executeTakeFirstOrThrow();
-    const code = p.loan_type === 'group' ? 'WEEKLY_RECEIPT' : p.loan_type === 'business' ? 'BUSINESS_RECEIPT' : 'INDIVIDUAL_RECEIPT';
-    const template = await trx.selectFrom('document_templates').select(['id', 'version']).where('code', '=', code).where('status', '=', 'active').executeTakeFirst();
-    if (!template) return { template_code: code, id: null, document_no: null, status: 'not_generated', reason: notMade(code) };
+    const code = 'PAYMENT_RECEIPT';
+    const template = await this.builtIn(trx, ctx, code);
+    const money = await splitOf(trx, p.loan_id, paymentId);
     const split = await trx
       .selectFrom('payment_allocations as a')
       .leftJoin('repayment_instalments as i', 'i.id', 'a.instalment_id')
@@ -327,26 +328,26 @@ export class DocumentsService implements OnModuleInit, OnModuleDestroy {
     const hi = nos.length ? Math.max(...nos) : null;
     const documentNo = await nextYearlyNumber(trx, 'document', 'NWD');
     const data = {
-      document: { document_no: documentNo, template_label: `${code} v${template.version}` },
+      document: { document_no: documentNo },
       lender: await this.lender(trx),
       customer: { customer_code: p.customer_code, full_name: p.full_name },
-      loan: { loan_no: p.loan_no },
-      ...(p.loan_type === 'group' ? { group: { name: p.group_name, group_code: p.group_code } } : {}),
-      ...(p.loan_type === 'business' ? { business: { name: p.business_name } } : {}),
+      loan: { loan_no: p.loan_no, group: p.group_name ?? '', business: p.business_name ?? '' },
       receipt: {
         receipt_no: p.receipt_no,
         duplicate: variant.duplicate,
         void: variant.void,
         received_at: (p.collected_at as Date).toISOString(),
-        instalment_label: lo === null ? '' : `${lo === hi ? lo : `${lo}–${hi}`} of ${Number(count.n)}`,
+        payment_label: lo === null ? '' : `${lo === hi ? lo : `${lo} to ${hi}`} of ${Number(count.n)}`,
         amount: new Decimal(p.amount).toFixed(2),
+        ...money,
         principal: sumOf('principal'),
         interest: sumOf('interest'),
-        mode: p.payment_mode,
+        mode: MODES[p.payment_mode] ?? p.payment_mode,
         reference: p.transaction_reference ?? '',
+        paid_by_name: p.paid_by_name ?? '',
         balance: new Decimal(p.outstanding_after).toFixed(2),
       },
-      agent: { name: p.agent_name, code: p.staff_code },
+      agent: { name: p.agent_name },
     };
     const row = await trx
       .insertInto('generated_documents')
@@ -571,23 +572,34 @@ export class DocumentsService implements OnModuleInit, OnModuleDestroy {
         certificate: { issued_on: todayIst() },
       };
     }
-    if (code === 'DISBURSEMENT_ACK') {
+    if (code === 'PAYOUT_RECEIPT') {
       const d = await trx
         .selectFrom('disbursements as d')
         .innerJoin('disbursement_transactions as x', (j) => j.onRef('x.disbursement_id', '=', 'd.id').on('x.result', '=', 'successful'))
         .innerJoin('users as u', 'u.id', 'x.recorded_by')
-        .select(['d.net_amount', 'd.payment_method', 'x.transaction_reference', 'x.occurred_at', 'u.full_name'])
+        .select(['d.disbursement_no', 'd.net_amount', 'd.payment_method', 'd.charges', 'd.charges_mode', 'x.transaction_reference', 'x.occurred_at', 'u.full_name'])
         .where('d.loan_id', '=', loanId)
         .where('d.status', '=', 'successful')
         .executeTakeFirst();
-      if (!d) throw new AppError(409, 'invalid_transition', { detail: 'The acknowledgement is generated after a successful disbursement' });
+      if (!d) throw new AppError(409, 'invalid_transition', { detail: 'The payout receipt is made after the money is given' });
+      const charges = ((d.charges ?? []) as unknown as { name: string; amount: string }[]).map(({ name, amount }) => ({ name, amount }));
       return {
-        document,
+        document: { document_no: document.document_no },
         lender: await this.lender(trx),
         customer,
-        group: { name: l.group_name },
-        loan: { loan_no: l.loan_no },
-        disbursement: { amount: new Decimal(d.net_amount).toFixed(2), disbursed_at: (d.occurred_at as Date).toISOString(), mode: d.payment_method, reference: d.transaction_reference, by_name: d.full_name, by_code: null },
+        loan: { loan_no: l.loan_no, group: l.group_name ?? '' },
+        payout: {
+          no: d.disbursement_no,
+          given_at: (d.occurred_at as Date).toISOString(),
+          mode: MODES[d.payment_method] ?? d.payment_method,
+          reference: d.transaction_reference ?? '',
+          amount: new Decimal(d.net_amount).toFixed(2),
+          has_charges: charges.length > 0,
+          charges,
+          charges_total: charges.reduce((t, x) => t.plus(x.amount), new Decimal(0)).toFixed(2),
+          charges_mode: d.charges_mode ? (MODES[d.charges_mode] ?? d.charges_mode) : '',
+          by_name: d.full_name,
+        },
       };
     }
     throw new Error(`No contents for ${code}`);

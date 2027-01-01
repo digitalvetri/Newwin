@@ -92,6 +92,63 @@ describe.each(['admin', 'manager', 'credit', 'agentA'] as const)('%s', (who) => 
   }, 240_000);
 });
 
+/** Everything that can be pressed or typed in, except the other choices of a group that the arrow keys reach. */
+const CAN = `[...document.querySelectorAll('a[href],button,input,select,textarea,summary,[tabindex="0"]')].filter((e) => !e.disabled && e.tabIndex >= 0 && e.type !== 'hidden' && e.checkVisibility({ visibilityProperty: true }) && e.getBoundingClientRect().width > 1 && !e.closest('[inert]') && !(e.type === 'radio' && !e.checked))`;
+describe.each(['admin', 'manager', 'credit', 'agentA'] as const)('A5 step 18, by keyboard only: %s', (who) => {
+  it('Tab reaches everything on every page, one can see where one is, and a box opens, holds and closes', async () => {
+    const wrong: string[] = [];
+    let stops = 0;
+    let boxes = 0;
+    const p = await ui.open(DEMO[who].phone, '/profile', 1440);
+    for (const path of PAGES()[who]) {
+      await p.goto(path);
+      await p.waitForLoadState('networkidle');
+      await p.waitForTimeout(100);
+      // An old address opens its box by itself: closed first.
+      if (await p.locator('[role=dialog]:visible').count()) { await p.keyboard.press('Escape'); await p.waitForTimeout(150); }
+      const all = (await p.evaluate(`(() => { const a = ${CAN}; a.forEach((e, i) => e.setAttribute('data-k', i)); return a.map((e) => (e.getAttribute('aria-label') || e.innerText || e.name || e.id || e.tagName).slice(0, 40)); })()`)) as string[];
+      const reached = new Set<string>();
+      await p.evaluate('document.activeElement?.blur()');
+      let out = 0;
+      for (let i = 0; i < all.length * 2 + 20; i++) {
+        await p.keyboard.press('Tab');
+        const at = (await p.evaluate(`(() => { const e = document.activeElement; if (!e || e === document.body) return null; const st = (x) => { const c = getComputedStyle(x); return c.outlineStyle !== 'none' && parseFloat(c.outlineWidth) > 0 || c.boxShadow !== 'none'; }; return { k: e.getAttribute('data-k'), seen: st(e) || (e.parentElement && st(e.parentElement)) || (e.nextElementSibling && st(e.nextElementSibling)), date: ['date', 'time', 'month'].includes(e.type), name: (e.getAttribute('aria-label') || e.innerText || e.id || e.tagName).slice(0, 40) }; })()`)) as { k: string | null; seen: boolean; date: boolean; name: string } | null;
+        if (!at) { if (++out > 1) break; continue; }
+        if (at.k !== null) {
+          if (reached.has(at.k) && reached.size >= all.length) break;
+          reached.add(at.k);
+        }
+        // Inside a date box the ring is on the part of it that is chosen, drawn by the browser.
+        if (!at.seen && !at.date) wrong.push(`${path}: one cannot see that "${at.name.replace(/\s+/g, ' ')}" is chosen`);
+      }
+      stops += reached.size;
+      const left = all.filter((_, i) => !reached.has(String(i)));
+      if (left.length) wrong.push(`${path}: Tab does not reach ${left.slice(0, 5).map((x) => `"${x.replace(/\s+/g, ' ')}"`).join(', ')}`);
+      // The first box this page opens, by Enter; Tab stays in it, Escape closes it and gives the place back.
+      const names = (await p.evaluate("[...document.querySelectorAll('main button:not([disabled])')].filter((b) => b.checkVisibility()).map((b) => (b.getAttribute('aria-label') || b.innerText).trim()).filter((n) => /^(\\+|Add|New|Collect|Change|Did not|Edit|Correct|Move|Choose|Give)/.test(n))")) as string[];
+      for (const name of [...new Set(names)].slice(0, 3)) {
+        const b = p.getByRole('button', { name, exact: true }).locator('visible=true').first();
+        if (!(await b.count())) continue;
+        await b.focus();
+        await p.keyboard.press('Enter');
+        const box = p.locator('dialog[open]:visible, [role=dialog]:visible').first();
+        if (!(await box.waitFor({ timeout: 700 }).then(() => true, () => false))) { await p.goto(path); await p.waitForLoadState('networkidle'); continue; }
+        boxes += 1;
+        for (let i = 0; i < 25; i++) await p.keyboard.press('Tab');
+        if (!(await box.evaluate((d) => d.contains(d.ownerDocument.activeElement) || d.ownerDocument.activeElement === d.ownerDocument.body))) wrong.push(`${path} › ${name}: Tab leaves the box`);
+        await p.keyboard.press('Escape');
+        if (await box.waitFor({ state: 'hidden', timeout: 1500 }).then(() => false, () => true)) wrong.push(`${path} › ${name}: Escape does not close the box`);
+        else if (!(await b.evaluate((x) => x === x.ownerDocument.activeElement))) wrong.push(`${path} › ${name}: the place is lost after closing`);
+        await p.goto(path);
+        await p.waitForLoadState('networkidle');
+      }
+    }
+    await p.context().close();
+    console.log(`[gate] ${who}: ${stops} places reached with Tab, ${boxes} boxes opened and closed by keyboard`);
+    expect([...new Set(wrong)]).toEqual([]);
+  }, 400_000);
+});
+
 describe('C-32: when the server does not answer', () => {
   it('every page says so with "Try again", and comes back when it is pressed', async () => {
     const wrong: string[] = [];

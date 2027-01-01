@@ -36,6 +36,14 @@ export function countDays(days: readonly AttendanceDay[], o: { joined: string; l
   return n;
 }
 
+/** The Admin's own number of paid days (C-31): leave stays as it was, and what is then neither paid nor leave is absent. */
+export function withPaidDays(d: Days, set: number, leavePaid: boolean): Days {
+  const all = d.paid + d.absent + (leavePaid ? 0 : d.leave) + d.to_check.length;
+  const rest = Math.max(0, all - set);
+  const leave = leavePaid ? Math.min(d.leave, set) : Math.min(d.leave, rest);
+  return { paid: set, leave, absent: leavePaid ? rest : rest - leave, to_check: [] };
+}
+
 export interface Rate { monthly_salary: string; allowances: string; deductions: string; pf: string | null; esi: string | null; professional_tax: string | null }
 type Money = Pick<SalaryLine, 'monthly_salary' | 'salary' | 'allowances' | 'correction' | 'advance' | 'deductions' | 'pf' | 'esi' | 'professional_tax' | 'net_pay'>;
 

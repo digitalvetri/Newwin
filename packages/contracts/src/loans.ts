@@ -135,7 +135,7 @@ export const loanRequestListQuery = z.strictObject({ status: z.enum(['requested'
 export const loanRequestDecision = z.strictObject({ decision: z.enum(['approved', 'rejected']), note: text(500).optional() });
 
 // ---------- Generated and signed documents ----------
-export const GENERATABLE_TEMPLATES = ['INCOME_GEN_APPLICATION', 'TAMIL_LOAN_FORM', 'LOAN_TERMS_SHEET', 'SANCTION_LETTER', 'TERMS_STATEMENT', 'DISBURSEMENT_ACK'] as const;
+export const GENERATABLE_TEMPLATES = ['INCOME_GEN_APPLICATION', 'TAMIL_LOAN_FORM', 'LOAN_TERMS_SHEET', 'SANCTION_LETTER', 'TERMS_STATEMENT', 'PAYOUT_RECEIPT'] as const;
 export type GeneratableTemplate = (typeof GENERATABLE_TEMPLATES)[number];
 export const SIGNER_ROLES = ['borrower', 'group_leader', 'contact_officer', 'guarantor', 'admin'] as const;
 export const SIGNATURE_METHODS = ['ink', 'thumb_impression'] as const;

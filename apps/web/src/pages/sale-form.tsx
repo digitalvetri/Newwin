@@ -94,7 +94,7 @@ function useSale(id: string) {
   const [state, setState] = useState<SaveNow>('saved');
   const [error, setError] = useState<ApiError | null>(null);
   const [failed, setFailed] = useState<ApiError | null>(null);
-  const now = useRef({ version: 0, data: null as SaleData | null, saved: null as SaleData | null, dirty: false, running: null as Promise<boolean> | null, timer: 0 });
+  const now = useRef({ version: 0, data: null as SaleData | null, saved: null as SaleData | null, dirty: false, edits: 0, running: null as Promise<boolean> | null, timer: 0 });
 
   const take = (v: SaleView, keepTyped: boolean) => {
     const n = now.current;
@@ -103,11 +103,16 @@ function useSale(id: string) {
     setView(v);
     if (!keepTyped) { n.data = v.data; setData(v.data); }
   };
-  const reload = useCallback(async () => {
+  /** An answer that comes late never replaces what was typed or saved while it was on its way, or what is not saved yet. */
+  const reload = useCallback(async (serverWins = false) => {
+    const n = now.current;
+    const edits = n.edits;
     try {
       const r = await api<{ data: SaleView }>('GET', `/sales/${id}`);
-      now.current.dirty = false;
-      take(r.data, false);
+      if (r.data.version < n.version) return;
+      const typed = !serverWins && n.data !== null && (n.dirty || n.edits !== edits);
+      if (!typed) n.dirty = false;
+      take(r.data, typed);
       setFailed(null);
     } catch (e) { setFailed(toApiError(e)); }
   }, [id]);
@@ -138,7 +143,7 @@ function useSale(id: string) {
           setState('refused');
           return false;
         }
-        await reload();
+        await reload(true);
         setError(err.problem.code === 'version_conflict' ? new ApiError({ ...err.problem, title: 'This form was changed on another screen. Its newest state is shown now; check it and go on.' }) : err);
         setState('saved');
         return false;
@@ -162,6 +167,7 @@ function useSale(id: string) {
     const n = now.current;
     if (!n.data) return;
     n.data = work(n.data);
+    n.edits += 1;
     n.dirty = true;
     setData(n.data);
     setState('saving');

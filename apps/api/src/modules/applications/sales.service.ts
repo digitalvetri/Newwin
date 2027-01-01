@@ -3,7 +3,6 @@ import {
   BUSINESS_KINDS,
   addMoney,
   counted,
-  dateWords,
   isMoneyAboveZero,
   parseMoney,
   payWay,
@@ -39,7 +38,6 @@ import { ScopeService } from '../../common/scope.service';
 import { CONFIG, type AppConfig } from '../../config/config';
 import { DATABASE, type Database, type Executor } from '../../db/database';
 import { DocumentsService } from '../documents/documents.service';
-import { FilesService } from '../files/files.service';
 import { GroupsService } from '../groups/groups.service';
 import { loadPolicy, type PolicyRow } from '../loans/terms';
 import { ProductsService, productTerms } from '../products/products.service';
@@ -75,7 +73,6 @@ export class SalesService {
     private readonly groups: GroupsService,
     private readonly products: ProductsService,
     private readonly documents: DocumentsService,
-    private readonly files: FilesService,
   ) {}
 
   // ---------- Finding a form ----------

@@ -212,7 +212,7 @@ export function Receipt({ loanId, who }: { loanId: string; who: string }) {
     setBusy(true);
     setErr(null);
     try {
-      const url = await openFile(await readyForm(loanId, 'DISBURSEMENT_ACK'), 'Payout receipt');
+      const url = await openFile(await readyForm(loanId, 'PAYOUT_RECEIPT'), 'Payout receipt');
       if (tab) tab.location.href = url;
       else window.location.assign(url);
     } catch (e) {

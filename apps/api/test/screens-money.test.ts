@@ -152,6 +152,8 @@ describe('F-06: what the loan costs, while it is typed', () => {
   it('shows it after the amount and weeks are chosen; the product page flags a product that is on without a rate', async () => {
     const c = await completeCustomer(h, 'DUMMY Cost Shown', 'SK');
     const p = await ui.open(DEMO.agentA.phone, `/sales/new/individual?customer=${c.id}`);
+    // A slow phone network: what is typed while an answer is on its way must stay.
+    await p.route('**/api/v1/**', async (r) => { await new Promise((k) => setTimeout(k, 200 + Math.random() * 1200)); await r.continue(); });
     // The unfinished one from before is offered first.
     const fresh = p.getByRole('button', { name: 'New loan' });
     const product = p.getByRole('combobox', { name: /^Product/ });

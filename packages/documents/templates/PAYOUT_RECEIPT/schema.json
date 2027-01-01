@@ -1,0 +1,77 @@
+{
+  "fields": {
+    "customer.customer_code": {
+      "label": "customer code"
+    },
+    "customer.full_name": {
+      "label": "full name"
+    },
+    "document.document_no": {
+      "label": "document no"
+    },
+    "lender.address": {
+      "label": "address"
+    },
+    "lender.grievance_contact": {
+      "label": "grievance contact"
+    },
+    "lender.legal_name": {
+      "label": "legal name"
+    },
+    "lender.phone": {
+      "label": "phone"
+    },
+    "lender.receipt_note": {
+      "label": "receipt note"
+    },
+    "lender.registration_no": {
+      "label": "registration no"
+    },
+    "loan.group": {
+      "label": "group"
+    },
+    "loan.loan_no": {
+      "label": "loan no"
+    },
+    "payout.amount": {
+      "label": "amount",
+      "type": "money"
+    },
+    "payout.by_name": {
+      "label": "by name"
+    },
+    "payout.charges": {
+      "label": "charges",
+      "type": "list"
+    },
+    "payout.charges[].amount": {
+      "label": "amount"
+    },
+    "payout.charges[].name": {
+      "label": "name"
+    },
+    "payout.charges_mode": {
+      "label": "charges mode"
+    },
+    "payout.charges_total": {
+      "label": "charges total",
+      "type": "money"
+    },
+    "payout.given_at": {
+      "label": "given at"
+    },
+    "payout.has_charges": {
+      "label": "has charges",
+      "type": "boolean"
+    },
+    "payout.mode": {
+      "label": "mode"
+    },
+    "payout.no": {
+      "label": "no"
+    },
+    "payout.reference": {
+      "label": "reference"
+    }
+  }
+}
