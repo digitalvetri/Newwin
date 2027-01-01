@@ -183,7 +183,7 @@ export function PageHeader({ title, crumbs, actions, children }: { title: string
           </nav>
         )}
         <h1 className="text-[22px] font-semibold tracking-tight md:text-[32px]">{title}</h1>
-        {children && <div className="mt-1 text-sm text-muted">{children}</div>}
+        {children && <div className="mt-1 text-sm text-muted [overflow-wrap:anywhere]">{children}</div>}
       </div>
       {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
     </div>

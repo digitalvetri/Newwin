@@ -204,7 +204,7 @@ function People({ tab, rows, open }: { tab: Tab; rows: Row[]; open: (kind: 'coll
         const late = key.startsWith('late');
         return (
           <section key={key} aria-label={g.group_id ? g.group_code! : late ? 'Late loans without a group' : 'Individual and business loans'}>
-            <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+            <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm [overflow-wrap:anywhere]">
               <h2 className="text-base font-semibold">{g.group_id ? g.center : 'Individual and business loans'}</h2>
               {g.group_id && <><span>{g.group_code}{g.group_name && g.group_name !== g.group_code ? `, ${g.group_name}` : ''}</span>{!late && g.meeting_time && <span>{time12(g.meeting_time)}</span>}</>}
               {late && <StatusBadge status="Late from earlier days" tone="red" />}

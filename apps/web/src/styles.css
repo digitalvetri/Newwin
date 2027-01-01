@@ -62,6 +62,12 @@ h1 { font-size: clamp(1.4rem, 1.0rem + 0.8vw, 1.9rem); font-weight: 700; letter-
 h2 { font-size: clamp(1.1rem, 0.85rem + 0.5vw, 1.35rem); font-weight: 600; letter-spacing: -0.01em; }
 h3 { font-size: clamp(0.95rem, 0.75rem + 0.3vw, 1.1rem); font-weight: 600; }
 
+/* A name of one very long word goes on to the next line; it never makes the page wider than the phone.
+   Buttons, figures and tables on a wide screen keep their words whole as long as there is room. */
+body { overflow-wrap: break-word; }
+h1, h2, h3, p, dl, li, nav, label, legend, summary, caption { overflow-wrap: anywhere; }
+button, table, .tabular { overflow-wrap: break-word; }
+
 .tabular { font-variant-numeric: tabular-nums; }
 :focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 

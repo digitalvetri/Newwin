@@ -1,8 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { SETTINGS, SETTINGS_BY_KEY, validateSettingValue, type SettingKey } from '@newwin/contracts';
+import { NO_AADHAAR, SETTINGS, SETTINGS_BY_KEY, validateSettingValue, type SettingKey } from '@newwin/contracts';
 import type { RequestContext } from '../../common/access';
 import { AuditService } from '../../common/audit.service';
 import { AppError } from '../../common/errors';
+import { aadhaarAt } from '../../common/zod.pipe';
 import { CONFIG, type AppConfig } from '../../config/config';
 import { DATABASE, type Database, type Executor } from '../../db/database';
 import { FieldCipher } from '../auth/crypto';
@@ -84,6 +85,8 @@ export class SettingsService {
     if (!def || !onScreen(key)) throw new AppError(404, 'unknown_setting');
     const problem = validateSettingValue(def, value);
     if (problem) throw new AppError(422, 'wrong_type', { errors: [{ field: 'value', message: problem }] });
+    // Rule 5: an Aadhaar number typed into a setting is never kept.
+    if (def.type === 'text' && !def.secret && typeof value === 'string' && aadhaarAt(value) !== null) throw new AppError(422, 'full_aadhaar_refused', { errors: [{ field: 'value', message: NO_AADHAAR }] });
     if (isConfirmed && value === null) {
       throw new AppError(422, 'validation_failed', { errors: [{ field: 'value', message: 'A confirmed setting needs a value' }] });
     }

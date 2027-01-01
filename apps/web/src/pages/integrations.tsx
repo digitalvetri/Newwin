@@ -57,26 +57,36 @@ function useSaveSettings(s: Record<string, Setting>, onSaved: () => Promise<void
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
   const [saved, setSaved] = useState(false);
-  const [last, setLast] = useState('');
+  const [words, setWords] = useState<Record<string, string>>({});
   const save = async (changes: [string, unknown][]) => {
     setBusy(true);
     setError(null);
     setSaved(false);
+    const found: Record<string, string> = {};
     try {
-      for (const [key, value] of changes) { setLast(key); await api('PUT', `/settings/${key}`, { value, is_confirmed: s[key]?.is_confirmed ?? false, reason: 'Changed in Settings → Integrations' }); }
+      let first: ApiError | null = null;
+      for (const [key, value] of changes) {
+        // Each box is its own setting: one that is refused says so, and the others are still saved.
+        try { await api('PUT', `/settings/${key}`, { value, is_confirmed: s[key]?.is_confirmed ?? false, reason: 'Changed in Settings → Integrations' }); } catch (e) {
+          if (!(e instanceof ApiError) || e.problem.status !== 422) throw e;
+          found[key] = fieldErrors(e).value ?? e.message;
+          first ??= e;
+        }
+      }
+      if (first) throw first;
       setSaved(true);
       return true;
     } catch (e) {
       setError(e instanceof ApiError ? e : new ApiError({ code: 'client', title: (e as Error).message, status: 0 }));
       return false;
     } finally {
+      setWords(found);
       // Read back after a failure too: an earlier change in the list may have been saved.
       await onSaved();
       setBusy(false);
     }
   };
-  /** What is wrong with this box. The changes are sent one after another and stop at the first refused one. */
-  const wrong = (key: string) => (last === key ? fieldErrors(error).value : undefined);
+  const wrong = (key: string) => words[key];
   return { busy, error, saved, save, wrong };
 }
 

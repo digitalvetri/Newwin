@@ -386,16 +386,18 @@ export function validateSettingValue(def: SettingDef, value: unknown): string | 
   if (value === null) return null;
   switch (def.type) {
     case 'boolean':
-      return typeof value === 'boolean' ? null : 'Expected true or false';
+      return typeof value === 'boolean' ? null : 'Choose yes or no';
     case 'integer':
-      if (typeof value !== 'number' || !Number.isInteger(value)) return 'Expected a whole number';
+      if (typeof value !== 'number' || !Number.isInteger(value)) return 'Type a whole number';
       if (def.min !== undefined && value < def.min) return `Must be at least ${def.min}`;
       if (def.max !== undefined && value > def.max) return `Must be at most ${def.max}`;
       return null;
     case 'money':
-      return typeof value === 'string' && MONEY_RE.test(value) ? null : 'Expected an amount such as "1000.00"';
+      return typeof value === 'string' && MONEY_RE.test(value) ? null : 'Type an amount such as 1000.00';
     case 'text':
-      return typeof value === 'string' && value.trim().length > 0 && value.length <= 500 ? null : 'Expected text';
+      if (typeof value !== 'string' || !value.trim()) return 'Fill this in';
+      if (value.length > 500) return 'Too long. At most 500 characters';
+      return def.key.endsWith('_base_url') && !/^https:\/\/[^\s/]+/.test(value.trim()) ? 'Type a web address that starts with https://' : null;
     case 'json':
       return typeof value === 'object' ? null : 'Expected an object or list';
   }

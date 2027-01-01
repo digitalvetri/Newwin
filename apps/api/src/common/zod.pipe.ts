@@ -40,7 +40,7 @@ const atBoxes = (issues: readonly z.core.$ZodIssue[], at: PropertyKey[] = []): {
 /** Boxes that hold another long number, or are never kept: an account, a transfer, a phone, a password. */
 const OTHER_NUMBER = /number|reference|phone|mobile|whatsapp|amount|_no$|_id$|upi|uuid|password|token|check|qr_text|file_name|^value$/;
 /** Rule 5: the box where somebody typed a full Aadhaar number into words that would be kept. */
-function aadhaarAt(v: unknown, at: string[] = []): string | null {
+export function aadhaarAt(v: unknown, at: string[] = []): string | null {
   if (typeof v === 'string') return (v.match(/(?<![\w-]|\d\.)\d{4}[ -]?\d{4}[ -]?\d{4}(?![\w-]|\.\d)/g) ?? []).some(looksLikeAadhaar) ? at.join('.') : null;
   if (v === null || typeof v !== 'object') return null;
   for (const [k, x] of Object.entries(v)) {

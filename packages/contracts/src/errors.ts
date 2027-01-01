@@ -44,7 +44,7 @@ export const ERROR_TITLES = {
   role_fixed: 'The Admin role cannot be changed or removed',
   role_in_use: 'People still have this role. Give them another role first',
   agent_inactive: 'This Field Executive is not active',
-  wrong_type: 'The value has the wrong type',
+  wrong_type: 'This cannot be saved as it is typed',
   unknown_setting: 'There is no such setting',
   setting_unconfirmed: 'A required company policy is not confirmed yet',
   // Slice 3: customers, consents and files (§27.9 to §27.11)

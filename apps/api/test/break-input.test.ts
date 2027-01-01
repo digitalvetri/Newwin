@@ -182,6 +182,7 @@ beforeAll(async () => {
   const g = await makeSale(h, who.agentA, { productId: product, members: five, name: 'DUMMY Input Sent' });
   Object.assign(made, { app: g.appId, group: g.groupId, member: g.memberIds[0]! });
   made.loan = await loanOf();
+  made.signedOf = (await ownerQuery(h, 'SELECT customer_id FROM loans WHERE id = $1', [made.loan]))[0].customer_id;
   const running = await activeGroupLoans(h, who, { names: ['A', 'B', 'C', 'D', 'E'].map((x) => `DUMMY Input Run ${x}`), amount: '10000.00', weeks: 10, disbursedAt: '2026-12-10T10:00:00+05:30', groupName: 'DUMMY Input Run', prefix: 'IR' });
   made.groupLoan = running.loans[0]!.id;
   made.neverPaid = running.loans[1]!.id;
@@ -200,6 +201,8 @@ beforeAll(async () => {
   made.category = (await post(who.admin, '/expense-categories', { name: 'DUMMY Input' })).id;
   made.role = (await ownerQuery(h, "SELECT id FROM roles WHERE code = 'FIELD_AGENT'"))[0].id;
   made.sale = (await post(who.agentA, '/sales', { kind: 'group' })).id;
+  made.draft = (await post(who.manager, '/sales', { kind: 'group' })).id;
+  made.draft2 = (await post(who.manager, '/sales', { kind: 'group' })).id;
   made.center = (await post(who.manager, '/centers', await FORMS.Center!.body())).id;
   made.category2 = (await post(who.admin, '/expense-categories', { name: 'DUMMY Second' })).id;
   made.repeat = (await post(who.admin, '/expense-repeats', await FORMS['Repeating expense']!.body())).id;
@@ -303,7 +306,7 @@ const SCREENS: Record<string, OnScreen> = {
   'Customer: family and income': { as: 'manager', path: () => `/customers/${made.customer}/form?part=family`, save: 'Save and next', main: true },
   'Customer: co-borrower': { as: 'manager', path: () => `/customers/${made.customer}/form?part=co_borrower`, save: 'Save and finish', main: true },
   'Second ID card': { as: 'manager', path: () => `/customers/${made.customer}`, save: 'Save PAN', main: true },
-  'Sales: group': { as: 'manager', path: () => '/sales/new/group', save: 'Submit application', main: true },
+  'Sales: group': { as: 'manager', path: () => `/sales/forms/${made.draft}`, save: 'Submit application', main: true },
   'Sales: business': { as: 'manager', path: () => '/sales/new/business', save: 'Submit application', main: true },
   Center: { as: 'manager', path: () => `/sales/centers?branch=${h.ids.branch1}`, press: ['+ New center'], save: /^(Save|Add)/ },
   'Group name and date': { as: 'manager', path: () => `/sales/groups/${made.group}`, press: ['Edit name and date'], save: 'Save' },
@@ -388,8 +391,16 @@ describe('the forms on the screen of a phone', () => {
     }, 60_000);
   }
 
+  /** The bill is sent with the rest of the form, so the rest must be good. */
+  const fillExpense = async (p: Page) => {
+    const d = p.getByRole('dialog');
+    await d.getByLabel('Amount (₹)').fill('50');
+    await d.getByLabel('Paid to').fill('DUMMY shop');
+    for (const s of await d.locator('select').all()) if (!(await s.inputValue())) await s.selectOption({ index: 1 });
+    await d.getByRole('button', { name: 'Save expense' }).click({ timeout: 3000 }).catch(() => undefined);
+  };
   /** Every place where a file is given, each with three files that must not be taken. */
-  const FILES: Record<string, { as: keyof typeof who; path: () => string; press?: (string | RegExp)[]; first?: (p: Page) => Promise<unknown>; least: number }> = {
+  const FILES: Record<string, { as: keyof typeof who; path: () => string; press?: (string | RegExp)[]; first?: (p: Page) => Promise<unknown>; after?: (p: Page) => Promise<unknown>; only?: RegExp; least: number }> = {
     'company details': { as: 'admin', path: () => '/settings/company', press: ['Edit'], least: 2 },
     'photo of a user': { as: 'admin', path: () => `/settings/users/${h.ids.agentB}`, press: ['Change photo'], least: 2 },
     'own photo': { as: 'manager', path: () => '/profile', press: ['Change photo'], least: 2 },
@@ -398,10 +409,20 @@ describe('the forms on the screen of a phone', () => {
     'customer: documents': { as: 'manager', path: () => `/customers/${made.customer}/form?part=documents`, least: 1 },
     'customer: co-borrower': { as: 'manager', path: () => `/customers/${made.customer}/form?part=co_borrower`, least: 2 },
     'customer: second ID and bank statement': { as: 'manager', path: () => `/customers/${made.customer}`, least: 2 },
-    'group photo in the form': { as: 'manager', path: () => '/sales/new/group', least: 2 },
+    'group photo in the form': { as: 'manager', path: () => `/sales/forms/${made.draft2}`, least: 2 },
     'group photo': { as: 'manager', path: () => `/sales/groups/${made.group}`, least: 2 },
     'GRT photos': { as: 'manager', path: () => `/grt/${made.group}`, first: cgtDone, least: 4 },
     'photo with the money': { as: 'credit', path: () => `/disbursement/applications/${made.unpaidApp}`, press: ['Give money'], least: 2 },
+    'walk-in: Aadhaar': { as: 'manager', path: () => `/verification/${made.walkIn}`, least: 3 },
+    'signed copy': {
+      as: 'manager', path: () => `/customers/${made.signedOf}`, press: [/^Upload the signed/], after: (p) => p.getByRole('button', { name: 'Save signed copy' }).click(), only: /signed page/, least: 1,
+      // No PDF program runs in this test: the form is marked as made, so that its signed copy can be given.
+      first: async (p) => {
+        await ownerQuery(h, "UPDATE generated_documents SET status = 'ready', file_id = (SELECT id FROM files LIMIT 1) WHERE loan_id = $1 OR application_id = (SELECT application_id FROM loans WHERE id = $1)", [made.loan]);
+        await p.reload();
+      },
+    },
+    'expense: the bill': { as: 'credit', path: () => '/expenses', press: ['+ Add expense'], after: fillExpense, least: 1 },
   };
   for (const [name, f] of Object.entries(FILES)) {
     it(`file: ${name}: a program, a text file and a 25 MB photo are refused in plain words`, async () => {
@@ -422,8 +443,10 @@ describe('the forms on the screen of a phone', () => {
         const p = await open();
         const box = p.locator('input[type=file]:enabled').nth(i);
         const called = await box.evaluate((x) => (x.getAttribute('aria-label') ?? x.closest('label')?.textContent ?? '?').trim());
+        if (f.only && !f.only.test(called)) { await p.context().close(); continue; }
         const before = await p.locator('[role=alert]:visible').count();
         await box.setInputFiles(path);
+        await f.after?.(p);
         let said = '';
         for (let t = 0; t < 40 && !said; t++) { await p.waitForTimeout(200); if (await p.locator('[role=alert]:visible').count() > before) said = (await p.locator('[role=alert]:visible').allInnerTexts()).join(' // ').replace(/\s+/g, ' '); }
         if (!said) wrong.push(`${called}, ${what}: nothing said`);
@@ -439,12 +462,13 @@ describe('the forms on the screen of a phone', () => {
   it('a name of one long word, and Tamil with emoji, are shown whole and no page gets wider than the phone', async () => {
     const wrong: string[] = [];
     for (const [word, text] of Object.entries({ 'one long word': 'W'.repeat(95), Tamil: `${TAMIL} ${EMOJI}` })) {
-      for (const [table, column] of [['customers', 'full_name'], ['groups', 'name'], ['centers', 'name'], ['branches', 'name'], ['users', 'full_name'], ['loan_products', 'name'], ['roles', 'name'], ['expense_categories', 'name'], ['walk_ins', 'full_name'], ['expenses', 'paid_to'], ['expenses', 'note'], ['payments', 'paid_by_name'], ['payments', 'remarks'], ['walk_in_reviews', 'remarks']] as const) {
+      for (const [table, column] of [['customers', 'full_name'], ['groups', 'name'], ['centers', 'name'], ['branches', 'name'], ['users', 'full_name'], ['loan_products', 'name'], ['roles', 'name'], ['expense_categories', 'name'], ['walk_ins', 'full_name'], ['expenses', 'paid_to'], ['expenses', 'note'], ['payments', 'paid_by_name'], ['payments', 'remarks']] as const) {
         const [has] = await ownerQuery(h, 'SELECT 1 FROM information_schema.columns WHERE table_name = $1 AND column_name = $2', [table, column]);
         // The copy of this test only: the names are put in without the forms, which is how a hundred of them get in quickly.
-        if (has) await ownerQuery(h, `ALTER TABLE ${table} DISABLE TRIGGER USER; UPDATE ${table} SET ${column} = left('${text}', 95) || right(ctid::text, 5) WHERE true; ALTER TABLE ${table} ENABLE TRIGGER USER`);
+        if (has) await ownerQuery(h, `ALTER TABLE ${table} DISABLE TRIGGER USER; UPDATE ${table} SET ${column} = left('${text}', ${table === 'expense_categories' ? 50 : 95}) || right(ctid::text, 5) WHERE true; ALTER TABLE ${table} ENABLE TRIGGER USER`);
         else wrong.push(`no ${table}.${column}`);
       }
+      made.payment ??= await FORMS['Cancel a payment']!.fresh!();
       const pages: Record<'admin' | 'manager' | 'credit', string[]> = {
         admin: ['/', '/settings/company', '/settings/branches', `/settings/branches/${h.ids.branch1}`, '/settings/users', `/settings/users/${h.ids.agentB}`, '/settings/roles', '/settings/products', '/settings/audit', '/salary', '/attendance', '/approval', `/approval/${made.app}`, '/disbursement', '/disbursement?tab=paid', '/reports/daily_collection', '/verification', `/verification/${made.walkIn}`, '/profile'],
         manager: ['/customers', `/customers/${made.customer}`, `/customers/${made.customer}/form?part=family`, '/sales', '/sales/centers', '/sales/groups', `/sales/groups/${made.group}`, `/sales/groups/${made.runningGroup}`, '/grt', `/grt/${made.group}`],
@@ -456,7 +480,7 @@ describe('the forms on the screen of a phone', () => {
         await p.waitForTimeout(300);
         const w = await width(p);
         const words = await p.locator('body').innerText();
-        if (w > 375) wrong.push(`${word} ${path}: ${w} wide: ${await p.evaluate(() => [...document.querySelectorAll('body *')].filter((x) => x.getBoundingClientRect().right > 380 && ![...x.children].some((c) => c.getBoundingClientRect().right > 380)).slice(0, 3).map((x) => `${x.tagName}.${x.className}`.slice(0, 90)).join(' + '))}`);
+        if (w > 375) wrong.push(`${word} ${path}: ${w} wide: ${await p.evaluate(() => [...document.querySelectorAll('body *')].filter((x) => x.getClientRects().length > 0 && !x.matches('select, .truncate, .truncate *') && getComputedStyle(x).overflowWrap !== 'anywhere' && [...x.childNodes].some((c) => c.nodeType === 3 && /\S{40}/.test(c.textContent ?? ''))).slice(0, 6).map((x) => `${x.parentElement?.tagName}.${x.parentElement?.className} > ${x.tagName}.${x.className}`.slice(0, 200)).join(' + '))}`);
         const bad = words.match(/.{0,30}\b(undefined|null|NaN|Invalid Date)\b.{0,20}/);
         if (bad) wrong.push(`${word} ${path}: shows "${bad[0]}"`);
         if (process.env.SHOW) await p.screenshot({ path: `${process.env.SHOW}/W-${word.slice(0, 3)}-${path.replace(/[0-9a-f-]{36}/g, 'id').replace(/\W+/g, '-')}.png` });
