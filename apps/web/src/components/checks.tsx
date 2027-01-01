@@ -41,7 +41,7 @@ export function IdCards({ base, cards, types, onChanged, start }: { base: string
   return (
     <div className="space-y-4">
       {cards.map((c) => (
-        <div key={c.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-card border border-line p-3 text-sm">
+        <div key={c.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-card border border-line p-3 text-sm [overflow-wrap:anywhere]">
           <p className="font-medium">{SECOND_ID_NAMES[c.id_type]} <span className="ml-1 font-mono text-muted">{c.masked_value}</span></p>
           <Same v={c.name_match} what="Name" />
           <Same v={c.dob_match} what="Date of birth" />

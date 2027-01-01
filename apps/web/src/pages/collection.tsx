@@ -250,7 +250,7 @@ function PersonRow({ tab, r, open }: { tab: Tab; r: Row; open: (kind: 'collect' 
         {about[tab as Exclude<Tab, 'collected'>]}
         {late && <span className="block">{late}</span>}
         {Number(r.to_be_checked) > 0 && <span className="block text-warning"><span className="tabular">{rupees(r.to_be_checked)}</span> to be checked</span>}
-        {followup && r.last_contacted_at && <button type="button" className="block min-h-11 text-left text-muted underline md:min-h-0" onClick={() => open('followup', r)}>Last follow-up {fmtDate(r.last_contacted_at)}, {r.last_by}</button>}
+        {followup && r.last_contacted_at && <button type="button" className="block min-h-11 text-left text-muted underline [overflow-wrap:anywhere] md:min-h-0" onClick={() => open('followup', r)}>Last follow-up {fmtDate(r.last_contacted_at)}, {r.last_by}</button>}
       </div>
       <div className="flex items-baseline justify-between gap-2 md:block md:text-right"><span className="text-xs text-muted">{name}</span><span className="tabular block text-lg font-semibold">{rupees(amount)}</span></div>
       <div className="flex flex-wrap gap-2 md:col-span-3 md:justify-end xl:col-span-1 xl:w-72">
