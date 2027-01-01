@@ -164,7 +164,7 @@ export function PersonalPart({ p, onSaved, onLater, onChanged }: PartProps) {
         <Field label="Email (optional)" error={s.fe.email}><Input type="email" value={f.email} onChange={(e) => set({ email: e.target.value })} /></Field>
         <div className="space-y-2">
           <Field label="Alternate mobile (optional)" error={s.fe.alternate_mobile}><Input inputMode="numeric" value={f.alternate_mobile} onChange={(e) => set({ alternate_mobile: mobileOf(e.target.value) })} /></Field>
-          {f.extra.map((m, i) => <div key={i} className="flex gap-2"><Input aria-label={`More mobile ${i + 1}`} inputMode="numeric" value={m} onChange={(e) => set({ extra: f.extra.map((x, j) => (j === i ? mobileOf(e.target.value) : x)) })} /><Button variant="ghost" className="px-3!" aria-label={`Remove mobile ${i + 1}`} onClick={() => set({ extra: f.extra.filter((_, j) => j !== i) })}>Remove</Button></div>)}
+          {f.extra.map((m, i) => <div key={i}><div className="flex gap-2"><Input aria-label={`More mobile ${i + 1}`} inputMode="numeric" value={m} onChange={(e) => set({ extra: f.extra.map((x, j) => (j === i ? mobileOf(e.target.value) : x)) })} /><Button variant="ghost" className="px-3!" aria-label={`Remove mobile ${i + 1}`} onClick={() => set({ extra: f.extra.filter((_, j) => j !== i) })}>Remove</Button></div>{s.fe[`extra_mobiles.${f.extra.slice(0, i).filter(Boolean).length}`] && <p role="alert" data-label={s.fe[`extra_mobiles.${f.extra.slice(0, i).filter(Boolean).length}`]} data-name={`More mobile ${i + 1}`} className="mt-1 text-xs text-danger">{s.fe[`extra_mobiles.${f.extra.slice(0, i).filter(Boolean).length}`]}</p>}</div>)}
           {s.fe.extra_mobiles && <p role="alert" data-label={s.fe.extra_mobiles} data-name="More mobiles" className="text-xs text-danger">{s.fe.extra_mobiles}</p>}
           {f.alternate_mobile && f.extra.length < 5 && <Button variant="ghost" className="px-2!" onClick={() => set({ extra: [...f.extra, ''] })}>+ Add another</Button>}
         </div>
@@ -517,7 +517,7 @@ export function CoBorrowerPart({ p, onSaved, onLater }: PartProps) {
     void s.run(() => api('PUT', `/customers/${p.id}/co-borrower`, {
       full_name: f.full_name, relationship: f.relationship, ...(f.age ? { age: Number(f.age) } : {}), phone: f.phone, agreed: true,
       id_type: f.id_file ? f.id_type || null : null, id_file_id: f.id_type ? f.id_file : null, signature_file_id: f.sign, is_nominee: f.nominee,
-      ...(!f.nominee && f.n.full_name.trim() ? { nominee: { full_name: f.n.full_name, relationship: f.n.relationship, ...(f.n.age ? { age: Number(f.n.age) } : {}), ...(f.n.phone ? { phone: f.n.phone } : {}) } } : {}),
+      ...(!f.nominee && Object.values(f.n).some((v) => v.trim()) ? { nominee: { full_name: f.n.full_name, relationship: f.n.relationship, ...(f.n.age ? { age: Number(f.n.age) } : {}), ...(f.n.phone ? { phone: f.n.phone } : {}) } } : {}),
     }));
   };
   const picker = (what: 'id_file' | 'sign', label: string, off?: boolean) => (

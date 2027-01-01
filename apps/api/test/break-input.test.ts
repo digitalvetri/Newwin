@@ -234,48 +234,6 @@ function shown(json: string, v: unknown): boolean {
   return [t, t.toUpperCase(), t.toLowerCase(), ...money].some((x) => json.includes(typeof v === 'number' ? String(v) : JSON.stringify(x).slice(1, -1)));
 }
 
-describe('every box of every form over the API', () => {
-  for (const [name, f] of Object.entries(FORMS)) {
-    it(name, async () => {
-      if (f.as === 'admin') await reauth(who.admin);
-      if (f.as === 'credit') await reauth(who.credit);
-      const good = await send(f, await f.body());
-      const wrong: string[] = [];
-      const counts = { saved: 0, refused: 0 };
-      const report = (line: string) => { wrong.push(line); if (process.env.TIMINGS) appendFileSync(process.env.TIMINGS, `${name} | ${line}\n`); };
-      if (process.env.TIMINGS && good.status > 299) appendFileSync(process.env.TIMINGS, `GOOD ${name}: ${good.text.slice(0, 400)}\n`);
-      if (good.status >= 500 || good.status === 422) report(`the good form: ${good.status} ${good.text.slice(0, 300)}`);
-      for (const p of boxes(await f.body())) {
-        const base = get(await f.body(), p);
-        for (const [what, v] of Object.entries(typeof base === 'number' || base === null || typeof base === 'boolean' ? ODD_NUMBERS : ODD)) {
-          const body = put(await f.body(), p, v);
-          const res = await send(f, body);
-          const box = p.join('.');
-          const words: { field: string; message: string }[] = res.body?.errors ?? [];
-          const say = [res.body?.title, res.body?.detail, ...words.map((w) => w.message)].filter(Boolean) as string[];
-          if (res.status >= 500) report(`${box} = ${what}: ${res.status}`);
-          else if (res.status >= 400) {
-            counts.refused += 1;
-            if (say.some((w) => NOT_PLAIN.test(w)) || !say.length) report(`${box} = ${what}: not plain: ${say.join(' / ').slice(0, 200)}`);
-            if (res.status === 422 && words.length && !words.some((w) => OF_ANOTHER_BOX.test(w.message)) && !words.some((w) => w.field === box || box.startsWith(`${w.field}.`) || w.field.startsWith(`${box}.`) || w.field.split('.').at(-1) === p.at(-1))) report(`${box} = ${what}: said at another box: ${words.map((w) => `${w.field}: ${w.message}`).join(' / ').slice(0, 200)}`);
-          } else {
-            counts.saved += 1;
-            const text = String(v ?? '').trim();
-            if (text === '' || f.other?.[String(p.at(-1))]) continue;
-            const path = f.read?.({ ...res.body, sent: body });
-            const again = path ? await who[f.as === 'agentA' ? 'agentA' : 'admin'].agent.get(`/api/v1${path}`) : res;
-            if (!shown(again.text, v)) report(`${box} = ${what}: saved (${res.status}) but not shown again${path ? ` at ${path} (${again.status})` : ''}`);
-            if (v === AADHAAR && !/number|_no$|reference|phone|mobile|amount|charge|income|instalment|limit|salary|allowances|deductions|pf|esi|professional_tax|advance|correction$|usual_savings/.test(box)) report(`${box}: a full Aadhaar number was kept`);
-            if (v === LONG) report(`${box}: 5,000 letters saved`);
-          }
-        }
-      }
-      console.log(`[gate] step 15 ${name}: good ${good.status}, ${counts.saved} saved, ${counts.refused} refused`);
-      if (process.env.TIMINGS) appendFileSync(process.env.TIMINGS, `OK ${name}: good ${good.status}, ${counts.saved} saved, ${counts.refused} refused\n`);
-      expect(wrong).toEqual([]);
-    }, 120_000);
-  }
-});
 
 /** Where each form is on the screen: who opens which page, what is pressed to open it, and the button that saves it. */
 interface OnScreen { as: keyof typeof who; path: () => string; press?: (string | RegExp)[]; save: string | RegExp; main?: boolean; nth?: number; first?: (p: Page) => Promise<unknown>; then?: (p: Page) => Promise<unknown>; /** A box left as it is, because the page itself asks for it before it sends the form. */ keep?: RegExp }
@@ -301,7 +259,7 @@ const SCREENS: Record<string, OnScreen> = {
   'Repeating expense': { as: 'admin', path: () => '/expenses', press: ['Repeating expenses'], save: /^(Save|Add)/ },
   'Approval remark': { as: 'admin', path: () => `/approval/${made.app}`, save: 'Add remark', main: true },
   'New walk-in': { as: 'manager', path: () => '/verification/new', first: async (p) => { await p.locator('main input[type=checkbox]').first().waitFor(); for (const t of await p.locator('main input[type=checkbox]').all()) await t.check(); }, press: ['Type the details instead'], save: 'Save and continue', main: true },
-  'Customer: personal': { as: 'manager', path: () => `/customers/${made.customer}/form?part=personal`, save: 'Save and next', main: true },
+  'Customer: personal': { as: 'manager', path: () => `/customers/${made.customer}/form?part=personal`, save: 'Save and next', main: true, first: async (p) => { await p.getByLabel(/^Alternate mobile/).fill('9876500001'); await p.getByRole('button', { name: '+ Add another' }).click(); } },
   'Customer: address': { as: 'manager', path: () => `/customers/${made.customer}/form?part=address`, keep: /^Years/, save: 'Save and next', main: true },
   'Customer: family and income': { as: 'manager', path: () => `/customers/${made.customer}/form?part=family`, save: 'Save and next', main: true },
   'Customer: co-borrower': { as: 'manager', path: () => `/customers/${made.customer}/form?part=co_borrower`, save: 'Save and finish', main: true },
@@ -327,17 +285,17 @@ const BAD_FILES: Record<string, string> = {
 };
 const WORD = 'W'.repeat(5000);
 
-describe('the forms on the screen of a phone', () => {
-  let ui: Screens;
-  beforeAll(async () => {
-    ui = await startScreens(h);
-    const photo = await sharp(randomBytes(3000 * 3000 * 3), { raw: { width: 3000, height: 3000, channels: 3 } }).jpeg({ quality: 100, chromaSubsampling: '4:4:4' }).toBuffer();
-    expect(photo.length).toBeGreaterThan(25 * 1024 * 1024);
-    BAD_FILES['a photo of 25 MB'] = file('big.jpg', photo);
-  }, 600_000);
-  afterAll(async () => { await ui?.close(); rmSync(dir, { recursive: true, force: true }); });
-  const width = (p: Page) => p.evaluate(() => document.documentElement.scrollWidth);
+let ui: Screens;
+beforeAll(async () => {
+  ui = await startScreens(h);
+  const photo = await sharp(randomBytes(3000 * 3000 * 3), { raw: { width: 3000, height: 3000, channels: 3 } }).jpeg({ quality: 100, chromaSubsampling: '4:4:4' }).toBuffer();
+  expect(photo.length).toBeGreaterThan(25 * 1024 * 1024);
+  BAD_FILES['a photo of 25 MB'] = file('big.jpg', photo);
+}, 600_000);
+afterAll(async () => { await ui?.close(); rmSync(dir, { recursive: true, force: true }); });
+const width = (p: Page) => p.evaluate(() => document.documentElement.scrollWidth);
 
+describe('the forms on the screen of a phone', () => {
   for (const [name, f] of Object.entries(SCREENS)) {
     it(`${name}: 5,000 letters are kept in the box and refused beside it`, async () => {
       const wrong: string[] = [];
@@ -377,7 +335,7 @@ describe('the forms on the screen of a phone', () => {
       else await save.click();
       await p.waitForTimeout(700);
       for (let i = 0; i < n && i < (await all.count()); i++) {
-        const [called, say, kept] = await all.nth(i).evaluate((x) => [(x.getAttribute('aria-label') ?? x.closest('label')?.querySelector('span')?.textContent ?? '?').trim(), (x.closest('fieldset, label') ?? x.parentElement)?.querySelector('[role=alert]')?.textContent ?? '', (x as unknown as { value: string }).value.length] as [string, string, number]);
+        const [called, say, kept] = await all.nth(i).evaluate((x) => [(x.getAttribute('aria-label') ?? x.closest('label')?.querySelector('span')?.textContent ?? '?').trim(), (x.closest('fieldset, label') ?? (x.parentElement?.parentElement?.querySelectorAll('input, textarea').length === 1 ? x.parentElement.parentElement : x.parentElement))?.querySelector('[role=alert]')?.textContent ?? '', (x as unknown as { value: string }).value.length] as [string, string, number]);
         if (kept >= 20 && !say) wrong.push(`${called}: nothing said beside the box`);
         if (names.includes(called) && !kept) wrong.push(`${called}: the typed words are gone`);
       }
@@ -458,7 +416,53 @@ describe('the forms on the screen of a phone', () => {
       expect(wrong).toEqual([]);
     }, 240_000);
   }
+});
 
+// After the phone: here the good answers are saved, and the phone needs the forms as they were before.
+describe('every box of every form over the API', () => {
+  for (const [name, f] of Object.entries(FORMS)) {
+    it(name, async () => {
+      if (f.as === 'admin') await reauth(who.admin);
+      if (f.as === 'credit') await reauth(who.credit);
+      const good = await send(f, await f.body());
+      const wrong: string[] = [];
+      const counts = { saved: 0, refused: 0 };
+      const report = (line: string) => { wrong.push(line); if (process.env.TIMINGS) appendFileSync(process.env.TIMINGS, `${name} | ${line}\n`); };
+      if (process.env.TIMINGS && good.status > 299) appendFileSync(process.env.TIMINGS, `GOOD ${name}: ${good.text.slice(0, 400)}\n`);
+      if (good.status >= 500 || good.status === 422) report(`the good form: ${good.status} ${good.text.slice(0, 300)}`);
+      for (const p of boxes(await f.body())) {
+        const base = get(await f.body(), p);
+        for (const [what, v] of Object.entries(typeof base === 'number' || base === null || typeof base === 'boolean' ? ODD_NUMBERS : ODD)) {
+          const body = put(await f.body(), p, v);
+          const res = await send(f, body);
+          const box = p.join('.');
+          const words: { field: string; message: string }[] = res.body?.errors ?? [];
+          const say = [res.body?.title, res.body?.detail, ...words.map((w) => w.message)].filter(Boolean) as string[];
+          if (res.status >= 500) report(`${box} = ${what}: ${res.status}`);
+          else if (res.status >= 400) {
+            counts.refused += 1;
+            if (say.some((w) => NOT_PLAIN.test(w)) || !say.length) report(`${box} = ${what}: not plain: ${say.join(' / ').slice(0, 200)}`);
+            if (res.status === 422 && words.length && !words.some((w) => OF_ANOTHER_BOX.test(w.message)) && !words.some((w) => w.field === box || box.startsWith(`${w.field}.`) || w.field.startsWith(`${box}.`) || w.field.split('.').at(-1) === p.at(-1))) report(`${box} = ${what}: said at another box: ${words.map((w) => `${w.field}: ${w.message}`).join(' / ').slice(0, 200)}`);
+          } else {
+            counts.saved += 1;
+            const text = String(v ?? '').trim();
+            if (text === '' || f.other?.[String(p.at(-1))]) continue;
+            const path = f.read?.({ ...res.body, sent: body });
+            const again = path ? await who[f.as === 'agentA' ? 'agentA' : 'admin'].agent.get(`/api/v1${path}`) : res;
+            if (!shown(again.text, v)) report(`${box} = ${what}: saved (${res.status}) but not shown again${path ? ` at ${path} (${again.status})` : ''}`);
+            if (v === AADHAAR && !/number|_no$|reference|phone|mobile|amount|charge|income|instalment|limit|salary|allowances|deductions|pf|esi|professional_tax|advance|correction$|usual_savings/.test(box)) report(`${box}: a full Aadhaar number was kept`);
+            if (v === LONG) report(`${box}: 5,000 letters saved`);
+          }
+        }
+      }
+      console.log(`[gate] step 15 ${name}: good ${good.status}, ${counts.saved} saved, ${counts.refused} refused`);
+      if (process.env.TIMINGS) appendFileSync(process.env.TIMINGS, `OK ${name}: good ${good.status}, ${counts.saved} saved, ${counts.refused} refused\n`);
+      expect(wrong).toEqual([]);
+    }, 120_000);
+  }
+});
+
+describe('long names', () => {
   it('a name of one long word, and Tamil with emoji, are shown whole and no page gets wider than the phone', async () => {
     const wrong: string[] = [];
     for (const [word, text] of Object.entries({ 'one long word': 'W'.repeat(95), Tamil: `${TAMIL} ${EMOJI}` })) {
