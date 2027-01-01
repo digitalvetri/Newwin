@@ -169,6 +169,8 @@ describe('C-32: the gold tree', () => {
       let now = 1000;
       window.requestAnimationFrame = (f) => q.push(f);
       window.cancelAnimationFrame = () => { q = []; };
+      // Also how long the tree took to come: a late one begins whole, which depends on the computer.
+      performance.now = () => now;
       Object.assign(window, { waiting: () => q.length, step: (n: number, ms: number) => { for (let i = 0; i < n; i++) { now += ms; const all = q; q = []; for (const f of all) f(now); } } });
     });
   }, 120_000);
