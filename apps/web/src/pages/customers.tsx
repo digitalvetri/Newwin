@@ -14,7 +14,7 @@ import {
 } from '../components/customer-parts';
 import { rupees, toApiError } from '../components/loan-ui';
 import { Mobile } from '../components/mobile';
-import { Button, Card, cx, DataTable, Dialog, EmptyState, ErrorState, Field, fieldErrors, fmtDate, fmtDateTime, FormError, Input, PageHeader, Select, Skeleton, StatusBadge, useLoad, useSubmit } from '../components/ui';
+import { Button, Card, cx, DataTable, Dialog, EmptyState, ErrorState, Field, fieldErrors, fmtDate, fmtDateTime, FormError, Input, intoRow, PageHeader, Select, Skeleton, StatusBadge, useLoad, useSubmit } from '../components/ui';
 import { ViewFile } from '../components/view-file';
 import { useSession } from '../session';
 import { loadOpenBranches } from './organization';
@@ -119,9 +119,6 @@ export function OldFormAddress() {
   if (params.get('back')) n.set('back', params.get('back')!);
   return <Navigate to={`/customers/${id}/form${n.size ? `?${n}` : ''}`} replace />;
 }
-
-/** On a phone the row of parts is wider than the screen: the open one is moved into it. */
-const intoRow = (b: HTMLButtonElement | null) => { const row = b?.closest('ol'); if (b && row) row.scrollLeft = b.offsetLeft - row.offsetLeft - 16; };
 
 export function CustomerFormPage() {
   const { id } = useParams();

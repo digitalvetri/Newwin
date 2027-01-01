@@ -8,7 +8,7 @@ import { FiveBoxes, type Figures } from '../components/figures';
 import { rupees, toApiError } from '../components/loan-ui';
 import { Mobile } from '../components/mobile';
 import { SavingsToReturn } from '../components/savings';
-import { Button, cx, EmptyState, ErrorState, Field, fmtDate, FormError, Input, PageHeader, Select, Skeleton, StatusBadge, useLoad, useSubmit } from '../components/ui';
+import { Button, cx, EmptyState, ErrorState, Field, fmtDate, FormError, Input, intoRow, PageHeader, Select, Skeleton, StatusBadge, useLoad, useSubmit } from '../components/ui';
 import { useSession } from '../session';
 import { loadOpenBranches } from './organization';
 import { HOW, ReceiptButtons } from './payment';
@@ -116,7 +116,7 @@ export function CollectionPage() {
       {head.error ? <ErrorState error={head.error} onRetry={head.reload} /> : !h ? <Skeleton rows={2} /> : <FiveBoxes f={h.boxes} label={today ? 'Today' : word} names={names} to={(k) => link(k === 'collection' || k === 'savings_collection' ? 'to_collect' : 'collected')} />}
 
       <div role="tablist" aria-label="Collection" className="mb-3 mt-5 flex gap-1 overflow-x-auto border-b border-line">
-        {(tab === 'unpaid' ? [...SHOWN, 'unpaid' as const] : SHOWN).map((t) => <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => { setSaved(null); change({ tab: t === 'to_collect' ? '' : t, promise: '' }); }} className={cx('-mb-px min-h-11 shrink-0 border-b-2 px-3 text-sm', tab === t ? 'border-primary font-semibold text-primary' : 'border-transparent text-muted hover:text-ink')}>{TABS[t]} {h && <span className="tabular">{h.counts[t]}</span>}</button>)}
+        {(tab === 'unpaid' ? [...SHOWN, 'unpaid' as const] : SHOWN).map((t) => <button key={t} type="button" role="tab" aria-selected={tab === t} ref={tab === t ? intoRow : undefined} onClick={() => { setSaved(null); change({ tab: t === 'to_collect' ? '' : t, promise: '' }); }} className={cx('-mb-px min-h-11 shrink-0 border-b-2 px-3 text-sm', tab === t ? 'border-primary font-semibold text-primary' : 'border-transparent text-muted hover:text-ink')}>{TABS[t]} {h && <span className="tabular">{h.counts[t]}</span>}</button>)}
       </div>
 
       <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">

@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { api, ApiError, uploadFile } from '../api';
-import { Button, cx, Field, FormError, Input } from './ui';
+import { Button, cx, Field, FormError, Input, intoRow } from './ui';
 
 /** ₹1,02,300; paise only when there are any. Works on the text, so no figure is rounded. */
 export { rupees } from '@newwin/contracts';
@@ -13,7 +13,7 @@ export function Tabs<T extends string>({ tabs, value, onChange, label }: { tabs:
   return (
     <div role="tablist" aria-label={label} className="mb-3 flex gap-1 overflow-x-auto">
       {tabs.map((t) => (
-        <button key={t.key} role="tab" aria-selected={t.key === value} onClick={() => onChange(t.key)} className={cx('min-h-11 shrink-0 rounded-[var(--radius-control)] border px-3 text-sm', t.key === value ? 'border-primary bg-primary text-white' : 'border-line')}>
+        <button key={t.key} role="tab" aria-selected={t.key === value} ref={t.key === value ? intoRow : undefined} onClick={() => onChange(t.key)} className={cx('min-h-11 shrink-0 rounded-[var(--radius-control)] border px-3 text-sm', t.key === value ? 'border-primary bg-primary text-white' : 'border-line')}>
           {t.label}
         </button>
       ))}

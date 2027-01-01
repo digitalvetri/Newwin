@@ -81,6 +81,12 @@ describe.each(['admin', 'manager', 'credit', 'agentA'] as const)('%s', (who) => 
         // A pinned status may never lie over the money beside it.
         const hidden = await p.evaluate("[...document.querySelectorAll('table')].filter((t) => t.querySelector('[data-pinned]') && t.checkVisibility() && t.parentElement.scrollWidth > t.parentElement.clientWidth + 1).map((t) => t.parentElement.scrollWidth - t.parentElement.clientWidth)");
         if ((hidden as number[]).length) wrong.push(`${path} at ${width}: a table is ${String(hidden)} px wider than its place`);
+        // At 375 the page is opened on a phone: the open tab must be in sight, also when the row of tabs is wider than the screen.
+        if (width === 375) {
+          await p.reload({ waitUntil: 'networkidle' });
+          const out = await p.evaluate("[...document.querySelectorAll('.overflow-x-auto [aria-selected=true], .overflow-x-auto button[aria-current]')].filter((b) => { const r = b.closest('.overflow-x-auto').getBoundingClientRect(), x = b.getBoundingClientRect(); return x.left < r.left - 1 || x.right > r.right + 1; }).map((b) => b.textContent)");
+          if ((out as string[]).length) wrong.push(`${path}: the open tab is out of sight: ${String(out)}`);
+        }
         for (const c of (await p.evaluate(CONTRAST)) as string[]) wrong.push(`${path} at ${width}: weak contrast ${c}`);
         await shot(p, `${who}${path.replace(/[0-9a-f-]{36}/g, 'id').replace(/\//g, '-')}-${width}`);
       }

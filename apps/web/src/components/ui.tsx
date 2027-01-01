@@ -71,6 +71,19 @@ const inputCls = 'w-full min-h-11 rounded-[var(--radius-control)] border border-
 export const Input = (p: InputHTMLAttributes<HTMLInputElement>) => <input {...p} className={cx(inputCls, p.className)} />;
 export const Select = (p: SelectHTMLAttributes<HTMLSelectElement>) => <select {...p} className={cx(inputCls, p.className)} />;
 
+/** On a phone a row of tabs is wider than the screen: this keeps the open one in sight, also when the counts arrive later. Use it as the ref of the open tab. */
+export const intoRow = (b: HTMLElement | null) => {
+  const row = b?.closest<HTMLElement>('.overflow-x-auto');
+  if (!b || !row) return undefined;
+  const show = () => {
+    const [tab, all] = [b.getBoundingClientRect(), row.getBoundingClientRect()];
+    if (tab.left < all.left || tab.right > all.right) row.scrollLeft += tab.left - all.left - 16;
+  };
+  const sizes = new ResizeObserver(show);
+  for (const t of row.querySelectorAll('button')) sizes.observe(t);
+  return () => sizes.disconnect();
+};
+
 /** Field errors keyed by field name, plus a summary at the top of the form (§28.3 Forms). */
 export function fieldErrors(e: ApiError | null): Record<string, string> {
   const out: Record<string, string> = {};

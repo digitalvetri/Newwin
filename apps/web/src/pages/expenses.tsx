@@ -364,7 +364,7 @@ function YearChart({ months, chosen, onIncome, onExpenses }: { months: MonthTota
       <figcaption className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted">
         <span className="flex items-center gap-1.5"><span className="size-3 rounded-sm border border-gold-dark bg-gold" aria-hidden /> Income</span>
         <span className="flex items-center gap-1.5"><span className="size-3 rounded-sm bg-primary" aria-hidden /> Expenses</span>
-        <span>Highest bar {rupees(max.toFixed(2))}</span>
+        {months.some((m) => Number(m.income) > 0 || Number(m.expenses) > 0) && <span>Highest bar {rupees(max.toFixed(2))}</span>}
       </figcaption>
     </figure>
   );

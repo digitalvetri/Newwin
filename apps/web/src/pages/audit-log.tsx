@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { api, type List } from '../api';
+import { auditAction, auditRecord } from '../audit-words';
 import { Button, DataTable, EmptyState, ErrorState, fmtDateTime, PageHeader, Skeleton, useLoad } from '../components/ui';
 
 interface AuditRow { id: string; actor: string | null; action: string; entity_type: string; entity_id: string; reason: string | null; request_id: string | null; occurred_at: string }
@@ -19,8 +20,8 @@ export function AuditLogPage() {
             columns={[
               { key: 'when', label: 'When', render: (r) => fmtDateTime(r.occurred_at) },
               { key: 'who', label: 'Who', render: (r) => r.actor ?? 'System' },
-              { key: 'action', label: 'Action', render: (r) => <span className="font-mono text-xs">{r.action}</span> },
-              { key: 'what', label: 'Record', render: (r) => `${r.entity_type} ${r.entity_id.slice(0, 8)}` },
+              { key: 'action', label: 'Action', render: (r) => auditAction(r.action) },
+              { key: 'what', label: 'Record', render: (r) => <>{auditRecord(r.entity_type)} {/^[0-9a-f]{8}-/.test(r.entity_id) && <span className="font-mono text-xs text-muted">{r.entity_id.slice(0, 8)}</span>}</> },
               { key: 'reason', label: 'Reason', render: (r) => r.reason ?? '—' },
             ]}
           />

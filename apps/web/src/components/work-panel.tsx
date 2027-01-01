@@ -4,7 +4,7 @@ import { Link } from 'react-router';
 import { useSession } from '../session';
 import { rupees } from './loan-ui';
 import { Mobile } from './mobile';
-import { Avatar, Card, cx } from './ui';
+import { Avatar, Card, cx, intoRow } from './ui';
 
 type Row = Record<string, string | number | null>;
 interface Tab { count: number; rows: Row[] }
@@ -74,7 +74,7 @@ export function WorkPanel({ w, link }: { w: Work; link: Go }) {
           <h2 className="mb-2 text-base font-semibold">Work to do</h2>
           <div role="tablist" aria-label="Work to do" className="-mx-1 mb-1 flex gap-1 overflow-x-auto border-b border-line px-1">
             {shown.map((t) => (
-              <button key={t.key} type="button" role="tab" aria-selected={tab === t.key} onClick={() => setChosen(t.key)} className={cx('-mb-px min-h-11 shrink-0 border-b-2 px-3 text-sm', tab === t.key ? 'border-primary font-semibold text-primary' : 'border-transparent text-muted hover:text-ink')}>
+              <button key={t.key} type="button" role="tab" aria-selected={tab === t.key} ref={tab === t.key ? intoRow : undefined} onClick={() => setChosen(t.key)} className={cx('-mb-px min-h-11 shrink-0 border-b-2 px-3 text-sm', tab === t.key ? 'border-primary font-semibold text-primary' : 'border-transparent text-muted hover:text-ink')}>
                 {t.label} <span className="tabular">{n(t.key)}</span>
               </button>
             ))}

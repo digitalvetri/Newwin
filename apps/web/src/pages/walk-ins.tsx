@@ -8,7 +8,7 @@ import { rupees, toApiError } from '../components/loan-ui';
 import { Mobile } from '../components/mobile';
 import { QrScan } from '../components/qr-scan';
 import { BranchPick } from '../components/branch-pick';
-import { fmtDate, Button, Card, cx, DataTable, EmptyState, ErrorState, Field, fieldErrors, fmtDateTime, FormError, Input, PageHeader, Select, Skeleton, StatusBadge, useLoad } from '../components/ui';
+import { Button, Card, cx, DataTable, EmptyState, ErrorState, Field, fieldErrors, fmtDate, fmtDateTime, FormError, Input, intoRow, PageHeader, Select, Skeleton, StatusBadge, useLoad } from '../components/ui';
 import { ViewFile } from '../components/view-file';
 import { useSession } from '../session';
 import { loadOpenBranches } from './organization';
@@ -81,7 +81,7 @@ export function WalkInsPage() {
       </PageHeader>
       <div role="tablist" aria-label="Walk-in status" className="mb-3 flex gap-1 overflow-x-auto">
         {TABS.map((t) => (
-          <button key={t.key} role="tab" aria-selected={t.key === tab} onClick={() => setParams({ status: t.key, ...here })} className={cx('min-h-11 shrink-0 rounded-[var(--radius-control)] border px-3 text-sm', t.key === tab ? 'border-primary bg-primary text-white' : 'border-line')}>
+          <button key={t.key} role="tab" aria-selected={t.key === tab} ref={t.key === tab ? intoRow : undefined} onClick={() => setParams({ status: t.key, ...here })} className={cx('min-h-11 shrink-0 rounded-[var(--radius-control)] border px-3 text-sm', t.key === tab ? 'border-primary bg-primary text-white' : 'border-line')}>
             {t.label} <span className="opacity-75">({t.key === 'all' ? open : counts[t.key] ?? 0})</span>
           </button>
         ))}
@@ -95,7 +95,7 @@ export function WalkInsPage() {
         <DataTable
           rows={list.data?.data ?? []}
           rowKey={(r) => r.id}
-          empty={<EmptyState title="Nobody here">{q ? 'Try a part of the name or the mobile.' : tab === 'all' ? 'Press “New walk-in” when a person comes in.' : 'Nobody is at this step now.'}</EmptyState>}
+          empty={<EmptyState title="Nobody here">{q ? 'Try a part of the name or the mobile.' : tab === 'all' && can('verification.initiate') ? 'Press “New walk-in” when a person comes in.' : tab === 'all' ? 'People who came in and are not registered yet show here.' : 'Nobody is at this step now.'}</EmptyState>}
           columns={[
             { key: 'name', label: 'Name', render: (r) => <Link className="font-medium text-primary underline" to={`/verification/${r.id}`}>{r.full_name}</Link> },
             { key: 'code', label: 'Walk-in', render: (r) => <span className="font-mono text-xs">{r.walk_in_code}</span> },

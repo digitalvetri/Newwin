@@ -2,7 +2,7 @@ import { payments, payWay } from '@newwin/contracts';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { api, openFile, type List } from '../api';
-import { DummyLabel, rupees, Tabs, toApiError } from '../components/loan-ui';
+import { DummyLabel, istToday, rupees, Tabs, toApiError } from '../components/loan-ui';
 import { Card, DataTable, EmptyState, ErrorState, fmtDate, fmtDateTime, Input, PageHeader, Select, Skeleton, StatusBadge, useLoad } from '../components/ui';
 import { useSession } from '../session';
 import { ApplicationForms, LoanCard } from '../components/customer-forms';
@@ -98,7 +98,7 @@ export function LoanDetailPage() {
         <Stat label="Loan amount" value={rupees(x.sanctioned_amount)} />
         <Stat label="Principal outstanding" value={rupees(x.balances.principal_outstanding)} />
         <Stat label="Interest due, unpaid" value={rupees(x.balances.interest_due_unpaid)} />
-        <Stat label="Next due" value={x.next_due ? `${rupees(x.next_due.amount)} on ${fmtDate(x.next_due.due_date)}` : '—'} />
+        <Stat label={x.next_due && x.next_due.due_date < istToday() ? 'Late, oldest unpaid' : 'Next due'} value={x.next_due ? `${rupees(x.next_due.amount)} on ${fmtDate(x.next_due.due_date)}` : '—'} />
       </div>
       {x.closure && <ClosureCard c={x.closure} onReload={l.reload} />}
       {x.terms_missing ? (

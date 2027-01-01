@@ -36,7 +36,7 @@ export function CustomerMapPage() {
       <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Field label="Branch"><Select value={f.branch_id} onChange={(e) => set({ branch_id: e.target.value, center_id: '' })}><option value="">All branches</option>{branches.data?.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</Select></Field>
         <Field label="Center"><Select value={f.center_id} disabled={!f.branch_id} onChange={(e) => set({ center_id: e.target.value })}><option value="">{f.branch_id ? 'All centers' : 'Choose a branch first'}</option>{centers.data?.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Select></Field>
-        {all && <Field label="Field executive"><Select value={f.agent_id} onChange={(e) => set({ agent_id: e.target.value })}><option value="">All</option>{agents.data?.map((x) => <option key={x.id} value={x.id}>{x.full_name}</option>)}</Select></Field>}
+        {all && <Field label="Field Executive"><Select value={f.agent_id} onChange={(e) => set({ agent_id: e.target.value })}><option value="">All</option>{agents.data?.map((x) => <option key={x.id} value={x.id}>{x.full_name}</option>)}</Select></Field>}
         <Field label="Payment"><Select value={f.state} onChange={(e) => set({ state: e.target.value })}><option value="">All</option>{Object.entries(STATES).map(([k, [t]]) => <option key={k} value={k}>{t}</option>)}</Select></Field>
       </div>
       {list.loading && !list.data ? <Skeleton /> : list.error ? <ErrorState error={list.error} onRetry={list.reload} /> : !pins.length && !spots.length ? <EmptyState title="No pinned house here">Pin a house on the customer page, under Address.</EmptyState> : (
