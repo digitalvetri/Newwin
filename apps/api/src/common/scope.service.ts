@@ -33,7 +33,7 @@ export class ScopeService {
 
   // ----- Customers (§4.3 rules 1 to 5) -----
 
-  /** Customer IDs an agent reaches through rules 1 to 4 (full profile). */
+  /** Customer IDs an agent reaches through rules 1 to 4 (full profile). Two NOT EXISTS, not one with OR: an OR compares every customer with every assignment. */
   customersFull(who: Who): RawBuilder<{ id: string }> {
     const agentId = agentOf(who);
     return sql<{ id: string }>`
@@ -52,7 +52,8 @@ export class ScopeService {
       UNION
       SELECT c.id FROM customers c
        WHERE c.created_by = ${agentId}
-         AND NOT EXISTS (SELECT 1 FROM agent_assignments x WHERE (x.customer_id = c.id OR x.center_id = c.center_id) AND x.effective_to IS NULL)`;
+         AND NOT EXISTS (SELECT 1 FROM agent_assignments x WHERE x.customer_id = c.id AND x.effective_to IS NULL)
+         AND NOT EXISTS (SELECT 1 FROM agent_assignments x WHERE x.center_id = c.center_id AND x.effective_to IS NULL)`;
   }
 
   /** Customer IDs reached only through rule 5: the agent collects one of their loans. */
@@ -114,7 +115,8 @@ export class ScopeService {
       UNION
       SELECT g.id FROM groups g
        WHERE g.created_by = ${agentId}
-         AND NOT EXISTS (SELECT 1 FROM agent_assignments x WHERE (x.group_id = g.id OR x.center_id = g.center_id) AND x.effective_to IS NULL)`;
+         AND NOT EXISTS (SELECT 1 FROM agent_assignments x WHERE x.group_id = g.id AND x.effective_to IS NULL)
+         AND NOT EXISTS (SELECT 1 FROM agent_assignments x WHERE x.center_id = g.center_id AND x.effective_to IS NULL)`;
   }
 
   async groupVisible(principal: Principal, groupId: string, db: Executor = this.db): Promise<boolean> {
