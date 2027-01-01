@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react';
 import { createPortal } from 'react-dom';
-import { ApiError, type FieldError } from '../api';
+import { ApiError, type FieldError, uuid } from '../api';
 
 export function cx(...c: (string | false | null | undefined)[]) {
   return c.filter(Boolean).join(' ');
@@ -13,15 +13,20 @@ export function useLoad<T>(load: () => Promise<T>, deps: unknown[] = []) {
   const [loading, setLoading] = useState(true);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const run = useCallback(load, deps);
+  // Only the newest question may fill the screen: a slow answer to the one before is dropped.
+  const newest = useRef(0);
   const reload = useCallback(async () => {
+    const mine = ++newest.current;
     setLoading(true);
     try {
-      setData(await run());
+      const answer = await run();
+      if (mine !== newest.current) return;
+      setData(answer);
       setError(null);
     } catch (e) {
-      setError(e instanceof ApiError ? e : new ApiError({ code: 'client', title: (e as Error).message, status: 0 }));
+      if (mine === newest.current) setError(e instanceof ApiError ? e : new ApiError({ code: 'client', title: (e as Error).message, status: 0 }));
     } finally {
-      setLoading(false);
+      if (mine === newest.current) setLoading(false);
     }
   }, [run]);
   useEffect(() => {
@@ -68,6 +73,12 @@ export function Field({ label, error, required, hint, children }: { label: strin
 }
 
 const inputCls = 'w-full min-h-11 rounded-[var(--radius-control)] border border-line bg-surface px-3.5 text-base md:text-sm transition-colors focus:border-primary focus:ring-2 focus:ring-primary/15 focus:outline-none aria-[invalid=true]:border-danger';
+/** A number box as the server should get it: what is no number goes as typed, so the server says so and nothing is dropped. */
+export const numberOf = (v: string) => (v.trim() === '' ? null : Number.isNaN(Number(v)) ? v : Number(v));
+/** The digits of a mobile number, with +91 or a first 0 taken off. More than ten stay, so the server can say so. */
+export const mobileOf = (v: string) => { const d = v.replace(/\D/g, ''); return d.length === 12 && d.startsWith('91') ? d.slice(2) : d.length === 11 && d.startsWith('0') ? d.slice(1) : d; };
+/** The last four digits of an Aadhaar: of a whole pasted number only the last four stay on the screen. */
+export const last4Of = (v: string) => { const d = v.replace(/\D/g, ''); return d.length === 12 ? d.slice(-4) : d.slice(0, 4); };
 export const Input = (p: InputHTMLAttributes<HTMLInputElement>) => <input {...p} className={cx(inputCls, p.className)} />;
 export const Select = (p: SelectHTMLAttributes<HTMLSelectElement>) => <select {...p} className={cx(inputCls, p.className)} />;
 
@@ -186,7 +197,7 @@ export function PageHeader({ title, crumbs, actions, children }: { title: string
           </nav>
         )}
         <h1 className="text-[22px] font-semibold tracking-tight md:text-[32px]">{title}</h1>
-        {children && <div className="mt-1 text-sm text-muted">{children}</div>}
+        {children && <div className="mt-1 text-sm text-muted [overflow-wrap:anywhere]">{children}</div>}
       </div>
       {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
     </div>
@@ -278,8 +289,24 @@ export function Avatar({ id, name, photo, size = 40, onCherry }: { id: string; n
   return <span aria-hidden style={style} className={cx('grid shrink-0 place-items-center rounded-full font-semibold', onCherry ? 'bg-gold text-cherry' : 'bg-primary-soft text-primary')}>{initials(name)}</span>;
 }
 
-/** Runs a form's save once at a time and keeps its error for the form. */
-export function useSubmit(send: () => Promise<unknown>, onDone: () => void) {
+/** One key for one entry. Pressing Save again after the answer got lost sends the same key, so the server saves the entry once. */
+export function useKey() {
+  const sent = useRef({ text: '', key: '' });
+  const of = (body: unknown) => {
+    const text = JSON.stringify(body);
+    if (sent.current.text !== text) sent.current = { text, key: uuid() };
+    return { 'Idempotency-Key': sent.current.key };
+  };
+  /** Saved: in a form that stays open, the same words typed again are a new entry. */
+  const done = () => { sent.current = { text: '', key: '' }; };
+  return { of, done };
+}
+
+/**
+ * Runs a form's save once at a time and keeps its error for the form. `onStale` loads the page again when the
+ * server says that somebody did this already, so the buttons show what is true now.
+ */
+export function useSubmit(send: () => Promise<unknown>, onDone: () => void, onStale?: (e: ApiError) => void) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
   const submit = async (e: { preventDefault: () => void }) => {
@@ -292,6 +319,7 @@ export function useSubmit(send: () => Promise<unknown>, onDone: () => void) {
       onDone();
     } catch (err) {
       setError(err instanceof ApiError ? err : new ApiError({ code: 'client', title: (err as Error).message, status: 0 }));
+      if (err instanceof ApiError && err.status === 409) onStale?.(err);
     } finally {
       setBusy(false);
     }

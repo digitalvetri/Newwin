@@ -90,8 +90,8 @@ export class CollectionsController {
   /** "Did not pay" on a row. */
   @Post('not-paid')
   @RequirePermission('collection.record')
-  async notPaid(@Ctx() ctx: RequestContext, @Body(new ZodPipe(notPaidRequest)) b: z.infer<typeof notPaidRequest>) {
-    return { data: await this.collections.notPaid(ctx, b) };
+  async notPaid(@Ctx() ctx: RequestContext, @Headers('idempotency-key') key: string | undefined, @Body(new ZodPipe(notPaidRequest)) b: z.infer<typeof notPaidRequest>) {
+    return { data: await this.collections.notPaid(ctx, key, b) };
   }
 
   @Get('due')
@@ -213,8 +213,8 @@ export class OverdueController {
 
   @Post('followups')
   @RequirePermission('followup.write')
-  async record(@Ctx() ctx: RequestContext, @Body(new ZodPipe(followupRequest)) b: z.infer<typeof followupRequest>) {
-    return { data: await this.collections.recordFollowup(ctx, b) };
+  async record(@Ctx() ctx: RequestContext, @Headers('idempotency-key') key: string | undefined, @Body(new ZodPipe(followupRequest)) b: z.infer<typeof followupRequest>) {
+    return { data: await this.collections.recordFollowup(ctx, key, b) };
   }
 }
 

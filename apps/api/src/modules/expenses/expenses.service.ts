@@ -7,6 +7,7 @@ import type { Principal, RequestContext } from '../../common/access';
 import { AuditService } from '../../common/audit.service';
 import { todayIst } from '../../common/dates';
 import { AppError, conflict, forbidden, invalid, isUniqueViolation, notFound, type PgError } from '../../common/errors';
+import { IdempotencyService } from '../../common/idempotency.service';
 import { ScopeService } from '../../common/scope.service';
 import { DATABASE, type Database } from '../../db/database';
 import type { DB } from '../../db/schema';
@@ -50,6 +51,7 @@ export class ExpensesService {
     private readonly audit: AuditService,
     private readonly files: FilesService,
     private readonly scope: ScopeService,
+    private readonly idempotency: IdempotencyService,
   ) {}
 
   // ---------- Categories ----------
@@ -120,14 +122,14 @@ export class ExpensesService {
     if (fileId && !(await this.files.visible(principal, fileId))) throw new AppError(404, 'not_found', { detail: 'The bill was not found' });
   }
 
-  async create(ctx: RequestContext, b: z.infer<typeof expenseCreateRequest>) {
+  async create(ctx: RequestContext, key: string | undefined, b: z.infer<typeof expenseCreateRequest>) {
     const me = ctx.principal!;
     await this.usable(b);
     if (b.spent_by && !(await this.db.selectFrom('users').select('id').where('id', '=', b.spent_by).executeTakeFirst())) throw invalid('spent_by', 'Choose who spent it');
     await this.billOf(me, b.receipt_file_id);
     // Whoever enters it, only the Admin's own entry counts at once (C-29).
     const needsOk = me.baseRole !== 'ADMIN';
-    const row = await this.db.transaction().execute(async (trx) => {
+    const row = await this.idempotency.once(ctx, 'expense.create', key, b, async (trx) => {
       const x = await trx
         .insertInto('expenses')
         .values({
@@ -207,10 +209,10 @@ export class ExpensesService {
     return rows;
   }
 
-  async createRepeat(ctx: RequestContext, b: z.infer<typeof expenseRepeatCreateRequest>) {
+  async createRepeat(ctx: RequestContext, key: string | undefined, b: z.infer<typeof expenseRepeatCreateRequest>) {
     await this.usable(b);
     if (b.first_month < shift(todayIst().slice(0, 7), -12)) throw invalid('first_month', 'Choose a month of the last 12 months, or a later one');
-    return this.db.transaction().execute(async (trx) => {
+    return this.idempotency.once(ctx, 'expense_repeat.create', key, b, async (trx) => {
       const row = await trx
         .insertInto('expense_repeats')
         .values({ ...b, paid_to: b.paid_to || null, note: b.note || null, first_month: `${b.first_month}-01`, created_by: ctx.principal!.userId })

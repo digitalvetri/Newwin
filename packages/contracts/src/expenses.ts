@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isoDate } from './dates.js';
 import { isMoneyAboveZero, moneyString } from './money.js';
 
 /** C-29: expenses and the monthly profit or loss. Money is a string with 2 decimals. */
@@ -13,7 +14,7 @@ export const EXPENSE_STATUS_NAMES: Readonly<Record<ExpenseStatus, string>> = { c
 export const EXPENSE_SOURCES = ['salary', 'credit_check'] as const;
 export type ExpenseSource = (typeof EXPENSE_SOURCES)[number];
 
-const month = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Use YYYY-MM');
+const month = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Choose a month');
 const amount = moneyString.refine(isMoneyAboveZero, 'The amount must be more than zero');
 const paidTo = z.string().trim().min(2, 'Write who was paid').max(120);
 const reason = z.string().trim().min(3, 'Write the reason').max(500);
@@ -34,7 +35,7 @@ export const expenseCategoryPatchRequest = z.strictObject({
 export const expenseCreateRequest = z.strictObject({
   branch_id: z.uuid(),
   category_id: z.uuid(),
-  expense_date: z.iso.date(),
+  expense_date: isoDate,
   amount,
   paid_to: paidTo.optional(),
   payment_mode: z.enum(EXPENSE_MODES).optional(),
@@ -59,10 +60,10 @@ const filters = {
 };
 /** A whole month, or any dates from and to. */
 export const expenseListQuery = z
-  .object({ month: month.optional(), from: z.iso.date().optional(), to: z.iso.date().optional(), ...filters })
+  .object({ month: month.optional(), from: isoDate.optional(), to: isoDate.optional(), ...filters })
   .refine((q) => Boolean(q.month) !== Boolean(q.from && q.to) && Boolean(q.from) === Boolean(q.to), { path: ['month'], message: 'Choose a month, or a first and a last date' });
 
-export const expenseIncomeQuery = z.object({ from: z.iso.date(), to: z.iso.date(), branch_id: z.uuid().optional() });
+export const expenseIncomeQuery = z.object({ from: isoDate, to: isoDate, branch_id: z.uuid().optional() });
 /** The 12 months that end with this one. */
 export const expenseYearQuery = z.object({ to: month, branch_id: z.uuid().optional() });
 
@@ -79,7 +80,7 @@ export const expenseRepeatCreateRequest = z.strictObject({
 export const expenseRepeatPatchRequest = z.strictObject({ amount: amount.optional(), is_active: z.boolean().optional() });
 export const expenseRepeatConfirmRequest = z.strictObject({
   month,
-  expense_date: z.iso.date(),
+  expense_date: isoDate,
   amount,
   payment_mode: z.enum(EXPENSE_MODES),
   receipt_file_id: z.uuid().optional(),

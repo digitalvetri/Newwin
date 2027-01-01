@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Put, Query, Res } from '@nestjs/common';
+import { Body, Controller, Get, Headers, HttpCode, Param, Post, Put, Query, Res } from '@nestjs/common';
 import { monthSchema, salaryAdvanceCancel, salaryAdvanceRequest, salaryChangeRequest, salaryMonthQuery, salaryPayRequest, salaryRateRequest } from '@newwin/contracts';
 import type { Response } from 'express';
 import type { z } from 'zod';
@@ -39,8 +39,8 @@ export class SalaryController {
 
   @Post('people/:userId/advances')
   @RequirePermission('salary.manage')
-  async advance(@Ctx() ctx: RequestContext, @Param('userId', UuidParam) userId: string, @Body(new ZodPipe(salaryAdvanceRequest)) b: z.infer<typeof salaryAdvanceRequest>) {
-    return { data: await this.salary.giveAdvance(ctx, userId, b) };
+  async advance(@Ctx() ctx: RequestContext, @Headers('idempotency-key') key: string | undefined, @Param('userId', UuidParam) userId: string, @Body(new ZodPipe(salaryAdvanceRequest)) b: z.infer<typeof salaryAdvanceRequest>) {
+    return { data: await this.salary.giveAdvance(ctx, userId, key, b) };
   }
 
   @Post('advances/:id/cancel')

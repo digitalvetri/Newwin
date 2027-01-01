@@ -4,7 +4,7 @@ import { useSearchParams } from 'react-router';
 import { api, uploadFile } from '../api';
 import { istToday, rupees, toApiError } from '../components/loan-ui';
 import { small } from '../components/photo-field';
-import { Button, Card, DataTable, Dialog, EmptyState, ErrorState, Field, fieldErrors, FormError, Input, PageHeader, Select, Skeleton, StatusBadge, cx, fmtDate, fmtMonth, useLoad, useSubmit } from '../components/ui';
+import { Button, Card, DataTable, Dialog, EmptyState, ErrorState, Field, fieldErrors, FormError, Input, PageHeader, Select, Skeleton, StatusBadge, cx, fmtDate, fmtMonth, numberOf, useKey, useLoad, useSubmit } from '../components/ui';
 import { ViewFile } from '../components/view-file';
 import { useSession } from '../session';
 import { Exports } from './reports';
@@ -157,7 +157,7 @@ export function ExpensesPage() {
               ))}
             </ul>
           )}
-          <Waiting w={m.waiting} onOpen={setOpen} onDone={done} />
+          <Waiting w={m.waiting} onOpen={setOpen} onDone={done} onStale={() => void data.reload()} />
           <div className="grid items-start gap-4 lg:grid-cols-2">
             <CategoryChart rows={m.expenses.by_category} total={m.expenses.total} period={m.month ? fmtMonth(m.month) : `${fmtDate(m.from)} to ${fmtDate(m.to)}`} chosen={chosen.category_id} onPick={(id) => show({ category_id: id })} />
             <Card>
@@ -258,7 +258,7 @@ function Boxes({ m, onIncome, onExpenses }: { m: PageData; onIncome: () => void;
 }
 
 /** What the Admin has to answer: entries of others, and repeating ones that are ready. Shown only to who may answer. */
-function Waiting({ w, onOpen, onDone }: { w: PageData['waiting']; onOpen: (o: Open) => void; onDone: Done }) {
+function Waiting({ w, onOpen, onDone, onStale }: { w: PageData['waiting']; onOpen: (o: Open) => void; onDone: Done; onStale: () => void }) {
   const { session } = useSession();
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<ReturnType<typeof toApiError> | null>(null);
@@ -270,7 +270,9 @@ function Waiting({ w, onOpen, onDone }: { w: PageData['waiting']; onOpen: (o: Op
       await api('POST', `/expenses/${e.id}/decide`, { decision: 'approved' });
       onDone(`${e.category} ${rupees(e.amount)} is now counted.`);
     } catch (err) {
-      setError(toApiError(err));
+      const e2 = toApiError(err);
+      setError(e2);
+      if (e2.status === 409) onStale();
     } finally {
       setBusy(null);
     }
@@ -507,10 +509,12 @@ function AddExpense({ branches, categories, people, onClose, onDone }: { branche
   const { session } = useSession();
   const [f, setF] = useState({ expense_date: istToday(), category_id: '', amount: '', paid_to: '', branch_id: branches.length === 1 ? branches[0]!.id : '', payment_mode: '', spent_by: session!.user_id, note: '' });
   const bill = useBill();
+  const key = useKey();
   const saved = useRef<{ status: string; limit: LimitUse | null } | null>(null);
   const s = useSubmit(async () => {
     const receipt_file_id = await bill.send();
-    saved.current = (await api<{ data: { status: string; limit: LimitUse | null } }>('POST', '/expenses', { ...f, amount: typedMoney(f.amount), note: f.note.trim() || undefined, receipt_file_id })).data;
+    const body = { ...f, amount: typedMoney(f.amount), note: f.note.trim() || undefined, receipt_file_id };
+    saved.current = (await api<{ data: { status: string; limit: LimitUse | null } }>('POST', '/expenses', body, key.of(body))).data;
   }, () => onDone(saved.current!.status === 'waiting' ? 'Saved. It waits for the Admin’s OK and is counted after it.' : 'Saved and counted.', saved.current!.limit));
   const errs = fieldErrors(s.error);
   const set = (k: keyof typeof f) => (v: string) => setF({ ...f, [k]: v });
@@ -520,11 +524,11 @@ function AddExpense({ branches, categories, people, onClose, onDone }: { branche
         <Field label="Date" required error={errs.expense_date}><Input type="date" required max={istToday()} value={f.expense_date} onChange={(e) => set('expense_date')(e.target.value)} /></Field>
         <Choose label="Category" value={f.category_id} onChange={set('category_id')} options={categories} error={errs.category_id} />
         <Field label="Amount (₹)" required error={errs.amount}><Input inputMode="decimal" required value={f.amount} onChange={(e) => set('amount')(e.target.value)} /></Field>
-        <Field label="Paid to" required error={errs.paid_to}><Input required minLength={2} maxLength={120} value={f.paid_to} onChange={(e) => set('paid_to')(e.target.value)} /></Field>
+        <Field label="Paid to" required error={errs.paid_to}><Input required minLength={2} value={f.paid_to} onChange={(e) => set('paid_to')(e.target.value)} /></Field>
         <Choose label="Branch" value={f.branch_id} onChange={set('branch_id')} options={branches} error={errs.branch_id} />
         <ModeSelect value={f.payment_mode} onChange={set('payment_mode')} error={errs.payment_mode} />
         <Choose label="Who spent it" value={f.spent_by} onChange={set('spent_by')} options={people.map((x) => ({ id: x.id, name: x.full_name }))} error={errs.spent_by} />
-        <Field label="Note" error={errs.note}><Input maxLength={500} value={f.note} onChange={(e) => set('note')(e.target.value)} /></Field>
+        <Field label="Note" error={errs.note}><Input value={f.note} onChange={(e) => set('note')(e.target.value)} /></Field>
         <div className="sm:col-span-2"><BillField file={bill.file} onFile={bill.setFile} /></div>
         <div className="space-y-3 sm:col-span-2"><FormError error={s.error} /><Buttons busy={s.busy} save="Save expense" onClose={onClose} /></div>
       </form>
@@ -539,7 +543,7 @@ function ReasonForm({ title, children, label, save, danger, send, onClose, onDon
     <Dialog title={title} onClose={onClose}>
       <form onSubmit={s.submit} noValidate className="flex flex-col gap-4">
         <div className="text-sm text-muted">{children}</div>
-        <Field label={label} required error={fieldErrors(s.error).reason}><Input required minLength={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
+        <Field label={label} required error={fieldErrors(s.error).reason}><Input required minLength={3} value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
         <FormError error={s.error} />
         <Buttons busy={s.busy} save={save} danger={danger} onClose={onClose} />
       </form>
@@ -612,7 +616,7 @@ function CategoryForm({ c, onDone, onClose }: { c?: Category; onDone: () => void
   return (
     <form onSubmit={s.submit} noValidate className="py-2">
       <div className="grid items-end gap-3 sm:grid-cols-[1fr_12rem_auto]">
-        <Field label={c ? 'Name' : 'New category'} required error={errs.name}><Input required minLength={2} maxLength={60} value={name} onChange={(e) => setName(e.target.value)} /></Field>
+        <Field label={c ? 'Name' : 'New category'} required error={errs.name}><Input required minLength={2} value={name} onChange={(e) => setName(e.target.value)} /></Field>
         <Field label="Monthly limit (₹)" error={errs.monthly_limit}><Input inputMode="decimal" placeholder="No limit" value={limit} onChange={(e) => setLimit(e.target.value)} /></Field>
         <div className="flex gap-2">
           <Button variant="primary" type="submit" busy={s.busy}>{c ? 'Save' : 'Add'}</Button>
@@ -668,7 +672,11 @@ function Repeats({ branches, categories, onChange, onClose }: { branches: Named[
   const [error, setError] = useState<ReturnType<typeof toApiError> | null>(null);
   const [amount, setAmount] = useState<{ id: string; value: string } | null>(null);
   const changed = () => { void list.reload(); onChange(); };
-  const s = useSubmit(() => api('POST', '/expense-repeats', { ...f, amount: typedMoney(f.amount), day_of_month: Number(f.day_of_month), note: f.note.trim() || undefined }), () => { setF(empty); changed(); });
+  const key = useKey();
+  const s = useSubmit(() => {
+    const body = { ...f, amount: typedMoney(f.amount), day_of_month: numberOf(f.day_of_month), note: f.note.trim() || undefined };
+    return api('POST', '/expense-repeats', body, key.of(body));
+  }, () => { key.done(); setF(empty); changed(); });
   const errs = fieldErrors(s.error);
   const set = (k: keyof typeof f) => (v: string) => setF({ ...f, [k]: v });
   const patch = async (id: string, body: object) => {
@@ -712,12 +720,12 @@ function Repeats({ branches, categories, onChange, onClose }: { branches: Named[
         <h3 className="font-semibold sm:col-span-2">Add a repeating expense</h3>
         <Choose label="Category" value={f.category_id} onChange={set('category_id')} options={categories} error={errs.category_id} />
         <Field label="Amount (₹)" required error={errs.amount}><Input inputMode="decimal" required value={f.amount} onChange={(e) => set('amount')(e.target.value)} /></Field>
-        <Field label="Paid to" required error={errs.paid_to}><Input required minLength={2} maxLength={120} value={f.paid_to} onChange={(e) => set('paid_to')(e.target.value)} /></Field>
+        <Field label="Paid to" required error={errs.paid_to}><Input required minLength={2} value={f.paid_to} onChange={(e) => set('paid_to')(e.target.value)} /></Field>
         <Choose label="Branch" value={f.branch_id} onChange={set('branch_id')} options={branches} error={errs.branch_id} />
         <ModeSelect value={f.payment_mode} onChange={set('payment_mode')} error={errs.payment_mode} />
         <Field label="Day of the month" required error={errs.day_of_month} hint="In a shorter month, its last day"><Input type="number" required min={1} max={31} value={f.day_of_month} onChange={(e) => set('day_of_month')(e.target.value)} /></Field>
         <Field label="First month" required error={errs.first_month}><Input type="month" required value={f.first_month} onChange={(e) => set('first_month')(e.target.value)} /></Field>
-        <Field label="Note" error={errs.note}><Input maxLength={500} value={f.note} onChange={(e) => set('note')(e.target.value)} /></Field>
+        <Field label="Note" error={errs.note}><Input value={f.note} onChange={(e) => set('note')(e.target.value)} /></Field>
         <div className="space-y-3 sm:col-span-2"><FormError error={s.error} /><Button type="submit" variant="primary" busy={s.busy}>Add repeating expense</Button></div>
       </form>
     </Dialog>

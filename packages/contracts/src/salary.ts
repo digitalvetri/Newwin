@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { monthSchema } from './attendance.js';
+import { isoDate } from './dates.js';
 import { isMoneyAboveZero, moneyString } from './money.js';
 
 /** Salary (NEWWIN_FINAL C-31). Only the Admin sees it; everybody sees their own pay slips. */
@@ -26,7 +27,7 @@ export const salaryRateRequest = z.strictObject({
 });
 
 export const salaryAdvanceRequest = z.strictObject({
-  given_on: z.iso.date('Choose a date'),
+  given_on: isoDate,
   amount: above,
   mode,
   note: z.string().trim().max(500).optional(),
@@ -44,7 +45,7 @@ export const salaryChangeRequest = z.strictObject({
 });
 
 export const salaryPayRequest = z.strictObject({
-  paid_on: z.iso.date('Choose a date'),
+  paid_on: isoDate,
   mode,
   branch_id: z.uuid('Choose a branch'),
   /** The net pay of everybody as the Admin saw it. When anything changed since, nothing is paid. */

@@ -12,7 +12,7 @@ import { LocalMap } from './local-map';
 import { rupees, toApiError } from './loan-ui';
 import { spaced } from './mobile';
 import { PhotoPicker } from './photo-crop';
-import { Button, cx, Field, fieldErrors, fmtDate, fmtDateTime, FormError, Input, Select, StatusBadge, useLoad } from './ui';
+import { Button, cx, Field, fieldErrors, fmtDate, fmtDateTime, FormError, Input, mobileOf, numberOf, Select, StatusBadge, useLoad } from './ui';
 import { ViewFile } from './view-file';
 
 // ---------- What the server sends (§27.9) ----------
@@ -60,7 +60,6 @@ export const OWNERSHIP: Record<string, string> = { self_owned: 'Own house', rent
 export const MARITAL: Record<string, string> = { married: 'Married', single: 'Single', widow: 'Widow', divorced: 'Divorced' };
 export const GENDER: Record<string, string> = { female: 'Female', male: 'Male', other: 'Other', undisclosed: 'Prefers not to say' };
 export const HOUSING: [keyof NonNullable<Profile['housing']>, string][] = [['pucca_tile_flooring', 'Pucca house, tile floor'], ['pucca_cement_flooring', 'Pucca house, cement floor'], ['patra_roof_wall', 'Sheet roof or walls'], ['pucca_with_slab', 'Pucca house with slab']];
-const digits = (v: string) => v.replace(/\D/g, '').slice(0, 10);
 /** A number the server masked for this person cannot be typed over by accident. */
 const full = (v: string | null) => (v && /^\d{10}$/.test(v) ? v : '');
 const RELATIONS = ['Husband', 'Wife', 'Father', 'Mother', 'Son', 'Daughter', 'Brother', 'Sister', 'Father-in-law', 'Mother-in-law', 'Other relative'];
@@ -142,7 +141,7 @@ export function PersonalPart({ p, onSaved, onLater, onChanged }: PartProps) {
               <Field label="Name" error={s.fe.full_name}><Input value={f.full_name} onChange={(e) => set({ full_name: e.target.value })} /></Field>
               <Field label="Date of birth" error={s.fe.date_of_birth}><Input type="date" value={f.date_of_birth} onChange={(e) => set({ date_of_birth: e.target.value })} /></Field>
               <Field label="Gender" error={s.fe.gender}><GenderSelect value={f.gender} onChange={(gender) => set({ gender })} /></Field>
-              <Field label="Mobile" error={s.fe.primary_mobile}><Input inputMode="numeric" value={f.primary_mobile} onChange={(e) => set({ primary_mobile: digits(e.target.value) })} /></Field>
+              <Field label="Mobile" error={s.fe.primary_mobile}><Input inputMode="numeric" value={f.primary_mobile} onChange={(e) => set({ primary_mobile: mobileOf(e.target.value) })} /></Field>
               <div className="md:col-span-2"><Field label="Why is it corrected?" error={s.fe.correction_reason} hint="Needed to change anything that came from the Aadhaar. The Admin can see it."><Input value={f.reason} onChange={(e) => set({ reason: e.target.value })} /></Field></div>
               <Button className="md:col-span-2" onClick={() => set({ fixing: false, full_name: p.full_name, date_of_birth: p.date_of_birth, gender: p.gender ?? '', primary_mobile: full(p.primary_mobile), reason: '' })}>Leave it as it was</Button>
             </div>
@@ -164,8 +163,8 @@ export function PersonalPart({ p, onSaved, onLater, onChanged }: PartProps) {
         <Field label="Name in Tamil (optional)" error={s.fe.full_name_ta}><Input value={f.full_name_ta} onChange={(e) => set({ full_name_ta: e.target.value })} /></Field>
         <Field label="Email (optional)" error={s.fe.email}><Input type="email" value={f.email} onChange={(e) => set({ email: e.target.value })} /></Field>
         <div className="space-y-2">
-          <Field label="Alternate mobile (optional)" error={s.fe.alternate_mobile}><Input inputMode="numeric" value={f.alternate_mobile} onChange={(e) => set({ alternate_mobile: digits(e.target.value) })} /></Field>
-          {f.extra.map((m, i) => <div key={i} className="flex gap-2"><Input aria-label={`More mobile ${i + 1}`} inputMode="numeric" value={m} onChange={(e) => set({ extra: f.extra.map((x, j) => (j === i ? digits(e.target.value) : x)) })} /><Button variant="ghost" className="px-3!" aria-label={`Remove mobile ${i + 1}`} onClick={() => set({ extra: f.extra.filter((_, j) => j !== i) })}>Remove</Button></div>)}
+          <Field label="Alternate mobile (optional)" error={s.fe.alternate_mobile}><Input inputMode="numeric" value={f.alternate_mobile} onChange={(e) => set({ alternate_mobile: mobileOf(e.target.value) })} /></Field>
+          {f.extra.map((m, i) => <div key={i} className="flex gap-2"><Input aria-label={`More mobile ${i + 1}`} inputMode="numeric" value={m} onChange={(e) => set({ extra: f.extra.map((x, j) => (j === i ? mobileOf(e.target.value) : x)) })} /><Button variant="ghost" className="px-3!" aria-label={`Remove mobile ${i + 1}`} onClick={() => set({ extra: f.extra.filter((_, j) => j !== i) })}>Remove</Button></div>)}
           {s.fe.extra_mobiles && <p role="alert" className="text-xs text-danger">{s.fe.extra_mobiles}</p>}
           {f.alternate_mobile && f.extra.length < 5 && <Button variant="ghost" className="px-2!" onClick={() => set({ extra: [...f.extra, ''] })}>+ Add another</Button>}
         </div>
@@ -298,7 +297,7 @@ const ADDR: [string, string, boolean?][] = [['door_number', 'Door number'], ['st
 type AddrText = Record<string, string>;
 const addrText = (a: Address | null): AddrText => Object.fromEntries(ADDR.map(([k]) => [k, a?.[k as keyof Address] ?? '']));
 const AddressBoxes = ({ a, fe, onChange }: { a: AddrText; fe: Record<string, string>; onChange: (a: AddrText) => void }) => (
-  <div className="grid gap-4 md:grid-cols-3">{ADDR.map(([k, label, need]) => <Field key={k} label={label} required={need} error={fe[k]}><Input value={a[k] ?? ''} {...(k === 'pin_code' ? { inputMode: 'numeric' as const, maxLength: 6 } : {})} onChange={(e) => onChange({ ...a, [k]: e.target.value })} /></Field>)}</div>
+  <div className="grid gap-4 md:grid-cols-3">{ADDR.map(([k, label, need]) => <Field key={k} label={label} required={need} error={fe[k]}><Input value={a[k] ?? ''} {...(k === 'pin_code' ? { inputMode: 'numeric' as const } : {})} onChange={(e) => onChange({ ...a, [k]: e.target.value })} /></Field>)}</div>
 );
 const some = (a: AddrText) => Object.fromEntries(Object.entries(a).map(([k, v]) => [k, v.trim()]).filter(([, v]) => v));
 
@@ -315,7 +314,7 @@ export function AddressPart({ p, onSaved, onChanged, onLater }: PartProps) {
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!/^\d{1,2}(\.\d)?$/.test(f.years.trim()) || !f.own) return s.setError(new ApiError({ code: 'validation_failed', title: 'Fill in what is marked below', status: 422, errors: [...(/^\d{1,2}(\.\d)?$/.test(f.years.trim()) ? [] : [{ field: 'residence_years', message: 'Type the years, like 5 or 0.5' }]), ...(f.own ? [] : [{ field: 'ownership_status', message: 'Choose one' }])] }));
-    void s.run(() => api('PUT', `/customers/${p.id}/address`, { same_as_aadhaar: f.same, ...(f.same ? {} : some(f.a)), residence_years: Number(f.years), ownership_status: f.own }));
+    void s.run(() => api('PUT', `/customers/${p.id}/address`, { same_as_aadhaar: f.same, ...(f.same ? {} : some(f.a)), residence_years: numberOf(f.years), ownership_status: f.own }));
   };
   return (
     <form onSubmit={submit} noValidate>
@@ -413,7 +412,7 @@ export function FamilyPart({ p, onSaved, onLater, onChanged }: PartProps) {
   });
   const { f, set } = d;
   const s = useSave(async () => { d.done(); await onSaved(); });
-  const people = f.family.filter((m) => m.full_name.trim() || m.relationship.trim());
+  const people = f.family.filter((m) => m.full_name.trim() || m.relationship.trim() || m.age || (m.earns && m.income.trim()));
   const earners = people.filter((m) => m.earns);
   const sum = addMoney([f.mine, ...earners.map((m) => m.income)].map((v) => (isMoney(v) ? typed(v) : '0')));
   const house = f.house ?? (isMoney(f.mine) ? sum.replace(/\.00$/, '') : '');
@@ -448,7 +447,7 @@ export function FamilyPart({ p, onSaved, onLater, onChanged }: PartProps) {
             <div className="grid grid-cols-2 gap-3 md:grid-cols-[2fr_1.4fr_5rem_9rem_auto] md:items-end">
               <div className="max-md:col-span-2"><Field label="Name" error={s.fe[`family.${at(i)}.full_name`]}><Input value={m.full_name} onChange={(e) => member(i, { full_name: e.target.value })} /></Field></div>
               <Field label="Relationship" error={s.fe[`family.${at(i)}.relationship`]}><Input list="nw-relations" value={m.relationship} onChange={(e) => member(i, { relationship: e.target.value })} /></Field>
-              <Field label="Age" error={s.fe[`family.${at(i)}.age`]}><Input inputMode="numeric" maxLength={3} value={m.age} onChange={(e) => member(i, { age: e.target.value.replace(/\D/g, '') })} /></Field>
+              <Field label="Age" error={s.fe[`family.${at(i)}.age`]}><Input inputMode="numeric" value={m.age} onChange={(e) => member(i, { age: e.target.value.replace(/\D/g, '') })} /></Field>
               <div role="group" aria-label={`Does ${m.full_name || `member ${i + 1}`} earn?`}><span className="block text-sm font-medium">Earns?</span>{yesNo(`earns-${i}`, m.earns, (earns) => member(i, { earns }))}</div>
               <Button variant="ghost" className="px-2!" aria-label={`Remove member ${i + 1}`} onClick={() => set({ family: f.family.filter((_, j) => j !== i), house: null })}>Remove</Button>
             </div>
@@ -535,8 +534,8 @@ export function CoBorrowerPart({ p, onSaved, onLater }: PartProps) {
       <div className="grid gap-4 md:grid-cols-2">
         <Field label="Name" required error={s.fe.full_name}><Input value={f.full_name} onChange={(e) => set({ full_name: e.target.value })} /></Field>
         <Field label="Relationship to the customer" required error={s.fe.relationship}><Input list="nw-relations-co" value={f.relationship} onChange={(e) => set({ relationship: e.target.value })} /></Field>
-        <Field label="Age" required error={s.fe.age} hint="18 or older"><Input inputMode="numeric" maxLength={3} value={f.age} onChange={(e) => set({ age: e.target.value.replace(/\D/g, '') })} /></Field>
-        <Field label="Phone" required error={s.fe.phone}><Input inputMode="numeric" value={f.phone} onChange={(e) => set({ phone: digits(e.target.value) })} /></Field>
+        <Field label="Age" required error={s.fe.age} hint="18 or older"><Input inputMode="numeric" value={f.age} onChange={(e) => set({ age: e.target.value.replace(/\D/g, '') })} /></Field>
+        <Field label="Phone" required error={s.fe.phone}><Input inputMode="numeric" value={f.phone} onChange={(e) => set({ phone: mobileOf(e.target.value) })} /></Field>
         <Field label="Photo ID" error={s.fe.id_type}><Select value={f.id_type} onChange={(e) => set({ id_type: e.target.value, id_file: null })}><option value="">Choose the kind of ID</option>{['aadhaar', 'voter_id', 'pan', 'driving_licence', 'ration_card', 'passport'].map((t) => <option key={t} value={t}>{SECOND_ID_NAMES[t as SecondIdType | 'aadhaar']}</option>)}</Select></Field>
         <div className="self-end">{f.id_type === 'aadhaar' && !f.id_file ? null : picker('id_file', 'Photo of the ID', !f.id_type)}{s.fe.id_file_id && <p role="alert" className="mt-1 text-xs text-danger">{s.fe.id_file_id}</p>}</div>
         {f.id_type === 'aadhaar' && !f.id_file && <div className="md:col-span-2"><DocumentUploader label="Co-borrower’s Aadhaar" classification="identity" mask onUploaded={(id) => set({ id_file: id })} /></div>}
@@ -550,8 +549,8 @@ export function CoBorrowerPart({ p, onSaved, onLater }: PartProps) {
         <fieldset className="mt-2 grid gap-4 rounded-card border border-line p-3 md:grid-cols-4"><legend className="px-1 text-sm font-semibold">Nominee, optional now</legend>
           <Field label="Name" error={s.fe['nominee.full_name']}><Input value={f.n.full_name} onChange={(e) => set({ n: { ...f.n, full_name: e.target.value } })} /></Field>
           <Field label="Relationship" error={s.fe['nominee.relationship']}><Input list="nw-relations-co" value={f.n.relationship} onChange={(e) => set({ n: { ...f.n, relationship: e.target.value } })} /></Field>
-          <Field label="Age" error={s.fe['nominee.age']}><Input inputMode="numeric" maxLength={3} value={f.n.age} onChange={(e) => set({ n: { ...f.n, age: e.target.value.replace(/\D/g, '') } })} /></Field>
-          <Field label="Phone" error={s.fe['nominee.phone']}><Input inputMode="numeric" value={f.n.phone} onChange={(e) => set({ n: { ...f.n, phone: digits(e.target.value) } })} /></Field>
+          <Field label="Age" error={s.fe['nominee.age']}><Input inputMode="numeric" value={f.n.age} onChange={(e) => set({ n: { ...f.n, age: e.target.value.replace(/\D/g, '') } })} /></Field>
+          <Field label="Phone" error={s.fe['nominee.phone']}><Input inputMode="numeric" value={f.n.phone} onChange={(e) => set({ n: { ...f.n, phone: mobileOf(e.target.value) } })} /></Field>
         </fieldset>
       )}
       <Foot busy={s.busy} onLater={onLater} last error={s.error} />

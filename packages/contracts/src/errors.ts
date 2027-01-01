@@ -35,6 +35,7 @@ export const ERROR_TITLES = {
   salary_paid: 'The salaries of this month are paid and locked. Put a correction in the next month',
   salary_later_paid: 'A later month is already paid',
   salary_not_ready: 'Something is still needed before the salaries can be marked as paid',
+  loan_changed: 'Another payment was entered for this person. Nothing was saved now',
   salary_changed: 'The figures changed while the page was open. Look at them again',
   holiday_exists: 'There is already a holiday on this date',
   work_to_hand_over: 'This person still has customers or collections. Choose who takes over',
@@ -43,7 +44,7 @@ export const ERROR_TITLES = {
   role_fixed: 'The Admin role cannot be changed or removed',
   role_in_use: 'People still have this role. Give them another role first',
   agent_inactive: 'This Field Executive is not active',
-  wrong_type: 'The value has the wrong type',
+  wrong_type: 'This cannot be saved as it is typed',
   unknown_setting: 'There is no such setting',
   setting_unconfirmed: 'A required company policy is not confirmed yet',
   // Slice 3: customers, consents and files (§27.9 to §27.11)

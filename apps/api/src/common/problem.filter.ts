@@ -61,8 +61,8 @@ export class ProblemFilter implements ExceptionFilter {
     } else if ((exception as { type?: string })?.type === 'entity.too.large') {
       // Raised by the body parsers: the raw upload parser (10 MB) or the JSON parser (100 KB).
       status = 413;
-      code = req.path.startsWith('/api/v1/files/upload/') || /^\/api\/v1\/walk-ins\/(read-aadhaar|[^/]+\/aadhaar)$/.test(req.path) ? 'file_too_large' : 'malformed_request';
-      extra.detail = 'The request is too large';
+      code = req.path.startsWith('/api/v1/files/upload/') || /^\/api\/v1\/walk-ins\/(read-aadhaar|[^/]+\/aadhaar)$|\/bank-statement$/.test(req.path) ? 'file_too_large' : 'malformed_request';
+      extra.detail = code === 'file_too_large' ? 'Choose a smaller one' : 'The request is too large';
     }
 
     if (status >= 500) {

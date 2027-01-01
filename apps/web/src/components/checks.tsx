@@ -108,7 +108,7 @@ function IdCardForm({ base, type, onSaved, onCancel }: { base: string; type: Sec
       await api('PUT', `${base}/id-card`, {
         id_type: type, number: f.number, ...some('name_on_card'), ...some('relative_name'), ...some('address'),
         ...(has('date_of_birth') && f.date_of_birth ? { date_of_birth: f.date_of_birth } : {}), ...(has('age_on_card') && f.age_on_card ? { age_on_card: Number(f.age_on_card) } : {}), ...(has('valid_until') && f.valid_until ? { valid_until: f.valid_until } : {}),
-        ...(has('family') ? { family: f.family.filter((m) => m.full_name.trim()).map((m) => ({ full_name: m.full_name.trim(), ...(m.relationship.trim() ? { relationship: m.relationship.trim() } : {}), ...(m.age ? { age: Number(m.age) } : {}) })) } : {}),
+        ...(has('family') ? { family: f.family.filter((m) => m.full_name.trim() || m.relationship.trim() || m.age).map((m) => ({ full_name: m.full_name.trim(), ...(m.relationship.trim() ? { relationship: m.relationship.trim() } : {}), ...(m.age ? { age: Number(m.age) } : {}) })) } : {}),
         file_id: file?.id ?? null, read_from_photo: Boolean(file && read?.length),
       });
       await onSaved();

@@ -8,6 +8,7 @@ import type { Principal, RequestContext } from '../../common/access';
 import { AuditService } from '../../common/audit.service';
 import { addDays, todayIst } from '../../common/dates';
 import { conflict, invalid, isUniqueViolation, notFound } from '../../common/errors';
+import { IdempotencyService } from '../../common/idempotency.service';
 import { DATABASE, type Database, type Executor } from '../../db/database';
 import { AttendanceService } from '../attendance/attendance.service';
 import { addAutomaticExpense } from '../expenses/expenses.queries';
@@ -35,6 +36,7 @@ export class SalaryService {
     private readonly attendance: AttendanceService,
     private readonly company: CompanyService,
     private readonly pdf: PdfClient,
+    private readonly idempotency: IdempotencyService,
   ) {}
 
   /** Advances given up to a day, less what paid salaries took back. */
@@ -155,9 +157,9 @@ export class SalaryService {
     });
   }
 
-  async giveAdvance(ctx: RequestContext, userId: string, b: z.infer<typeof salaryAdvanceRequest>) {
+  async giveAdvance(ctx: RequestContext, userId: string, key: string | undefined, b: z.infer<typeof salaryAdvanceRequest>) {
     if (b.given_on > todayIst()) throw invalid('given_on', 'This day has not come yet');
-    return this.db.transaction().execute(async (trx) => {
+    return this.idempotency.once(ctx, `salary.advance:${userId}`, key, b, async (trx) => {
       await salaryLock(trx);
       if (!(await this.staff(trx, userId)).length) throw notFound();
       const row = await trx.insertInto('salary_advances').values({ user_id: userId, given_on: b.given_on, amount: b.amount, mode: b.mode, note: b.note || null, created_by: ctx.principal!.userId }).returning('id').executeTakeFirstOrThrow();

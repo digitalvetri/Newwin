@@ -95,7 +95,7 @@ function RequestRow({ r, onDone }: { r: LoanRequest; onDone: () => Promise<unkno
   const [note, setNote] = useState('');
   const wrong = r.kind === 'wrong_payout';
   const [which, setWhich] = useState<'approved' | 'rejected'>('rejected');
-  const s = useSubmit(() => api('POST', `/disbursements/requests/${r.id}/decide`, { decision: which, ...(note.trim() ? { note: note.trim() } : {}) }), () => void onDone());
+  const s = useSubmit(() => api('POST', `/disbursements/requests/${r.id}/decide`, { decision: which, ...(note.trim() ? { note: note.trim() } : {}) }), () => void onDone(), () => void onDone());
   return (
     <li className="py-3 first:pt-0 last:pb-0">
       <form onSubmit={s.submit} aria-label={`${wrong ? 'Wrong entry' : 'Sent back'}: ${r.customer}`}>
@@ -104,7 +104,7 @@ function RequestRow({ r, onDone }: { r: LoanRequest; onDone: () => Promise<unkno
         <p className="text-sm text-muted">{r.requested_by}, {clock(r.requested_at)}{wrong && r.payment_method && `. Paid by ${WAYS[r.payment_method]}${r.reference ? `, ${r.reference}` : ''}`}</p>
         {r.mine ? <p className="text-sm text-warning">You asked for this, so another person must answer.</p> : (
           <div className="mt-2 flex flex-wrap items-end gap-2">
-            <div className="min-w-48 grow sm:max-w-xs"><Field label="Note"><Input maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} /></Field></div>
+            <div className="min-w-48 grow sm:max-w-xs"><Field label="Note"><Input value={note} onChange={(e) => setNote(e.target.value)} /></Field></div>
             <Button type="submit" variant="danger" busy={s.busy && which === 'approved'} disabled={s.busy} onClick={() => setWhich('approved')}>{wrong ? 'Cancel this payout' : 'Cancel the loan'}</Button>
             <Button type="submit" busy={s.busy && which === 'rejected'} disabled={s.busy} onClick={() => setWhich('rejected')}>{wrong ? 'Keep it' : 'Keep the loan'}</Button>
           </div>
@@ -233,7 +233,7 @@ function Ask({ kind, m, onClose, onDone }: { kind: 'wrong_payout' | 'send_back';
     <Dialog title={wrong ? `Wrong entry: ${m.full_name}` : `Send back: ${m.full_name}`} onClose={onClose}>
       <form onSubmit={s.submit} className="space-y-4">
         <p className="text-sm">{wrong ? 'The Admin checks it. If it is cancelled, this loan comes back to "To pay" and the old entry stays with a line through it.' : 'The Admin decides whether this loan is cancelled.'}</p>
-        <Field label={wrong ? 'What is wrong?' : 'Why?'} required error={fieldErrors(s.error).reason}><Input maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
+        <Field label={wrong ? 'What is wrong?' : 'Why?'} required error={fieldErrors(s.error).reason}><Input value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
         <FormError error={s.error} />
         <Button type="submit" variant="primary" busy={s.busy} disabled={!reason.trim()}>Send to the Admin</Button>
       </form>
@@ -303,21 +303,21 @@ function GiveForm({ m, way, r, adminReason, onDone }: { m: Member; way: Way; r: 
           {r.bank_accounts.length > 0 && <Field label="Bank account" required error={fe.bank_account_id}><Select value={account} onChange={(e) => setAccount(e.target.value)}>{r.bank_accounts.map((b) => <option key={b.id} value={b.id}>{b.bank_name} ending {b.account_last4}, {b.account_holder_name}</option>)}<option value={NEW}>Another account</option></Select></Field>}
           {account === NEW && (
             <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="Name on the account" required error={fe['bank.holder']}><Input value={bank.holder} maxLength={150} onChange={(e) => setBank({ ...bank, holder: e.target.value })} /></Field>
-              <Field label="Account number" required error={fe['bank.number'] ?? fe.bank}><Input inputMode="numeric" autoComplete="off" maxLength={18} value={bank.number} onChange={(e) => setBank({ ...bank, number: e.target.value.replace(/\D/g, '') })} /></Field>
-              <Field label="IFSC" required error={fe['bank.ifsc']}><Input autoComplete="off" maxLength={11} className="uppercase" value={bank.ifsc} onChange={(e) => setBank({ ...bank, ifsc: e.target.value })} /></Field>
-              <Field label="Bank" required error={fe['bank.bank_name']}><Input maxLength={120} value={bank.bank_name} onChange={(e) => setBank({ ...bank, bank_name: e.target.value })} /></Field>
+              <Field label="Name on the account" required error={fe['bank.holder']}><Input value={bank.holder} onChange={(e) => setBank({ ...bank, holder: e.target.value })} /></Field>
+              <Field label="Account number" required error={fe['bank.number'] ?? fe.bank}><Input inputMode="numeric" autoComplete="off" value={bank.number} onChange={(e) => setBank({ ...bank, number: e.target.value.replace(/\D/g, '') })} /></Field>
+              <Field label="IFSC" required error={fe['bank.ifsc']}><Input autoComplete="off" className="uppercase" value={bank.ifsc} onChange={(e) => setBank({ ...bank, ifsc: e.target.value })} /></Field>
+              <Field label="Bank" required error={fe['bank.bank_name']}><Input value={bank.bank_name} onChange={(e) => setBank({ ...bank, bank_name: e.target.value })} /></Field>
             </div>
           )}
         </>
       )}
       {way === 'upi' && <Field label="UPI ID" required error={fe.upi_id}><Input autoComplete="off" autoCapitalize="none" placeholder="name@bank" value={upi} onChange={(e) => setUpi(e.target.value)} /></Field>}
-      {!failed && way !== 'cash' && <Field label="Reference number of the transfer" required error={fe.reference}><Input autoComplete="off" maxLength={64} value={reference} onChange={(e) => setReference(e.target.value)} /></Field>}
+      {!failed && way !== 'cash' && <Field label="Reference number of the transfer" required error={fe.reference}><Input autoComplete="off" value={reference} onChange={(e) => setReference(e.target.value)} /></Field>}
       {!failed && r.charges.length > 0 && <Field label={`${rupees(r.charges_total)} of charges received by`} required error={fe.charges_mode}><Select value={charges} onChange={(e) => setCharges(e.target.value)}><option value="">Choose</option><option value="cash">Cash</option><option value="upi">UPI</option></Select></Field>}
       {!failed && way === 'cash' && <PhotoField title="Photo with the money (optional)" fileId={photo} purpose="Payout photo" onSaved={async (id) => setPhoto(id)} />}
-      {adminReason && <Field label="Why is the Branch Credit Manager not paying?" required error={fe.admin_reason}><Input maxLength={500} value={admin} onChange={(e) => setAdmin(e.target.value)} /></Field>}
+      {adminReason && <Field label="Why is the Branch Credit Manager not paying?" required error={fe.admin_reason}><Input value={admin} onChange={(e) => setAdmin(e.target.value)} /></Field>}
       {given !== null ? <Field label="Given on" error={fe.given_at}><Input type="datetime-local" max={istNow()} value={given} onChange={(e) => setGiven(e.target.value || null)} /></Field> : <button type="button" className="min-h-11 text-sm text-primary underline" onClick={() => setGiven(istNow())}>Given earlier?</button>}
-      {failed && <Field label="Why did it not go through?" required error={fe.reason}><Input autoFocus maxLength={500} value={why} onChange={(e) => setWhy(e.target.value)} /></Field>}
+      {failed && <Field label="Why did it not go through?" required error={fe.reason}><Input autoFocus value={why} onChange={(e) => setWhy(e.target.value)} /></Field>}
       <FormError error={s.error} />
       {failed ? (
         <div className="flex flex-wrap gap-2"><Button type="submit" variant="danger" busy={s.busy} disabled={!why.trim()}>Save: did not go through</Button><Button variant="ghost" onClick={() => setFailed(false)}>Back</Button></div>

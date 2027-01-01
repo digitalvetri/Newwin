@@ -83,6 +83,7 @@ export function GrtGroupPage() {
     setError(null);
     try { await api('POST', `/grt/${id}/done`); await g.reload(); window.scrollTo({ top: 0 }); } catch (e) { setError(toApiError(e)); await g.reload(); } finally { setBusy(false); }
   };
+  const fe = fieldErrors(error);
   const need = (field: string, who?: string) => tried && d.needs.find((n) => n.field === field && (!who || n.member_id === who))?.message;
   return (
     <>
@@ -119,7 +120,7 @@ export function GrtGroupPage() {
               {open === m.customer_id && write && (
                 <div className="mt-3 border-t border-line pt-3">
                   <PinHouse path={`/grt/${id}/house/${m.customer_id}`} saved={m.latitude ? { latitude: m.latitude, longitude: m.longitude!, accuracy_m: m.accuracy_m, pinned_at: m.pinned_at! } : null} consent={m.location_agreed} may onChanged={g.reload} />
-                  {!m.latitude && <Why label={`Why is the house of ${m.full_name} not pinned?`} was={m.no_pin_reason} onSave={async (no_pin_reason) => { const ok = await save({ members: [{ customer_id: m.customer_id, no_pin_reason }] }); if (ok && no_pin_reason) setOpen(null); return ok; }} />}
+                  {!m.latitude && <Why label={`Why is the house of ${m.full_name} not pinned?`} was={m.no_pin_reason} error={fe['members.0.no_pin_reason']} onSave={async (no_pin_reason) => { const ok = await save({ members: [{ customer_id: m.customer_id, no_pin_reason }] }); if (ok && no_pin_reason) setOpen(null); return ok; }} />}
                 </div>
               )}
             </li>
@@ -127,14 +128,14 @@ export function GrtGroupPage() {
         </ul>
       </Card>
 
-      <Meeting d={d} write={write} save={save} error={need('meets') || undefined} />
+      <Meeting d={d} write={write} save={save} error={need('meets') || undefined} wrong={fe['meets.words']} />
 
       <Card className="mb-4">
         <div className="grid gap-6 md:grid-cols-2">
           <div><PhotoField title="Group photo, all members together" purpose="GRT" fileId={d.photo_file_id} note="Not taken yet. It is needed to finish the GRT." onSaved={write ? (group_photo_file_id) => save({ group_photo_file_id }) : undefined} />{need('photo') && <p role="alert" className="mt-1 text-sm text-danger">{need('photo')}</p>}</div>
           <PhotoField title="Photo of the training" purpose="GRT" fileId={d.grt_photo_file_id} onSaved={write ? (photo_file_id) => save({ photo_file_id }) : undefined} />
         </div>
-        <div className="mt-5"><Field label="Notes"><textarea rows={3} maxLength={1000} disabled={!write} className="w-full rounded-[var(--radius-control)] border border-line bg-surface p-3 text-base" value={notes ?? d.grt_notes ?? ''} onChange={(e) => setNotes(e.target.value)} onBlur={() => { if (notes !== null && notes !== (d.grt_notes ?? '')) void save({ notes: notes || null }); }} /></Field></div>
+        <div className="mt-5"><Field label="Notes" error={fe.notes}><textarea rows={3} disabled={!write} className="w-full rounded-[var(--radius-control)] border border-line bg-surface p-3 text-base" value={notes ?? d.grt_notes ?? ''} onChange={(e) => setNotes(e.target.value)} onBlur={() => { if (notes !== null && notes !== (d.grt_notes ?? '')) void save({ notes: notes || null }); }} /></Field></div>
       </Card>
 
       {!over && (
@@ -154,19 +155,19 @@ export function GrtGroupPage() {
 }
 const Name = ({ m }: { m: GMember }) => <><span className="font-medium [overflow-wrap:anywhere]">{m.full_name}</span> <span className="text-sm text-muted">{m.customer_code}{m.is_leader ? ', group leader' : ''}</span></>;
 
-function Why({ label, was, onSave }: { label: string; was: string | null; onSave: (reason: string | null) => Promise<boolean> }) {
+function Why({ label, was, error, onSave }: { label: string; error?: string; was: string | null; onSave: (reason: string | null) => Promise<boolean> }) {
   const [text, setText] = useState(was ?? '');
   const [busy, setBusy] = useState(false);
   return (
     <div className="mt-4 grid gap-2 sm:grid-cols-[1fr_auto] sm:items-end">
-      <Field label={label} hint="Only when the phone finds no place, or they do not agree"><Input maxLength={300} value={text} onChange={(e) => setText(e.target.value)} /></Field>
+      <Field label={label} error={error} hint="Only when the phone finds no place, or they do not agree"><Input value={text} onChange={(e) => setText(e.target.value)} /></Field>
       <Button busy={busy} disabled={text.trim() === (was ?? '')} onClick={() => { setBusy(true); void onSave(text.trim() || null).finally(() => setBusy(false)); }}>Save the reason</Button>
     </div>
   );
 }
 
 /** "Leader's house" is chosen already and uses that pin (C-23). */
-function Meeting({ d, write, save, error }: { d: Grt; write: boolean; save: (b: object) => Promise<boolean>; error?: string }) {
+function Meeting({ d, write, save, error, wrong }: { d: Grt; write: boolean; save: (b: object) => Promise<boolean>; error?: string; wrong?: string }) {
   const [at, setAt] = useState<{ latitude: number; longitude: number; accuracy_m: number | null; moved_by_hand: boolean } | null>(null);
   const [words, setWords] = useState(d.meets_words ?? '');
   const [say, setSay] = useState('');
@@ -192,7 +193,7 @@ function Meeting({ d, write, save, error }: { d: Grt; write: boolean; save: (b: 
             <option value="leader">Leader's house</option>{d.members.filter((m) => !m.is_leader).map((m) => <option key={m.customer_id} value={m.customer_id}>House of {m.full_name}</option>)}<option value="other">Other place</option>
           </Select>
         </Field>
-        {other && <Field label="What place is it?" required><Input maxLength={200} disabled={!write} value={words} onChange={(e) => setWords(e.target.value)} onBlur={() => { if (words.trim() !== (d.meets_words ?? '')) void save(body()); }} /></Field>}
+        {other && <Field label="What place is it?" required error={wrong}><Input disabled={!write} value={words} onChange={(e) => setWords(e.target.value)} onBlur={() => { if (words.trim() !== (d.meets_words ?? '')) void save(body()); }} /></Field>}
       </div>
       <div className="mt-3 space-y-3 text-sm">
         {show ? (
@@ -223,7 +224,7 @@ function NewDate({ g, onClose, onSaved }: { g: Grt; onClose: () => void; onSaved
         <FormError error={s.error} />
         <Field label="GRT date" required error={fe.date}><Input type="date" min={g.cgt_on} value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></Field>
         <Field label="Time" error={fe.time}><Input type="time" value={f.time} onChange={(e) => setF({ ...f, time: e.target.value })} /></Field>
-        <Field label="Why?" required error={fe.reason}><Input maxLength={300} value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} /></Field>
+        <Field label="Why?" required error={fe.reason}><Input value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} /></Field>
         <div className="flex gap-2"><Button variant="primary" type="submit" busy={s.busy}>Save</Button><Button onClick={onClose}>Cancel</Button></div>
       </form>
     </Dialog>

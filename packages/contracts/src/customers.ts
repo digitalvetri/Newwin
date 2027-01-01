@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isoDate, pastDate } from './dates.js';
 import { moneyString } from './money.js';
 import { phoneSchema, emailSchema } from './schemas.js';
 
@@ -12,8 +13,9 @@ const uuid = z.uuid({ message: 'Enter a valid ID' });
 const text = (max: number) => z.string().trim().min(1, 'Required').max(max, `At most ${max} characters`);
 const optionalText = (max: number) => z.string().trim().max(max, `At most ${max} characters`).optional();
 const nullableText = (max: number) => z.string().trim().max(max, `At most ${max} characters`).nullable().optional();
-export const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD').refine((v) => !Number.isNaN(Date.parse(`${v}T00:00:00Z`)) && new Date(`${v}T00:00:00Z`).toISOString().startsWith(v), 'Enter a real date');
-const pastDate = isoDate.refine((v) => v < new Date().toISOString().slice(0, 10), 'Must be in the past');
+/** 12 digits in a box for words: refused before the database refuses them (rule 5). */
+export const noAadhaar = (v: string | null | undefined) => !v || !/\d{4} ?\d{4} ?\d{4}/.test(v);
+export const NO_AADHAAR = 'Do not type an Aadhaar number here';
 
 export const GENDERS = ['female', 'male', 'other', 'undisclosed'] as const;
 export const MARITAL_STATUSES = ['married', 'divorced', 'widow', 'single'] as const;
@@ -107,13 +109,15 @@ export const identifierPutRequest = z.strictObject({
 });
 
 export const ASSET_TYPES = ['fridge', 'washing_machine', 'air_cooler', 'television', 'gas_cylinder', 'two_wheeler', 'auto_tempo', 'other_four_wheeler', 'land', 'shop', 'other_property'] as const;
+/** A month's income: twelve of them must still fit the money columns. */
+const monthIncome = moneyString.refine((v) => v.length <= 13, 'This amount is too large');
 const familyRow = z.strictObject({
   full_name: text(100),
   age: z.number().int().min(0).max(120).nullable().optional(),
   relationship: text(60),
   is_earning: z.boolean().default(false),
   work_place: optionalText(120),
-  monthly_income: moneyString.nullable().optional(),
+  monthly_income: monthIncome.nullable().optional(),
 });
 /**
  * Family and income in one save (C-08 part 4). The family rows are everybody except the customer:
@@ -123,8 +127,8 @@ export const familyIncomeRequest = z
   .strictObject({
     area_type: z.enum(['urban', 'rural']),
     family: z.array(familyRow).max(30),
-    customer_monthly_income: moneyString,
-    household_monthly_income: moneyString,
+    customer_monthly_income: monthIncome,
+    household_monthly_income: monthIncome,
     other_income_sources: optionalText(300),
     /** The newest income record when the form was opened (null: none). Another one now means that somebody else saved meanwhile. */
     based_on: uuid.nullable().optional(),
@@ -149,7 +153,7 @@ export const familyIncomeRequest = z
  */
 export const coBorrowerRequest = z
   .strictObject({
-    full_name: text(100),
+    full_name: z.string().trim().min(2, 'At least 2 characters').max(100, 'At most 100 characters'),
     relationship: text(60),
     age: z.number().int().min(18, 'A co-borrower must be 18 or older').max(120),
     phone: phoneSchema,
@@ -180,7 +184,6 @@ export const SECOND_ID_BOXES: Readonly<Record<SecondIdType, readonly ('name_on_c
 };
 /** The photo is uploaded first, then its words are read. */
 export const idCardReadRequest = z.strictObject({ id_type: z.enum(SECOND_ID_TYPES), file_id: uuid });
-const noAadhaar = (v: string | null | undefined) => !v || !/\d{4} ?\d{4} ?\d{4}/.test(v);
 export const idCardRequest = z
   .strictObject({
     id_type: z.enum(SECOND_ID_TYPES),
@@ -189,9 +192,9 @@ export const idCardRequest = z
     relative_name: optionalText(100),
     date_of_birth: pastDate.nullable().optional(),
     age_on_card: z.number().int().min(0).max(120).nullable().optional(),
-    address: optionalText(400).refine(noAadhaar, 'Do not type an Aadhaar number here'),
+    address: optionalText(400).refine(noAadhaar, NO_AADHAAR),
     valid_until: isoDate.nullable().optional(),
-    family: z.array(z.strictObject({ full_name: text(100), relationship: optionalText(60), age: z.number().int().min(0).max(120).nullable().optional() })).max(30).default([]),
+    family: z.array(z.strictObject({ full_name: text(100).refine(noAadhaar, NO_AADHAAR), relationship: optionalText(60).refine(noAadhaar, NO_AADHAAR), age: z.number().int().min(0).max(120).nullable().optional() })).max(30).default([]),
     /** The photo of the card, uploaded first. */
     file_id: uuid.nullable().default(null),
     read_from_photo: z.boolean().default(false),
@@ -246,7 +249,7 @@ export const uploadUrlRequest = z.strictObject({
 });
 export const DOCUMENT_TYPES = ['aadhaar_front', 'aadhaar_back', 'pan', 'voter_id_front', 'voter_id_back', 'driving_licence', 'ration_card', 'passport', 'other'] as const;
 export const documentAttachRequest = z
-  .strictObject({ document_type: z.enum(DOCUMENT_TYPES), file_id: uuid, name: z.string().trim().min(1).max(80).refine(noAadhaar, 'Do not type an Aadhaar number here').optional() })
+  .strictObject({ document_type: z.enum(DOCUMENT_TYPES), file_id: uuid, name: z.string().trim().min(1).max(80).refine(noAadhaar, NO_AADHAAR).optional() })
   .refine((v) => v.document_type !== 'other' || Boolean(v.name), { message: 'Say what the document is', path: ['name'] });
 export const documentListQuery = z.strictObject({ include_old: z.enum(['true', 'false']).default('false') });
 export const viewLinkRequest = z.strictObject({ purpose: z.string().trim().min(3, 'Say why you are opening this file').max(200) });

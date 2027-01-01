@@ -73,6 +73,8 @@ export function CollectionPage() {
   const head = useLoad(() => api<{ data: Head }>('GET', `/collections/desk?${query}`).then((r) => r.data), [query]);
   const list = useLoad(() => api<List<Row | Paid>>('GET', `/collections/desk/${tab}?${listQuery}${listQuery ? '&' : ''}limit=300`).then((r) => ({ tab, ...r })), [tab, listQuery]);
   const reload = () => Promise.all([head.reload(), list.reload()]);
+  // A box closed after a lost answer may have saved something, so the list is read again.
+  const shut = () => { setBox(null); void reload(); };
   const branches = useLoad(loadOpenBranches);
   const centers = useLoad(() => loadCenters(filters.branch_id || undefined), [filters.branch_id]);
 
@@ -138,10 +140,10 @@ export function CollectionPage() {
       )}
       {(can('disbursement.prepare') || can('disbursement.authorise')) && <SavingsToReturn />}
 
-      {box?.kind === 'collect' && <CollectBox who={box.who} onClose={() => setBox(null)} onSaved={(s) => { setBox(null); setSaved(s); void reload(); }} />}
-      {box?.kind === 'not_paid' && <NotPaidBox who={box.who} onClose={() => setBox(null)} onDone={() => { setBox(null); setSaved(null); void reload(); }} />}
+      {box?.kind === 'collect' && <CollectBox who={box.who} onClose={shut} onSaved={(s) => { setBox(null); setSaved(s); void reload(); }} />}
+      {box?.kind === 'not_paid' && <NotPaidBox who={box.who} onClose={shut} onDone={() => { setBox(null); setSaved(null); void reload(); }} />}
       {box?.kind === 'followup' && <FollowupBox who={box.who} onClose={() => setBox(null)} onDone={() => void reload()} />}
-      {box?.kind === 'wrong' && <WrongEntryBox paymentId={box.p.payment_id} title={`Wrong entry: ${box.p.customer}, ${rupees(box.p.amount)}`} onClose={() => setBox(null)} onDone={() => { setBox(null); void reload(); }} />}
+      {box?.kind === 'wrong' && <WrongEntryBox paymentId={box.p.payment_id} title={`Wrong entry: ${box.p.customer}, ${rupees(box.p.amount)}`} onClose={shut} onDone={() => { setBox(null); void reload(); }} />}
     </>
   );
 }
@@ -202,7 +204,7 @@ function People({ tab, rows, open }: { tab: Tab; rows: Row[]; open: (kind: 'coll
         const late = key.startsWith('late');
         return (
           <section key={key} aria-label={g.group_id ? g.group_code! : late ? 'Late loans without a group' : 'Individual and business loans'}>
-            <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+            <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm [overflow-wrap:anywhere]">
               <h2 className="text-base font-semibold">{g.group_id ? g.center : 'Individual and business loans'}</h2>
               {g.group_id && <><span>{g.group_code}{g.group_name && g.group_name !== g.group_code ? `, ${g.group_name}` : ''}</span>{!late && g.meeting_time && <span>{time12(g.meeting_time)}</span>}</>}
               {late && <StatusBadge status="Late from earlier days" tone="red" />}
@@ -263,8 +265,8 @@ function PersonRow({ tab, r, open }: { tab: Tab; r: Row; open: (kind: 'collect' 
 function PaidRow({ p, onWrong, onChanged }: { p: Paid; onWrong: () => void; onChanged: () => Promise<unknown> }) {
   const { can } = useSession();
   const [decision, setDecision] = useState('');
-  const check = useSubmit(() => api('POST', `/collections/${p.payment_id}/confirm`, { decision }), () => void onChanged());
-  const answer = useSubmit(() => api('POST', `/reversal-requests/${p.wrong_entry!.id}/decide`, { decision }), () => void onChanged());
+  const check = useSubmit(() => api('POST', `/collections/${p.payment_id}/confirm`, { decision }), () => void onChanged(), () => void onChanged());
+  const answer = useSubmit(() => api('POST', `/reversal-requests/${p.wrong_entry!.id}/decide`, { decision }), () => void onChanged(), () => void onChanged());
   const gone = p.status === 'reversed' || p.status === 'rejected';
   const waits = p.status === 'pending_confirmation';
   const cut = (v: ReactNode) => (gone ? <s className="text-muted">{v}</s> : v);

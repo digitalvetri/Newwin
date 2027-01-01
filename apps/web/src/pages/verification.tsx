@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { api, ApiError, openFile, type List } from '../api';
 import { agentShown, CheckStatus } from '../components/check-status';
-import { Button, Card, cx, DataTable, EmptyState, ErrorState, Field, fieldErrors, fmtDateTime, FormError, Input, intoRow, PageHeader, Skeleton, useLoad } from '../components/ui';
+import { Button, Card, cx, DataTable, EmptyState, ErrorState, Field, fieldErrors, fmtDateTime, FormError, Input, last4Of, intoRow, PageHeader, Skeleton, useLoad } from '../components/ui';
 import { useSession } from '../session';
 
 // §27.17. An agent's rows carry id, customer, type and status only; the admin's carry the rest.
@@ -134,7 +134,7 @@ export function VerificationDetailPage() {
             <form onSubmit={(e) => e.preventDefault()} className="space-y-3">
               {v.verification_type === 'aadhaar' && (
                 <Field label="Last four digits on the card" required={!v.aadhaar_masked} error={fe.aadhaar_last4} hint={v.aadhaar_masked ? `Saved: ${v.aadhaar_masked}. Type them only if that is wrong.` : 'Never type the full number.'}>
-                  <Input inputMode="numeric" maxLength={4} autoComplete="off" value={last4} onChange={(e) => setLast4(e.target.value.replace(/\D/g, ''))} />
+                  <Input inputMode="numeric" autoComplete="off" value={last4} onChange={(e) => setLast4(last4Of(e.target.value))} />
                 </Field>
               )}
               <Field label="Remarks" required error={fe.remarks} hint="Never type a full Aadhaar number.">

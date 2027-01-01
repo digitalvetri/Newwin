@@ -104,7 +104,13 @@ export interface BuiltTerms {
   amountReceived: string;
 }
 
-/** Frozen terms → schedule and effective rate, for money given on this day. `times` is the number of payments. Engine input errors become 422 with the engine's words. */
+/** The words of the calculation, for the person who typed the numbers. */
+const plain = (e: FinanceEngineError) =>
+  e.field.startsWith('fee') ? { field: 'processing_charge', message: 'The charges must be less than the loan' }
+  : e.field === 'weeks' ? { field: 'times', message: 'Type a number of payments from 1 to 520' }
+  : { field: e.field, message: 'These numbers do not make a loan. Check the amount, the interest and the number of payments' };
+
+/** Frozen terms → schedule and effective rate, for money given on this day. `times` is the number of payments. Engine input errors become 422 in plain words. */
 export function build(policy: PolicyRow, principal: string, times: number, givenOn: string, calendar: WorkingCalendar): BuiltTerms {
   try {
     const terms = freezeTerms(schedulePolicy(policy), { principal, weeks: times, givenOn, firstDueDate: firstDueOn(givenOn, policy.periods_per_year) });
@@ -112,7 +118,7 @@ export function build(policy: PolicyRow, principal: string, times: number, given
     const ear = effectiveAnnualRate(schedule, feeOf(policy, principal), policy.periods_per_year);
     return { schedule, effectiveAnnualRatePct: ear.annualPercent, processingFee: feeAmount(policy, principal), amountReceived: ear.amountReceived };
   } catch (e) {
-    if (e instanceof FinanceEngineError) throw new AppError(422, 'validation_failed', { detail: e.message, errors: [{ field: e.field, message: e.message }] });
+    if (e instanceof FinanceEngineError) throw new AppError(422, 'validation_failed', { errors: [plain(e)] });
     throw e;
   }
 }

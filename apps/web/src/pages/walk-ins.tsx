@@ -8,7 +8,7 @@ import { rupees, toApiError } from '../components/loan-ui';
 import { Mobile } from '../components/mobile';
 import { QrScan } from '../components/qr-scan';
 import { BranchPick } from '../components/branch-pick';
-import { Button, Card, cx, DataTable, EmptyState, ErrorState, Field, fieldErrors, fmtDate, fmtDateTime, FormError, Input, intoRow, PageHeader, Select, Skeleton, StatusBadge, useLoad } from '../components/ui';
+import { Button, Card, cx, DataTable, EmptyState, ErrorState, Field, fieldErrors, fmtDate, fmtDateTime, FormError, Input, last4Of, mobileOf, intoRow, PageHeader, Select, Skeleton, StatusBadge, useLoad } from '../components/ui';
 import { ViewFile } from '../components/view-file';
 import { useSession } from '../session';
 import { loadOpenBranches } from './organization';
@@ -351,7 +351,7 @@ export function WalkInNewPage() {
                   {one('spouse_name', 'Husband’s or wife’s name')}
                 </div>
                 <fieldset className="grid gap-4 md:grid-cols-3"><legend className="mb-2 text-sm font-semibold">Address, as on the Aadhaar</legend>
-                  {ADDR_FIELDS.map((a) => <Field key={a.key} label={a.label} error={fe[`address.${a.key}`]} hint={please(`address.${a.key}`)}><Input autoComplete="off" value={addr[a.key]} onChange={(e) => setAddr({ ...addr, [a.key]: e.target.value })} {...(a.key === 'pin_code' ? { inputMode: 'numeric' as const, maxLength: 6 } : {})} /></Field>)}
+                  {ADDR_FIELDS.map((a) => <Field key={a.key} label={a.label} error={fe[`address.${a.key}`]} hint={please(`address.${a.key}`)}><Input autoComplete="off" value={addr[a.key]} onChange={(e) => setAddr({ ...addr, [a.key]: e.target.value })} {...(a.key === 'pin_code' ? { inputMode: 'numeric' as const } : {})} /></Field>)}
                 </fieldset>
                 {!files.pdf && (
                   <fieldset className="grid gap-3 md:grid-cols-2"><legend className="mb-2 text-sm font-semibold">Photos of the card, for the Admin</legend>
@@ -367,7 +367,7 @@ export function WalkInNewPage() {
             )}
             <div className="grid gap-4 md:grid-cols-2">
               <div>
-                <Field label="Mobile" required error={fe.primary_mobile} hint={qr && !qr.mobile_check ? 'This Aadhaar has no mobile to compare with' : undefined}><Input inputMode="numeric" maxLength={11} autoComplete="off" value={mobile.replace(/^(\d{5})(\d)/, '$1 $2')} onChange={(e) => setMobile(e.target.value.replace(/\D/g, '').slice(0, 10))} /></Field>
+                <Field label="Mobile" required error={fe.primary_mobile} hint={qr && !qr.mobile_check ? 'This Aadhaar has no mobile to compare with' : undefined}><Input inputMode="numeric" autoComplete="off" value={mobile.replace(/^(\d{5})(\d)/, '$1 $2')} onChange={(e) => setMobile(mobileOf(e.target.value))} /></Field>
                 <p role="status" className="mt-1 text-xs">{mobileOk === true ? <span className="text-success">✓ Matches Aadhaar</span> : mobileOk === false ? <span className="text-warning">Does not match the mobile of the Aadhaar</span> : ''}</p>
               </div>
               <Field label="Branch" required error={fe.branch_id}><Select value={branch} onChange={(e) => setBranch(e.target.value)}><option value="">Choose</option>{branches.data?.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</Select></Field>
@@ -463,7 +463,7 @@ function HandCheck({ w, genuine, onDone }: { w: Detail; genuine: boolean; onDone
       <h2 className="mb-1 font-semibold">Check the card by hand</h2>
       <p className="mb-3 text-sm">Compare the name, date of birth and photo on the pictures with the details above.</p>
       <form onSubmit={(e) => e.preventDefault()} className="space-y-3">
-        {!genuine && <Field label="Last four digits on the card" required={!w.aadhaar_masked} error={fe.aadhaar_last4} hint={w.aadhaar_masked ? `The reader found ${w.aadhaar_masked}. Type them only if that is wrong.` : 'The reader could not find them. Never type the full number.'}><Input inputMode="numeric" maxLength={4} autoComplete="off" value={last4} onChange={(e) => setLast4(e.target.value.replace(/\D/g, ''))} /></Field>}
+        {!genuine && <Field label="Last four digits on the card" required={!w.aadhaar_masked} error={fe.aadhaar_last4} hint={w.aadhaar_masked ? `The reader found ${w.aadhaar_masked}. Type them only if that is wrong.` : 'The reader could not find them. Never type the full number.'}><Input inputMode="numeric" autoComplete="off" value={last4} onChange={(e) => setLast4(last4Of(e.target.value))} /></Field>}
         <Field label="Remarks" required error={fe.remarks} hint="Never type a full Aadhaar number."><Input value={remarks} onChange={(e) => setRemarks(e.target.value)} /></Field>
         <FormError error={error} />
         <div className="flex flex-wrap gap-2"><Button variant="primary" busy={busy} onClick={() => void decide('accept')}>Accept</Button><Button variant="danger" busy={busy} onClick={() => void decide('reject')}>Refuse</Button></div>

@@ -128,7 +128,7 @@ function ProductForm({ product, nextCode, onClose, onSaved }: { product: Product
       <form className="space-y-4" onSubmit={(e) => void s.submit(e)}>
         <div className="grid gap-4 sm:grid-cols-[10rem_1fr]">
           <Field label="Product ID" required error={fe.code} hint={product ? undefined : 'Given by the app. You can change it now.'}><Input value={f.code} disabled={Boolean(product)} onChange={(e) => set({ code: e.target.value.toUpperCase() })} /></Field>
-          <Field label="Product name" required error={fe.name}><Input value={f.name} maxLength={80} onChange={(e) => set({ name: e.target.value })} /></Field>
+          <Field label="Product name" required error={fe.name}><Input value={f.name} onChange={(e) => set({ name: e.target.value })} /></Field>
         </div>
         <Pick legend="Product type" name="type" options={typesOf.map((key) => ({ key, label: PRODUCT_TYPES[key] }))} value={f.loan_type} onChange={(loan_type) => set({ loan_type })} disabled={product?.used} hint={product?.used ? 'Loans already use this product, so its type stays.' : undefined} error={fe.loan_type} />
         <Many legend="Amount" box="Amount" add="+ Add another amount" prefix="₹" values={f.amounts} onChange={(v) => set({ amounts: v })} errors={at('amounts', f.amounts.length)} hint={f.loan_type === 'group' ? 'For one member, not the whole group.' : undefined} />

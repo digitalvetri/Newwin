@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isoDate, pastDate } from './dates.js';
 import { TICK_KEYS } from './permissions.js';
 
 /**
@@ -49,7 +50,6 @@ export const userCreateRequest = z.strictObject({
   email: emailSchema.optional(),
   role_ids: z.array(uuid).length(1, 'Choose one role'),
 });
-const pastDate = z.iso.date('Choose a date');
 /** What a person may change about themselves (C-16). */
 const ownDetails = {
   email: emailSchema.nullable().optional(),
@@ -64,7 +64,7 @@ export const userPatchRequest = z.strictObject({
   ...ownDetails,
   full_name: name.optional(),
   phone: phoneSchema.optional(),
-  joining_date: pastDate.nullable().optional(),
+  joining_date: isoDate.nullable().optional(),
   role_ids: z.array(uuid).length(1, 'Choose one role').optional(),
 });
 /** A role made of ticks (C-12). */
@@ -76,7 +76,7 @@ export const roleRequest = z.strictObject({
 export const stopLoginRequest = z.strictObject({ reason, take_over_id: uuid.optional() });
 /** A temporary role while someone is on leave; both days are included. */
 export const roleCoverRequest = z
-  .strictObject({ role_id: uuid, from_date: z.iso.date('Choose a date'), to_date: z.iso.date('Choose a date'), reason })
+  .strictObject({ role_id: uuid, from_date: isoDate, to_date: isoDate, reason })
   .refine((x) => x.to_date >= x.from_date, { path: ['to_date'], message: 'Must be on or after the first day' });
 export const roleCoverEndRequest = z.strictObject({ reason });
 
@@ -89,7 +89,7 @@ const branchFields = {
 };
 export const branchCreateRequest = z.strictObject({ code, name, ...branchFields });
 export const branchPatchRequest = z.strictObject({ code: code.optional(), name: name.optional(), ...branchFields, status: z.enum(['active', 'inactive']).optional() });
-const meetingTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use HH:MM, 24-hour');
+const meetingTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Choose the time');
 /** The exact place where a center meets, from the phone or a moved pin (C-18). */
 const centerPlace = z.strictObject({
   latitude: z.number().min(-90).max(90),
@@ -100,7 +100,7 @@ const centerPlace = z.strictObject({
 const centerFields = {
   meeting_place: z.string().trim().max(200).nullable().optional(),
   /** The first meeting. Its weekday becomes the meeting day. */
-  first_meeting_on: z.iso.date('Choose a date').nullable().optional(),
+  first_meeting_on: isoDate.nullable().optional(),
   meeting_weekday: z.number().int().min(1, 'Weekday 1 to 7').max(7, 'Weekday 1 to 7').nullable().optional(),
   meeting_time: meetingTime.nullable().optional(),
   /** The Field Executive of the center and of all its customers (C-15). */

@@ -20,13 +20,15 @@ export async function api<T = unknown>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' 
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (method !== 'GET' && csrfToken) headers['X-CSRF-Token'] = csrfToken;
   let res: Response;
+  let text: string;
   try {
     res = await fetch(`/api/v1${path}`, { method, headers, credentials: 'same-origin', body: body === undefined ? undefined : JSON.stringify(body) });
+    // The line can also drop in the middle of the answer.
+    text = await res.text();
   } catch {
     throw new ApiError({ code: 'network', title: 'Cannot reach the server. Check the connection and try again.', status: 0 });
   }
   if (res.status === 204) return undefined as T;
-  const text = await res.text();
   let json: unknown = null;
   try {
     json = text ? JSON.parse(text) : null;
@@ -97,7 +99,7 @@ export async function rawSend<T>(method: 'PUT' | 'POST', url: string, body: Blob
 
 /** Two-step private upload (§27.11): a 5-minute link, then the bytes. Returns the file ID. */
 export async function uploadFile(blob: Blob, fileName: string, classification: 'identity' | 'photo' | 'signed_document' | 'financial' | 'general'): Promise<string> {
-  const link = await api<{ data: { file_id: string; upload_url: string } }>('POST', '/files/upload-url', { file_name: fileName, mime_type: blob.type, size_bytes: blob.size, classification });
+  const link = await api<{ data: { file_id: string; upload_url: string } }>('POST', '/files/upload-url', { file_name: fileName, mime_type: blob.type || 'application/octet-stream', size_bytes: blob.size, classification });
   const res = await raw('PUT', link.data.upload_url, blob);
   const json = (await res.json()) as { data: { file_id: string } };
   return json.data.file_id;

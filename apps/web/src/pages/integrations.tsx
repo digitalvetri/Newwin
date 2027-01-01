@@ -3,7 +3,7 @@ import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { api, ApiError } from '../api';
 import { istToday, rupees } from '../components/loan-ui';
-import { Button, Card, DataTable, EmptyState, ErrorState, Field, fmtDateTime, fmtMonth, FormError, Input, PageHeader, Select, Skeleton, StatusBadge, useLoad } from '../components/ui';
+import { Button, Card, DataTable, EmptyState, ErrorState, Field, fieldErrors, fmtDateTime, fmtMonth, FormError, Input, PageHeader, Select, Skeleton, StatusBadge, useLoad } from '../components/ui';
 
 interface Setting { key: string; value: unknown; is_confirmed: boolean; is_set?: boolean }
 const K = { aadhaar: 'integration_aadhaar_qr_enabled', on: 'integration_credit_bureau_enabled', provider: 'integration_credit_bureau_provider', price: 'integration_credit_bureau_price', reply: 'integration_aadhaar_uidai_reply', ovse: 'aadhaar_ovse_registration', url: 'integration_credit_bureau_base_url', key: 'integration_credit_bureau_api_key' } as const;
@@ -57,24 +57,37 @@ function useSaveSettings(s: Record<string, Setting>, onSaved: () => Promise<void
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
   const [saved, setSaved] = useState(false);
+  const [words, setWords] = useState<Record<string, string>>({});
   const save = async (changes: [string, unknown][]) => {
     setBusy(true);
     setError(null);
     setSaved(false);
+    const found: Record<string, string> = {};
     try {
-      for (const [key, value] of changes) await api('PUT', `/settings/${key}`, { value, is_confirmed: s[key]?.is_confirmed ?? false, reason: 'Changed in Settings → Integrations' });
+      let first: ApiError | null = null;
+      for (const [key, value] of changes) {
+        // Each box is its own setting: one that is refused says so, and the others are still saved.
+        try { await api('PUT', `/settings/${key}`, { value, is_confirmed: s[key]?.is_confirmed ?? false, reason: 'Changed in Settings → Integrations' }); } catch (e) {
+          if (!(e instanceof ApiError) || e.problem.status !== 422) throw e;
+          found[key] = fieldErrors(e).value ?? e.message;
+          first ??= e;
+        }
+      }
+      if (first) throw first;
       setSaved(true);
       return true;
     } catch (e) {
       setError(e instanceof ApiError ? e : new ApiError({ code: 'client', title: (e as Error).message, status: 0 }));
       return false;
     } finally {
+      setWords(found);
       // Read back after a failure too: an earlier change in the list may have been saved.
       await onSaved();
       setBusy(false);
     }
   };
-  return { busy, error, saved, save };
+  const wrong = (key: string) => words[key];
+  return { busy, error, saved, save, wrong };
 }
 
 function AadhaarCheck({ s, onSaved }: { s: Record<string, Setting>; onSaved: () => Promise<void> }) {
@@ -93,8 +106,8 @@ function AadhaarCheck({ s, onSaved }: { s: Record<string, Setting>; onSaved: () 
         <Button busy={x.busy} onClick={() => void x.save([[K.aadhaar, !on]])}>{on ? 'Switch off' : 'Switch on'}</Button>
       </div>
       <form className="mt-5 space-y-4 border-t border-line pt-4" onSubmit={(e) => { e.preventDefault(); void x.save([...(reply.trim() ? [[K.reply, reply.trim()] as [string, unknown]] : []), ...(ovse.trim() ? [[K.ovse, ovse.trim()] as [string, unknown]] : [])]); }}>
-        <Field label="UIDAI’s answer" hint="May New Win also save the details read from the QR without registering? Write what UIDAI said and when."><Input value={reply} onChange={(e) => setReply(e.target.value)} /></Field>
-        <Field label="OVSE registration number (optional)" hint="Only if New Win has one. The check works without it."><Input value={ovse} onChange={(e) => setOvse(e.target.value)} /></Field>
+        <Field label="UIDAI’s answer" error={x.wrong(K.reply)} hint="May New Win also save the details read from the QR without registering? Write what UIDAI said and when."><Input value={reply} onChange={(e) => setReply(e.target.value)} /></Field>
+        <Field label="OVSE registration number (optional)" error={x.wrong(K.ovse)} hint="Only if New Win has one. The check works without it."><Input value={ovse} onChange={(e) => setOvse(e.target.value)} /></Field>
         {x.saved && <p role="status" className="text-sm text-success">Saved.</p>}
         <Button type="submit" busy={x.busy} disabled={!reply.trim() && !ovse.trim()}>Save</Button>
       </form>
@@ -130,11 +143,11 @@ function CreditProvider({ s, onSaved }: { s: Record<string, Setting>; onSaved: (
             <option value="none">None</option><option value="surepass_cibil">SurePass – CIBIL</option><option value="surepass_experian">SurePass – Experian</option><option value="surepass_equifax">SurePass – Equifax</option><option value="crif_highmark">CRIF High Mark (not connected yet)</option>
           </Select>
         </Field>
-        <Field label="API key" hint={hasKey ? 'A key is saved, encrypted. Type a new one only to replace it.' : 'Stored encrypted and never shown again after saving.'}>
+        <Field label="API key" error={x.wrong(K.key)} hint={hasKey ? 'A key is saved, encrypted. Type a new one only to replace it.' : 'Stored encrypted and never shown again after saving.'}>
           <Input type="password" autoComplete="new-password" placeholder={hasKey ? '••••••••••••' : ''} value={key} onChange={(e) => setKey(e.target.value)} />
         </Field>
-        <Field label="Provider web address" hint="Must start with https://"><Input value={url} onChange={(e) => setUrl(e.target.value)} /></Field>
-        <Field label="Price of one check (₹)" hint={s[K.price]?.is_confirmed ? undefined : 'Shown on the button before anybody pays. ₹98 is an estimate until you type the provider’s price.'}><Input inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} /></Field>
+        <Field label="Provider web address" error={x.wrong(K.url)} hint="Must start with https://"><Input value={url} onChange={(e) => setUrl(e.target.value)} /></Field>
+        <Field label="Price of one check (₹)" error={x.wrong(K.price)} hint={s[K.price]?.is_confirmed ? undefined : 'Shown on the button before anybody pays. ₹98 is an estimate until you type the provider’s price.'}><Input inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} /></Field>
         {provider === 'crif_highmark' && <p role="status" className="rounded-card bg-warning/10 p-3 text-sm">CRIF High Mark can be chosen now. It can be switched on after CRIF gives its technical papers and a test account.</p>}
         <FormError error={x.error} />
         {x.saved && <p role="status" className="text-sm text-success">Saved.</p>}

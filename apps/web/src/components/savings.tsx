@@ -7,7 +7,7 @@ import { Button, Card, DataTable, Dialog, EmptyState, ErrorState, Field, fieldEr
 
 /** C-02: savings are the borrower's own money, given back in full when the loan is closed. */
 
-interface Return { id: string | null; status: 'requested' | 'approved' | null; loan_id: string; loan_no: string; closed_at: string | null; customer_id: string; customer: string; customer_code: string; group_code: string | null; amount: string; requested_by: string | null }
+interface Return { id: string | null; status: 'requested' | 'approved' | null; loan_id: string; loan_no: string; closed_at: string | null; customer_id: string; customer: string; customer_code: string; group_code: string | null; amount: string; requested_by: string | null; refused_why: string | null }
 
 /** Closed loans that still hold savings, with the next step on each. Nothing is shown when there are none. */
 export function SavingsToReturn() {
@@ -20,7 +20,7 @@ export function SavingsToReturn() {
       <ul className="divide-y divide-line">
         {l.data.data.map((r) => (
           <li key={r.loan_id} aria-label={r.customer} className="grid gap-2 py-3 text-sm first:pt-0 last:pb-0 sm:grid-cols-[1fr_auto_auto] sm:items-center sm:gap-6">
-            <span><Link className="font-semibold text-primary underline" to={`/customers/${r.customer_id}`}>{r.customer}</Link> <span className="font-mono text-xs text-muted">{r.customer_code}</span><span className="block text-muted">{r.loan_no}, closed {fmtDate(r.closed_at)}</span></span>
+            <span><Link className="font-semibold text-primary underline" to={`/customers/${r.customer_id}`}>{r.customer}</Link> <span className="font-mono text-xs text-muted">{r.customer_code}</span><span className="block text-muted">{r.loan_no}, closed {fmtDate(r.closed_at)}</span>{r.refused_why && <span className="block text-warning">Not approved: {r.refused_why}</span>}</span>
             <span className="tabular text-lg font-semibold">{rupees(r.amount)}</span>
             <ReturnStep r={r} onDone={l.reload} />
           </li>
@@ -34,8 +34,8 @@ export function ReturnStep({ r, onDone }: { r: Pick<Return, 'id' | 'status' | 'l
   const { can, session } = useSession();
   const [open, setOpen] = useState<'pay' | 'no' | null>(null);
   const office = can('disbursement.prepare') && session?.base_role !== 'ADMIN';
-  const ask = useSubmit(() => api('POST', '/savings/returns', { loan_id: r.loan_id }), () => void onDone());
-  const yes = useSubmit(() => api('POST', `/savings/returns/${r.id}/decide`, { decision: 'approved' }), () => void onDone());
+  const ask = useSubmit(() => api('POST', '/savings/returns', { loan_id: r.loan_id }), () => void onDone(), () => void onDone());
+  const yes = useSubmit(() => api('POST', `/savings/returns/${r.id}/decide`, { decision: 'approved' }), () => void onDone(), () => void onDone());
   const done = async () => { setOpen(null); await onDone(); };
   return (
     <span className="flex flex-wrap items-center gap-2">
@@ -57,7 +57,7 @@ function No({ r, onClose, onDone }: Step) {
   return (
     <Dialog title={`Savings of ${r.customer}`} onClose={onClose}>
       <form className="space-y-4" onSubmit={s.submit}>
-        <Field label="Why not?" required error={fieldErrors(s.error).note}><Input maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
+        <Field label="Why not?" required error={fieldErrors(s.error).note}><Input value={note} onChange={(e) => setNote(e.target.value)} /></Field>
         <FormError error={s.error} />
         <Button type="submit" variant="danger" busy={s.busy} disabled={!note.trim()}>Do not approve</Button>
       </form>
@@ -80,7 +80,7 @@ function Pay({ r, onClose, onDone }: Step) {
       <form className="space-y-4" onSubmit={s.submit}>
         <p className="tabular text-2xl font-semibold">{rupees(r.amount)}</p>
         <Field label="How" required><Select value={way} onChange={(e) => setWay(e.target.value)}><option value="cash">Cash</option><option value="upi">UPI</option><option value="bank_transfer">Bank</option></Select></Field>
-        {way !== 'cash' && <Field label="Reference number of the transfer" required error={fieldErrors(s.error).reference}><Input maxLength={64} value={reference} onChange={(e) => setReference(e.target.value)} /></Field>}
+        {way !== 'cash' && <Field label="Reference number of the transfer" required error={fieldErrors(s.error).reference}><Input value={reference} onChange={(e) => setReference(e.target.value)} /></Field>}
         <FormError error={s.error} />
         <Button type="submit" variant="primary" busy={s.busy} disabled={way !== 'cash' && !reference.trim()}>Money given back</Button>
       </form>
@@ -89,7 +89,7 @@ function Pay({ r, onClose, onDone }: Step) {
 }
 
 interface Entry { id: string; loan_no: string; entry_type: string; debit: string; credit: string; value_date: string; by_name: string; payment_no: string | null; receipt_no: string | null; balance: string }
-interface Saved { collected: string; returned: string; balance: string; loans: { loan_id: string; loan_no: string; loan_status: string; collected: string; returned: string; balance: string; return: { id: string; status: string; amount: string } | null }[]; entries: Entry[] }
+interface Saved { collected: string; returned: string; balance: string; loans: { loan_id: string; loan_no: string; loan_status: string; collected: string; returned: string; balance: string; return: { id: string; status: string; amount: string; decision_note: string | null } | null }[]; entries: Entry[] }
 const ENTRY: Record<string, string> = { collected: 'Saved', collected_reversal: 'Wrong entry cancelled', returned: 'Given back', returned_reversal: 'Giving back cancelled' };
 
 /** The balance and every entry, on the customer's page. */
@@ -105,7 +105,7 @@ export function CustomerSavings({ customerId, name }: { customerId: string; name
       </dl>
       {s.loans.filter((l) => l.loan_status === 'closed' && Number(l.balance) > 0).map((l) => {
         const open = l.return && ['requested', 'approved'].includes(l.return.status) ? l.return : null;
-        return <div key={l.loan_id} className="mb-3 flex flex-wrap items-center gap-3 text-sm"><span>{l.loan_no} is closed, <span className="tabular font-semibold">{rupees(l.balance)}</span> to give back</span><ReturnStep r={{ id: open?.id ?? null, status: (open?.status ?? null) as Return['status'], loan_id: l.loan_id, amount: l.balance, customer: name }} onDone={x.reload} /></div>;
+        return <div key={l.loan_id} className="mb-3 flex flex-wrap items-center gap-3 text-sm"><span>{l.loan_no} is closed, <span className="tabular font-semibold">{rupees(l.balance)}</span> to give back{l.return?.status === 'rejected' && l.return.decision_note && <span className="block text-warning">Not approved: {l.return.decision_note}</span>}</span><ReturnStep r={{ id: open?.id ?? null, status: (open?.status ?? null) as Return['status'], loan_id: l.loan_id, amount: l.balance, customer: name }} onDone={x.reload} /></div>;
       })}
       <DataTable
         rows={s.entries}
