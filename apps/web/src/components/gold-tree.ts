@@ -332,8 +332,8 @@ export async function goldTree(canvas: HTMLCanvasElement, context: WebGL2Renderi
   dust.frustumCulled = false;
   scene.add(dust);
 
-  // The graphics chip makes its programs beside the page, not in front of it.
-  await r.compileAsync(scene, camera);
+  // Where it can, the graphics chip makes its programs beside the page, not in front of it.
+  if (context.getExtension('KHR_parallel_shader_compile')) await r.compileAsync(scene, camera);
 
   // ---------- Time ----------
   const start = { gust: -99, at: -1 };

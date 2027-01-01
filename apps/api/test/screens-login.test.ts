@@ -136,8 +136,18 @@ describe('C-32: the gold tree', () => {
   const faults: string[] = [];
   type Clock = { step: (n: number, ms?: number) => void; waiting: () => number };
   const step = (n: number, ms?: number) => g.evaluate(([k, t]) => (window as unknown as Clock).step(k!, t), [n, ms ?? 33]);
-  /** What is on the canvas now. */
-  const picture = async () => (await g.getByTestId('gold-tree').screenshot({ animations: 'disabled' })).toString('base64');
+  /** What is on the canvas after one more step, read before the browser clears it. */
+  const picture = () => g.evaluate(() => {
+    (window as unknown as Clock).step(1, 33);
+    const c = document.querySelector<HTMLCanvasElement>('[data-testid="gold-tree"]')!;
+    const small = document.createElement('canvas');
+    small.width = 160;
+    small.height = 120;
+    const x = small.getContext('2d')!;
+    x.drawImage(c, 0, 0, 160, 120);
+    const dots = x.getImageData(0, 0, 160, 120).data;
+    return { all: [...dots].join(), lit: dots.filter((v, i) => i % 4 === 3 && v > 127).length };
+  });
   const open = async (width: number, height: number) => {
     await g.setViewportSize({ width, height });
     await g.goto('/login');
@@ -146,6 +156,8 @@ describe('C-32: the gold tree', () => {
 
   beforeAll(async () => {
     g = await ui.open('', '/login');
+    // Without a graphics chip one picture can take a good part of a second.
+    g.setDefaultTimeout(30_000);
     g.on('pageerror', (e) => faults.push(String(e)));
     g.on('console', (m) => { if (m.type() === 'warning' && /THREE|tree/i.test(m.text())) faults.push(m.text()); });
     await g.addInitScript(() => {
@@ -157,27 +169,27 @@ describe('C-32: the gold tree', () => {
       window.cancelAnimationFrame = () => { q = []; };
       Object.assign(window, { waiting: () => q.length, step: (n: number, ms: number) => { for (let i = 0; i < n; i++) { now += ms; const all = q; q = []; for (const f of all) f(now); } } });
     });
-  }, 60_000);
+  }, 120_000);
 
   it('grows, moves in the wind, and leaves the form whole', async () => {
-    for (const [w, height] of [[1440, 900], [375, 812], [360, 640]] as const) {
+    for (const [w, height] of [[1440, 900], [1024, 768], [375, 812], [360, 640]] as const) {
       await open(w, height);
       const button = (await g.getByRole('button', { name: 'Sign in' }).boundingBox())!;
       expect(button.y + button.height, `${w}x${height}`).toBeLessThanOrEqual(height);
       expect(await g.evaluate(() => document.documentElement.scrollWidth), `${w}`).toBeLessThanOrEqual(w);
-      if (w !== 1440) continue;
+      if (w !== 1024) continue;
       await step(4);
       const first = await picture();
-      await step(66);
+      await step(44, 50);
       const grown = await picture();
-      await step(12);
+      await step(8, 50);
       const later = await picture();
-      expect(grown).not.toBe(first);
-      expect(later).not.toBe(grown);
+      expect(grown.lit, 'the crown has grown').toBeGreaterThan(first.lit * 1.3);
+      expect(later.all, 'the wind moves it').not.toBe(grown.all);
       await shot(g, 'C-32-gold-tree');
     }
     expect(faults).toEqual([]);
-  }, 90_000);
+  }, 180_000);
 
   it('goes while the keyboard of a phone is open, and comes back', async () => {
     await open(375, 812);
@@ -192,7 +204,7 @@ describe('C-32: the gold tree', () => {
     const size = await g.getByTestId('gold-tree').evaluate((c: HTMLCanvasElement) => c.width / c.height);
     expect(size, 'drawn in the shape of the screen').toBeCloseTo(375 / 812, 1);
     await shot(g, 'C-32-gold-after-keyboard');
-  }, 60_000);
+  }, 120_000);
 
   it('stands still when the person asked for less motion', async () => {
     await g.emulateMedia({ reducedMotion: 'reduce' });
@@ -201,14 +213,14 @@ describe('C-32: the gold tree', () => {
     await g.emulateMedia({ reducedMotion: null });
     await g.waitForFunction(() => (window as unknown as Clock).waiting() > 0, undefined, { polling: 100 });
     expect(faults).toEqual([]);
-  }, 60_000);
+  }, 120_000);
 
   it('gives way to the flat tree on a slow device', async () => {
     await open(1024, 768);
     await step(110, 90);
     await g.getByTestId('sway-tree').waitFor();
     expect(await g.getByTestId('gold-tree').count()).toBe(0);
-  }, 60_000);
+  }, 120_000);
 
   it('signs in with a gust, and the next page opens', async () => {
     await open(1024, 768);
@@ -218,5 +230,5 @@ describe('C-32: the gold tree', () => {
     await g.getByRole('button', { name: 'Welcome' }).waitFor();
     await g.getByRole('heading', { name: /^Good / }).waitFor();
     expect(faults).toEqual([]);
-  }, 60_000);
+  }, 120_000);
 });
