@@ -344,6 +344,7 @@ export async function goldTree(canvas: HTMLCanvasElement, context: WebGL2Renderi
   let frame = 0;
   let slow = 0;
   let seen = 0;
+  let shown = 0;
   let quality = Math.min(window.devicePixelRatio || 1, window.innerWidth < 768 ? 1.75 : 2);
 
   const draw = () => {
@@ -396,10 +397,12 @@ export async function goldTree(canvas: HTMLCanvasElement, context: WebGL2Renderi
     last = now;
     t += Math.min(gone, 0.05);
     draw();
-    // Too slow for a second and a half: first fewer dots, then the flat tree.
-    if (t > 0.6 && gone < 0.4) { seen++; slow += gone; }
-    if (seen >= 45) {
-      if (slow / seen > 0.04) { if (quality > 1) { quality = 1; r.setPixelRatio(1); scale.value = 1; } else { frame = 0; onSlow(); return; } }
+    // Too slow: first fewer dots, then the flat tree; at once when it is hopeless. The first pictures
+    // are left out (they load things), and a hidden tab counts as half a second.
+    if (++shown > 4) { seen++; slow += Math.min(gone, 0.5); }
+    if (seen >= 45 || (seen >= 4 && slow > 1)) {
+      const each = slow / seen;
+      if (each > 0.04) { if (quality > 1 && each < 0.1) { quality = 1; r.setPixelRatio(1); scale.value = 1; } else { frame = 0; onSlow(); return; } }
       seen = slow = 0;
     }
     frame = requestAnimationFrame(tick);

@@ -163,6 +163,8 @@ describe('C-32: the gold tree', () => {
     await g.addInitScript(() => {
       const real = HTMLCanvasElement.prototype.getContext;
       HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, kind: string, o?: object) { return (real as (k: string, o?: object) => unknown).call(this, kind, { ...o, ...(kind === 'webgl2' ? { failIfMajorPerformanceCaveat: false } : {}) }); } as typeof real;
+      const ask = WebGL2RenderingContext.prototype.getParameter;
+      WebGL2RenderingContext.prototype.getParameter = function (this: WebGL2RenderingContext, what: number) { return what === 0x9246 ? (localStorage.getItem('chip') ?? 'A graphics chip') : ask.call(this, what); };
       let q: FrameRequestCallback[] = [];
       let now = 1000;
       window.requestAnimationFrame = (f) => q.push(f);
@@ -180,9 +182,9 @@ describe('C-32: the gold tree', () => {
       if (w !== 1024) continue;
       await step(4);
       const first = await picture();
-      await step(44, 50);
+      await step(64);
       const grown = await picture();
-      await step(8, 50);
+      await step(12);
       const later = await picture();
       expect(grown.lit, 'the crown has grown').toBeGreaterThan(first.lit * 1.3);
       expect(later.all, 'the wind moves it').not.toBe(grown.all);
@@ -213,6 +215,20 @@ describe('C-32: the gold tree', () => {
     await g.emulateMedia({ reducedMotion: null });
     await g.waitForFunction(() => (window as unknown as Clock).waiting() > 0, undefined, { polling: 100 });
     expect(faults).toEqual([]);
+  }, 120_000);
+
+  it('is not drawn by a computer without a graphics chip', async () => {
+    await g.evaluate(() => localStorage.setItem('chip', 'ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device), SwiftShader driver)'));
+    await g.goto('/login');
+    await g.getByTestId('sway-tree').waitFor();
+    expect(await g.getByTestId('gold-tree').count()).toBe(0);
+    await g.evaluate(() => localStorage.removeItem('chip'));
+  }, 120_000);
+
+  it('gives way at once when each picture takes half a second', async () => {
+    await open(1024, 768);
+    await step(12, 500);
+    await g.getByTestId('sway-tree').waitFor();
   }, 120_000);
 
   it('gives way to the flat tree on a slow device', async () => {

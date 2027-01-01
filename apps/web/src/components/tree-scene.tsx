@@ -5,6 +5,12 @@ const Still = ({ className = '' }: { className?: string }) => <img src="/logo-go
 /** The flat swaying tree, for a device that cannot draw the gold one. Should its file not arrive, the logo stands still. */
 const SwayTree = lazy(() => import('./sway-tree').catch((e: unknown) => { console.warn('The tree did not load', e); return { default: Still }; }));
 
+/** Without a graphics chip some browsers draw 3D with the processor. That works, but makes the whole page slow. */
+const byProcessor = (gl: WebGL2RenderingContext) => {
+  const info = gl.getExtension('WEBGL_debug_renderer_info');
+  return /swiftshader|llvmpipe|softpipe|software|basic render/i.test(String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER)));
+};
+
 /**
  * The room of the sign-in pages. The form is there at once and works without the tree. The gold tree
  * comes after it in a file of its own, and the flat one takes its place
@@ -32,7 +38,7 @@ export function TreeScene({ children, tree }: { children: ReactNode; tree?: RefO
     // Asked before the 3D file is loaded, so a device without 3D does not load it.
     const saves = (navigator as { connection?: { saveData?: boolean } }).connection?.saveData;
     const context = saves ? null : c.getContext('webgl2', { alpha: true, antialias: true, powerPreference: 'high-performance', failIfMajorPerformanceCaveat: true });
-    if (!context) { flat(); return undefined; }
+    if (!context || byProcessor(context)) { flat(); return undefined; }
     // When the page closes, a last size can still come in after the boxes are gone.
     const place = () => { if (stage.current && canvas.current) gold?.place(stage.current.getBoundingClientRect()); };
     const sizes = new ResizeObserver(place);
