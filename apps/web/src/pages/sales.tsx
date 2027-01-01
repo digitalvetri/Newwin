@@ -8,7 +8,7 @@ import { CheckStatus } from '../components/check-status';
 import { istToday, toApiError } from '../components/loan-ui';
 import { Mobile } from '../components/mobile';
 import { PhotoField } from '../components/photo-field';
-import { Button, Card, cx, DataTable, Dialog, EmptyState, ErrorState, Field, fieldErrors, fmtDate, fmtDateTime, FormError, Input, PageHeader, Select, sentence, Skeleton, StatusBadge, useLoad, useSubmit } from '../components/ui';
+import { Button, Card, DataTable, Dialog, EmptyState, ErrorState, Field, fieldErrors, fmtDate, fmtDateTime, FormError, Input, PageHeader, Select, sentence, Skeleton, StatusBadge, useLoad, useSubmit } from '../components/ui';
 import { useSession } from '../session';
 import { loadOpenBranches } from './organization';
 import { loadUnfinished, UnfinishedList } from './sale-form';
@@ -80,8 +80,8 @@ export function SalesPage() {
 
 export function SalesTabs() {
   return (
-    <nav aria-label="Sales pages" className="mb-4 flex gap-1 overflow-x-auto border-b border-line">
-      {[['Loans', '/sales'], ['Groups', '/sales/groups'], ['Centers', '/sales/centers']].map(([l, to]) => <NavLink key={to} to={to!} end className={({ isActive }) => cx('-mb-px flex min-h-11 shrink-0 items-center border-b-2 px-4 text-sm', isActive ? 'border-primary font-semibold text-primary' : 'border-transparent text-muted hover:text-ink')}>{l}</NavLink>)}
+    <nav aria-label="Sales pages" className="nw-tabs mb-5 overflow-x-auto">
+      {[['Loans', '/sales'], ['Groups', '/sales/groups'], ['Centers', '/sales/centers']].map(([l, to]) => <NavLink key={to} to={to!} end className="nw-tab">{l}</NavLink>)}
     </nav>
   );
 }

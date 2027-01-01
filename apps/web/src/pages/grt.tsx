@@ -9,7 +9,7 @@ import { LocalMap } from '../components/local-map';
 import { toApiError } from '../components/loan-ui';
 import { Mobile } from '../components/mobile';
 import { PhotoField } from '../components/photo-field';
-import { Button, Card, cx, DataTable, Dialog, EmptyState, ErrorState, Field, fieldErrors, fmtDate, FormError, Input, PageHeader, Select, sentence, Skeleton, StatusBadge, useLoad, useSubmit } from '../components/ui';
+import { Button, Card, DataTable, Dialog, EmptyState, ErrorState, Field, fieldErrors, fmtDate, FormError, Input, PageHeader, Select, sentence, Skeleton, StatusBadge, useLoad, useSubmit } from '../components/ui';
 import { useSession } from '../session';
 import { Directions, Facts, StageBadge } from './sales';
 
@@ -26,8 +26,8 @@ export function GrtPage() {
   return (
     <>
       <PageHeader title="GRT" crumbs={['GRT']} />
-      <div role="tablist" aria-label="GRT" className="mb-4 flex gap-1 border-b border-line">
-        {(Object.entries(WHEN) as [When, string][]).map(([k, t]) => <button key={k} type="button" role="tab" aria-selected={when === k} className={cx('-mb-px min-h-11 border-b-2 px-4 text-sm', when === k ? 'border-primary font-semibold text-primary' : 'border-transparent text-muted hover:text-ink')} onClick={() => setParams({ when: k }, { replace: true })}>{t}</button>)}
+      <div role="tablist" aria-label="GRT" className="nw-tabs mb-5 overflow-x-auto">
+        {(Object.entries(WHEN) as [When, string][]).map(([k, t]) => <button key={k} type="button" role="tab" aria-selected={when === k} className="nw-tab" onClick={() => setParams({ when: k }, { replace: true })}>{t}</button>)}
       </div>
       {list.error ? <ErrorState error={list.error} onRetry={list.reload} /> : !list.data ? <Skeleton /> : (
         <DataTable

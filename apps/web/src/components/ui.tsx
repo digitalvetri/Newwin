@@ -47,9 +47,9 @@ export function Button({ variant = 'secondary', busy, children, className, disab
       disabled={disabled || busy}
       aria-busy={busy || undefined}
       className={cx(
-        'inline-flex min-h-11 items-center justify-center gap-2 rounded-[var(--radius-control)] px-5 text-sm font-semibold transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-60',
-        variant === 'primary' && 'bg-primary text-white hover:bg-[var(--color-primary-hover)]',
-        variant === 'secondary' && 'border border-line bg-surface text-ink hover:border-primary/40 hover:text-primary',
+        'inline-flex min-h-11 items-center justify-center gap-2 rounded-full px-5 text-sm font-semibold transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-60',
+        variant === 'primary' && 'nw-strong',
+        variant === 'secondary' && 'border border-line bg-surface text-ink shadow-pill hover:border-primary/40 hover:text-primary',
         variant === 'danger' && 'bg-danger text-white hover:brightness-90',
         variant === 'ghost' && 'text-primary hover:bg-primary-soft',
         className,
@@ -160,8 +160,9 @@ export function ErrorState({ error, onRetry }: { error: ApiError; onRetry?: () =
 
 export function EmptyState({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) {
   return (
-    <div className="rounded-card border border-dashed border-line bg-surface px-6 py-12 text-center">
-      <p className="text-base font-semibold">{title}</p>
+    <div className="rounded-card border border-line bg-surface px-6 py-10 text-center shadow-card">
+      <img src="/art-tasks.svg" alt="" width={260} height={210} loading="lazy" className="mx-auto mb-4 w-28" />
+      <p className="text-lg font-semibold text-primary">{title}</p>
       {children && <div className="mx-auto mt-2 max-w-md text-sm text-muted">{children}</div>}
       {action && <div className="mt-4">{action}</div>}
     </div>
@@ -195,7 +196,7 @@ export const sentence = (s: string) => { const t = s.replace(/_/g, ' '); return 
 export function StatusBadge({ status, tone }: { status: string; tone?: Tone }) {
   const t = tone ?? STATUS_TONE[status] ?? 'grey';
   return (
-    <span className={cx('inline-flex items-center gap-1.5 whitespace-nowrap rounded-[var(--radius-control)] px-2.5 py-0.5 text-xs font-medium', TONE[t])}>
+    <span className={cx('inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium', TONE[t])}>
       <span className="size-1.5 rounded-full bg-current" aria-hidden />
       {sentence(status)}
     </span>
@@ -232,7 +233,7 @@ export interface Column<T> {
 
 /** The status column stays in view while a wide table scrolls under it (F-18). */
 const isPinned = (c: { label: string }) => c.label === 'Status';
-const PINNED = 'sticky right-0 border-l border-line bg-surface';
+const PINNED = 'sticky right-0 border-l border-line';
 
 /** Table on desktop; each row becomes a card on phones (§28.3 Tables). */
 export function DataTable<T>({ rows, columns, rowKey, empty }: { rows: T[]; columns: Column<T>[]; rowKey: (r: T) => string; empty: ReactNode }) {
@@ -241,10 +242,10 @@ export function DataTable<T>({ rows, columns, rowKey, empty }: { rows: T[]; colu
     <>
       <div className="hidden overflow-auto rounded-card border border-line bg-surface shadow-card lg:block">
         <table className="w-full text-left text-sm">
-          <thead className="sticky top-0 bg-surface text-xs uppercase tracking-wide text-muted">
+          <thead className="nw-head sticky top-0 text-xs uppercase tracking-wide">
             <tr className="border-b border-line">
               {columns.map((c) => (
-                <th key={c.key} scope="col" className={cx('px-2 py-3 font-medium first:pl-3 last:pr-3 xl:px-4', c.align === 'right' && 'text-right', isPinned(c) && PINNED)}>
+                <th key={c.key} scope="col" className={cx('px-2 py-3 font-medium first:pl-3 last:pr-3 xl:px-4', c.align === 'right' && 'text-right', isPinned(c) && `nw-head ${PINNED}`)}>
                   {c.label}
                 </th>
               ))}
@@ -254,7 +255,7 @@ export function DataTable<T>({ rows, columns, rowKey, empty }: { rows: T[]; colu
             {rows.map((r) => (
               <tr key={rowKey(r)} className="border-b border-line last:border-0 hover:bg-primary-soft/40">
                 {columns.map((c) => (
-                  <td key={c.key} data-pinned={isPinned(c) || undefined} className={cx('px-2 py-3 first:pl-3 last:pr-3 xl:px-4', c.align === 'right' && 'text-right tabular', isPinned(c) && PINNED)}>
+                  <td key={c.key} data-pinned={isPinned(c) || undefined} className={cx('px-2 py-3 first:pl-3 last:pr-3 xl:px-4', c.align === 'right' && 'text-right tabular', isPinned(c) && `bg-surface ${PINNED}`)}>
                     {c.render(r)}
                   </td>
                 ))}

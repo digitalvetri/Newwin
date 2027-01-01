@@ -11,9 +11,9 @@ export const DummyLabel = ({ children = 'DUMMY – NOT COMPANY POLICY' }: { chil
 
 export function Tabs<T extends string>({ tabs, value, onChange, label }: { tabs: readonly { key: T; label: string }[]; value: T; onChange: (t: T) => void; label: string }) {
   return (
-    <div role="tablist" aria-label={label} className="mb-3 flex gap-1 overflow-x-auto">
+    <div role="tablist" aria-label={label} className="nw-tabs mb-4 overflow-x-auto">
       {tabs.map((t) => (
-        <button key={t.key} role="tab" aria-selected={t.key === value} ref={t.key === value ? intoRow : undefined} onClick={() => onChange(t.key)} className={cx('min-h-11 shrink-0 rounded-[var(--radius-control)] border px-3 text-sm', t.key === value ? 'border-primary bg-primary text-white' : 'border-line')}>
+        <button key={t.key} role="tab" aria-selected={t.key === value} ref={t.key === value ? intoRow : undefined} onClick={() => onChange(t.key)} className="nw-tab">
           {t.label}
         </button>
       ))}

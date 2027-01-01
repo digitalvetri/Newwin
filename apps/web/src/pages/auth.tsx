@@ -13,6 +13,7 @@ function AuthCard({ title, children, sub }: { title: string; sub?: ReactNode; ch
     <div className="flex min-h-dvh flex-col md:grid md:grid-cols-[1.35fr_1fr]">
       <div className="nw-cherry relative shrink-0 overflow-hidden border-b border-gold md:border-b-0 md:border-r [@media(max-height:460px)_and_(max-width:767px)]:hidden">
         <div aria-hidden className="nw-kolam" />
+        <img src="/art-lamp.svg" alt="" width={480} height={330} loading="lazy" className="absolute -bottom-3 right-6 hidden w-44 lg:block [@media(max-height:760px)]:hidden" />
         <div className="relative flex items-center justify-center gap-5 px-6 py-3 md:h-full md:flex-col md:gap-8">
           <Suspense fallback={<img src="/logo-gold.svg" alt="" className={TREE} />}><SwayTree className={TREE} /></Suspense>
           <p className="md:text-center">
@@ -22,8 +23,9 @@ function AuthCard({ title, children, sub }: { title: string; sub?: ReactNode; ch
           </p>
         </div>
       </div>
-      <main className="grid flex-1 content-start justify-items-center bg-surface px-6 py-8 md:content-center md:px-10">
-        <div className="w-full max-w-sm">
+      <main className="relative grid flex-1 content-start justify-items-center bg-bg px-4 py-6 md:content-center md:px-10">
+        <div aria-hidden className="nw-waves" />
+        <div className="nw-card relative w-full max-w-md p-6 md:p-9">
           <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
           {sub && <p className="mt-1 text-sm text-muted">{sub}</p>}
           <div className="mt-6">{children}</div>
