@@ -511,7 +511,7 @@ describe('the office', () => {
     for (const key of order) {
       const c = CASES[key]!;
       const r = await c.admin();
-      if (c.by) {
+      if (c.by && !ADMIN_TOO.has(key)) {
         const no = await send(admin, key.split(' ')[0]!, r);
         if (no.status !== 403 || no.body.code !== 'forbidden') wrong.push(`${key}: the admin should be refused, got ${no.status}`);
       }
@@ -584,7 +584,17 @@ const MAY: Record<'BRANCH_MANAGER' | 'CREDIT_MANAGER', string> = {
   POST collections | POST collections/group | POST collections/:id/reversal-requests | POST receipts/:receiptNo/print-link
   POST followups | POST expenses`,
 };
+/** Routes of a written table. */
 const routesIn = (text: string) => text.split(/[|\n]/).map((x) => x.trim()).filter(Boolean).map((x) => x.replace(' ', ' /api/v1/'));
+/** Of the manager's routes, the ones the Admin has too, by hand like the table: not the CGT, the GRT, nor any step of the Credit Manager. */
+const ADMIN_TOO = new Set(routesIn(`
+  POST walk-ins | POST walk-ins/read-aadhaar | PUT walk-ins/:id/aadhaar | POST walk-ins/:id/aadhaar/submit | PUT walk-ins/:id/id-card | POST walk-ins/scan | POST walk-ins/mobile-match | POST walk-ins/:id/bank-statement | POST walk-ins/:id/credit-report/pull | POST walk-ins/:id/convert
+  POST verifications | POST verifications/:id/retry | POST customers/:id/credit-report/pull
+  PATCH customers/:id | PUT customers/:id/address | PUT customers/:id/aadhaar-address | POST customers/:id/house-pin | PUT customers/:id/identifiers | PUT customers/:id/id-card
+  PUT customers/:id/family-income | PUT customers/:id/co-borrower | POST customers/:id/documents | POST customers/:id/bank-statement
+  POST consents | POST consents/:id/withdraw
+  PATCH groups/:id | PUT groups/:id/leader | PUT groups/:id/center-leader
+  POST sales | GET sales/:id/people | PUT sales/:id | POST sales/:id/submit | DELETE sales/:id | POST customers/:id/nothing-changed`));
 
 describe('A7: each branch role reaches its own routes and is refused every other one', () => {
   it.each(['BRANCH_MANAGER', 'CREDIT_MANAGER'] as const)('%s', async (role) => {
@@ -670,3 +680,17 @@ function rank(key: string): number {
   if (key.includes('deactivate')) return 2;
   return 1;
 }
+
+// Last, as it may change the rows other cases made.
+describe('the Admin in the steps of the Branch Manager', () => {
+  it('lets the Admin do the customer, check and loan steps of the Branch Manager too (decision 0027), and no other step of a manager', async () => {
+    expect([...ADMIN_TOO].filter((k) => !CASES[k]?.by)).toEqual([]);
+    const again = await adminSession(h); // the first one signed out above
+    const wrong: string[] = [];
+    for (const key of ADMIN_TOO) {
+      const res = await send(again, key.split(' ')[0]!, CASES[key]!.agent());
+      if (res.status === 401 || res.status >= 500 || (res.status === 403 && res.body.code === 'forbidden')) wrong.push(`${key} -> ${res.status} ${JSON.stringify(res.body).slice(0, 120)}`);
+    }
+    expect(wrong).toEqual([]);
+  });
+});

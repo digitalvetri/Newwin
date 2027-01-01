@@ -239,6 +239,7 @@ export class WalkInsService {
         'w.id', 'w.walk_in_code', 'w.full_name', 'w.date_of_birth', 'w.gender', 'w.primary_mobile', 'w.status', 'w.aadhaar_last4', 'w.address', 'w.father_name', 'w.spouse_name', 'w.aadhaar_fields', 'w.mobile_matches_aadhaar',
         'w.branch_id', 'w.customer_id', 'w.version', 'w.created_at', 'b.name as branch_name',
         'u.full_name as created_by_name', 'cu.customer_code',
+        sql<boolean>`w.created_by = ${principal.userId}`.as('added_by_me'),
       ])
       .where('w.id', '=', id)
       .executeTakeFirstOrThrow();

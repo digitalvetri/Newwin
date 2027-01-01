@@ -23,7 +23,7 @@ interface Row { id: string; walk_in_code: string; full_name: string; primary_mob
 interface Doc { id: string; document_type: string; file_id: string | null; qr_found: boolean; qr_status: string | null; qr_is_test: boolean; qr_made_on: string | null; photo_file_id: string | null; uploaded_at: string; scan_status: string | null }
 interface Detail extends Checks {
   id: string; walk_in_code: string; full_name: string; date_of_birth: string; gender: string | null; primary_mobile: string; status: string; shown: string;
-  aadhaar_masked: string | null; branch_name: string; created_by_name: string; created_at: string; id_types: SecondIdType[]; aadhaar_fields: string[]; mobile_matches_aadhaar: boolean | null;
+  aadhaar_masked: string | null; branch_name: string; created_by_name: string; added_by_me: boolean; created_at: string; id_types: SecondIdType[]; aadhaar_fields: string[]; mobile_matches_aadhaar: boolean | null;
   customer_id: string | null; customer_code: string | null; ready_to_submit: boolean; documents: Doc[]; consents: string[];
   address: Address | null; father_name: string | null; spouse_name: string | null;
   verification: { id: string; status: string; method: string | null; review_remarks: string | null; reviewed_at: string | null; reviewed_by_name: string | null } | null;
@@ -570,7 +570,8 @@ export function WalkInDetailPage() {
             <p className="mt-3 text-sm text-muted">Mobile <Mobile n={w.primary_mobile} />{w.mobile_matches_aadhaar !== null && ` (${w.mobile_matches_aadhaar ? 'matches Aadhaar' : 'does not match Aadhaar'})`} · {w.branch_name} · recorded by {w.created_by_name}, {fmtDateTime(w.created_at)}{addressLine(w.address) ? '' : ' · no address yet'}</p>
           </Card>
           {['new', 'rejected'].includes(w.status) && can('verification.initiate') && can('document.upload') && <Card className="mt-4"><h2 className="mb-3 font-semibold">{w.status === 'rejected' ? 'Upload the Aadhaar again' : 'Upload the Aadhaar'}</h2><AadhaarUpload id={w.id} hasPhoto={Boolean(photoFile)} ready={w.ready_to_submit} onDone={d.reload} /></Card>}
-          {w.status === 'in_review' && can('verification.review') && <HandCheck w={w} genuine={Boolean(genuine)} onDone={d.reload} />}
+          {w.status === 'in_review' && can('verification.review') && w.added_by_me && <div role="status" className="mt-4 rounded-card border border-warning/40 bg-warning/10 p-4 text-sm">You added this person, so another Admin must check the card. The other checks can be done meanwhile.</div>}
+          {w.status === 'in_review' && can('verification.review') && !w.added_by_me && <HandCheck w={w} genuine={Boolean(genuine)} onDone={d.reload} />}
         </>
       )}
       {at === 2 && (

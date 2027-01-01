@@ -64,7 +64,7 @@ export function scanConfig(env: AppEnv): WorkerConfig['scan'] {
     provider,
     host: need('CLAMD_HOST', 'scan'),
     port: Number(need('CLAMD_PORT', '3310')),
-    intervalSeconds: Number(need('SCAN_INTERVAL_SECONDS', '10')),
+    intervalSeconds: Number(need('SCAN_INTERVAL_SECONDS', '1')),
     filesDir: need('FILES_DIR', '/files'),
   };
 }

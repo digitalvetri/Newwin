@@ -304,7 +304,7 @@ export function GroupPage() {
         <Card className="mb-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div><h2>CGT, {at(d.cgt_on, d.cgt_time)}</h2><p className="text-sm text-muted">Held by {d.cgt_name}. After it, the group goes to GRT by itself.</p></div>
-            {(write || can('grt.write')) && <div className="flex flex-wrap gap-2">{write && <Button onClick={() => setBox('cgt')}>Change</Button>}{can('grt.write') && <Button variant="primary" busy={done.busy} onClick={(e) => void done.submit(e)}>CGT done</Button>}</div>}
+            {can('grt.write') && <div className="flex flex-wrap gap-2"><Button onClick={() => setBox('cgt')}>Change</Button>{can('grt.write') && <Button variant="primary" busy={done.busy} onClick={(e) => void done.submit(e)}>CGT done</Button>}</div>}
           </div>
         </Card>
       )}

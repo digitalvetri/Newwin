@@ -32,7 +32,8 @@ RUN --mount=type=secret,id=extra_ca,required=false \
 FROM ${NODE_IMAGE} AS node-bin
 
 FROM ${UBUNTU_IMAGE} AS api
-ENV NODE_ENV=production PORT=3000 OCR_COMMAND=tesseract
+# One thread for each reading: with more, Tesseract's threads wait for each other under the CPU limit, and a card takes 3 times as long.
+ENV NODE_ENV=production PORT=3000 OCR_COMMAND=tesseract OMP_THREAD_LIMIT=1
 # Tesseract runs the Aadhaar masking check on every uploaded image (Slice 3, §27.11). English data only.
 # poppler-utils (pdftoppm) renders an e-Aadhaar PDF in memory for walk-in verification (decision 0011).
 # The stock "ubuntu" user (uid 1000) is replaced by "node" so file ownership matches the other images.

@@ -61,16 +61,16 @@ beforeAll(async () => {
 afterAll(async () => h?.close());
 
 describe('A7: every row of the table, on one loan from walk-in to closed', () => {
-  it('Walk-in, Aadhaar, PAN: the Branch Manager does it; Admin and Credit Manager view', async () => {
-    me.walkIn = (await only(manager, [admin, credit], 'post', '/walk-ins', walkIn('DUMMY Meena Kumari', '9820000001'))).id;
-    await only(manager, [admin, credit], 'put', `/walk-ins/${me.walkIn}/aadhaar?part=front`, blank);
-    await only(manager, [admin, credit], 'put', `/walk-ins/${me.walkIn}/aadhaar?part=back`, await cardBack(await secureQrText(signer.privatePem)));
-    expect((await only(manager, [admin, credit], 'post', `/walk-ins/${me.walkIn}/aadhaar/submit`, { photo_matches: true })).walk_in_status).toBe('verified');
-    await only(manager, [admin, credit], 'put', `/walk-ins/${me.walkIn}/id-card`, { id_type: 'pan', number: 'ABCPD1234F', name_on_card: 'DUMMY Meena Kumari', file_id: await cleanFile(h, manager.userId, 'identity') });
+  it('Walk-in, Aadhaar, PAN: the Branch Manager does it, the Credit Manager views (the Admin may do it too: admin-creates.test.ts)', async () => {
+    me.walkIn = (await only(manager, [credit], 'post', '/walk-ins', walkIn('DUMMY Meena Kumari', '9820000001'))).id;
+    await only(manager, [credit], 'put', `/walk-ins/${me.walkIn}/aadhaar?part=front`, blank);
+    await only(manager, [credit], 'put', `/walk-ins/${me.walkIn}/aadhaar?part=back`, await cardBack(await secureQrText(signer.privatePem)));
+    expect((await only(manager, [credit], 'post', `/walk-ins/${me.walkIn}/aadhaar/submit`, { photo_matches: true })).walk_in_status).toBe('verified');
+    await only(manager, [credit], 'put', `/walk-ins/${me.walkIn}/id-card`, { id_type: 'pan', number: 'ABCPD1234F', name_on_card: 'DUMMY Meena Kumari', file_id: await cleanFile(h, manager.userId, 'identity') });
     await sees([admin, credit], `/walk-ins/${me.walkIn}`);
-    me.customer = (await only(manager, [admin, credit], 'post', `/walk-ins/${me.walkIn}/convert`, {})).customer_id;
-    const consent = await only(manager, [admin, credit], 'post', '/consents', { customer_id: me.customer, purpose: 'pan_verification', notice_version: 'DUMMY-v1', language: 'ta', method: 'in_app' });
-    await only(manager, [admin, credit], 'post', '/verifications', { customer_id: me.customer, verification_type: 'pan', consent_id: consent.id });
+    me.customer = (await only(manager, [credit], 'post', `/walk-ins/${me.walkIn}/convert`, {})).customer_id;
+    const consent = await only(manager, [credit], 'post', '/consents', { customer_id: me.customer, purpose: 'pan_verification', notice_version: 'DUMMY-v1', language: 'ta', method: 'in_app' });
+    await only(manager, [credit], 'post', '/verifications', { customer_id: me.customer, verification_type: 'pan', consent_id: consent.id });
     await h.built.app.get(VerificationsService).drain();
     await sees([admin, credit], `/verifications?customer_id=${me.customer}`);
   });
@@ -84,13 +84,13 @@ describe('A7: every row of the table, on one loan from walk-in to closed', () =>
 
   it('Customers, groups, documents: the Branch Manager adds and edits; the others view', async () => {
     const photo = await cleanFile(h, manager.userId, 'photo');
-    await only(manager, [admin, credit], 'patch', `/customers/${me.customer}`, { marital_status: 'married', occupation: 'DUMMY tailoring', photo_file_id: photo, version: await version('customers', me.customer) });
-    await only(manager, [admin, credit], 'put', `/customers/${me.customer}/address`, { same_as_aadhaar: true, residence_years: 5, ownership_status: 'rented' });
-    await only(manager, [admin, credit], 'put', `/customers/${me.customer}/co-borrower`, { full_name: 'DUMMY Selvam', relationship: 'Husband', age: 42, phone: '9820000044', agreed: true, id_type: 'voter_id', id_file_id: await cleanFile(h, manager.userId, 'identity'), signature_file_id: await cleanFile(h, manager.userId, 'signed_document'), is_nominee: true });
-    await only(manager, [admin, credit], 'put', `/customers/${me.customer}/family-income`, familyIncome());
-    await only(manager, [admin, credit], 'post', `/customers/${me.customer}/documents`, { document_type: 'other', name: 'DUMMY electricity bill', file_id: await cleanFile(h, manager.userId, 'identity') });
+    await only(manager, [credit], 'patch', `/customers/${me.customer}`, { marital_status: 'married', occupation: 'DUMMY tailoring', photo_file_id: photo, version: await version('customers', me.customer) });
+    await only(manager, [credit], 'put', `/customers/${me.customer}/address`, { same_as_aadhaar: true, residence_years: 5, ownership_status: 'rented' });
+    await only(manager, [credit], 'put', `/customers/${me.customer}/co-borrower`, { full_name: 'DUMMY Selvam', relationship: 'Husband', age: 42, phone: '9820000044', agreed: true, id_type: 'voter_id', id_file_id: await cleanFile(h, manager.userId, 'identity'), signature_file_id: await cleanFile(h, manager.userId, 'signed_document'), is_nominee: true });
+    await only(manager, [credit], 'put', `/customers/${me.customer}/family-income`, familyIncome());
+    await only(manager, [credit], 'post', `/customers/${me.customer}/documents`, { document_type: 'other', name: 'DUMMY electricity bill', file_id: await cleanFile(h, manager.userId, 'identity') });
     const [group] = await ownerQuery(h, "SELECT id FROM groups WHERE group_code = 'DUMMY-GR-0001'");
-    await only(manager, [admin, credit], 'patch', `/groups/${group.id}`, { version: await version('groups', group.id), name: 'DUMMY Group Lotus Two' });
+    await only(manager, [credit], 'patch', `/groups/${group.id}`, { version: await version('groups', group.id), name: 'DUMMY Group Lotus Two' });
     await sees([admin, credit], `/customers/${me.customer}`);
     await sees([admin, credit], `/customers/${me.customer}/documents`);
     await sees([admin, credit], `/groups/${group.id}`);
@@ -98,13 +98,13 @@ describe('A7: every row of the table, on one loan from walk-in to closed', () =>
 
   it('Loan application: the Branch Manager creates and submits; the others view', async () => {
     const [product] = await ownerQuery(h, "SELECT id FROM loan_products WHERE loan_type = 'individual' AND is_active");
-    await only(manager, [admin, credit], 'post', '/consents', { customer_id: me.customer, purpose: 'loan_processing', notice_version: 'DUMMY-v1', language: 'ta', method: 'in_app' });
+    await only(manager, [credit], 'post', '/consents', { customer_id: me.customer, purpose: 'loan_processing', notice_version: 'DUMMY-v1', language: 'ta', method: 'in_app' });
     await ownerQuery(h, "UPDATE files SET scan_status = 'clean' WHERE scan_status = 'pending'"); // the worker's virus scan does not run here
-    const { id: saleId } = await only(manager, [admin, credit], 'post', '/sales', { kind: 'individual' });
+    const { id: saleId } = await only(manager, [credit], 'post', '/sales', { kind: 'individual' });
     const sale = (await call(manager, 'get', `/sales/${saleId}`)).body.data;
     await sees([admin, credit], `/sales/${saleId}`);
-    const filled = await only(manager, [admin, credit], 'put', `/sales/${sale.id}`, { version: sale.version, data: { ...sale.data, product_id: product.id, agent_id: h.ids.agentA, members: saleMembers([{ id: me.customer!, amount: '10,000', times: 10 }]) } });
-    const sent = await only(manager, [admin, credit], 'post', `/sales/${sale.id}/submit`, { version: filled.version });
+    const filled = await only(manager, [credit], 'put', `/sales/${sale.id}`, { version: sale.version, data: { ...sale.data, product_id: product.id, agent_id: h.ids.agentA, members: saleMembers([{ id: me.customer!, amount: '10,000', times: 10 }]) } });
+    const sent = await only(manager, [credit], 'post', `/sales/${sale.id}/submit`, { version: filled.version });
     me.app = sent.result.application_id;
     expect((await ownerQuery(h, 'SELECT status FROM loan_applications WHERE id = $1', [me.app]))[0].status).toBe('verification_completed');
     await sees([admin, credit], `/applications/${me.app}`);
