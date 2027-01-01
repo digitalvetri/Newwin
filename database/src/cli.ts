@@ -1,6 +1,6 @@
 import { parseArgs } from 'node:util';
 import pg from 'pg';
-import { loadDemo } from '../demo/demo.js';
+import { addDemo } from '../demo/demo.js';
 import { seed } from '../seeds/seed.js';
 import { appEnv, ownerConfig, readSecret } from './connection.js';
 import { createAdmin } from './create-admin.js';
@@ -37,7 +37,7 @@ async function main(): Promise<void> {
         await seed(client);
         break;
       case 'demo':
-        await loadDemo(client, appEnv());
+        await addDemo(client, appEnv());
         break;
       case 'templates':
         await loadTemplates(client, appEnv());

@@ -71,14 +71,24 @@ async function loadOffice(client: pg.ClientBase, hash: string): Promise<number> 
   return added;
 }
 
+/** Loads the demo data and returns the IDs the tests use. */
 export async function loadDemo(client: pg.ClientBase, env: string, log: (m: string) => void = console.log): Promise<DemoIds> {
+  await addDemo(client, env, log);
+  return readDemoIds(client);
+}
+
+/**
+ * What a deploy runs. It looks for no demo person by name: names change, in the code and by hand on
+ * the test site, and a renamed DUMMY customer must not stop the site from starting.
+ */
+export async function addDemo(client: pg.ClientBase, env: string, log: (m: string) => void = console.log): Promise<void> {
   if (env === 'production') throw new Error('Demo data cannot be loaded in production');
   const existing = await client.query("SELECT 1 FROM branches WHERE code = 'BR-01'");
   if (existing.rowCount) {
     // Demo data from before the office roles gains the two DUMMY managers; nothing else changes.
     const added = await loadOffice(client, await hashOf(demoPassword(env)));
     log(added ? `demo data already loaded; added ${added} DUMMY office users` : 'demo data already loaded');
-    return readDemoIds(client);
+    return;
   }
   const password = demoPassword(env);
   const hash = await hashOf(password);
@@ -228,7 +238,6 @@ export async function loadDemo(client: pg.ClientBase, env: string, log: (m: stri
 
     await client.query('COMMIT');
   log(password === DEMO_PASSWORD ? `DUMMY demo data loaded. Every demo user's password is ${DEMO_PASSWORD} (DUMMY, development only).` : "DUMMY demo data loaded. Every demo user's password is the one in DEMO_LOGIN_PASSWORD.");
-    return readDemoIds(client);
   } catch (err) {
     await client.query('ROLLBACK');
     throw err;
