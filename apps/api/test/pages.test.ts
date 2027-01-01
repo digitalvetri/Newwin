@@ -166,6 +166,8 @@ describe('C-32: when the server does not answer', () => {
       let asked = 0;
       let broken = true;
       await p.route('**/api/v1/**', async (r) => {
+        // The bell in the top bar asks this on every page but the dashboard; its own failure is checked in screens-look.
+        if (path !== '/' && /\/dashboard\/work$/.test(r.request().url())) return r.fallback();
         if (!broken || r.request().method() !== 'GET' || /\/auth\/|\/attendance\/me$/.test(r.request().url())) return r.fallback();
         asked++;
         await r.fulfill({ status: 500, contentType: 'application/problem+json', body: JSON.stringify({ code: 'internal', title: 'DUMMY fault', status: 500, request_id: 'dummy' }) });

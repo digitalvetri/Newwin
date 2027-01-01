@@ -40,7 +40,7 @@ export function FigureBox({ to, name, amount, icon, tone, picture, edge, strong,
           {icon && <span className="nw-badge size-10 self-center @[15.5rem]:row-span-2 @[15.5rem]:size-14"><SolidIcon name={icon} className="size-5.5 @[15.5rem]:size-8" /></span>}
           <span className={cx('text-sm leading-tight', cherry ? 'text-white' : 'text-ink', icon && '@[15.5rem]:self-end')}>{name}</span>
           <span className={cx(icon && 'col-span-2 @[15.5rem]:col-span-1 @[15.5rem]:col-start-2 @[15.5rem]:self-start')}>
-            <span className={cx('tabular mt-1.5 block whitespace-nowrap font-bold tracking-tight @[15.5rem]:mt-0.5', long ? 'text-lg @[18rem]:text-xl' : cherry ? 'text-xl @[13rem]:text-2xl' : 'text-xl', strong && 'text-danger')}>{money}</span>
+            <span className={cx('tabular mt-1.5 block whitespace-nowrap font-bold tracking-tight @[15.5rem]:mt-0.5', money.length > 15 ? 'text-base @[20rem]:text-xl' : long ? 'text-base @[11rem]:text-lg @[18rem]:text-xl' : cherry ? 'text-xl @[13rem]:text-2xl' : 'text-xl', strong && 'text-danger')}>{money}</span>
             {children}
           </span>
         </span>
