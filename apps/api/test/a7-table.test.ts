@@ -139,9 +139,9 @@ describe('A7: every row of the table, on one loan from walk-in to closed', () =>
 
   it('Record collections, print receipts: the Credit Manager; the others view', async () => {
     const p = await only(credit, [admin, manager], 'post', '/collections', collect('1023.00', 'cash'));
-    // No receipt layout is switched on here (decision 0014), so the right person gets as far as that.
+    // The receipt layout is there, so the right person's receipt is being made; the PDF itself is tested in templates and month.
     for (const s of [admin, manager]) expect((await call(s, 'post', `/receipts/${p.receipt_no}/print-link`, {})).status).toBe(403);
-    expect((await call(credit, 'post', `/receipts/${p.receipt_no}/print-link`, {})).body.code).toBe('template_not_active');
+    expect((await call(credit, 'post', `/receipts/${p.receipt_no}/print-link`, {})).body.code).toBe('document_not_ready');
     await sees([admin, manager], `/collections/${p.payment_id}`);
     await sees([admin, manager], `/receipts/${p.receipt_no}`);
   });

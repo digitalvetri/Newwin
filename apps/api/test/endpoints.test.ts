@@ -592,7 +592,13 @@ describe('A7: each branch role reaches its own routes and is refused every other
     expect([...may].filter((k) => !CASES[k])).toEqual([]);
     // The one who sees only center 3: the rows other cases made are out of scope and nothing is changed.
     // Confirming UPI payments needs a role that sees all customers; a7-table.test.ts covers it.
-    const s = await officeSession(h, role === 'BRANCH_MANAGER' ? 'manager' : 'credit', 'own');
+    const who = role === 'BRANCH_MANAGER' ? 'manager' : 'credit';
+    const s = await officeSession(h, who, 'own');
+    // These two show the money of the whole company: the real role may, the one who sees only center 3 may not.
+    for (const key of ['GET /api/v1/expenses', 'GET /api/v1/expenses/months']) {
+      expect([key, (await send(await officeSession(h, who), 'GET', CASES[key]!.agent())).status]).toEqual([key, 200]);
+      expect(may.delete(key)).toBe(true);
+    }
     const wrong: string[] = [];
     for (const key of Object.keys(CASES).sort((a, b) => rank(a) - rank(b))) {
       const res = await send(s, key.split(' ')[0]!, CASES[key]!.agent());

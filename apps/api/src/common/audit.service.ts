@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { DATABASE, type Database, type Executor } from '../db/database';
 import type { RequestContext } from './access';
-import { maskValue } from './masking';
+import { maskText, maskValue } from './masking';
 
 export interface AuditEntry {
   action: string;
@@ -30,7 +30,7 @@ export class AuditService {
         entity_id: entry.entityId,
         before_data: entry.before === undefined ? null : JSON.stringify(maskValue(entry.before)),
         after_data: entry.after === undefined ? null : JSON.stringify(maskValue(entry.after)),
-        reason: entry.reason ?? null,
+        reason: entry.reason ? maskText(entry.reason) : null,
         ip_address: ctx?.ip ?? null,
         request_id: ctx?.requestId ?? null,
       })

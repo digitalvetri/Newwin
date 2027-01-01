@@ -60,8 +60,8 @@ export class ExpensesController {
 
   @Get('expenses/months')
   @RequirePermission('expense.read')
-  async months(@Query(new ZodPipe(expenseYearQuery)) q: z.infer<typeof expenseYearQuery>) {
-    return listed(await this.expenses.year(q));
+  async months(@CurrentPrincipal() p: Principal, @Query(new ZodPipe(expenseYearQuery)) q: z.infer<typeof expenseYearQuery>) {
+    return listed(await this.expenses.year(p, q));
   }
 
   @Post('expenses')

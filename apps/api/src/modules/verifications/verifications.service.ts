@@ -273,6 +273,8 @@ export class VerificationsService implements OnModuleInit, OnModuleDestroy {
     return this.db.transaction().execute(async (trx) => {
       const locked = await trx.selectFrom('verifications').select(['status', 'customer_id']).where('id', '=', id).forUpdate().executeTakeFirstOrThrow();
       if (locked.status !== 'manual_review') throw conflict('not_in_review');
+      const started = await trx.selectFrom('verification_attempts').select('initiated_by').where('verification_id', '=', id).orderBy('attempt_no', 'desc').limit(1).executeTakeFirst();
+      if (started?.initiated_by === principal.userId) throw new AppError(403, 'same_person', { detail: 'You started this check, so somebody else must decide it' });
       if (v.verification_type === 'aadhaar' && b.decision === 'verified') await this.saveLast4(trx, locked.customer_id!, b.aadhaar_last4);
       const now = new Date();
       await trx

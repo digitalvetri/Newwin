@@ -52,7 +52,7 @@ describe('loading by script', () => {
     const rows = await ownerQuery(h, 'SELECT code, version, status FROM document_templates ORDER BY code');
     expect(rows.every((r) => r.version === 1 && r.status === 'draft')).toBe(true);
     const audit = await ownerQuery(h, "SELECT count(*)::int AS n FROM audit_logs WHERE action = 'template.load'");
-    expect(audit[0].n).toBe(15);
+    expect(audit[0].n).toBe(17);
   });
 
   it('lists versions with their blockers for an admin; an agent gets 403', async () => {

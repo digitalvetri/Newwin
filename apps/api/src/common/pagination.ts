@@ -35,3 +35,10 @@ export function pageResult<T>(rows: T[], page: Page, total: number) {
 export function likePattern(input: string): string {
   return `%${input.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 }
+
+/** Finds a mobile number by a part of it. Who sees only masked numbers must know the whole one, or the hidden digits could be tried out. */
+export function mobileLike(principal: { permissions: ReadonlySet<string> }, input: string): string {
+  const digits = input.replace(/\s/g, '');
+  if (principal.permissions.has('customer.mobile')) return likePattern(digits);
+  return /^\d{10}$/.test(digits) ? digits : '-';
+}

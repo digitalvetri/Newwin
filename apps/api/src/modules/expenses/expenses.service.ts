@@ -6,7 +6,7 @@ import type { z } from 'zod';
 import type { Principal, RequestContext } from '../../common/access';
 import { AuditService } from '../../common/audit.service';
 import { todayIst } from '../../common/dates';
-import { AppError, conflict, invalid, isUniqueViolation, notFound, type PgError } from '../../common/errors';
+import { AppError, conflict, forbidden, invalid, isUniqueViolation, notFound, type PgError } from '../../common/errors';
 import { ScopeService } from '../../common/scope.service';
 import { DATABASE, type Database } from '../../db/database';
 import type { DB } from '../../db/schema';
@@ -309,7 +309,13 @@ export class ExpensesService {
     return r.rows;
   }
 
+  /** The income and profit here are the whole company's, as in the reports. */
+  private company(principal: Principal) {
+    if (!principal.seesAll) throw forbidden();
+  }
+
   async list(principal: Principal, q: z.infer<typeof expenseListQuery>) {
+    this.company(principal);
     const { from, to } = q.month ? { from: `${q.month}-01`, to: lastDay(q.month) } : rangeOf({ from: q.from!, to: q.to! });
     const period = { from, to, branch_id: q.branch_id };
     const [all, entries, income, waiting, prepared, limits] = await Promise.all([
@@ -351,7 +357,8 @@ export class ExpensesService {
     return incomeEntries(this.db, { from, to, branch_id: q.branch_id }, s.all ? null : this.scope.loansOf(s));
   }
 
-  year(q: z.infer<typeof expenseYearQuery>) {
+  async year(principal: Principal, q: z.infer<typeof expenseYearQuery>) {
+    this.company(principal);
     return monthlyTotals(this.db, { from: `${shift(q.to, -11)}-01`, to: lastDay(q.to), branch_id: q.branch_id });
   }
 }

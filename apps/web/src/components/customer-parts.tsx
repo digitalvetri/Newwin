@@ -396,7 +396,7 @@ interface Fam { full_name: string; relationship: string; age: string; earns: boo
 const typed = (v: string) => typedMoney(v);
 const isMoney = (v: string) => /^\d+(\.\d{1,2})?$/.test(typed(v));
 
-export function FamilyPart({ p, onSaved, onLater }: PartProps) {
+export function FamilyPart({ p, onSaved, onLater, onChanged }: PartProps) {
   const { session } = useSession();
   const last = p.income_assessments[0];
   const noted = p.assets.map((a) => a.asset_type);
@@ -409,6 +409,7 @@ export function FamilyPart({ p, onSaved, onLater }: PartProps) {
     loans: (last?.existing_loans.length ? 'yes' : '') as '' | 'yes' | 'no',
     rows: last?.existing_loans.map((l) => ({ lender: l.lender, loan_amount: l.loan_amount ?? l.outstanding ?? '', instalment: l.instalment })) ?? [],
     housing: Object.fromEntries(HOUSING.map(([k]) => [k, Boolean(p.housing?.[k])])) as Record<string, boolean>, assets: noted as string[],
+    based_on: last?.id ?? (null as string | null),
   });
   const { f, set } = d;
   const s = useSave(async () => { d.done(); await onSaved(); });
@@ -425,7 +426,7 @@ export function FamilyPart({ p, onSaved, onLater }: PartProps) {
   const submit = (e: FormEvent) => {
     e.preventDefault();
     void s.run(() => api('PUT', `/customers/${p.id}/family-income`, {
-      area_type: f.area,
+      area_type: f.area, based_on: f.based_on,
       family: people.map((m) => ({ full_name: m.full_name.trim(), relationship: m.relationship.trim(), age: m.age ? Number(m.age) : null, is_earning: m.earns, ...(m.earns ? { work_place: m.work_place.trim(), monthly_income: m.income ? typed(m.income) : null } : {}) })),
       customer_monthly_income: typed(f.mine), household_monthly_income: typed(house), ...(f.other.trim() ? { other_income_sources: f.other.trim() } : {}),
       ...(f.loans ? { has_existing_loans: f.loans === 'yes' } : {}), existing_loans: f.loans === 'yes' ? f.rows.map((l) => ({ lender: l.lender, loan_amount: typed(l.loan_amount), instalment: typed(l.instalment) })) : [],
@@ -485,6 +486,7 @@ export function FamilyPart({ p, onSaved, onLater }: PartProps) {
           {ASSET_TYPES.map((a) => <label key={a} className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" className="size-5 accent-primary" checked={f.assets.includes(a)} onChange={(e) => set({ assets: e.target.checked ? [...f.assets, a] : f.assets.filter((x) => x !== a) })} /><span className="inline-block first-letter:uppercase">{a.replace(/_/g, ' ')}</span></label>)}
         </div>
       </details>
+      {s.error?.problem.code === 'version_conflict' && <Button className="mt-4" onClick={() => { d.done(); void onChanged(); }}>Load the new details</Button>}
       <Foot busy={s.busy} onLater={onLater} error={s.error} />
     </form>
   );

@@ -5,6 +5,7 @@ import { sql } from 'kysely';
 import type { z } from 'zod';
 import { CONFIG, type AppConfig } from '../../config/config';
 import { assertOldEnough } from '../../common/age';
+import { mobileLike } from '../../common/pagination';
 import type { Principal, RequestContext } from '../../common/access';
 import { notifyAdmins } from '../../common/admins';
 import { AuditService } from '../../common/audit.service';
@@ -207,7 +208,7 @@ export class WalkInsService {
     base = q.status ? base.where('w.status', '=', q.status) : base.where('w.status', '!=', 'converted');
     if (q.q) {
       const p = `%${q.q.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
-      base = base.where((eb) => eb.or([eb('w.full_name', 'ilike', p), eb('w.walk_in_code', 'ilike', p), eb('w.primary_mobile', 'like', p)]));
+      base = base.where((eb) => eb.or([eb('w.full_name', 'ilike', p), eb('w.walk_in_code', 'ilike', p), eb('w.primary_mobile', 'like', mobileLike(principal, q.q!))]));
     }
     if (q.branch_id) base = base.where('w.branch_id', '=', q.branch_id);
     const rows = await base.orderBy('w.created_at', q.oldest_first ? 'asc' : 'desc').limit(q.limit).execute();
@@ -540,7 +541,8 @@ export class WalkInsService {
     // Remarks are stored and audited: a full Aadhaar number must never get in (rule 5).
     if (countAadhaarLike(b.remarks) > 0) throw new AppError(422, 'full_aadhaar_refused', { errors: [{ field: 'remarks', message: 'Do not type the Aadhaar number in the remarks' }] });
     return this.db.transaction().execute(async (trx) => {
-      const w = await trx.selectFrom('walk_ins').select(['status', 'aadhaar_last4']).where('id', '=', id).forUpdate().executeTakeFirstOrThrow();
+      const w = await trx.selectFrom('walk_ins').select(['status', 'aadhaar_last4', 'created_by']).where('id', '=', id).forUpdate().executeTakeFirstOrThrow();
+      if (w.created_by === principal.userId) throw new AppError(403, 'same_person', { detail: 'You added this person, so somebody else must check the Aadhaar' });
       const v = await trx
         .selectFrom('verifications')
         .select(['id', 'status'])

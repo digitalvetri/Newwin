@@ -126,6 +126,8 @@ export const familyIncomeRequest = z
     customer_monthly_income: moneyString,
     household_monthly_income: moneyString,
     other_income_sources: optionalText(300),
+    /** The newest income record when the form was opened (null: none). Another one now means that somebody else saved meanwhile. */
+    based_on: uuid.nullable().optional(),
     /** Neither is chosen in advance. */
     has_existing_loans: z.boolean({ message: 'Choose Yes or No' }),
     existing_loans: z.array(z.strictObject({ lender: text(100), loan_amount: moneyString, instalment: moneyString })).max(20),

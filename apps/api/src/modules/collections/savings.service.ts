@@ -109,10 +109,16 @@ export class SavingsService {
     return { l, r };
   }
 
+  /** A wrong payment may have been cancelled after the savings were asked for: then the loan runs again (C-02). */
+  private stillClosed(status: string) {
+    if (status !== 'closed') throw new AppError(409, 'invalid_transition', { detail: 'The loan is open again, so its savings stay until it is closed' });
+  }
+
   async decide(ctx: RequestContext, id: string, b: z.infer<typeof savingsReturnDecision>) {
     return this.db.transaction().execute(async (trx) => {
       const { l, r } = await this.one(trx, ctx, id);
       if (r.requested_by === ctx.principal!.userId) throw new AppError(403, 'same_person', { detail: 'You asked for this, so another person must answer' });
+      if (b.decision === 'approved') this.stillClosed(l.status);
       if (r.status !== 'requested') throw new AppError(409, 'invalid_transition', { detail: `Already ${r.status}` });
       await trx.updateTable('savings_returns').set({ status: b.decision, decided_by: ctx.principal!.userId, decided_at: new Date(), decision_note: b.note ?? null }).where('id', '=', id).execute();
       await this.audit.write(ctx, { action: `savings.return_${b.decision}`, entityType: 'loan', entityId: l.id, after: { amount: new Decimal(r.amount).toFixed(2) }, ...(b.note ? { reason: b.note } : {}) }, trx);
@@ -125,6 +131,7 @@ export class SavingsService {
     const out = await this.idempotency.run(ctx, `savings.pay:${id}`, IdempotencyService.key(key), b, async (trx) => {
       const { l, r } = await this.one(trx, ctx, id);
       if (r.status !== 'approved') throw new AppError(409, 'invalid_transition', { detail: r.status === 'paid' ? 'These savings are already given back. Nothing was paid again' : 'The Admin has not approved this yet' });
+      this.stillClosed(l.status);
       if (r.decided_by === ctx.principal!.userId) throw new AppError(403, 'same_person', { detail: 'You approved this, so another person must give the money' });
       const amount = new Decimal(r.amount);
       if (amount.gt(l.balance)) throw new AppError(409, 'no_savings', { detail: `Only ${rupees(l.balance.toFixed(2))} is left in savings` });

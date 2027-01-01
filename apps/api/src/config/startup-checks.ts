@@ -28,7 +28,7 @@ export async function runStartupChecks(config: AppConfig, db: Database, routes: 
     throw new StartupRefusal((err as Error).message);
   }
   const unconfirmed = await unconfirmedKeys();
-  if (unconfirmed.length) throw new StartupRefusal(`Refusing to start in production with unconfirmed settings: ${unconfirmed.join(', ')}. Confirm them in Settings (§35).`);
+  if (unconfirmed.length) throw new StartupRefusal(`Refusing to start in production with unconfirmed settings: ${unconfirmed.join(', ')}. Confirm them with the server command "setting" (docs/NEWWIN_REPORT.md lists every value).`);
   const dummy = await db.selectFrom('users').select('id').where('full_name', 'like', 'DUMMY%').limit(1).executeTakeFirst();
   if (dummy) throw new StartupRefusal('Refusing to start in production: DUMMY demo users exist in this database');
 }

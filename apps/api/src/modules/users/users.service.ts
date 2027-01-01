@@ -140,7 +140,7 @@ export class UsersService {
   /** Sends the invite after commit (nothing slow inside a transaction, §24.9). */
   async deliverInvite(ctx: RequestContext, userId: string, phone: string, token: string): Promise<{ delivered: boolean; token?: string }> {
     if (this.messaging instanceof DisabledMessaging) {
-      await this.audit.write(ctx, { action: 'user.invite_handed_over', entityType: 'user', entityId: userId, reason: 'Messaging is off (Q-70): invite code shown once to the admin' });
+      await this.audit.write(ctx, { action: 'user.invite_handed_over', entityType: 'user', entityId: userId, reason: 'Messaging is off: invite code shown once to the admin' });
       return { delivered: false, token };
     }
     try {
@@ -399,8 +399,14 @@ export class UsersService {
     }
   }
 
+  /** The Expenses page shows the income and profit of the whole company. */
+  private companyTicks(ticks: string[], seesAll: boolean) {
+    if (!seesAll && ticks.includes('expenses.see')) throw new AppError(422, 'validation_failed', { errors: [{ field: 'sees_all', message: 'Expenses shows the whole company. Choose "All customers", or take Expenses away' }] });
+  }
+
   async createRole(ctx: RequestContext, b: { name: string; ticks: string[]; sees_all: boolean }) {
     const ticks = withNeeded(b.ticks);
+    this.companyTicks(ticks, b.sees_all);
     return this.db.transaction().execute(async (trx) => {
       const row = await this.named(() =>
         trx.insertInto('roles').values({ code: `ROLE_${randomBytes(6).toString('hex').toUpperCase()}`, name: b.name, base_role: 'CUSTOM', sees_all: b.sees_all, is_system: false, edited_at: new Date() }).returning('id').executeTakeFirstOrThrow(),
@@ -414,6 +420,7 @@ export class UsersService {
   /** Works from the next request of everyone who has the role: nothing about rights is kept in a session. */
   async patchRole(ctx: RequestContext, id: string, b: { name: string; ticks: string[]; sees_all: boolean }) {
     const ticks = withNeeded(b.ticks);
+    this.companyTicks(ticks, b.sees_all);
     return this.db.transaction().execute(async (trx) => {
       const r = await trx.selectFrom('roles').select(['id', 'name', 'base_role', 'sees_all', 'removed_at']).where('id', '=', id).forUpdate().executeTakeFirst();
       if (!r || r.removed_at) throw notFound();

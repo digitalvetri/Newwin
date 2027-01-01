@@ -6,7 +6,7 @@ import type { z } from 'zod';
 import type { Principal } from '../../common/access';
 import { todayIst } from '../../common/dates';
 import { mobileFor } from '../../common/mobile';
-import { decodeOffsetCursor, encodeOffsetCursor, pageResult } from '../../common/pagination';
+import { decodeOffsetCursor, encodeOffsetCursor, pageResult, mobileLike } from '../../common/pagination';
 import { sheet, type SheetColumn } from '../../common/sheet';
 import { ScopeService } from '../../common/scope.service';
 import { DATABASE, type Database } from '../../db/database';
@@ -57,7 +57,7 @@ export class DeskService {
            ${q.loan_type ? sql`AND l.loan_type = ${q.loan_type}` : sql``}
            ${q.agent_id ? sql`AND ${ScopeService.agentOfLoan()} = ${q.agent_id}` : sql``}
            ${q.pin_code ? sql`AND EXISTS (SELECT 1 FROM customer_addresses pa WHERE pa.customer_id = l.customer_id AND pa.is_current AND pa.pin_code = ${q.pin_code})` : sql``}
-           ${like ? sql`AND (c.full_name ILIKE ${like} OR c.customer_code ILIKE ${like} OR l.loan_no ILIKE ${like} OR g.group_code ILIKE ${like} OR g.name ILIKE ${like} ${digits.length >= 3 ? sql`OR c.primary_mobile LIKE ${`%${digits}%`}` : sql``})` : sql``}),
+           ${like ? sql`AND (c.full_name ILIKE ${like} OR c.customer_code ILIKE ${like} OR l.loan_no ILIKE ${like} OR g.group_code ILIKE ${like} OR g.name ILIKE ${like} ${digits.length >= 3 ? sql`OR c.primary_mobile LIKE ${mobileLike(principal, digits)}` : sql``})` : sql``}),
       ins AS (
         SELECT i.loan_id, count(*)::int AS payments,
                coalesce(sum(${left}) FILTER (WHERE i.due_date = ${date}), 0)::numeric(14,2) AS due_today,

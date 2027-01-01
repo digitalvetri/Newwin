@@ -24,7 +24,7 @@ import { AuditService } from '../../common/audit.service';
 import { todayIst } from '../../common/dates';
 import { AppError, conflict, invalid, notFound } from '../../common/errors';
 import { mobileFor } from '../../common/mobile';
-import { decodeOffsetCursor, likePattern, pageResult } from '../../common/pagination';
+import { decodeOffsetCursor, likePattern, pageResult, mobileLike } from '../../common/pagination';
 import { ScopeService } from '../../common/scope.service';
 import { CONFIG, type AppConfig } from '../../config/config';
 import { DATABASE, type Database, type Executor } from '../../db/database';
@@ -117,7 +117,7 @@ export class CustomersService {
           eb('c.full_name', 'ilike', name),
           eb('c.customer_code', 'ilike', name),
           ...(number ? [eb(sql<string>`(substring(c.customer_code FROM '^NWC-0*(\\d{1,12})$'))::bigint`, '=', number)] : []),
-          ...(/^\d{4,10}$/.test(digits) ? [eb('c.primary_mobile', 'like', likePattern(digits))] : []),
+          ...(/^\d{4,10}$/.test(digits) ? [eb('c.primary_mobile', 'like', mobileLike(principal, digits))] : []),
         ]),
       );
     }
@@ -576,17 +576,33 @@ export class CustomersService {
     const rules = await this.settings.get<RepaymentRules>('repayment_rules');
     return this.db.transaction().execute(async (trx) => {
       const c = await this.editable(ctx.principal!, id, trx);
-      const before = await trx.selectFrom('family_members').select(['full_name', 'age', 'relationship', 'is_earning', 'work_place', 'monthly_income']).where('customer_id', '=', id).orderBy('serial_no').execute();
+      await trx.selectFrom('customers').select('id').where('id', '=', id).forUpdate().executeTakeFirstOrThrow();
+      const newest = await trx.selectFrom('income_assessments').select('id').where('customer_id', '=', id).orderBy('assessed_at', 'desc').limit(1).executeTakeFirst();
+      if (b.based_on !== undefined && (newest?.id ?? null) !== b.based_on) {
+        throw new AppError(409, 'version_conflict', { detail: 'Somebody saved the family and income while this form was open. Load the new details, then make your change again' });
+      }
+      const before = await trx.selectFrom('family_members').select(['full_name', 'age', 'relationship', 'is_earning', 'work_place', 'monthly_income', 'education', 'occupation']).where('customer_id', '=', id).orderBy('serial_no').execute();
+      // Nor for the schooling and work of a family member.
+      const kept = (f: { full_name: string; relationship: string }) => {
+        const old = before.find((x) => x.full_name === f.full_name && x.relationship === f.relationship);
+        return old ? { education: old.education, occupation: old.occupation } : {};
+      };
       await trx.deleteFrom('family_members').where('customer_id', '=', id).execute();
       if (b.family.length) {
         await trx
           .insertInto('family_members')
-          .values(b.family.map((f, i) => ({ customer_id: id, serial_no: i + 1, full_name: f.full_name, age: f.age ?? null, relationship: f.relationship, is_earning: f.is_earning, work_place: f.is_earning ? f.work_place! : null, monthly_income: f.is_earning ? f.monthly_income! : null })))
+          .values(b.family.map((f, i) => ({ customer_id: id, serial_no: i + 1, full_name: f.full_name, age: f.age ?? null, relationship: f.relationship, is_earning: f.is_earning, work_place: f.is_earning ? f.work_place! : null, monthly_income: f.is_earning ? f.monthly_income! : null, ...kept(f) })))
           .execute();
       }
       if (b.assets) {
+        const assets = await trx.selectFrom('customer_assets').select(['asset_type', 'size_sqft', 'description']).where('customer_id', '=', id).execute();
+        // The form does not ask for a size or a description: what was noted before stays.
+        const had = (a: { asset_type: string; size_sqft?: number | undefined; description?: string | undefined }) => {
+          const old = a.size_sqft === undefined && a.description === undefined ? assets.find((x) => x.asset_type === a.asset_type) : undefined;
+          return old ? { size_sqft: old.size_sqft, description: old.description } : {};
+        };
         await trx.deleteFrom('customer_assets').where('customer_id', '=', id).execute();
-        if (b.assets.length) await trx.insertInto('customer_assets').values(b.assets.map((a) => ({ customer_id: id, asset_type: a.asset_type, size_sqft: a.size_sqft === undefined ? null : String(a.size_sqft), description: a.description ?? null }))).execute();
+        if (b.assets.length) await trx.insertInto('customer_assets').values(b.assets.map((a) => ({ customer_id: id, asset_type: a.asset_type, size_sqft: a.size_sqft === undefined ? null : String(a.size_sqft), description: a.description ?? null, ...had(a) }))).execute();
       }
       if (b.housing) await trx.insertInto('housing_assessments').values({ customer_id: id, ...b.housing, assessed_by: ctx.principal!.userId }).execute();
       const size = b.family.length + 1;
@@ -615,7 +631,7 @@ export class CustomersService {
         warnings.push({ code: 'household_income_high', message: 'The household earns more than the yearly limit for a microfinance loan. The Admin was told.' });
         await notifyAdmins(trx, 'household_income_high', { customer_id: id, customer_code: c.customer_code });
       }
-      await this.audit.write(ctx, { action: 'customer.family_set', entityType: 'customer', entityId: id, before: { family: before }, after: { ...b, income_assessment_id: row.id } }, trx);
+      await this.audit.write(ctx, { action: 'customer.family_set', entityType: 'customer', entityId: id, before: { family: before }, after: { ...b, based_on: undefined, income_assessment_id: row.id } }, trx);
       return { data: { id: row.id, family_size: size, earning_members: earning }, warnings };
     });
   }

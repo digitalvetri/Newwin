@@ -138,7 +138,7 @@ export class AuthService {
     const user = await this.findByIdentifier(identifier);
     if (!user || user.status !== 'active') return;
     if (this.messaging instanceof DisabledMessaging) {
-      await this.audit.write(ctx, { action: 'auth.password_reset_undeliverable', entityType: 'user', entityId: user.id, reason: 'Messaging is off (Q-70); an admin must help this user' });
+      await this.audit.write(ctx, { action: 'auth.password_reset_undeliverable', entityType: 'user', entityId: user.id, reason: 'Messaging is off; an admin must help this user' });
       log.warn('password reset requested but messaging is off', { user_id: user.id, request_id: ctx.requestId });
       return;
     }

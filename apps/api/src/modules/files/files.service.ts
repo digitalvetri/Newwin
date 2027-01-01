@@ -25,6 +25,8 @@ export const VIEW_LINK_SECONDS = 60;
 const IMAGE_ONLY = new Set(['photo', 'identity']);
 /** Kept encrypted on disk (C-05). */
 const ENCRYPTED = new Set(['identity', 'financial', 'credit']);
+/** Papers that may show an Aadhaar number. Faces, money papers (a statement is full of long numbers) and our own exports do not. */
+const MASKED = new Set(['identity', 'general', 'signed_document']);
 /** Longest side after re-encoding. Large enough to read a card, small enough to store and OCR quickly. */
 const MAX_SIDE_PX = 2400;
 
@@ -33,7 +35,7 @@ type DocumentType = (typeof DOCUMENT_TYPES)[number];
 /**
  * Private files (§27.11, §29.2 "Files"). Upload is two steps: a 5-minute signed link, then the bytes.
  * The server checks the real type, re-encodes images (which drops EXIF, including location), runs
- * the Aadhaar masking check on every image, and stores nothing that fails. Viewing needs a
+ * the Aadhaar masking check on cards and papers, and stores nothing that fails. Viewing needs a
  * 60-second signed link, and every content request is audited.
  */
 interface FileUse {
@@ -110,11 +112,11 @@ export class FilesService {
     if (real !== 'application/pdf') {
       bytes = await this.reencode(body, real, ctx.requestId);
     }
-    // Rule 5: an identity photo with a readable full Aadhaar number is refused before anything is stored.
+    // Rule 5: a card, a signed paper or any other document with a readable full Aadhaar number is refused before anything is stored.
     // A photo is covered for the user, as the walk-in's own Aadhaar is; a PDF must come covered.
-    if (claims.c === 'identity') {
+    if (MASKED.has(String(claims.c))) {
       try {
-        await this.maskCheck.assertMasked(bytes, ctx.requestId);
+        await (claims.c === 'identity' ? this.maskCheck.assertMasked(bytes, ctx.requestId) : this.maskCheck.assertPaper(bytes, real, ctx.requestId));
       } catch (err) {
         if (!(err instanceof AppError && err.code === 'unmasked_aadhaar') || real === 'application/pdf') throw err;
         const { masked } = await this.images.process(bytes, ctx.requestId);
@@ -279,8 +281,7 @@ export class FilesService {
       if (b.document_type !== 'other' && file.classification !== 'identity') {
         throw new AppError(422, 'file_unusable', { detail: 'Upload identity documents as identity files' });
       }
-      // The DB constraint requires aadhaar documents to be flagged masked; the user is trusted
-      // to upload a card with the first eight digits masked (no OCR gate since Slice "rip").
+      // The upload covered the number, or refused the file (rule 5).
       const isMasked = ['aadhaar_front', 'aadhaar_back'].includes(b.document_type);
 
       const last = await trx

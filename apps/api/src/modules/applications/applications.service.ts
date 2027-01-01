@@ -6,7 +6,7 @@ import { minimumAge } from '../../common/age';
 import type { Principal, RequestContext } from '../../common/access';
 import { AuditService } from '../../common/audit.service';
 import { AppError, conflict, notFound } from '../../common/errors';
-import { decodeOffsetCursor, likePattern, pageResult } from '../../common/pagination';
+import { decodeOffsetCursor, likePattern, pageResult, mobileLike } from '../../common/pagination';
 import { ScopeService } from '../../common/scope.service';
 import { CONFIG, type AppConfig } from '../../config/config';
 import { DATABASE, type Database, type Executor } from '../../db/database';
@@ -98,7 +98,7 @@ export class ApplicationsService {
     if (q.stage) base = base.where('st.stage', '=', q.stage);
     if (q.q) {
       const like = likePattern(q.q);
-      base = base.where(sql<boolean>`(a.application_no ILIKE ${like} OR g.name ILIKE ${like} OR g.group_code ILIKE ${like} OR EXISTS (SELECT 1 FROM application_members m JOIN customers c ON c.id = m.customer_id WHERE m.application_id = a.id AND m.member_status <> 'removed' AND (c.full_name ILIKE ${like} OR c.customer_code ILIKE ${like} OR c.primary_mobile ILIKE ${like})))`);
+      base = base.where(sql<boolean>`(a.application_no ILIKE ${like} OR g.name ILIKE ${like} OR g.group_code ILIKE ${like} OR EXISTS (SELECT 1 FROM application_members m JOIN customers c ON c.id = m.customer_id WHERE m.application_id = a.id AND m.member_status <> 'removed' AND (c.full_name ILIKE ${like} OR c.customer_code ILIKE ${like} OR c.primary_mobile LIKE ${mobileLike(principal, q.q)})))`);
     }
     if (q.agent_id) base = base.where('a.agent_id', '=', q.agent_id);
     if (q.status) base = base.where('a.status', '=', q.status);

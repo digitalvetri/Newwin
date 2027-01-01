@@ -166,7 +166,7 @@ export function CustomerFormPage() {
           return <li key={x.key} className="shrink-0"><button type="button" aria-current={x.key === part ? 'step' : undefined} ref={x.key === part ? intoRow : undefined} onClick={() => go(x.key)} className={cx('min-h-11 rounded-[var(--radius-control)] border px-4 text-sm font-medium', x.key === part ? 'border-primary bg-primary text-white' : done ? 'border-success/50 text-success' : 'border-line bg-surface text-ink')}>{n + 1} {x.label}{done && <span aria-label="done"> ✓</span>}</button></li>;
         })}
       </ol>
-      <Card><h2 className="mb-4 font-semibold">{PARTS[i]!.label}</h2><Form key={`${part}:${p.version}`} p={p} onSaved={saved} onChanged={load.reload} onLater={() => navigate(back ?? `/customers/${p.id}`)} /></Card>
+      <Card><h2 className="mb-4 font-semibold">{PARTS[i]!.label}</h2><Form key={`${part}:${p.version}:${p.income_assessments[0]?.id ?? ''}`} p={p} onSaved={saved} onChanged={load.reload} onLater={() => navigate(back ?? `/customers/${p.id}`)} /></Card>
     </>
   );
 }

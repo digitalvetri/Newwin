@@ -33,7 +33,7 @@ import { AppError, conflict, invalid, notFound } from '../../common/errors';
 import { maskText } from '../../common/masking';
 import { mobileFor } from '../../common/mobile';
 import { nextYearlyNumber } from '../../common/numbers';
-import { decodeOffsetCursor, likePattern, pageResult } from '../../common/pagination';
+import { decodeOffsetCursor, likePattern, pageResult, mobileLike } from '../../common/pagination';
 import { ScopeService } from '../../common/scope.service';
 import { CONFIG, type AppConfig } from '../../config/config';
 import { DATABASE, type Database, type Executor } from '../../db/database';
@@ -200,7 +200,7 @@ export class SalesService {
     if (!scope.all) base = base.where('c.id', 'in', sql<string>`(SELECT id FROM (${this.scope.customersFull(scope)}) s)`);
     if (q.q) {
       const like = likePattern(q.q);
-      base = base.where((eb) => eb.or([eb('c.full_name', 'ilike', like), eb('c.customer_code', 'ilike', like), eb('c.primary_mobile', 'ilike', like)]));
+      base = base.where((eb) => eb.or([eb('c.full_name', 'ilike', like), eb('c.customer_code', 'ilike', like), eb('c.primary_mobile', 'like', mobileLike(p, q.q!))]));
     }
     const total = Number((await base.select((eb) => eb.fn.countAll<number>().as('n')).executeTakeFirst())?.n ?? 0);
     const rows = await base

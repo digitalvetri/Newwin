@@ -80,23 +80,58 @@ export interface Split {
   savings: Decimal;
 }
 
-function splitPayment(all: Instalment[], order: readonly ('interest' | 'principal')[], amount: Decimal, valueDate: string, next: number): Split {
-  const dueNow = all.filter((i) => i.due_date <= valueDate && owed(i).gt(0));
-  const coming = all.filter((i) => i.due_date > valueDate && owed(i).gt(0)).slice(0, next);
+/**
+ * Splits money between the loan and savings. What goes to the loan is decided by what was due on the day it was paid.
+ * `later` is what payments of later days have already paid on those instalments: a UPI payment confirmed late,
+ * or cash typed in late, then pays the next ones that are due by now, and is not turned into savings.
+ */
+function splitPayment(all: Instalment[], order: readonly ('interest' | 'principal')[], amount: Decimal, valueDate: string, next: number, later: Decimal): Split {
+  const now = todayIst();
+  const sum = (list: Instalment[]) => list.reduce((t, i) => t.plus(owed(i)), new Decimal(0));
+  const open = all.filter((i) => owed(i).gt(0));
+  const payable = open.filter((i) => i.due_date <= valueDate || i.due_date <= now);
+  const due = Decimal.min(sum(payable.filter((i) => i.due_date <= valueDate)).plus(later), sum(payable));
+  const plan: Split['parts'] = [];
+  const taken = new Map<string, Decimal>();
+  const fill = (i: Instalment, most: Decimal) => {
+    let left = most;
+    for (const c of order) {
+      const key = `${i.id}:${c}`;
+      const open = new Decimal(c === 'interest' ? i.interest_due : i.principal_due).minus(c === 'interest' ? i.interest_paid : i.principal_paid).minus(taken.get(key) ?? 0);
+      const take = Decimal.min(left, open);
+      if (take.lte(0)) continue;
+      plan.push({ instalment: i, component: c, amount: take });
+      taken.set(key, (taken.get(key) ?? new Decimal(0)).plus(take));
+      left = left.minus(take);
+    }
+    return most.minus(left);
+  };
+  let rest = due;
+  for (const i of payable) rest = rest.minus(fill(i, rest));
+  // "Next week too": the next ones that are not paid by now.
+  const planned = (i: Instalment) => order.reduce((t, c) => t.plus(taken.get(`${i.id}:${c}`) ?? 0), new Decimal(0));
+  const coming = open.filter((i) => owed(i).gt(planned(i))).filter((i) => i.due_date > valueDate).slice(0, next);
+  const ahead = coming.reduce((t, i) => t.plus(fill(i, owed(i).minus(planned(i)))), new Decimal(0));
   let left = amount;
   const parts: Split['parts'] = [];
-  for (const i of [...dueNow, ...coming]) {
-    for (const c of order) {
-      const open = new Decimal(c === 'interest' ? i.interest_due : i.principal_due).minus(c === 'interest' ? i.interest_paid : i.principal_paid);
-      const take = Decimal.min(left, open);
-      if (take.gt(0)) {
-        parts.push({ instalment: i, component: c, amount: take });
-        left = left.minus(take);
-      }
-    }
+  for (const x of plan) {
+    const take = Decimal.min(left, x.amount);
+    if (take.lte(0)) break;
+    parts.push({ ...x, amount: take });
+    left = left.minus(take);
   }
-  const sum = (list: Instalment[]) => list.reduce((t, i) => t.plus(owed(i)), new Decimal(0));
-  return { parts, due: sum(dueNow), ahead: { count: coming.length, amount: sum(coming) }, loan: amount.minus(left), savings: left };
+  return { parts: together(parts), due, ahead: { count: coming.length, amount: ahead }, loan: amount.minus(left), savings: left };
+}
+
+/** One row for each instalment and kind, also when it was filled in two steps. */
+function together(parts: Split['parts']): Split['parts'] {
+  const out: Split['parts'] = [];
+  for (const x of parts) {
+    const same = out.find((y) => y.instalment.id === x.instalment.id && y.component === x.component);
+    if (same) same.amount = same.amount.plus(x.amount);
+    else out.push({ ...x });
+  }
+  return out;
 }
 
 const owed = (i: Instalment) => new Decimal(i.principal_due).minus(i.principal_paid).plus(i.interest_due).minus(i.interest_paid);
@@ -303,7 +338,7 @@ export class CollectionsService {
     const loan = await this.lockLoan(trx, b.loan_id);
     if (b.paid_through_leader) {
       if (loan.loan_type !== 'group') throw invalid('paid_through_leader', 'Only for group loans');
-      if (!(await this.settings.get<boolean>('paid_through_leader_allowed', trx))) throw invalid('paid_through_leader', 'Payment through the group leader is not allowed (Q-38)');
+      if (!(await this.settings.get<boolean>('paid_through_leader_allowed', trx))) throw invalid('paid_through_leader', 'Payment through the group leader is not allowed');
     }
     const valueDate = todayIst(new Date(b.collected_at));
     await this.checkAmount(trx, loan.id, new Decimal(b.amount), valueDate, b.next_payments ?? 0);
@@ -372,7 +407,11 @@ export class CollectionsService {
    * partial_payment_allowed setting (Q-39).
    */
   private async checkAmount(trx: Executor, loanId: string, amount: Decimal, valueDate: string, next: number) {
-    const s = splitPayment(await this.instalments(trx, loanId), ['interest', 'principal'], amount, valueDate, next);
+    const s = splitPayment(await this.instalments(trx, loanId), ['interest', 'principal'], amount, valueDate, next, await this.paidLater(trx, loanId, valueDate));
+    if (next > 0) {
+      const waits = await this.waiting(trx, loanId);
+      if (waits.gt(0)) throw invalid('next_payments', `${rupees(waits.toFixed(2))} still waits to be checked. Check it first, then pay ahead`);
+    }
     if (next > 0) {
       if (s.ahead.count < next) throw invalid('next_payments', s.ahead.count ? `Only ${s.ahead.count} more to pay` : 'Nothing more to pay ahead');
       const needed = s.due.plus(s.ahead.amount);
@@ -386,6 +425,20 @@ export class CollectionsService {
     }
   }
 
+  /** What payments of later days have paid on the instalments that were due by this day. */
+  private async paidLater(db: Executor, loanId: string, valueDate: string) {
+    if (valueDate >= todayIst()) return new Decimal(0);
+    const r = await sql<{ n: string }>`
+      SELECT coalesce(sum(a.amount), 0)::text AS n FROM payment_allocations a JOIN payments p ON p.id = a.payment_id JOIN repayment_instalments i ON i.id = a.instalment_id
+       WHERE p.loan_id = ${loanId} AND p.status = 'posted' AND i.due_date <= ${valueDate}::date AND (p.collected_at AT TIME ZONE 'Asia/Kolkata')::date > ${valueDate}::date`.execute(db);
+    return new Decimal(r.rows[0]!.n);
+  }
+
+  /** UPI and bank payments of this loan that nobody has checked yet. */
+  private async waiting(db: Executor, loanId: string) {
+    return new Decimal((await db.selectFrom('payments').select(sql<string>`coalesce(sum(amount), 0)::text`.as('n')).where('loan_id', '=', loanId).where('status', '=', 'pending_confirmation').executeTakeFirstOrThrow()).n);
+  }
+
   /** What the Collect box shows while the amount is typed. Saves nothing. */
   async quote(principal: Principal, loanId: string, q: z.infer<typeof paymentQuoteQuery>) {
     if (!(await this.scope.loanVisible(principal, loanId))) throw notFound();
@@ -393,11 +446,12 @@ export class CollectionsService {
     const all = await this.instalments(this.db, loanId);
     const order = await this.order(this.db, loanId);
     const next = q.next_payments;
-    const plain = splitPayment(all, order, new Decimal(0), date, next);
-    const pending = await this.db.selectFrom('payments').select(sql<string>`coalesce(sum(amount), 0)`.as('n')).where('loan_id', '=', loanId).where('status', '=', 'pending_confirmation').executeTakeFirstOrThrow();
+    const later = await this.paidLater(this.db, loanId, date);
+    const plain = splitPayment(all, order, new Decimal(0), date, next, later);
+    const pending = await this.waiting(this.db, loanId);
     // Money that still waits to be checked is not asked for a second time.
-    const full = Decimal.max(0, plain.due.plus(plain.ahead.amount).minus(pending.n));
-    const s = splitPayment(all, order, new Decimal(q.amount ?? full), date, next);
+    const full = Decimal.max(0, plain.due.plus(plain.ahead.amount).minus(pending));
+    const s = splitPayment(all, order, new Decimal(q.amount ?? full), date, next, later);
     const loan = await this.db.selectFrom('loans as l').innerJoin('v_savings as v', 'v.loan_id', 'l.id').select(['l.usual_savings', 'v.balance']).where('l.id', '=', loanId).executeTakeFirstOrThrow();
     const left = s.due.plus(s.ahead.amount).minus(s.loan);
     return {
@@ -413,7 +467,7 @@ export class CollectionsService {
       savings_after: new Decimal(String(loan.balance)).plus(s.savings).toFixed(2),
       usual_savings: money(loan.usual_savings),
       coming: all.filter((i) => i.due_date > date && owed(i).gt(0)).map((i) => ({ instalment_no: i.instalment_no, due_date: i.due_date, amount: owed(i).toFixed(2) })),
-      pending_confirmation: money(pending.n),
+      pending_confirmation: pending.toFixed(2),
     };
   }
 
@@ -425,7 +479,7 @@ export class CollectionsService {
     const me = ctx.principal!.userId;
     const pay = await trx.selectFrom('payments').select(['amount', 'payment_no', 'next_payments']).where('id', '=', paymentId).executeTakeFirstOrThrow();
     await postInterestDemands(trx, loan.id, valueDate, `posted with payment ${pay.payment_no}`, me);
-    const { parts, savings } = splitPayment(await this.instalments(trx, loan.id), await this.order(trx, loan.id), new Decimal(pay.amount), valueDate, pay.next_payments);
+    const { parts, savings } = splitPayment(await this.instalments(trx, loan.id), await this.order(trx, loan.id), new Decimal(pay.amount), valueDate, pay.next_payments, await this.paidLater(trx, loan.id, valueDate));
     // An instalment paid before its day: its interest is charged now, so the loan never shows less than it owes.
     const early = [...new Set(parts.filter((p) => p.instalment.due_date > valueDate).map((p) => p.instalment.id))];
     if (early.length) await postInterestEarly(trx, loan.id, early, valueDate, paymentId, pay.payment_no, me);
@@ -924,7 +978,7 @@ export class CollectionsService {
       .executeTakeFirstOrThrow();
     const count = Number(week.n) + 1;
     if (limit === null) {
-      if (count > 2) warnings.push(`${count} contacts with this borrower in 7 days. The weekly limit is not set yet (Q-41)`);
+      if (count > 2) warnings.push(`${count} contacts with this borrower in 7 days. The weekly limit is not set yet`);
     } else if (count > limit) warnings.push(`${count} contacts with this borrower in 7 days; the limit is ${limit}`);
     return this.db.transaction().execute(async (trx) => {
       const row = await trx

@@ -171,6 +171,8 @@ export class AttendanceService {
     return this.db.transaction().execute(async (trx) => {
       const user = await trx.selectFrom('users as u').innerJoin('user_roles as ur', 'ur.user_id', 'u.id').innerJoin('roles as r', 'r.id', 'ur.role_id').select('r.base_role').where('u.id', '=', userId).executeTakeFirst();
       if (!user || user.base_role === 'ADMIN') throw notFound();
+      // The salary follows the attendance, so another person must do it.
+      if (userId === ctx.principal!.userId) throw new AppError(403, 'same_person', { detail: 'This is your own attendance. Another person must correct it' });
       await refusePaidDay(trx, userId, day);
       const before = await trx.selectFrom('attendance_days').select(['id', 'check_in_at', 'check_out_at', 'marked_as']).where('user_id', '=', userId).where('work_date', '=', day).forUpdate().executeTakeFirst();
       // A time that reads the same keeps its seconds.

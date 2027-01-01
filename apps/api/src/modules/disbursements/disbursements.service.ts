@@ -12,7 +12,7 @@ import { todayIst } from '../../common/dates';
 import { AppError, invalid, isUniqueViolation, notFound } from '../../common/errors';
 import { IdempotencyService } from '../../common/idempotency.service';
 import { nextYearlyNumber } from '../../common/numbers';
-import { decodeOffsetCursor, pageResult } from '../../common/pagination';
+import { decodeOffsetCursor, pageResult, mobileLike } from '../../common/pagination';
 import { ScopeService } from '../../common/scope.service';
 import { CONFIG, type AppConfig } from '../../config/config';
 import { DATABASE, type Database, type Executor } from '../../db/database';
@@ -82,7 +82,7 @@ export class DisbursementsService {
          ${q.center_id ? sql`AND ce.id = ${q.center_id}` : sql``}
          ${q.from ? sql`AND (coalesce(x.paid_at, x.sanctioned_at) AT TIME ZONE 'Asia/Kolkata')::date >= ${q.from}` : sql``}
          ${q.to ? sql`AND (coalesce(x.paid_at, x.sanctioned_at) AT TIME ZONE 'Asia/Kolkata')::date <= ${q.to}` : sql``}
-         ${like ? sql`AND (c.full_name ILIKE ${like} OR c.customer_code ILIKE ${like} OR c.primary_mobile LIKE ${like} OR g.group_code ILIKE ${like} OR g.name ILIKE ${like} OR a.application_no ILIKE ${like})` : sql``}
+         ${like ? sql`AND (c.full_name ILIKE ${like} OR c.customer_code ILIKE ${like} OR c.primary_mobile LIKE ${mobileLike(principal, q.q!)} OR g.group_code ILIKE ${like} OR g.name ILIKE ${like} OR a.application_no ILIKE ${like})` : sql``}
        GROUP BY x.application_id, a.application_no, x.loan_type, x.group_id, g.id, ce.name, b.name, n.loans, n.paid
        ORDER BY ${q.tab === 'paid' ? sql`max(x.paid_at) DESC` : sql`min(x.sanctioned_at)`}, x.application_id
        LIMIT ${page.limit} OFFSET ${page.offset}`.execute(this.db);

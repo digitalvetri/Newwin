@@ -10,8 +10,8 @@ import { FieldCipher } from '../auth/crypto';
 const onScreen = (key: string) => key.startsWith('integration_') || key === 'aadhaar_ovse_registration';
 
 export class UnconfirmedSettingError extends AppError {
-  constructor(key: string, questionRef: string | null) {
-    super(503, 'setting_unconfirmed', { detail: `Setting ${key} awaits a company answer (${questionRef ?? 'no reference'})` });
+  constructor(key: string) {
+    super(503, 'setting_unconfirmed', { detail: `The value "${key.replace(/_/g, ' ')}" is not confirmed by the company yet, so this cannot be used` });
   }
 }
 
@@ -45,8 +45,8 @@ export class SettingsService {
   async get<T>(key: SettingKey, db: Executor = this.db): Promise<T> {
     const row = await db.selectFrom('settings').select(['value', 'is_confirmed', 'question_ref']).where('key', '=', key).executeTakeFirst();
     if (!row) throw new Error(`Setting ${key} is missing; run the seeds`);
-    if (!row.is_confirmed && this.config.env === 'production') throw new UnconfirmedSettingError(key, row.question_ref);
-    if (row.value === null) throw new UnconfirmedSettingError(key, row.question_ref);
+    if (!row.is_confirmed && this.config.env === 'production') throw new UnconfirmedSettingError(key);
+    if (row.value === null) throw new UnconfirmedSettingError(key);
     return this.open(key, row.value) as T;
   }
 
@@ -57,7 +57,7 @@ export class SettingsService {
   async getOrNull<T>(key: SettingKey, db: Executor = this.db): Promise<T | null> {
     const row = await db.selectFrom('settings').select(['value', 'is_confirmed', 'question_ref']).where('key', '=', key).executeTakeFirst();
     if (!row) throw new Error(`Setting ${key} is missing; run the seeds`);
-    if (!row.is_confirmed && this.config.env === 'production') throw new UnconfirmedSettingError(key, row.question_ref);
+    if (!row.is_confirmed && this.config.env === 'production') throw new UnconfirmedSettingError(key);
     return this.open(key, row.value ?? null) as T | null;
   }
 

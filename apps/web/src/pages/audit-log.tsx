@@ -22,7 +22,7 @@ export function AuditLogPage() {
               { key: 'who', label: 'Who', render: (r) => r.actor ?? 'System' },
               { key: 'action', label: 'Action', render: (r) => auditAction(r.action) },
               { key: 'what', label: 'Record', render: (r) => <>{auditRecord(r.entity_type)} {/^[0-9a-f]{8}-/.test(r.entity_id) && <span className="font-mono text-xs text-muted">{r.entity_id.slice(0, 8)}</span>}</> },
-              { key: 'reason', label: 'Reason', render: (r) => r.reason ?? '—' },
+              { key: 'reason', label: 'Reason', render: (r) => r.reason?.replace(/ \(Q-\d+\)/g, '') ?? '—' },
             ]}
           />
           <div className="mt-4 flex gap-2">

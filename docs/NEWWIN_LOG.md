@@ -145,6 +145,14 @@ The work order is [NEWWIN_FINAL.md](NEWWIN_FINAL.md). Branch `newwin-final`, sta
 | C-02, C-10 | Payment and payout receipts are the app's own papers: figures and the company's details, no legal wording. They are always on |
 | C-14 | New login code asks first, because it signs the person out everywhere |
 | C-30 | R-05 of the report list is replaced by C-15: there is no settings page |
+| A UPI payment confirmed late, or cash typed in late | Pays the instalments that are due by now, before anything goes to savings. Money given as savings on top of what was due that day stays savings. 'Next week too' is refused while a payment of the loan waits to be checked |
+| Savings of a loan that opens again | Not approved and not paid out until the loan is closed again |
+| Two people in 'Family and income' at once | The second save is refused with a button that loads the new details |
+| Full Aadhaar number in a paper | Photos of papers are covered as cards are; a PDF is read page by page (at most 20) and refused if a full number is in it. Bank statements are not read for this, because account numbers look the same |
+| Own work | Nobody corrects their own attendance, accepts the Aadhaar of a person they added, or decides a check they started |
+| Expenses page and a role that sees only its own customers | Refused: the page shows the money of the whole company |
+| Mobile search without the right to see mobile numbers | Finds only the whole number, so hidden digits cannot be tried out |
+| API routes that no screen calls (customer assignments, draft templates, system health, old due and overdue lists) | Kept: each has its own permission, and the tests use them as a second way to compare the figures |
 
 ## Needed from New Win
 
