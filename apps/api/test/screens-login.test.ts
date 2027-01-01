@@ -15,16 +15,25 @@ beforeAll(async () => {
   ui = await startScreens(h);
   p = await ui.open(DEMO.admin.phone, '/login');
   await p.context().clearCookies();
+  // These are about the form and the flat tree, as a device without 3D sees them. The gold tree is below.
+  await p.addInitScript(() => {
+    const real = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, kind: string, o?: object) { return kind === 'webgl2' ? null : (real as (k: string, o?: object) => unknown).call(this, kind, o); } as typeof real;
+  });
 }, 180_000);
 afterAll(async () => { await ui?.close(); await h?.close(); });
 
-describe('C-32: the login page', () => {
+describe('C-32: the login page, without 3D', () => {
   it('looks right on every width; the form is whole, also with the keyboard open on a phone', async () => {
     for (const [w, height] of [[1440, 900], [768, 1024], [375, 812], [375, 420]] as const) {
       await p.setViewportSize({ width: w, height });
       await p.goto('/login');
       await p.getByRole('heading', { name: 'Welcome' }).waitFor();
-      if (height > 460) await p.getByTestId('sway-tree').waitFor();
+      if (height > 460) {
+        await p.getByTestId('sway-tree').waitFor();
+        const [tree, name] = [(await p.getByTestId('sway-tree').boundingBox())!, (await p.getByText('NEWWIN', { exact: true }).boundingBox())!];
+        expect(tree.y + tree.height, `the tree stands above the name at ${w}x${height}`).toBeLessThanOrEqual(name.y + 1);
+      }
       const button = (await p.getByRole('button', { name: 'Sign in' }).boundingBox())!;
       expect(button.y + button.height, `${w}x${height}`).toBeLessThanOrEqual(height);
       expect(await p.evaluate(() => document.documentElement.scrollWidth), `${w}`).toBeLessThanOrEqual(w);
@@ -70,14 +79,36 @@ describe('C-32: the login page', () => {
   });
 
   it('signs in before the tree has arrived', async () => {
-    await p.route('**/sway-tree*.js', () => undefined);
+    await p.route(/(sway|gold)-tree[^/]*\.js/, () => undefined);
     await p.goto('/login');
     await p.getByRole('textbox', { name: /^Mobile/ }).fill(DEMO.admin.phone);
     await p.getByLabel(/^Password/).fill(DEMO_PASSWORD);
     expect(await p.getByTestId('sway-tree').count()).toBe(0);
     await p.getByRole('button', { name: 'Sign in' }).click();
     await p.getByRole('heading', { name: /^Good / }).waitFor();
-    await p.unroute('**/sway-tree*.js');
+    await p.unroute(/(sway|gold)-tree[^/]*\.js/);
+  });
+
+  it('a wrong password is said in words, and the password can be looked at', async () => {
+    await p.context().clearCookies();
+    await p.goto('/login');
+    await p.getByRole('textbox', { name: /^Mobile/ }).fill(DEMO.admin.phone);
+    const box = p.getByLabel(/^Password/);
+    await box.fill('not the password');
+    expect(await box.getAttribute('type')).toBe('password');
+    await p.getByRole('button', { name: 'Show password' }).click();
+    expect(await box.getAttribute('type')).toBe('text');
+    await p.getByRole('button', { name: 'Hide password' }).click();
+    expect(await box.getAttribute('type')).toBe('password');
+    await box.dispatchEvent('keydown', { key: 'a', modifierCapsLock: true });
+    await p.getByText('Caps Lock is on').waitFor();
+    await box.dispatchEvent('keyup', { key: 'a' });
+    expect(await p.getByText('Caps Lock is on').count()).toBe(0);
+    await p.getByRole('button', { name: 'Sign in' }).click();
+    await p.getByRole('alert').first().waitFor();
+    expect(new URL(p.url()).pathname).toBe('/login');
+    await p.getByRole('button', { name: 'Sign in' }).waitFor();
+    await shot(p, 'C-32-login-wrong');
   });
 
   it('pictures for the clip', async () => {
@@ -92,4 +123,83 @@ describe('C-32: the login page', () => {
     await p.getByTestId('sway-tree').waitFor();
     for (let i = 0; i < 540; i++) { await p.evaluate(() => (window as unknown as { step: () => void }).step()); await p.screenshot({ path: join(dir, `f${String(i).padStart(4, '0')}.jpg`), type: 'jpeg', quality: 85 }); }
   }, 240_000);
+});
+
+/*
+ * The gold tree in 3D. A test computer has no graphics chip, so the page would rightly choose the flat
+ * tree: here it is told that a slow chip is fine, and a clock moved by hand makes each picture come on time.
+ */
+describe('C-32: the gold tree', () => {
+  let g: Page;
+  const faults: string[] = [];
+  type Clock = { step: (n: number, ms?: number) => void; waiting: () => number };
+  const step = (n: number, ms?: number) => g.evaluate(([k, t]) => (window as unknown as Clock).step(k!, t), [n, ms ?? 33]);
+  /** What is on the canvas now. */
+  const picture = async () => (await g.getByTestId('gold-tree').screenshot({ animations: 'disabled' })).toString('base64');
+  const open = async (width: number, height: number) => {
+    await g.setViewportSize({ width, height });
+    await g.goto('/login');
+    await g.locator('[data-testid="gold-tree"][data-look="gold"]').waitFor({ timeout: 30_000 });
+  };
+
+  beforeAll(async () => {
+    g = await ui.open('', '/login');
+    g.on('pageerror', (e) => faults.push(String(e)));
+    g.on('console', (m) => { if (m.type() === 'warning' && /THREE|tree/i.test(m.text())) faults.push(m.text()); });
+    await g.addInitScript(() => {
+      const real = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, kind: string, o?: object) { return (real as (k: string, o?: object) => unknown).call(this, kind, { ...o, ...(kind === 'webgl2' ? { failIfMajorPerformanceCaveat: false } : {}) }); } as typeof real;
+      let q: FrameRequestCallback[] = [];
+      let now = 1000;
+      window.requestAnimationFrame = (f) => q.push(f);
+      window.cancelAnimationFrame = () => { q = []; };
+      Object.assign(window, { waiting: () => q.length, step: (n: number, ms: number) => { for (let i = 0; i < n; i++) { now += ms; const all = q; q = []; for (const f of all) f(now); } } });
+    });
+  }, 60_000);
+
+  it('grows, moves in the wind, and leaves the form whole', async () => {
+    for (const [w, height] of [[1440, 900], [375, 812], [360, 640]] as const) {
+      await open(w, height);
+      const button = (await g.getByRole('button', { name: 'Sign in' }).boundingBox())!;
+      expect(button.y + button.height, `${w}x${height}`).toBeLessThanOrEqual(height);
+      expect(await g.evaluate(() => document.documentElement.scrollWidth), `${w}`).toBeLessThanOrEqual(w);
+      if (w !== 1440) continue;
+      await step(4);
+      const first = await picture();
+      await step(66);
+      const grown = await picture();
+      await step(12);
+      const later = await picture();
+      expect(grown).not.toBe(first);
+      expect(later).not.toBe(grown);
+      await shot(g, 'C-32-gold-tree');
+    }
+    expect(faults).toEqual([]);
+  }, 90_000);
+
+  it('stands still when the person asked for less motion', async () => {
+    await g.emulateMedia({ reducedMotion: 'reduce' });
+    await open(1024, 768);
+    expect(await g.evaluate(() => (window as unknown as Clock).waiting()), 'no next picture is asked for').toBe(0);
+    await g.emulateMedia({ reducedMotion: null });
+    await g.waitForFunction(() => (window as unknown as Clock).waiting() > 0, undefined, { polling: 100 });
+    expect(faults).toEqual([]);
+  }, 60_000);
+
+  it('gives way to the flat tree on a slow device', async () => {
+    await open(1024, 768);
+    await step(110, 90);
+    await g.getByTestId('sway-tree').waitFor();
+    expect(await g.getByTestId('gold-tree').count()).toBe(0);
+  }, 60_000);
+
+  it('signs in with a gust, and the next page opens', async () => {
+    await open(1024, 768);
+    await g.getByRole('textbox', { name: /^Mobile/ }).fill(DEMO.admin.phone);
+    await g.getByLabel(/^Password/).fill(DEMO_PASSWORD);
+    await g.getByRole('button', { name: 'Sign in' }).click();
+    await g.getByRole('button', { name: 'Welcome' }).waitFor();
+    await g.getByRole('heading', { name: /^Good / }).waitFor();
+    expect(faults).toEqual([]);
+  }, 60_000);
 });
