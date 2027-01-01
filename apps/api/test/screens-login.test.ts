@@ -98,6 +98,8 @@ describe('C-32: the login page, without 3D', () => {
     expect(await box.getAttribute('type')).toBe('password');
     await p.getByRole('button', { name: 'Show password' }).click();
     expect(await box.getAttribute('type')).toBe('text');
+    // Shown, it is a plain box: the phone may not correct it, nor the browser send it to a spelling service.
+    expect([await box.getAttribute('autocapitalize'), await box.getAttribute('autocorrect'), await box.getAttribute('spellcheck')]).toEqual(['none', 'off', 'false']);
     await p.getByRole('button', { name: 'Hide password' }).click();
     expect(await box.getAttribute('type')).toBe('password');
     await box.dispatchEvent('keydown', { key: 'a', modifierCapsLock: true });
@@ -176,6 +178,21 @@ describe('C-32: the gold tree', () => {
     }
     expect(faults).toEqual([]);
   }, 90_000);
+
+  it('goes while the keyboard of a phone is open, and comes back', async () => {
+    await open(375, 812);
+    await step(70);
+    await g.setViewportSize({ width: 375, height: 420 });
+    await g.getByTestId('gold-tree').waitFor({ state: 'hidden' });
+    const button = (await g.getByRole('button', { name: 'Sign in' }).boundingBox())!;
+    expect(button.y + button.height).toBeLessThanOrEqual(420);
+    await g.setViewportSize({ width: 375, height: 812 });
+    await g.getByTestId('gold-tree').waitFor();
+    await step(3);
+    const size = await g.getByTestId('gold-tree').evaluate((c: HTMLCanvasElement) => c.width / c.height);
+    expect(size, 'drawn in the shape of the screen').toBeCloseTo(375 / 812, 1);
+    await shot(g, 'C-32-gold-after-keyboard');
+  }, 60_000);
 
   it('stands still when the person asked for less motion', async () => {
     await g.emulateMedia({ reducedMotion: 'reduce' });

@@ -33,7 +33,8 @@ function GoldField({ label, icon, error, hint, type, ...rest }: { label: string;
         <label className="nw-field" data-wrong={error ? '' : undefined}>
           <Icon of={icon} className="pointer-events-none absolute left-4 top-1/2 size-5 -translate-y-1/2 text-gold" />
           <span className="pointer-events-none absolute left-12 top-2 whitespace-nowrap text-xs text-cream"><span data-label={error}>{label}</span> <span aria-hidden>*</span></span>
-          <input {...rest} required type={secret && shown ? 'text' : type} aria-invalid={error ? true : undefined} className={secret ? 'pr-14' : 'pr-4'} {...(secret ? { onKeyDown: look, onKeyUp: look, onBlur: () => setCaps(false) } : {})} />
+          {/* A number, a code or a shown password: the phone may not correct it, nor the browser send it to a spelling service. */}
+          <input autoCapitalize="none" autoCorrect="off" spellCheck={false} {...rest} required type={secret && shown ? 'text' : type} aria-invalid={error ? true : undefined} className={secret ? 'pr-14' : 'pr-4'} {...(secret ? { onKeyDown: look, onKeyUp: look, onBlur: () => setCaps(false) } : {})} />
         </label>
         {secret && (
           <button type="button" aria-label={shown ? 'Hide password' : 'Show password'} onClick={() => setShown(!shown)} className="absolute right-1.5 top-1/2 grid size-11 -translate-y-1/2 place-items-center rounded-xl text-cream hover:text-gold">

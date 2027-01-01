@@ -33,7 +33,8 @@ export function TreeScene({ children, tree }: { children: ReactNode; tree?: RefO
     const saves = (navigator as { connection?: { saveData?: boolean } }).connection?.saveData;
     const context = saves ? null : c.getContext('webgl2', { alpha: true, antialias: true, powerPreference: 'high-performance', failIfMajorPerformanceCaveat: true });
     if (!context) { flat(); return undefined; }
-    const place = () => gold?.place(stage.current!.getBoundingClientRect());
+    // When the page closes, a last size can still come in after the boxes are gone.
+    const place = () => { if (stage.current && canvas.current) gold?.place(stage.current.getBoundingClientRect()); };
     const sizes = new ResizeObserver(place);
     const asked = performance.now();
     import('./gold-tree')
@@ -61,7 +62,7 @@ export function TreeScene({ children, tree }: { children: ReactNode; tree?: RefO
 
   return (
     <div className="nw-night relative flex min-h-dvh flex-col overflow-hidden md:grid md:grid-cols-[1.35fr_1fr]">
-      {look !== 'flat' && <canvas key={String(still)} ref={canvas} aria-hidden data-testid="gold-tree" data-look={look} className={`pointer-events-none absolute inset-0 size-full transition-opacity duration-500 ${look === 'gold' ? '' : 'opacity-0'}`} />}
+      {look !== 'flat' && <canvas key={String(still)} ref={canvas} aria-hidden data-testid="gold-tree" data-look={look} className={`pointer-events-none absolute inset-0 size-full transition-opacity duration-500 [@media(max-height:460px)_and_(max-width:767px)]:hidden ${look === 'gold' ? '' : 'opacity-0'}`} />}
       <div className="relative flex shrink-0 flex-col items-center justify-center px-6 pb-3 pt-4 md:py-6 [@media(max-height:460px)_and_(max-width:767px)]:hidden">
         <div ref={stage} className="relative h-[clamp(7rem,100dvh-33rem,25rem)] w-full md:h-[min(74dvh,52vw)]">
           {look === 'coming' && <Still className="nw-late" />}
