@@ -44,6 +44,16 @@ it('the summary of a form calls a box what stands above it', async () => {
   expect(await d.getByText('Transaction reference').count()).toBe(0);
 }, 60_000);
 
+it('a new product with nothing filled in: every line of the summary has the name that stands on the form', async () => {
+  const p = await ui.open(DEMO.admin.phone, '/settings/products');
+  await p.getByRole('button', { name: '+ New product' }).click();
+  const d = p.getByRole('dialog', { name: 'New product' });
+  await d.getByRole('button', { name: 'Save product' }).click();
+  await d.getByText('Some details need attention').waitFor();
+  const lines = await d.getByRole('alert').filter({ hasText: 'Some details need attention' }).getByRole('listitem').allInnerTexts();
+  expect(lines.map((l) => l.split(':')[0])).toEqual(['Product name', 'Product type', 'Amount', 'How many times', 'Interest', 'Paid']);
+}, 60_000);
+
 it('"Next week too" says what to do first while a payment waits to be checked', async () => {
   const sent = await s.agentA.agent.post('/api/v1/collections').set(csrf(s.agentA)).set('Idempotency-Key', crypto.randomUUID()).send({ client_uuid: crypto.randomUUID(), loan_id: loan.id, amount: '500.00', payment_mode: 'upi', transaction_reference: 'DUMMY-WAIT', collected_at: new Date().toISOString() });
   expect(sent.status, sent.text).toBe(201);

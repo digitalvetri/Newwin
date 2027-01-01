@@ -8,10 +8,18 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import type { Browser, Page } from '../../pdf/node_modules/playwright-core';
+import type { Browser, Download, Page } from '../../pdf/node_modules/playwright-core';
 import { DEMO_PASSWORD, type Harness } from './harness';
 
-export type { Page };
+export type { Download, Page };
+
+/** Presses a button that opens a paper in a new tab. The download can start before the press has ended, so it is listened for from the moment the tab opens. */
+export async function inNewTab(p: Page, press: () => Promise<unknown>): Promise<{ tab: Page; file: Download }> {
+  const opened = new Promise<{ tab: Page; file: Promise<Download> }>((done) => p.once('popup', (tab) => done({ tab, file: tab.waitForEvent('download') })));
+  await press();
+  const { tab, file } = await opened;
+  return { tab, file: await file };
+}
 /** The two Vite calls used here; Vite itself belongs to the web package. */
 interface Vite {
   build: (o: object) => Promise<unknown>;

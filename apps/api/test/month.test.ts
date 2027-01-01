@@ -22,7 +22,7 @@ import type { AppConfig } from '../src/config/config';
 import { addDays, browserClock, goTo, installClock, minutes, restoreClock, today } from './clock';
 import { ownerQuery, startPdfService, testConfig, type Harness } from './harness';
 import { cardBack, dummySigner, qrPng, secureQrText } from './secure-qr';
-import { shot, startScreens, type Page, type Screens } from './screens';
+import { inNewTab, shot, startScreens, type Page, type Screens } from './screens';
 
 const W = 600_000;
 const signer = dummySigner();
@@ -652,9 +652,9 @@ describe('5 to 8: the loans', () => {
 
 /** Presses a button that opens a paper and reads the words on it. */
 async function printed(p: Page, button: ReturnType<Page['getByRole']>, name: string) {
-  const [tab] = await Promise.all([p.waitForEvent('popup'), button.click()]);
+  const { tab, file: paper } = await inNewTab(p, () => button.click());
   const file = join(process.env.SCREENSHOTS ?? dir, `${name.replace(/\W+/g, '-')}.pdf`);
-  await (await tab.waitForEvent('download')).saveAs(file);
+  await paper.saveAs(file);
   await tab.close().catch(() => undefined);
   return execFileSync('pdftotext', ['-layout', file, '-']).toString().replace(/\s+/g, ' ');
 }
@@ -1023,7 +1023,9 @@ describe('12: expenses, salaries, pay slips and the profit', () => {
       ['Still owed, principal', paise(owed.left.principal_outstanding), sum(principalLeft)],
     ];
     const line = ([what, app, hand]: Side) => `${what}: app ${inr(app)}, by hand ${inr(hand)}`;
-    console.log(`[working month]\n${table.join('\n')}\nAfter 55 payments, ${half?.day}\n${(half?.rows ?? []).map(line).join('\n')}\nThe whole period\n${sides.map(line).join('\n')}`);
+    const words = `${table.join('\n')}\nAfter 55 payments, ${half?.day}\n${(half?.rows ?? []).map(line).join('\n')}\nThe whole period\n${sides.map(line).join('\n')}`;
+    console.log(`[working month]\n${words}`);
+    if (process.env.SCREENSHOTS) writeFileSync(join(process.env.SCREENSHOTS, 'money.txt'), words);
     for (const [what, app, hand] of [...(half?.rows ?? []), ...sides]) expect([what, app]).toEqual([what, hand]);
     expect(half).not.toBeNull();
   }, W);

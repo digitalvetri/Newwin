@@ -152,7 +152,7 @@ function FileField({ label, picture, value, onChange, error }: { label: string; 
         <label className="inline-flex min-h-11 cursor-pointer items-center rounded-[var(--radius-control)] border border-line px-4 font-semibold focus-within:outline-2 focus-within:outline-primary hover:border-primary">{busy ? 'Uploading…' : value ? 'Change' : 'Choose a file'}<input type="file" className="sr-only" disabled={busy} accept={picture ? 'image/jpeg,image/png' : 'application/pdf,image/jpeg,image/png'} onChange={(e) => { void pick(e.target.files?.[0]); e.target.value = ''; }} aria-label={label} /></label>
         {value && <Button variant="ghost" onClick={() => onChange(null)}>Remove</Button>}
       </div>
-      {(failed || error) && <p role="alert" className="mt-1 text-xs text-danger">{failed?.message ?? error}</p>}
+      {(failed || error) && <p role="alert" data-label={error} data-name={label} className="mt-1 text-xs text-danger">{failed?.message ?? error}</p>}
     </div>
   );
 }

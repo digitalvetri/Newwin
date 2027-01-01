@@ -75,7 +75,7 @@ function Pick<T extends string>({ legend, name, options, value, onChange, disabl
         ))}
       </div>
       {hint && !error && <p className="mt-1 text-xs text-muted">{hint}</p>}
-      {error && <p role="alert" className="mt-1 text-xs text-danger">{error}</p>}
+      {error && <p role="alert" data-label={error} data-name={legend} className="mt-1 text-xs text-danger">{error}</p>}
     </fieldset>
   );
 }
@@ -93,7 +93,7 @@ function Many({ legend, box, add, values, onChange, errors, prefix, hint }: { le
               <input aria-label={values.length > 1 ? `${box} ${i + 1}` : box} aria-invalid={Boolean(errors[i])} inputMode="numeric" value={v} onChange={(e) => onChange(values.map((x, j) => (j === i ? e.target.value : x)))} className="min-h-11 w-28 bg-transparent px-2 text-base tabular outline-none! ring-0! shadow-none! md:text-sm" />
               {values.length > 1 && <button type="button" aria-label={`Remove ${box.toLowerCase()} ${i + 1}`} onClick={() => onChange(values.filter((_, j) => j !== i))} className="grid size-11 place-items-center text-muted hover:text-ink">×</button>}
             </div>
-            {errors[i] && <p role="alert" className="mt-1 max-w-44 text-xs text-danger">{errors[i]}</p>}
+            {errors[i] && <p role="alert" data-label={errors[i]} data-name={values.length > 1 ? `${legend} ${i + 1}` : legend} className="mt-1 max-w-44 text-xs text-danger">{errors[i]}</p>}
           </div>
         ))}
         <Button type="button" variant="ghost" onClick={() => onChange([...values, ''])}>{add}</Button>

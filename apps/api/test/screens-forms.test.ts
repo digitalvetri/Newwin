@@ -6,7 +6,7 @@ import type { AppConfig } from '../src/config/config';
 import { DocumentsService } from '../src/modules/documents/documents.service';
 import { adminSession, agentSession, DEMO, ownerQuery, startHarness, startPdfService, type Harness, type Session } from './harness';
 import { activeGroupLoans, csrf } from './loan-fixtures';
-import { shotBoth, startScreens, type Screens } from './screens';
+import { inNewTab, shotBoth, startScreens, type Screens } from './screens';
 
 let h: Harness;
 let pdf: Awaited<ReturnType<typeof startPdfService>>;
@@ -54,9 +54,9 @@ it('shows the forms, takes a signed copy, and fills the card from the payments',
   expect(await card.getByText('Next', { exact: true }).count()).toBe(1);
   await shotBoth(page, 'forms-customer');
 
-  const [tab] = await Promise.all([page.waitForEvent('popup'), card.getByRole('button', { name: 'View the loan card' }).click()]);
   // This browser has no PDF page of its own, so the PDF that would be shown in the new tab arrives as a file.
-  expect((await tab.waitForEvent('download')).url()).toMatch(/^blob:/);
+  const { file: seen } = await inNewTab(page, () => card.getByRole('button', { name: 'View the loan card' }).click());
+  expect(seen.url()).toMatch(/^blob:/);
   const [file2] = await Promise.all([page.waitForEvent('download'), card.getByRole('button', { name: 'Download the loan card' }).click()]);
   expect(file2.suggestedFilename()).toMatch(/^loan-card-NWL-.*\.pdf$/);
   await page.context().close();

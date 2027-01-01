@@ -542,7 +542,7 @@ export function CoBorrowerPart({ p, onSaved, onLater }: PartProps) {
         <div className="md:col-span-2">{picker('sign', 'Photo of the signature')}</div>
       </div>
       <div className="mt-3 flex flex-wrap gap-x-8">
-        <div><label className="flex min-h-11 items-center gap-2 text-sm font-medium"><input type="checkbox" className="size-5 accent-primary" checked={f.agreed} onChange={(e) => { set({ agreed: e.target.checked }); s.setError(null); }} />They agree to repay together with the customer</label>{s.fe.agreed && <p role="alert" className="text-xs text-danger">{s.fe.agreed}</p>}</div>
+        <div><label className="flex min-h-11 items-center gap-2 text-sm font-medium"><input type="checkbox" className="size-5 accent-primary" checked={f.agreed} onChange={(e) => { set({ agreed: e.target.checked }); s.setError(null); }} />They agree to repay together with the customer</label>{s.fe.agreed && <p role="alert" data-label={s.fe.agreed} data-name="They agree to repay" className="text-xs text-danger">{s.fe.agreed}</p>}</div>
         <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" className="size-5 accent-primary" checked={f.nominee} onChange={(e) => set({ nominee: e.target.checked })} />Also the nominee</label>
       </div>
       {!f.nominee && (

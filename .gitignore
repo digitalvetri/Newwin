@@ -12,3 +12,4 @@ test-results/
 playwright-report/
 tests/e2e/screenshots/
 docs/forms/loan-card-original.jpg
+TEST_USERS.local.md
