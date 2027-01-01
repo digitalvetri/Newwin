@@ -80,6 +80,8 @@ The work order is [NEWWIN_FINAL.md](NEWWIN_FINAL.md). Branch `newwin-final`, sta
 | 10 Prove it, full run on 071245e | 59 of 59 suites pass (52 of the app, 7 of the packages), with the working month and every link of every role |
 | 10 round 1 | 58 of 63 suites passed. Found and fixed: a paper in print lost its connection at a restart, the Field Executive's daily collection report was slow, a door number could hold a full Aadhaar number, and eight smaller points of a fresh review. Two tests had a fixed date or a race |
 | 10 round 2 | 62 of 63 suites passed with everything running at once. The speed suite failed by 0.09 s because three browsers ran beside it; alone, as in the later rounds, it passed 8 of 8. Nothing new found in the app, also not on the screens as Branch Manager, Credit Manager, Admin and Field Executive |
+| 5 to 9 | Built one after another on the same branch. Each was checked with its own suites on the way; all of them together in the full run on 071245e and in the rounds below |
+| 10 round 3 | Does not count. The computer was closed and asleep from 12:17 to 15:13, so 22 suites ran out of time. Before that the month test failed once: it typed into the part before, because the address changes a moment before the page. Proved 16 of 16 times on a slowed browser; the test now waits for the heading. Nothing found in the app |
 
 ## Choices I made
 
@@ -161,6 +163,7 @@ The work order is [NEWWIN_FINAL.md](NEWWIN_FINAL.md). Branch `newwin-final`, sta
 | Expense date | A day that has not come yet is refused by the server too, not only by the box. |
 | Follow-up | A promised date and amount are saved only when the result is a promise. |
 | Did not pay with an amount | A promised amount needs a promised date, whatever the reason. Before, the amount was kept and shown in one report only. |
+| Long numbers in boxes for words | A 12-digit number that fits Aadhaar's check digit is refused, however it is typed. One in ten of other numbers looks the same, so the message names the right box for a reference or an account |
 
 ## Needed from New Win
 

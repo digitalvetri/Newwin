@@ -120,6 +120,7 @@ describe('C-04 to C-08: from the Aadhaar to "Ready for loan"', () => {
     await shotBoth(p, 'C-08-1-personal');
     await p.getByRole('button', { name: 'Save and next' }).click();
     await p.waitForURL(/part=documents/);
+    await p.getByRole('heading', { name: 'Documents', exact: true }).waitFor(); // The address changes a moment before the page.
   });
 
   it('part 2 lists the documents and saves a second ID', async () => {
@@ -139,6 +140,7 @@ describe('C-04 to C-08: from the Aadhaar to "Ready for loan"', () => {
     await shotBoth(p, 'C-08-2-documents');
     await p.getByRole('button', { name: 'Next', exact: true }).click();
     await p.waitForURL(/part=address/);
+    await p.getByRole('heading', { name: 'Address', exact: true }).waitFor(); // The address changes a moment before the page.
   });
 
   it('part 3 copies the Aadhaar address and pins the house', async () => {
@@ -158,6 +160,7 @@ describe('C-04 to C-08: from the Aadhaar to "Ready for loan"', () => {
     expect(await p.getByLabel('Years at this address').inputValue()).toBe('6');
     await p.getByRole('button', { name: 'Save and next' }).click();
     await p.waitForURL(/part=family/);
+    await p.getByRole('heading', { name: 'Family and income', exact: true }).waitFor(); // The address changes a moment before the page.
   });
 
   it('part 4 adds the incomes up by itself', async () => {
@@ -181,6 +184,7 @@ describe('C-04 to C-08: from the Aadhaar to "Ready for loan"', () => {
     await shotBoth(p, 'C-08-4-family');
     await p.getByRole('button', { name: 'Save and next' }).click();
     await p.waitForURL(/part=co_borrower/);
+    await p.getByRole('heading', { name: 'Co-borrower', exact: true }).waitFor(); // The address changes a moment before the page.
   });
 
   it('part 5 takes the co-borrower and ends at "Ready for loan"', async () => {

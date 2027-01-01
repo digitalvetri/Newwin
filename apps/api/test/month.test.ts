@@ -257,6 +257,7 @@ async function parts(p: Page, who: Person, n: number) {
   if (await agree.count()) await agree.check();
   await p.getByRole('button', { name: 'Save and next' }).click();
   await p.waitForURL(/part=documents/);
+  await p.getByRole('heading', { name: 'Documents', exact: true }).waitFor(); // The address changes a moment before the page.
 
   await p.getByRole('radio', { name: who.second, exact: true }).check();
   await p.getByLabel(`Upload photo of the ${who.second}`).setInputFiles(await picture(`${who.second} ${n}`));
@@ -269,6 +270,7 @@ async function parts(p: Page, who: Person, n: number) {
   await seen(p, /Name matches Aadhaar|matches/i);
   await p.getByRole('button', { name: 'Next', exact: true }).click();
   await p.waitForURL(/part=address/);
+  await p.getByRole('heading', { name: 'Address', exact: true }).waitFor(); // The address changes a moment before the page.
 
   const same = p.getByLabel('Same as Aadhaar address');
   await same.check();
@@ -276,6 +278,7 @@ async function parts(p: Page, who: Person, n: number) {
   await p.getByRole('combobox', { name: /^House/ }).selectOption('rented');
   await p.getByRole('button', { name: 'Save and next' }).click();
   await p.waitForURL(/part=family/);
+  await p.getByRole('heading', { name: 'Family and income', exact: true }).waitFor(); // The address changes a moment before the page.
 
   await p.getByRole('button', { name: '+ Add member' }).click();
   await p.getByRole('textbox', { name: /^Name\W*$/ }).fill('DUMMY Husband');
@@ -288,6 +291,7 @@ async function parts(p: Page, who: Person, n: number) {
   await p.getByRole('group', { name: 'Any other loan now?' }).getByLabel('No').check();
   await p.getByRole('button', { name: 'Save and next' }).click();
   await p.waitForURL(/part=co_borrower/);
+  await p.getByRole('heading', { name: 'Co-borrower', exact: true }).waitFor(); // The address changes a moment before the page.
 
   await p.getByRole('textbox', { name: /^Name\W*$/ }).fill('DUMMY Husband');
   await p.getByRole('combobox', { name: /^Relationship/ }).fill('Husband');
