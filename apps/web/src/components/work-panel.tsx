@@ -1,7 +1,8 @@
 import { counted, payWay } from '@newwin/contracts';
-import { useState, type ReactNode } from 'react';
-import { Link } from 'react-router';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Link, useLocation } from 'react-router';
 import { useSession } from '../session';
+import { Icon } from './icons';
 import { rupees } from './loan-ui';
 import { Mobile } from './mobile';
 import { Avatar, Card, cx, intoRow } from './ui';
@@ -20,13 +21,13 @@ export interface Work {
 type Go = (path: string, more?: Record<string, string>) => string;
 type Key = keyof Work['tabs'] | 'other';
 
-const TABS: { key: Key; label: string; empty: string }[] = [
-  { key: 'approvals', label: 'Approvals', empty: 'No loans waiting for approval' },
-  { key: 'verification', label: 'Verification', empty: 'Nobody waits for a check' },
-  { key: 'to_disburse', label: 'To disburse', empty: 'Nobody waits for money' },
-  { key: 'overdue', label: 'Overdue', empty: 'Nobody is late' },
-  { key: 'not_collected', label: 'Not collected', empty: 'Nothing is left to collect today' },
-  { key: 'other', label: 'Other work', empty: 'Nothing else is waiting' },
+const TABS: { key: Key; label: string; icon: string; empty: string }[] = [
+  { key: 'approvals', label: 'Approvals', icon: 'check', empty: 'No loans waiting for approval' },
+  { key: 'verification', label: 'Verification', icon: 'verification', empty: 'Nobody waits for a check' },
+  { key: 'to_disburse', label: 'To disburse', icon: 'disbursement', empty: 'Nobody waits for money' },
+  { key: 'overdue', label: 'Overdue', icon: 'overdue', empty: 'Nobody is late' },
+  { key: 'not_collected', label: 'Not collected', icon: 'calendar', empty: 'Nothing is left to collect today' },
+  { key: 'other', label: 'Other work', icon: 'list', empty: 'Nothing else is waiting' },
 ];
 const NEEDED: Record<string, string> = { new: 'Aadhaar', rejected: 'A new Aadhaar check', in_review: 'The Admin to look at the Aadhaar', verified: 'To be registered as a customer' };
 const OTHER: Record<string, { label: string; to: string }> = {
@@ -61,8 +62,12 @@ export function WorkPanel({ w, link }: { w: Work; link: Go }) {
   const [chosen, setChosen] = useState<Key | null>(null);
   const tab = chosen && have(chosen) ? chosen : first.find(have) ?? shown[0]?.key;
   const n = (k: Key) => (k === 'other' ? w.other.reduce((t, x) => t + x.count, 0) : w.tabs[k]!.count);
+  // The bell opens the dashboard at this place.
+  const { hash, key } = useLocation();
+  useEffect(() => { if (hash === '#work') document.getElementById('work')?.scrollIntoView({ block: 'start' }); }, [hash, key]);
+  const empty = TABS.find((t) => t.key === tab)?.empty;
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-[repeat(2,minmax(0,1fr))]">
+    <div id="work" className="grid scroll-mt-20 grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-[repeat(2,minmax(0,1fr))]">
       {!!w.differences?.length && (
         <section role="alert" className="rounded-card border border-danger bg-surface p-4 text-sm xl:col-span-2">
           <h2 className="font-semibold text-danger">The check of last night found a difference</h2>
@@ -70,17 +75,23 @@ export function WorkPanel({ w, link }: { w: Work; link: Go }) {
         </section>
       )}
       {tab && (
-        <Card className="xl:col-span-2">
-          <h2 className="mb-2 text-base font-semibold">Work to do</h2>
-          <div role="tablist" aria-label="Work to do" className="-mx-1 mb-1 flex gap-1 overflow-x-auto border-b border-line px-1">
+        <Card className="relative overflow-hidden xl:col-span-2">
+          {n(tab) === 0 && <div aria-hidden className="nw-card-waves" />}
+          <h2 className="nw-title relative mb-3 min-h-8">Work to do</h2>
+          <div role="tablist" aria-label="Work to do" className="nw-tabs relative mb-3 overflow-x-auto">
             {shown.map((t) => (
-              <button key={t.key} type="button" role="tab" aria-selected={tab === t.key} ref={tab === t.key ? intoRow : undefined} onClick={() => setChosen(t.key)} className={cx('-mb-px min-h-11 shrink-0 border-b-2 px-3 text-sm', tab === t.key ? 'border-primary font-semibold text-primary' : 'border-transparent text-muted hover:text-ink')}>
-                {t.label} <span className="tabular">{n(t.key)}</span>
+              <button key={t.key} type="button" role="tab" aria-selected={tab === t.key} ref={tab === t.key ? intoRow : undefined} onClick={() => setChosen(t.key)} className="nw-tab">
+                <Icon name={t.icon} className="size-5 max-sm:hidden" />{t.label} <span className="tabular">{n(t.key)}</span>
               </button>
             ))}
           </div>
           <div role="tabpanel" aria-label={TABS.find((t) => t.key === tab)!.label}>
-            {n(tab) === 0 ? <p className="py-3 text-sm text-muted">{TABS.find((t) => t.key === tab)!.empty}</p> : tab === 'other' ? <Others list={w.other} link={link} /> : <Lines tab={tab} t={w.tabs[tab]!} link={link} />}
+            {n(tab) === 0 ? (
+              <div className="relative flex items-center gap-5 py-2 md:min-h-32 md:gap-8 md:pl-6">
+                <img src="/art-tasks.svg" alt="" width={260} height={210} loading="lazy" className="w-24 shrink-0 md:w-40" />
+                <div><p className="text-lg font-semibold text-primary">{empty}</p><p className="text-sm text-ink">Great! You are all caught up for now.</p></div>
+              </div>
+            ) : tab === 'other' ? <Others list={w.other} link={link} /> : <Lines tab={tab} t={w.tabs[tab]!} link={link} />}
           </div>
         </Card>
       )}
@@ -90,9 +101,9 @@ export function WorkPanel({ w, link }: { w: Work; link: Go }) {
   );
 }
 
-const OPEN = 'inline-flex min-h-11 items-center rounded-[var(--radius-control)] border border-line px-4 text-sm font-semibold hover:border-primary/40';
+const OPEN = 'inline-flex min-h-11 items-center rounded-full border border-line bg-surface px-5 text-sm font-semibold shadow-pill hover:border-primary/40 hover:text-primary';
 function All({ to, n }: { to: string; n?: number }) {
-  return <Link to={to} className="inline-flex min-h-11 items-center text-sm font-medium text-primary hover:underline">View all{n === undefined ? '' : ` (${n})`}</Link>;
+  return <Link to={to} className="inline-flex min-h-11 items-center gap-2 rounded-full border border-line bg-surface px-5 text-sm font-medium text-primary shadow-pill hover:border-primary/40">View all{n === undefined ? '' : ` (${n})`}<Icon name="right" className="size-4" /></Link>;
 }
 
 interface Line { id: string; name: string; sub: ReactNode; amount: string | null; wait: string; need: ReactNode; to: string; late?: boolean }
@@ -136,7 +147,8 @@ function Lines({ tab, t, link }: { tab: keyof Work['tabs']; t: Tab; link: Go }) 
           </li>
         ))}
       </ul>
-      <p className="text-right"><All to={m.all} n={t.count} /></p>
+      {/* Read after the lines; seen beside the title. */}
+      <p className="absolute right-4 top-3 md:right-5 md:top-4"><All to={m.all} n={t.count} /></p>
     </>
   );
 }
@@ -162,7 +174,7 @@ function NewThisWeek({ w, link }: { w: Work; link: Go }) {
   const { sales, enrolment } = w;
   return (
     <Card>
-      <h2 className="mb-2 text-base font-semibold">New this week</h2>
+      <h2 className="nw-title mb-2">New this week</h2>
       <dl className="grid grid-cols-[1fr_auto_auto] items-center gap-x-4 gap-y-1 text-sm">
         <dt /><dd className="text-right text-muted">Today</dd><dd className="text-right text-muted">This week</dd>
         {sales && <><dt><Link className="inline-flex min-h-11 items-center font-medium text-primary hover:underline" to={link('/sales')}>Sales</Link></dt><Two a={counted(sales.today, 'application')} b={rupees(sales.today_amount)} /><Two a={counted(sales.count, 'application')} b={rupees(sales.amount)} /></>}
@@ -171,7 +183,7 @@ function NewThisWeek({ w, link }: { w: Work; link: Go }) {
       {enrolment && enrolment.rows.length > 0 && (
         <ul className="mt-2 divide-y divide-line border-t border-line">
           {enrolment.rows.map((r) => (
-            <li key={String(r.id)}><Link to={`/customers/${r.id}`} className="flex min-h-11 items-center gap-3 py-1.5 hover:text-primary"><Avatar id={String(r.id)} name={String(r.full_name)} size={32} /><span className="min-w-0 truncate">{r.full_name}</span><span className="ml-auto font-mono text-xs text-muted">{r.customer_code}</span></Link></li>
+            <li key={String(r.id)}><Link to={`/customers/${r.id}`} className="flex min-h-11 items-center gap-3 py-1.5 hover:text-primary"><Avatar id={String(r.id)} name={String(r.full_name)} size={32} /><span className="min-w-0 truncate">{r.full_name}</span><span className="ml-auto whitespace-nowrap font-mono text-xs text-muted">{r.customer_code}</span></Link></li>
           ))}
         </ul>
       )}
@@ -185,7 +197,7 @@ const MODE: Record<string, string> = { cash: 'Cash', upi: 'UPI', bank_transfer: 
 function Collected({ t, link }: { t: Tab; link: Go }) {
   return (
     <Card>
-      <div className="mb-2 flex items-baseline justify-between"><h2 className="text-base font-semibold">Collected today</h2>{t.count > 0 && <All to={link('/collection', { tab: 'collected' })} n={t.count} />}</div>
+      <div className="mb-2 flex items-center justify-between gap-3"><h2 className="nw-title">Collected today</h2>{t.count > 0 && <All to={link('/collection', { tab: 'collected' })} n={t.count} />}</div>
       {t.rows.length === 0 ? <p className="py-3 text-sm text-muted">No payment yet today</p> : (
         <table className="w-full text-sm">
           <thead className="text-left text-muted"><tr><th scope="col" className="py-1 font-normal">Name</th><th scope="col" className="py-1 text-right font-normal">Loan</th><th scope="col" className="py-1 text-right font-normal">Savings</th><th scope="col" className="py-1 pl-3 font-normal">Mode</th></tr></thead>

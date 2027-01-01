@@ -1,10 +1,11 @@
 import { bottomBar, firstPage, NAVIGATION, type NavItem } from '@newwin/contracts';
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router';
 import { useSession } from '../session';
 import { CheckInBar } from './check-in-bar';
-import { Icon } from './icons';
+import { GoldPaint, Icon, SolidIcon } from './icons';
 import { Avatar, cx, fmtDate } from './ui';
+import { useWaiting } from './waiting';
 
 export function useNav(): NavItem[] {
   const { can } = useSession();
@@ -18,9 +19,9 @@ function Brand({ folded }: { folded?: boolean }) {
   return (
     <span className="flex items-center gap-3">
       <img src="/logo-gold.svg" alt="" width={44} height={44} className="size-11 shrink-0" />
-      <span className={cx('leading-tight', folded && 'hidden xl:block')}>
-        <span className="block text-lg font-bold tracking-[0.06em] text-gold">NEWWIN</span>
-        <span className="block text-xs text-cream">Microfinance</span>
+      <span className={cx('leading-tight', folded && 'hidden')}>
+        <span className="block text-xl font-semibold tracking-[0.06em] text-gold">NEWWIN</span>
+        <span className="block text-sm text-cream">Microfinance</span>
       </span>
     </span>
   );
@@ -33,13 +34,13 @@ function SideNav({ folded, onNavigate }: { folded?: boolean; onNavigate?: () => 
   const { pathname } = useLocation();
   const [opened, setOpened] = useState<string | null>(null);
   return (
-    <nav aria-label="Main" className="relative flex flex-col gap-1 px-3 py-4">
+    <nav aria-label="Main" className="relative flex flex-col gap-px px-3 pb-4 pt-1">
       {items.map((n) => {
         const children = n.children?.filter((c) => can(...c.anyOf)) ?? [];
         const to = n.pathAnyOf && !can(...n.pathAnyOf) && children[0] ? children[0].path : n.path;
         const here = within(pathname, n.path) || children.some((c) => within(pathname, c.path));
         const open = children.length > 0 && (opened === n.key || (opened === null && here));
-        const text = cx(folded && 'hidden xl:block');
+        const text = cx(folded && 'hidden');
         return (
           <div key={n.key}>
             <div className="flex items-center">
@@ -50,22 +51,22 @@ function SideNav({ folded, onNavigate }: { folded?: boolean; onNavigate?: () => 
                 title={folded ? n.label : undefined}
                 onClick={() => { setOpened(n.key); onNavigate?.(); }}
                 className={cx(
-                  'relative flex min-h-11 flex-1 items-center gap-3 rounded-[var(--radius-control)] px-3 text-sm transition-colors duration-150 focus-visible:outline-gold',
-                  folded && 'justify-center xl:justify-start',
-                  here ? 'bg-white/8 font-semibold text-gold before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-gold' : 'text-white hover:bg-white/8',
+                  'relative flex min-h-11 flex-1 items-center gap-4 rounded-2xl border border-transparent px-3 text-sm transition-colors duration-150 focus-visible:outline-gold',
+                  folded && 'justify-center',
+                  here ? 'nw-open font-semibold text-white' : 'text-white hover:bg-white/8',
                 )}
               >
-                <Icon name={n.key} className="size-5 shrink-0 text-gold" />
+                <SolidIcon name={n.key} gold className="size-6 shrink-0" />
                 <span className={cx('flex-1', text)}>{n.label}</span>
               </NavLink>
               {children.length > 0 && (
-                <button type="button" aria-expanded={open} aria-label={`${open ? 'Hide' : 'Show'} ${n.label} pages`} onClick={() => setOpened(open ? '' : n.key)} className={cx('size-10 shrink-0 place-items-center rounded-[var(--radius-control)] text-cream hover:bg-white/8 focus-visible:outline-gold', folded ? 'hidden xl:grid' : 'grid')}>
+                <button type="button" aria-expanded={open} aria-label={`${open ? 'Hide' : 'Show'} ${n.label} pages`} onClick={() => setOpened(open ? '' : n.key)} className={cx('size-10 shrink-0 place-items-center rounded-[var(--radius-control)] text-cream hover:bg-white/8 focus-visible:outline-gold', folded ? 'hidden' : 'grid')}>
                   <Icon name="chevron" className={cx('size-4 transition-transform duration-150', open && 'rotate-90')} />
                 </button>
               )}
             </div>
             {open && (
-              <div className={cx('ml-8 mt-1 flex-col border-l border-gold/30 pl-2', folded ? 'hidden xl:flex' : 'flex')}>
+              <div className={cx('ml-8 mt-1 flex-col border-l border-gold/30 pl-2', folded ? 'hidden' : 'flex')}>
                 {children.map((c) => (
                   <NavLink key={c.path} to={c.path} end onClick={onNavigate} className={({ isActive }) => cx('flex min-h-9 items-center rounded-[var(--radius-control)] px-3 text-sm focus-visible:outline-gold', isActive ? 'font-semibold text-gold' : 'text-cream hover:text-white')}>
                     {c.label}
@@ -93,8 +94,8 @@ function HeaderSearch() {
   };
   return (
     <form role="search" onSubmit={submit} className="hidden w-full max-w-sm lg:block">
-      <label className="flex min-h-11 items-center gap-2 rounded-[var(--radius-control)] border border-line bg-bg px-3 text-muted focus-within:border-primary focus-within:bg-surface">
-        <Icon name="search" className="size-4 shrink-0" />
+      <label className="flex min-h-11 items-center gap-3 rounded-full border border-line bg-surface px-4 text-ink shadow-pill focus-within:border-primary">
+        <Icon name="search" className="size-5 shrink-0" />
         <input value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search customers by name, customer ID or mobile" placeholder="Name, customer ID or mobile" className="w-full bg-transparent text-sm text-ink outline-none placeholder:text-muted" />
       </label>
     </form>
@@ -119,12 +120,13 @@ function UserMenu() {
   const item = 'flex min-h-11 w-full items-center px-4 text-left text-sm hover:bg-bg';
   return (
     <div ref={box} className="relative shrink-0">
-      <button type="button" aria-haspopup="menu" aria-expanded={open} aria-label={`${session.full_name}, open the menu`} onClick={() => setOpen(!open)} className="flex min-h-11 items-center gap-3 rounded-[var(--radius-control)] px-1 text-left hover:bg-bg sm:px-2">
-        <Avatar id={session.user_id} name={session.full_name} photo={session.photo_file_id} />
+      <button type="button" aria-haspopup="menu" aria-expanded={open} aria-label={`${session.full_name}, open the menu`} onClick={() => setOpen(!open)} className="flex min-h-11 items-center gap-3 rounded-full px-1 text-left hover:bg-surface/70 sm:px-2">
+        <span className="rounded-full border-2 border-surface shadow-pill"><Avatar id={session.user_id} name={session.full_name} photo={session.photo_file_id} /></span>
         <span className="hidden max-w-44 sm:block">
           <span className="block truncate text-sm font-semibold leading-tight">{session.full_name}</span>
           <span className="block truncate text-xs text-muted">{session.role_name}{session.cover_until && `, until ${fmtDate(session.cover_until)}`}</span>
         </span>
+        <Icon name="down" className={cx('hidden size-4 transition-transform duration-150 sm:block', open && 'rotate-180')} />
       </button>
       {open && (
         <div role="menu" className="nw-fade-in absolute right-0 top-full z-40 mt-1 w-52 overflow-hidden rounded-card border border-line bg-surface py-1 shadow-card">
@@ -136,8 +138,45 @@ function UserMenu() {
   );
 }
 
+/** The app sends no notices. The bell shows how much work waits and opens that list. */
+function Bell({ pathname }: { pathname: string }) {
+  const { can } = useSession();
+  const n = useWaiting(pathname);
+  if (!can('dashboard.view')) return null;
+  const words = n === 'failed' ? 'The waiting work could not be counted. Open Work to do' : n === null ? 'Open Work to do' : n === 0 ? 'Nothing waits for you. Open Work to do' : `${n} waiting. Open Work to do`;
+  return (
+    <Link to="/#work" aria-label={words} title={words} className="relative grid size-11 shrink-0 place-items-center rounded-full border border-line bg-surface shadow-pill hover:border-primary/40 hover:text-primary">
+      <Icon name="bell" />
+      {n !== null && n !== 0 && <span aria-hidden className="tabular absolute -right-1.5 -top-1.5 grid h-5.5 min-w-5.5 place-items-center rounded-full bg-primary px-1 text-[11px] font-semibold text-white ring-2 ring-bg">{n === 'failed' ? '!' : n > 99 ? '99+' : n}</span>}
+    </Link>
+  );
+}
+
+/** True while the screen is at least this wide. */
+function useWidth(px: number) {
+  const q = `(min-width: ${px}px)`;
+  return useSyncExternalStore((f) => { const m = matchMedia(q); m.addEventListener('change', f); return () => m.removeEventListener('change', f); }, () => matchMedia(q).matches);
+}
+
+/** The lamp on its kolam, at the foot of the menu when there is room for it. */
+const Lamp = () => (
+  <div aria-hidden className="nw-lamp-room">
+    <div className="nw-lamp">
+      <img src="/wave-menu.svg" alt="" className="absolute inset-x-0 top-0 w-full" />
+      <img src="/art-lamp.svg" alt="" width={480} height={330} loading="lazy" className="absolute inset-0 h-full w-full object-contain object-bottom" />
+    </div>
+  </div>
+);
+
 export function AppShell({ children }: { children: ReactNode }) {
   const [drawer, setDrawer] = useState(false);
+  // Open on a desktop, only icons on a laptop; the button turns it round until the window changes.
+  const roomy = useWidth(1200);
+  const [turned, setTurned] = useState(false);
+  useEffect(() => setTurned(false), [roomy]);
+  const folded = roomy === turned;
+  const [scrolled, setScrolled] = useState(false);
+  useEffect(() => { const f = () => setScrolled(window.scrollY > 8); f(); window.addEventListener('scroll', f, { passive: true }); return () => window.removeEventListener('scroll', f); }, []);
   const { pathname } = useLocation();
   const { can } = useSession();
   const items = useNav();
@@ -153,13 +192,18 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="flex min-h-dvh">
-      {/* 240 px wide on a desktop, icons only on a laptop, slides in on a phone. */}
-      <aside className="nw-sidebar nw-cherry sticky top-0 hidden h-dvh w-[76px] shrink-0 overflow-y-auto border-r border-gold md:block xl:w-60">
-        <div className="relative flex min-h-full flex-col">
-          <div aria-hidden className="nw-kolam" />
-          <Link to="/" aria-label="NEWWIN Microfinance, first page" className="relative flex h-20 items-center justify-center px-4 focus-visible:outline-gold xl:justify-start"><Brand folded /></Link>
-          <SideNav folded />
+      <GoldPaint />
+      <aside className={cx('sticky top-0 z-[31] hidden h-dvh shrink-0 md:block', folded ? 'w-[76px]' : 'w-64')}>
+        <div className="nw-sidebar nw-cherry h-full overflow-y-auto">
+          <div className="relative flex min-h-full flex-col">
+            <div aria-hidden className="nw-kolam" />
+            <Link to="/" aria-label="NEWWIN Microfinance, first page" className={cx('relative flex h-[5.25rem] shrink-0 items-center px-4 focus-visible:outline-gold', folded && 'justify-center')}><Brand folded={folded} /></Link>
+            <SideNav folded={folded} />
+            {!folded && <Lamp />}
+          </div>
         </div>
+        <span aria-hidden className="pointer-events-none absolute inset-y-7 right-0 w-[1.5px] bg-gold" />
+        <span aria-hidden className="nw-corner nw-corner-top" /><span aria-hidden className="nw-corner nw-corner-bottom" />
       </aside>
 
       {drawer && (
@@ -173,26 +217,29 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <button type="button" autoFocus className="grid size-11 place-items-center text-cream focus-visible:outline-gold" aria-label="Close the menu" onClick={() => setDrawer(false)}><Icon name="close" /></button>
               </div>
               <SideNav onNavigate={() => setDrawer(false)} />
+              <Lamp />
             </div>
           </div>
         </div>
       )}
 
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-4 border-b border-gold bg-surface px-3 md:px-8">
-          <div className="flex min-w-0 items-center gap-1">
+      <div className="relative flex min-w-0 flex-1 flex-col">
+        <div aria-hidden className={cx('nw-waves', pathname === '/' && 'nw-waves-first')} />
+        <header className={cx('sticky top-0 z-30 flex h-16 items-center justify-between gap-4 border-b px-3 transition-colors duration-150 md:h-[4.5rem] md:px-8', scrolled ? 'border-line bg-bg shadow-card' : 'border-transparent')}>
+          <div className="flex min-w-0 items-center gap-1 md:gap-5">
             <button type="button" className="grid size-11 shrink-0 place-items-center md:hidden" aria-label="Open the menu" onClick={() => setDrawer(true)}><Icon name="menu" /></button>
-            <p className="truncate text-base font-semibold">{page}</p>
+            <button type="button" aria-expanded={!folded} aria-label={folded ? 'Show the names in the menu' : 'Fold the menu'} onClick={() => setTurned(!turned)} className="hidden size-11 shrink-0 place-items-center rounded-2xl border border-line bg-surface shadow-pill hover:border-primary/40 hover:text-primary md:grid"><Icon name="menu" /></button>
+            <p className="truncate text-lg font-semibold md:text-xl">{page}</p>
           </div>
-          <div className="flex min-w-0 flex-1 items-center justify-end gap-3"><HeaderSearch /><UserMenu /></div>
+          <div className="flex min-w-0 flex-1 items-center justify-end gap-3 md:gap-5"><HeaderSearch /><Bell pathname={pathname} /><UserMenu /></div>
         </header>
-        <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 pb-24 pt-6 md:px-8 md:pb-8">
+        <main className="relative mx-auto w-full max-w-[1440px] flex-1 px-4 pb-24 pt-4 md:px-8 md:pb-8">
           {pathname === firstPage(can) && <CheckInBar />}
           {children}
         </main>
       </div>
 
-      <nav aria-label="Most used pages" className="fixed inset-x-0 bottom-0 z-30 flex border-t border-gold bg-surface md:hidden">
+      <nav aria-label="Most used pages" className="fixed inset-x-0 bottom-0 z-30 flex rounded-t-3xl border-t border-gold bg-surface shadow-[0_-6px_20px_rgb(74_20_30/0.1)] md:hidden">
         {bar.map((b) => {
           const here = within(pathname, b.path);
           return (

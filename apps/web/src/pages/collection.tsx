@@ -109,7 +109,7 @@ export function CollectionPage() {
   return (
     <>
       <PageHeader title="Collection" crumbs={['Collection']} />
-      <div className="mb-3 grid grid-cols-2 gap-2 lg:grid-cols-[10rem_1fr_1fr_1.4fr]">
+      <div className="mb-4 grid grid-cols-2 gap-2.5 lg:grid-cols-[10rem_1fr_1fr_1.4fr]">
         <Input type="date" aria-label="Date" value={filters.date || h?.today || ''} onChange={(e) => change({ date: e.target.value === h?.today ? '' : e.target.value })} />
         <Select aria-label="Branch" value={filters.branch_id} onChange={(e) => change({ branch_id: e.target.value, center_id: '', group_id: '' })}><option value="">All branches</option>{branches.data?.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</Select>
         <Select aria-label="Center" value={filters.center_id} onChange={(e) => change({ center_id: e.target.value, group_id: '' })}><option value="">All centers</option>{centers.data?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select>
@@ -117,8 +117,8 @@ export function CollectionPage() {
       </div>
       {head.error ? <ErrorState error={head.error} onRetry={head.reload} /> : !h ? <Skeleton rows={2} /> : <FiveBoxes f={h.boxes} label={today ? 'Today' : word} names={names} to={(k) => link(k === 'collection' || k === 'savings_collection' ? 'to_collect' : 'collected')} />}
 
-      <div role="tablist" aria-label="Collection" className="mb-3 mt-5 flex gap-1 overflow-x-auto border-b border-line">
-        {(tab === 'unpaid' ? [...SHOWN, 'unpaid' as const] : SHOWN).map((t) => <button key={t} type="button" role="tab" aria-selected={tab === t} ref={tab === t ? intoRow : undefined} onClick={() => { setSaved(null); change({ tab: t === 'to_collect' ? '' : t, promise: '' }); }} className={cx('-mb-px min-h-11 shrink-0 border-b-2 px-3 text-sm', tab === t ? 'border-primary font-semibold text-primary' : 'border-transparent text-muted hover:text-ink')}>{TABS[t]} {h && <span className="tabular">{h.counts[t]}</span>}</button>)}
+      <div role="tablist" aria-label="Collection" className="nw-tabs mb-4 mt-6 overflow-x-auto">
+        {(tab === 'unpaid' ? [...SHOWN, 'unpaid' as const] : SHOWN).map((t) => <button key={t} type="button" role="tab" aria-selected={tab === t} ref={tab === t ? intoRow : undefined} onClick={() => { setSaved(null); change({ tab: t === 'to_collect' ? '' : t, promise: '' }); }} className="nw-tab">{TABS[t]} {h && <span className="tabular">{h.counts[t]}</span>}</button>)}
       </div>
 
       <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">

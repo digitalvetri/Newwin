@@ -44,8 +44,8 @@ export function ReportTable({ report, columns, rows, sort, onSort, busy, more }:
             <thead>
               <tr>
                 {columns.map((c) => (
-                  <th key={c.key} scope="col" aria-sort={sort?.key === c.key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'} className={cx('sticky top-0 border-b border-line bg-surface p-0 align-bottom', pinned(c), pinned(c) ? 'z-20' : 'z-10', isNumber(c) && 'text-right')}>
-                    <button type="button" onClick={() => press(c)} className={cx('min-h-11 w-full whitespace-nowrap px-3 text-xs font-semibold text-muted hover:text-primary', isNumber(c) ? 'text-right' : 'text-left', sort?.key === c.key && 'text-primary')}>
+                  <th key={c.key} scope="col" aria-sort={sort?.key === c.key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'} className={cx('sticky top-0 border-b border-line nw-head p-0 align-bottom', pinned(c), pinned(c) ? 'z-20' : 'z-10', isNumber(c) && 'text-right')}>
+                    <button type="button" onClick={() => press(c)} className={cx('min-h-11 w-full whitespace-nowrap px-3 text-xs font-semibold hover:text-primary', isNumber(c) ? 'text-right' : 'text-left', sort?.key === c.key && 'text-primary')}>
                       {!isNumber(c) && c.label}<span aria-hidden className={cx('inline-block w-3', isNumber(c) ? 'mr-1' : 'ml-1')}>{sort?.key === c.key ? (sort.dir === 'asc' ? '↑' : '↓') : ''}</span>{isNumber(c) && c.label}
                     </button>
                   </th>

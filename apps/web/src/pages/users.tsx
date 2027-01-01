@@ -4,7 +4,7 @@ import { Link, NavLink, useParams, useSearchParams } from 'react-router';
 import { afterScan, api, ApiError, type List } from '../api';
 import { istToday } from '../components/loan-ui';
 import { PhotoPicker } from '../components/photo-crop';
-import { Avatar, Button, Card, cx, DataTable, Dialog, EmptyState, ErrorState, Field, fieldErrors, fmtDate, fmtDateTime, FormError, Input, PageHeader, Select, Skeleton, StatusBadge, useLoad, useSubmit } from '../components/ui';
+import { Avatar, Button, Card, DataTable, Dialog, EmptyState, ErrorState, Field, fieldErrors, fmtDate, fmtDateTime, FormError, Input, PageHeader, Select, Skeleton, StatusBadge, useLoad, useSubmit } from '../components/ui';
 import { useSession } from '../session';
 
 interface Role { id: string; code: string; name: string; sees_all: boolean; fixed: boolean; people: number; ticks: string[] }
@@ -19,8 +19,8 @@ const STATUS: Record<string, string> = { active: 'Active', invited: 'Not signed 
 
 export function TeamTabs() {
   return (
-    <nav aria-label="Users and Roles" className="mb-4 flex gap-1 border-b border-line">
-      {[['Users', '/settings/users'], ['Roles', '/settings/roles']].map(([l, to]) => <NavLink key={to} to={to!} end className={({ isActive }) => cx('-mb-px flex min-h-11 items-center border-b-2 px-4 text-sm', isActive ? 'border-primary font-semibold text-primary' : 'border-transparent text-muted hover:text-ink')}>{l}</NavLink>)}
+    <nav aria-label="Users and Roles" className="nw-tabs mb-5 overflow-x-auto">
+      {[['Users', '/settings/users'], ['Roles', '/settings/roles']].map(([l, to]) => <NavLink key={to} to={to!} end className="nw-tab">{l}</NavLink>)}
     </nav>
   );
 }

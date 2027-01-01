@@ -79,9 +79,9 @@ export function WalkInsPage() {
       <PageHeader title={ownOnly ? 'My walk-ins' : 'Verification'} crumbs={['Verification']} actions={can('verification.initiate') ? <Link to="/verification/new"><Button variant="primary">+ New walk-in</Button></Link> : undefined}>
         A person’s Aadhaar is checked here first. Only then can they be registered as a customer.
       </PageHeader>
-      <div role="tablist" aria-label="Walk-in status" className="mb-3 flex gap-1 overflow-x-auto">
+      <div role="tablist" aria-label="Walk-in status" className="nw-tabs mb-4 overflow-x-auto">
         {TABS.map((t) => (
-          <button key={t.key} role="tab" aria-selected={t.key === tab} ref={t.key === tab ? intoRow : undefined} onClick={() => setParams({ status: t.key, ...here })} className={cx('min-h-11 shrink-0 rounded-[var(--radius-control)] border px-3 text-sm', t.key === tab ? 'border-primary bg-primary text-white' : 'border-line')}>
+          <button key={t.key} role="tab" aria-selected={t.key === tab} ref={t.key === tab ? intoRow : undefined} onClick={() => setParams({ status: t.key, ...here })} className="nw-tab">
             {t.label} <span className="opacity-75">({t.key === 'all' ? open : counts[t.key] ?? 0})</span>
           </button>
         ))}

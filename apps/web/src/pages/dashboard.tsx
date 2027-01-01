@@ -1,12 +1,14 @@
 import { addMoney, counted } from '@newwin/contracts';
-import type { ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { Cell, Pie, PieChart, ResponsiveContainer } from 'recharts';
 import { api } from '../api';
 import { BranchPick } from '../components/branch-pick';
-import { FiveBoxes, type Figures } from '../components/figures';
+import { FigureBox, FiveBoxes, type Figures, type Tone } from '../components/figures';
+import { Icon } from '../components/icons';
 import { rupees } from '../components/loan-ui';
 import { Button, Card, cx, ErrorState, fmtDate, Skeleton, useLoad } from '../components/ui';
+import { tellBell, waitingIn } from '../components/waiting';
 import { WorkPanel, type Work } from '../components/work-panel';
 import { useSession } from '../session';
 
@@ -26,11 +28,11 @@ const DAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const TODAY: [string, string, string, string, string] = ['Today collection', 'Today collected', 'Today savings collection', 'Today savings collected', 'Overall collected today'];
 const WEEK: [string, string, string, string, string] = ['Total weekly collection', 'Total weekly collected', 'Total weekly savings collection', 'Total weekly savings collected', 'Total weekly overall collected'];
 
-function greeting(name?: string | null) {
+function greeting(name?: string | null): [string, string] {
   const h = new Date().getHours();
   const time = h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
   const first = (name ?? '').split(' ')[0];
-  return first ? `${time}, ${first}` : time;
+  return [time, first ?? ''];
 }
 
 /** One page for everybody: each person sees the figures of the customers they may see, and their own work (C-01, C-03). */
@@ -42,17 +44,24 @@ export function DashboardPage() {
   const summary = useLoad(() => api<{ data: Summary }>('GET', `/dashboard/summary${q}`).then((r) => r.data), [q]);
   const work = useLoad(() => api<{ data: Work }>('GET', `/dashboard/work${q}`).then((r) => r.data), [q]);
   const s = summary.data;
+  const user = session?.user_id;
+  // One branch is not all of the work, so only the whole goes to the bell.
+  useEffect(() => { if (user && !branch && work.data && !work.loading) tellBell(user, waitingIn(work.data)); }, [user, branch, work.data, work.loading]);
+  // The check-in bar above already greets the staff; the Admin has no such bar.
+  const greeted = session?.base_role !== 'ADMIN' && can('attendance.check');
+  const [time, first] = greeting(session?.full_name);
   const link = (path: string, more: Record<string, string> = {}) => { const x = new URLSearchParams({ ...more, ...(branch ? { branch_id: branch } : {}) }).toString(); return x ? `${path}?${x}` : path; };
   // The Collection page holds today; a week opens as a report. Someone without that page goes to the report too.
   const report = (from: string, to: string) => link('/reports/daily_collection', { from, to });
   const day = (box: keyof Figures) => (can('collection.read') ? link('/collection', { tab: box === 'collection' || box === 'savings_collection' ? 'to_collect' : 'collected' }) : report(s!.range.today, s!.range.today));
   return (
     <>
-      <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-        <div>
-          {/* The check-in bar above already greets the staff; the Admin has no such bar. */}
-          <h1 className={session?.base_role !== 'ADMIN' && can('attendance.check') ? 'sr-only' : 'text-2xl font-semibold tracking-tight md:text-3xl'}>{greeting(session?.full_name)}</h1>
-          {s && <p className="text-sm text-muted">{fmtDate(s.range.today)}</p>}
+      <div className={cx('relative mb-5 flex flex-wrap justify-between gap-3', greeted ? 'items-center' : 'items-start lg:min-h-36')}>
+        {!greeted && <img src="/art-growth.svg" alt="" width={560} height={260} loading="lazy" className="pointer-events-none absolute -top-3 right-60 hidden w-72 lg:block xl:-top-7 xl:w-[23rem]" />}
+        <div className="relative">
+          <h1 className={greeted ? 'sr-only' : 'nw-hello'}>{time}{first && <>, <span className="text-primary">{first}</span></>}</h1>
+          {s && <p className={cx('flex items-center gap-2 text-base text-ink', !greeted && 'mt-1.5')}><Icon name="calendar" className="size-5" />{fmtDate(s.range.today)}</p>}
+          {!greeted && <p className="nw-motto mt-2 hidden text-sm sm:flex">Together for a Brighter Tomorrow</p>}
         </div>
         {session?.sees_all ? <BranchPick /> : (
           <div className="flex gap-2">
@@ -62,14 +71,14 @@ export function DashboardPage() {
         )}
       </div>
       {summary.error ? <ErrorState error={summary.error} onRetry={summary.reload} /> : !s ? <Skeleton rows={4} /> : (
-        <div className="mb-6 space-y-3" aria-busy={summary.loading}>
+        <div className="mb-6 space-y-5" aria-busy={summary.loading}>
           <Row title="Today"><FiveBoxes f={s.day} label="Today" names={TODAY} to={day} /></Row>
-          <Row title="This week" note={`${fmtDate(s.week.from)} to ${fmtDate(s.week.to)}`}><FiveBoxes f={s.week.total} label="This week" names={WEEK} to={() => report(s.week.from, s.week.to)} /></Row>
+          <Row title="This week" note={`${fmtDate(s.week.from)} to ${fmtDate(s.week.to)}`}><FiveBoxes look="week" f={s.week.total} label="This week" names={WEEK} to={() => report(s.week.from, s.week.to)} /></Row>
           <Row title="What is left">
-            <ul aria-label="What is left" className="grid gap-2 sm:grid-cols-3 lg:gap-3">
-              <Left name="Not collected" amount={s.left.not_collected.amount} people={s.left.not_collected.people} to={can('collection.read') ? link('/collection', { tab: 'unpaid' }) : report(s.range.today, s.range.today)} />
-              <Left name="Overdue accounts" amount={s.left.overdue.amount} people={s.left.overdue.people} to={can('overdue.read') ? link('/collection', { tab: 'overdue' }) : link('/reports/overdue')} late />
-              <Left name="Principal outstanding" amount={s.left.principal_outstanding} to={link('/reports/active_loan')} />
+            <ul aria-label="What is left" className="grid gap-2.5 sm:grid-cols-3 xl:gap-4">
+              <Left icon="document" tone="blue" name="Not collected" amount={s.left.not_collected.amount} people={s.left.not_collected.people} to={can('collection.read') ? link('/collection', { tab: 'unpaid' }) : report(s.range.today, s.range.today)} />
+              <Left icon="alert" tone="red" name="Overdue accounts" amount={s.left.overdue.amount} people={s.left.overdue.people} to={can('overdue.read') ? link('/collection', { tab: 'overdue' }) : link('/reports/overdue')} late />
+              <Left icon="crown" tone="gold" name="Principal outstanding" amount={s.left.principal_outstanding} to={link('/reports/active_loan')} />
             </ul>
           </Row>
         </div>
@@ -79,20 +88,21 @@ export function DashboardPage() {
         <div className="mt-4 grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[1.4fr_1fr_1fr]">
           <Card>
             <div className="mb-3 flex items-baseline justify-between gap-3">
-              <h2 className="text-base font-semibold">Weekly collection</h2>
+              <h2 className="nw-title">Weekly collection</h2>
               {can('report.run') && <Link to={report(s.week.from, s.week.to)} className="inline-flex min-h-11 items-center text-sm font-medium text-primary hover:underline">Open report</Link>}
             </div>
             <WeekChart week={s.week.days} today={s.range.today} caption="Due and collected each day this week" />
           </Card>
           <Card>
-            <h2 className="mb-3 text-base font-semibold">Today’s progress</h2>
+            <h2 className="nw-title mb-3">Today’s progress</h2>
             <CollectionGauge collected={s.day.collected} target={s.day.collection} />
           </Card>
-          <section className="nw-card-dark p-5">
-            <h2 className="text-base font-semibold">Operations</h2>
-            <dl className="mt-3 grid gap-2 text-sm">
+          <section className="nw-card-dark relative overflow-hidden p-5 xl:p-6">
+            <div aria-hidden className="nw-kolam" />
+            <h2 className="relative text-gold">Operations</h2>
+            <dl className="relative mt-3 grid text-sm">
               {([['Active loans', s.total_active_loans], ['Customers with a loan', s.total_active_customers], ['Active groups', s.total_active_groups], ['Waiting for approval', s.pending_approvals], ['Field Executives', s.total_active_agents]] as const).map(([k, v]) => (
-                <div key={k} className="flex justify-between gap-3"><dt className="text-cream">{k}</dt><dd className="tabular font-semibold">{v}</dd></div>
+                <div key={k} className="flex justify-between gap-3 border-t border-white/10 py-2 first:border-0"><dt className="text-cream">{k}</dt><dd className="tabular font-semibold">{v}</dd></div>
               ))}
             </dl>
           </section>
@@ -105,20 +115,18 @@ export function DashboardPage() {
 function Row({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
   return (
     <section>
-      <h2 className="mb-1.5 text-sm font-semibold">{title}{note && <span className="ml-2 font-normal text-muted">{note}</span>}</h2>
+      <h2 className="nw-title mb-2.5">{title}{note && <span className="ml-3 text-base font-normal text-ink">{note}</span>}</h2>
       {children}
     </section>
   );
 }
 
-function Left({ name, amount, people, to, late }: { name: string; amount: string; people?: number; to: string; late?: boolean }) {
+function Left({ name, amount, people, to, late, icon, tone }: { name: string; amount: string; people?: number; to: string; late?: boolean; icon: string; tone: Tone }) {
   return (
     <li>
-      <Link to={to} className="block h-full rounded-card border border-line bg-surface p-3 shadow-card transition-colors hover:border-primary/40 md:p-4">
-        <span className="block text-sm text-muted">{name}</span>
-        <span className={cx('tabular mt-1 block text-xl font-semibold xl:text-2xl', late && people ? 'text-danger' : '')}>{rupees(amount)}</span>
-        {people !== undefined && <span className="mt-0.5 block text-sm text-muted">{counted(people, 'borrower')}</span>}
-      </Link>
+      <FigureBox to={to} name={name} amount={amount} icon={icon} tone={tone} picture="hill" edge strong={!!late && !!people}>
+        {people !== undefined && <span className="mt-0.5 block text-sm leading-tight text-ink">{counted(people, 'borrower')}</span>}
+      </FigureBox>
     </li>
   );
 }
@@ -138,7 +146,7 @@ function WeekChart({ week, today, caption }: { week: Day[]; today: string; capti
           <div key={d.date} className="flex h-full flex-1 flex-col items-center justify-end gap-2" title={`${fmtDate(d.date)}: due ${rupees(d.collection)}${d.date > today ? '' : `, collected ${rupees(d.collected)}`}`}>
             <div className="relative flex h-full w-full max-w-12 items-end justify-center">
               <div className="hatch absolute bottom-0 w-full rounded-t border border-line" style={{ height: height(d.collection) }} />
-              {Number(d.collected) > 0 && <div className="absolute bottom-0 w-full rounded-t bg-primary" style={{ height: height(d.collected) }} />}
+              {Number(d.collected) > 0 && <div className="absolute bottom-0 w-full rounded-t bg-linear-to-t from-cherry to-[#b32a4b]" style={{ height: height(d.collected) }} />}
             </div>
             <span className={cx('text-xs', d.date === today ? 'rounded-[var(--radius-control)] bg-primary-soft px-2 font-semibold text-primary' : 'text-muted')}>{DAY[i]}</span>
           </div>

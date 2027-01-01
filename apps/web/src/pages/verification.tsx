@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { api, ApiError, openFile, type List } from '../api';
 import { agentShown, CheckStatus } from '../components/check-status';
-import { Button, Card, cx, DataTable, EmptyState, ErrorState, Field, fieldErrors, fmtDateTime, FormError, Input, last4Of, intoRow, PageHeader, Skeleton, useLoad } from '../components/ui';
+import { Button, Card, DataTable, EmptyState, ErrorState, Field, fieldErrors, fmtDateTime, FormError, Input, last4Of, intoRow, PageHeader, Skeleton, useLoad } from '../components/ui';
 import { useSession } from '../session';
 
 // §27.17. An agent's rows carry id, customer, type and status only; the admin's carry the rest.
@@ -31,9 +31,9 @@ export function VerificationPage() {
   return (
     <>
       <PageHeader title={ownOnly ? 'My checks' : 'Customer checks'} crumbs={['Verification', 'Checks']} />
-      <div role="tablist" aria-label="Check status" className="mb-3 flex gap-1 overflow-x-auto">
+      <div role="tablist" aria-label="Check status" className="nw-tabs mb-4 overflow-x-auto">
         {TABS.map((t) => (
-          <button key={t} role="tab" aria-selected={t === tab} ref={t === tab ? intoRow : undefined} onClick={() => setParams({ status: t })} className={cx('min-h-11 shrink-0 rounded-[var(--radius-control)] border px-3 text-sm capitalize', t === tab ? 'border-primary bg-primary text-white' : 'border-line')}>
+          <button key={t} role="tab" aria-selected={t === tab} ref={t === tab ? intoRow : undefined} onClick={() => setParams({ status: t })} className="nw-tab capitalize">
             {TAB_LABEL[t] ?? t}
           </button>
         ))}
