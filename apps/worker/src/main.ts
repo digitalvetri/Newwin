@@ -35,13 +35,19 @@ async function main(): Promise<void> {
   const scanner: Scanner = config.scan.provider === 'clamd' ? new ClamdScanner(config.scan.host, config.scan.port) : new MockScanner();
   log('info', 'upload scanning on', { scanner: scanner.name, mock: scanner.name === 'mock' });
   let scanning = false;
+  // After an error the next look waits 10 seconds, so a scanner that is down does not fill the log.
+  let scanAfter = 0;
+  const scanLog: typeof log = (level, msg, extra) => {
+    if (level === 'error') scanAfter = Date.now() + 10_000;
+    return log(level, msg, extra);
+  };
   const scanTick = async () => {
-    if (scanning || stopping) return;
+    if (scanning || stopping || Date.now() < scanAfter) return;
     scanning = true;
     try {
-      await scanPending(pool, scanner, config.scan.filesDir, log, config.fieldKey);
+      await scanPending(pool, scanner, config.scan.filesDir, scanLog, config.fieldKey);
     } catch (err) {
-      log('error', 'scan cycle failed', { error: (err as Error).message });
+      scanLog('error', 'scan cycle failed', { error: (err as Error).message });
     } finally {
       scanning = false;
     }

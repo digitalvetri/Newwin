@@ -105,14 +105,14 @@ export async function uploadFile(blob: Blob, fileName: string, classification: '
   return json.data.file_id;
 }
 
-/** Saves something that uses a fresh upload: waits for the virus check (it runs every 10 seconds), then gives up with the server's answer. */
+/** Saves something that uses a fresh upload: waits for the virus check (it runs every second), then gives up with the server's answer. */
 export async function afterScan<T>(save: () => Promise<T>): Promise<T> {
   for (let i = 0; ; i++) {
     try {
       return await save();
     } catch (e) {
-      if (!(e instanceof ApiError) || e.problem.code !== 'file_not_ready' || i >= 12) throw e;
-      await new Promise((ok) => setTimeout(ok, 1500));
+      if (!(e instanceof ApiError) || e.problem.code !== 'file_not_ready' || i >= 30) throw e;
+      await new Promise((ok) => setTimeout(ok, 600));
     }
   }
 }

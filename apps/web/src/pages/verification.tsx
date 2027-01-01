@@ -12,7 +12,7 @@ interface Detail {
   customer: { customer_code: string; full_name: string; date_of_birth: string };
   document: { id: string; document_type: string; file_id: string; version: number; is_current: boolean } | null;
   consent: { purpose: string; granted_at: string; withdrawn_at: string | null } | null;
-  attempts: { id: string; attempt_no: number; provider: string; is_mock: boolean; outcome: string; name_match_score: string | null; result_summary: Record<string, unknown>; error_code: string | null; completed_at: string; initiated_by: string }[];
+  attempts: { id: string; attempt_no: number; provider: string; is_mock: boolean; outcome: string; name_match_score: string | null; result_summary: Record<string, unknown>; error_code: string | null; completed_at: string; initiated_by: string; by_me: boolean }[];
 }
 
 
@@ -130,7 +130,8 @@ export function VerificationDetailPage() {
           </ol>
           <p className="mb-2 text-sm text-muted">Consent: {v.consent ? `${v.consent.purpose.replace(/_/g, ' ')}, ${fmtDateTime(v.consent.granted_at)}${v.consent.withdrawn_at ? ' (withdrawn)' : ''}` : 'none'}</p>
           {v.review_remarks && <p className="mb-2 text-sm">Remarks: {v.review_remarks}</p>}
-          {v.status === 'manual_review' && can('verification.review') && (
+          {v.status === 'manual_review' && can('verification.review') && v.attempts.at(-1)?.by_me && <p role="status" className="text-sm">You started this check, so another Admin must decide it.</p>}
+          {v.status === 'manual_review' && can('verification.review') && !v.attempts.at(-1)?.by_me && (
             <form onSubmit={(e) => e.preventDefault()} className="space-y-3">
               {v.verification_type === 'aadhaar' && (
                 <Field label="Last four digits on the card" required={!v.aadhaar_masked} error={fe.aadhaar_last4} hint={v.aadhaar_masked ? `Saved: ${v.aadhaar_masked}. Type them only if that is wrong.` : 'Never type the full number.'}>

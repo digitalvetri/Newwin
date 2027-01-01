@@ -204,13 +204,13 @@ export const START_TICKS: Readonly<Record<Exclude<SystemRole, 'ADMIN'>, readonly
 export const SYSTEM_ROLES: ReadonlyArray<{ code: SystemRole; name: string; base_role: SystemRole; sees_all: boolean }> = (Object.keys(ROLE_NAMES) as SystemRole[]).map((r) => ({ code: r, name: ROLE_NAMES[r], base_role: r, sees_all: r !== 'FIELD_AGENT' }));
 
 /**
- * What the Admin does not do, so that one person can never create a loan, approve it and take the
- * money (K3). Everything else is the Admin's. Giving the money is the Branch Credit Manager's work; the Admin
+ * What the Admin does not do (K3). Everything else is the Admin's. Since decision 0027 the Admin also adds
+ * customers, runs the checks and applies for loans; that one person never creates a loan and approves or
+ * pays it is checked on each loan (`whyNotDecide` and `whyNotPay`), not by taking these rights away. Giving the money is the Branch Credit Manager's work; the Admin
  * may do it in their absence, with a reason that is kept (C-27).
  */
 const NOT_ADMIN: readonly PermissionCode[] = [
-  'customer.write', 'group.write', 'business.write', 'application.write', 'verification.initiate', 'verification.paid', 'expense.write',
-  'collection.record', 'reversal.request', 'handover.submit', 'followup.write', 'grt.write', 'grt.done',
+  'expense.write', 'collection.record', 'reversal.request', 'handover.submit', 'followup.write', 'grt.write', 'grt.done',
 ];
 
 export function permissionsForBaseRole(role: SystemRole): PermissionCode[] {

@@ -145,7 +145,7 @@ export class VerificationsService implements OnModuleInit, OnModuleDestroy {
     const attempts = await this.db
       .selectFrom('verification_attempts as a')
       .innerJoin('users as u', 'u.id', 'a.initiated_by')
-      .select(['a.id', 'a.attempt_no', 'a.provider', 'a.is_mock', 'a.provider_reference', 'a.outcome', 'a.name_match_score', 'a.result_summary', 'a.error_code', 'a.started_at', 'a.completed_at', 'u.full_name as initiated_by'])
+      .select(['a.id', 'a.attempt_no', 'a.provider', 'a.is_mock', 'a.provider_reference', 'a.outcome', 'a.name_match_score', 'a.result_summary', 'a.error_code', 'a.started_at', 'a.completed_at', 'u.full_name as initiated_by', sql<boolean>`a.initiated_by = ${principal.userId}`.as('by_me')])
       .where('a.verification_id', '=', id)
       .orderBy('a.attempt_no')
       .execute();
