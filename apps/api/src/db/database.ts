@@ -28,6 +28,8 @@ export function createDatabase(config: AppConfig['database']): Database {
     // A question that gets no connection is answered with an error, never left waiting for ever.
     connectionTimeoutMillis: 15_000,
     application_name: 'newwin-api',
+    // The questions here are short: compiling one first (JIT) took over a second, answering it took 0.1.
+    options: '-c jit=off',
   });
   pool.on('error', (err) => {
     // An idle client failing is logged, not swallowed; the pool replaces the client.

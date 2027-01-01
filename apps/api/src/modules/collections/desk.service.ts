@@ -36,7 +36,11 @@ export class DeskService {
     private readonly figures: FiguresService,
   ) {}
 
-  /** `f`: one row for each loan that has money given, with what is due, late, partly paid, paid ahead and promised. */
+  /**
+   * `f`: one row for each loan that has money given, with what is due, late, partly paid, paid ahead and promised.
+   * Each loan looks up its own rows (LATERAL, by index): PostgreSQL 16 cannot guess how many loans `mine` holds, and
+   * joined as whole tables it read them again for every loan.
+   */
   private facts(principal: Principal, q: Query, date: string): RawBuilder<unknown> {
     const s = this.scope.of(principal);
     const today = todayIst();
@@ -58,28 +62,6 @@ export class DeskService {
            ${q.agent_id ? sql`AND ${ScopeService.agentOfLoan()} = ${q.agent_id}` : sql``}
            ${q.pin_code ? sql`AND EXISTS (SELECT 1 FROM customer_addresses pa WHERE pa.customer_id = l.customer_id AND pa.is_current AND pa.pin_code = ${q.pin_code})` : sql``}
            ${like ? sql`AND (c.full_name ILIKE ${like} OR c.customer_code ILIKE ${like} OR l.loan_no ILIKE ${like} OR g.group_code ILIKE ${like} OR g.name ILIKE ${like} ${digits.length >= 3 ? sql`OR c.primary_mobile LIKE ${mobileLike(principal, digits)}` : sql``})` : sql``}),
-      ins AS (
-        SELECT i.loan_id, count(*)::int AS payments,
-               coalesce(sum(${left}) FILTER (WHERE i.due_date = ${date}), 0)::numeric(14,2) AS due_today,
-               coalesce(sum(${left}) FILTER (WHERE i.due_date < ${date}), 0)::numeric(14,2) AS arrears,
-               coalesce(sum(${left}) FILTER (WHERE i.due_date < ${today}), 0)::numeric(14,2) AS late,
-               count(*) FILTER (WHERE i.due_date < ${today} AND ${left} > 0)::int AS missed,
-               min(i.due_date) FILTER (WHERE i.due_date < ${today} AND ${left} > 0) AS oldest,
-               bool_or(i.due_date = ${date}) AS meets, bool_or(i.due_date = ${date} AND ${left} > 0) AS unpaid_that_day,
-               max(i.instalment_no) FILTER (WHERE i.due_date <= ${date}) AS instalment_no,
-               coalesce(sum(${paid}) FILTER (WHERE i.due_date <= ${today} AND ${paid} > 0 AND ${left} > 0), 0)::numeric(14,2) AS part_paid,
-               coalesce(sum(${left}) FILTER (WHERE i.due_date <= ${today} AND ${paid} > 0 AND ${left} > 0), 0)::numeric(14,2) AS part_left,
-               coalesce(sum(${paid}) FILTER (WHERE i.due_date > ${today}), 0)::numeric(14,2) AS ahead,
-               min(i.instalment_no) FILTER (WHERE i.due_date > ${today} AND ${paid} > 0) AS ahead_from, max(i.instalment_no) FILTER (WHERE i.due_date > ${today} AND ${paid} > 0) AS ahead_to,
-               min(i.due_date) FILTER (WHERE ${left} > 0) AS next_due
-          FROM repayment_instalments i JOIN repayment_schedules sc ON sc.id = i.schedule_id AND sc.is_current WHERE i.loan_id IN (SELECT id FROM mine) GROUP BY i.loan_id),
-      pay AS (
-        SELECT p.loan_id, bool_or(${day(sql`p.collected_at`)} = ${date}) AS that_day, coalesce(sum(p.amount) FILTER (WHERE p.status = 'pending_confirmation'), 0) AS waiting,
-               max(p.collected_at) FILTER (WHERE EXISTS (SELECT 1 FROM payment_allocations a WHERE a.payment_id = p.id AND a.amount > 0)) AS last_paid, max(p.collected_at) FILTER (WHERE ${day(sql`p.collected_at`)} = ${date}) AS paid_at
-          FROM payments p WHERE p.status IN ('posted','pending_confirmation') AND p.loan_id IN (SELECT id FROM mine) GROUP BY p.loan_id),
-      fu AS (SELECT DISTINCT ON (x.loan_id) x.loan_id, x.outcome, x.contacted_at, x.channel, x.notes, x.next_followup_at, u.full_name AS by_name FROM followups x JOIN users u ON u.id = x.agent_id WHERE x.loan_id IN (SELECT id FROM mine) ORDER BY x.loan_id, x.contacted_at DESC, x.created_at DESC),
-      said AS (SELECT DISTINCT ON (x.loan_id) x.loan_id, x.outcome, x.contacted_at FROM followups x WHERE x.outcome <> 'paid' AND x.channel = 'meeting' AND ${day(sql`x.contacted_at`)} = ${date} AND x.loan_id IN (SELECT id FROM mine) ORDER BY x.loan_id, x.contacted_at DESC),
-      pr AS (SELECT DISTINCT ON (x.loan_id) x.loan_id, x.promised_amount, x.promised_date, x.contacted_at, u.full_name AS taken_by FROM followups x JOIN users u ON u.id = x.agent_id WHERE x.outcome = 'promise_to_pay' AND x.promised_date IS NOT NULL AND x.loan_id IN (SELECT id FROM mine) ORDER BY x.loan_id, x.contacted_at DESC, x.created_at DESC),
       f AS (
         SELECT mine.*, ins.payments, ins.due_today, ins.arrears, ins.late, ins.missed, ins.oldest, ins.meets, ins.unpaid_that_day, ins.instalment_no, ins.part_paid, ins.part_left, ins.ahead, ins.ahead_from, ins.ahead_to, ins.next_due,
                CASE WHEN ins.oldest IS NOT NULL AND coalesce(pay.waiting, 0) < ins.late THEN ${today}::date - ins.oldest ELSE 0 END AS days_late,
@@ -89,7 +71,29 @@ export class DeskService {
                pr.promised_amount, pr.promised_date, pr.contacted_at AS promised_at, pr.taken_by,
                CASE WHEN pr.promised_date IS NULL THEN NULL
                     WHEN kept.amount >= coalesce(pr.promised_amount, 0.01) THEN 'kept' WHEN pr.promised_date < ${today} THEN 'broken' WHEN pr.promised_date = ${today} THEN 'today' ELSE 'coming' END AS promise
-          FROM mine JOIN ins ON ins.loan_id = mine.id LEFT JOIN pay ON pay.loan_id = mine.id LEFT JOIN fu ON fu.loan_id = mine.id LEFT JOIN said ON said.loan_id = mine.id LEFT JOIN pr ON pr.loan_id = mine.id
+          FROM mine
+          JOIN LATERAL (
+            SELECT i.loan_id, count(*)::int AS payments,
+                   coalesce(sum(${left}) FILTER (WHERE i.due_date = ${date}), 0)::numeric(14,2) AS due_today,
+                   coalesce(sum(${left}) FILTER (WHERE i.due_date < ${date}), 0)::numeric(14,2) AS arrears,
+                   coalesce(sum(${left}) FILTER (WHERE i.due_date < ${today}), 0)::numeric(14,2) AS late,
+                   count(*) FILTER (WHERE i.due_date < ${today} AND ${left} > 0)::int AS missed,
+                   min(i.due_date) FILTER (WHERE i.due_date < ${today} AND ${left} > 0) AS oldest,
+                   bool_or(i.due_date = ${date}) AS meets, bool_or(i.due_date = ${date} AND ${left} > 0) AS unpaid_that_day,
+                   max(i.instalment_no) FILTER (WHERE i.due_date <= ${date}) AS instalment_no,
+                   coalesce(sum(${paid}) FILTER (WHERE i.due_date <= ${today} AND ${paid} > 0 AND ${left} > 0), 0)::numeric(14,2) AS part_paid,
+                   coalesce(sum(${left}) FILTER (WHERE i.due_date <= ${today} AND ${paid} > 0 AND ${left} > 0), 0)::numeric(14,2) AS part_left,
+                   coalesce(sum(${paid}) FILTER (WHERE i.due_date > ${today}), 0)::numeric(14,2) AS ahead,
+                   min(i.instalment_no) FILTER (WHERE i.due_date > ${today} AND ${paid} > 0) AS ahead_from, max(i.instalment_no) FILTER (WHERE i.due_date > ${today} AND ${paid} > 0) AS ahead_to,
+                   min(i.due_date) FILTER (WHERE ${left} > 0) AS next_due
+              FROM repayment_instalments i JOIN repayment_schedules sc ON sc.id = i.schedule_id AND sc.is_current WHERE i.loan_id = mine.id GROUP BY i.loan_id) ins ON true
+          LEFT JOIN LATERAL (
+            SELECT p.loan_id, bool_or(${day(sql`p.collected_at`)} = ${date}) AS that_day, coalesce(sum(p.amount) FILTER (WHERE p.status = 'pending_confirmation'), 0) AS waiting,
+                   max(p.collected_at) FILTER (WHERE EXISTS (SELECT 1 FROM payment_allocations a WHERE a.payment_id = p.id AND a.amount > 0)) AS last_paid, max(p.collected_at) FILTER (WHERE ${day(sql`p.collected_at`)} = ${date}) AS paid_at
+              FROM payments p WHERE p.status IN ('posted','pending_confirmation') AND p.loan_id = mine.id GROUP BY p.loan_id) pay ON true
+          LEFT JOIN LATERAL (SELECT x.loan_id, x.outcome, x.contacted_at, x.channel, x.notes, x.next_followup_at, u.full_name AS by_name FROM followups x JOIN users u ON u.id = x.agent_id WHERE x.loan_id = mine.id ORDER BY x.contacted_at DESC, x.created_at DESC LIMIT 1) fu ON true
+          LEFT JOIN LATERAL (SELECT x.loan_id, x.outcome, x.contacted_at FROM followups x WHERE x.outcome <> 'paid' AND x.channel = 'meeting' AND ${day(sql`x.contacted_at`)} = ${date} AND x.loan_id = mine.id ORDER BY x.contacted_at DESC LIMIT 1) said ON true
+          LEFT JOIN LATERAL (SELECT x.loan_id, x.promised_amount, x.promised_date, x.contacted_at, u.full_name AS taken_by FROM followups x JOIN users u ON u.id = x.agent_id WHERE x.outcome = 'promise_to_pay' AND x.promised_date IS NOT NULL AND x.loan_id = mine.id ORDER BY x.contacted_at DESC, x.created_at DESC LIMIT 1) pr ON true
           LEFT JOIN LATERAL (SELECT coalesce(sum(p.amount), 0) AS amount FROM payments p WHERE p.loan_id = mine.id AND p.status IN ('posted','pending_confirmation') AND p.collected_at > pr.contacted_at AND ${day(sql`p.collected_at`)} <= pr.promised_date) kept ON pr.loan_id IS NOT NULL)`;
   }
 
