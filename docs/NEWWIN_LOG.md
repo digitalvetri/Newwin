@@ -155,6 +155,9 @@ The work order is [NEWWIN_FINAL.md](NEWWIN_FINAL.md). Branch `newwin-final`, sta
 | Mobile search without the right to see mobile numbers | Finds only the whole number, so hidden digits cannot be tried out |
 | API routes that no screen calls (customer assignments, draft templates, system health, old due and overdue lists) | Kept: each has its own permission, and the tests use them as a second way to compare the figures |
 | An individual loan for somebody with a running loan | Allowed as before, but the list and the form now say 'Has a running loan' |
+| Very large UPI or bank payment | No upper limit is made up. The box shows how the money is divided, and it counts only after the Admin has checked it. |
+| Expense date | A day that has not come yet is refused by the server too, not only by the box. |
+| Follow-up | A promised date and amount are saved only when the result is a promise. |
 
 ## Needed from New Win
 

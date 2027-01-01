@@ -5,7 +5,7 @@ import { sql, type RawBuilder } from 'kysely';
 import type { Principal } from '../../common/access';
 import { ScopeService } from '../../common/scope.service';
 import { DATABASE, type Database } from '../../db/database';
-import { loanWhere } from '../reports/filters';
+import { loansOnce, loanWhere } from '../reports/filters';
 
 const m = (v: unknown) => new Decimal(String(v ?? 0)).toFixed(2);
 
@@ -37,10 +37,10 @@ export class FiguresService {
 
   /** Every day from..to, also the days with nothing. */
   async days(principal: Principal, f: Partial<ReportFilters>, from: string, to: string): Promise<DayFigures[]> {
-    const due = loanWhere(this.scope, principal, f, { status: false });
-    const at = (table: string) => loanWhere(this.scope, principal, f, { status: false, at: sql.ref(`${table}.posted_at`) });
+    const due = loanWhere(this.scope, principal, f, { status: false, once: true });
+    const at = (table: string) => loanWhere(this.scope, principal, f, { status: false, once: true, at: sql.ref(`${table}.posted_at`) });
     const rows = await sql<{ d: string; collection: string; collected: string; savings_collection: string; savings_collected: string }>`
-      WITH days AS (SELECT generate_series(${from}::date, ${to}::date, '1 day')::date AS d),
+      WITH ${loansOnce(this.scope, principal)} days AS (SELECT generate_series(${from}::date, ${to}::date, '1 day')::date AS d),
       due AS (
         SELECT i.due_date AS d, sum(i.total_due) AS collection, sum(l.usual_savings) AS savings
           FROM repayment_instalments i JOIN repayment_schedules sc ON sc.id = i.schedule_id AND sc.is_current JOIN loans l ON l.id = i.loan_id
@@ -65,12 +65,12 @@ export class FiguresService {
 
   /** The same five figures, for each Field Executive or center instead of each day (C-30). They add up to `days`. */
   async by(principal: Principal, f: Partial<ReportFilters>, from: string, to: string, by: 'agent' | 'center'): Promise<({ id: string | null; name: string | null } & Figures)[]> {
-    const due = loanWhere(this.scope, principal, f, { status: false });
-    const at = (table: string) => loanWhere(this.scope, principal, f, { status: false, at: sql.ref(`${table}.posted_at`) });
+    const due = loanWhere(this.scope, principal, f, { status: false, once: true });
+    const at = (table: string) => loanWhere(this.scope, principal, f, { status: false, once: true, at: sql.ref(`${table}.posted_at`) });
     const who = by === 'agent' ? ScopeService.agentOfLoan() : sql`(SELECT coalesce(g.center_id, c.center_id) FROM customers c LEFT JOIN groups g ON g.id = l.group_id WHERE c.id = l.customer_id)`;
     const name = by === 'agent' ? sql`(SELECT full_name FROM users WHERE id = x.who)` : sql`(SELECT name FROM centers WHERE id = x.who)`;
     const rows = await sql<{ id: string | null; name: string | null; collection: string; collected: string; savings_collection: string; savings_collected: string }>`
-      WITH parts AS (
+      WITH ${loansOnce(this.scope, principal)} parts AS (
         SELECT i.loan_id, i.total_due AS collection, 0::numeric AS collected, l.usual_savings AS savings_collection, 0::numeric AS savings_collected
           FROM repayment_instalments i JOIN repayment_schedules sc ON sc.id = i.schedule_id AND sc.is_current JOIN loans l ON l.id = i.loan_id
          WHERE i.due_date BETWEEN ${from} AND ${to} AND l.status IN ('active','closed') ${due}
@@ -89,9 +89,9 @@ export class FiguresService {
 
   /** Row 3: what is left. An unpaid instalment is in "not collected" on its day and in "overdue" from the next, never in both. */
   async left(principal: Principal, f: Partial<ReportFilters>, date: string) {
-    const w = loanWhere(this.scope, principal, f, { status: false });
+    const w = loanWhere(this.scope, principal, f, { status: false, once: true });
     const r = await sql<{ not_collected: string; not_collected_people: number; overdue: string; overdue_people: number; principal: string }>`
-      WITH unpaid AS (
+      WITH ${loansOnce(this.scope, principal)} unpaid AS (
         SELECT l.id, l.customer_id, sum(i.total_due - i.principal_paid - i.interest_paid) FILTER (WHERE i.due_date = ${date}) AS that_day, sum(i.total_due - i.principal_paid - i.interest_paid) AS to_date
           FROM repayment_instalments i JOIN repayment_schedules sc ON sc.id = i.schedule_id AND sc.is_current JOIN loans l ON l.id = i.loan_id
          WHERE l.status = 'active' AND i.due_date <= ${date} AND i.principal_paid + i.interest_paid < i.total_due ${w} GROUP BY l.id)
