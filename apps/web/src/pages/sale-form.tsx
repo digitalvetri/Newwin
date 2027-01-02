@@ -380,7 +380,7 @@ export function SaleFormPage() {
 
       <div className="mb-3 empty:hidden"><FormError error={sendError} /></div>
       {write && (
-        <div className="sticky bottom-14 z-20 -mx-4 flex flex-col gap-3 border-t border-line bg-surface px-4 py-3 shadow-card md:bottom-0 md:-mx-8 md:flex-row md:items-center md:justify-between md:px-8">
+        <div className="sticky bottom-[calc(3.5rem+var(--safe-bottom))] z-20 -mx-4 flex flex-col gap-3 border-t border-line bg-surface px-4 py-3 shadow-card md:bottom-0 md:-mx-8 md:flex-row md:items-center md:justify-between md:px-8">
           <div aria-live="polite" className="min-w-0 text-sm">
             {v.needs.length === 0 ? <p className="font-semibold text-success">Everything needed is here.</p> : (
               <p className="flex max-h-40 flex-wrap items-center gap-x-2 overflow-y-auto">

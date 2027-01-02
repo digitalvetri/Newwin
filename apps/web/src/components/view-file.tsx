@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ApiError, afterScan, openFile } from '../api';
+import { SavePdf } from './phone-app';
 import { Button, Dialog, FormError } from './ui';
 
 /** Opens one private file over the page. Every opening is on record at the server. */
@@ -25,7 +26,7 @@ export function ViewFile({ fileId, label, purpose, pdf, name }: { fileId: string
       {(url || error) && (
         <Dialog title={label} wide onClose={() => { setUrl(null); setError(null); }}>
           <FormError error={error} />
-          {url && (pdf ? <a href={url} download={name ?? `${label}.pdf`} className="inline-flex min-h-11 items-center rounded-[var(--radius-control)] bg-primary px-5 text-sm font-semibold text-white">Save the PDF</a> : <img src={url} alt={label} className="mx-auto max-h-[70vh] rounded-card" />)}
+          {url && (pdf ? <SavePdf url={url} name={name ?? `${label}.pdf`} /> : <img src={url} alt={label} className="mx-auto max-h-[70vh] rounded-card" />)}
         </Dialog>
       )}
     </>

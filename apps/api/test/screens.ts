@@ -3,7 +3,7 @@
  * harness's API and database. They catch faults that only exist between the screen and the server.
  */
 import { createRequire } from 'node:module';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -26,6 +26,8 @@ interface Vite {
   preview: (o: object) => Promise<{ httpServer: { address: () => unknown }; close: () => Promise<void> }>;
 }
 const WEB = join(__dirname, '..', '..', 'web');
+/** The browser rules of the real site: what they block there is blocked here too. */
+const RULES = /Content-Security-Policy "([^"]+)"/.exec(readFileSync(join(__dirname, '..', '..', '..', 'infra', 'docker', 'Caddyfile'), 'utf8'))![1]!;
 
 export interface Screens {
   /** A signed-in page. `width` 375 is a phone; the default is a desktop. With `phone` of startScreens it is that phone. */
@@ -37,7 +39,7 @@ export interface Screens {
 export const PHONES = { 'iPhone with Safari': { engine: 'webkit', device: 'iPhone 13' }, 'Android with Chrome': { engine: 'chromium', device: 'Pixel 7' } } as const;
 
 /** `camera`: a .y4m film shown to the page as the phone's camera. `at`: where the phone says it is. */
-export async function startScreens(h: Harness, o: { camera?: string; at?: { latitude: number; longitude: number; accuracy: number }; phone?: keyof typeof PHONES } = {}): Promise<Screens> {
+export async function startScreens(h: Harness, o: { camera?: string; at?: { latitude: number; longitude: number; accuracy: number }; phone?: keyof typeof PHONES; /** With the helper of the "No internet" page. The test tool can miss a request that passes by it, so a test that cuts the line would not cut it. */ helper?: boolean } = {}): Promise<Screens> {
   // A second kind of phone in the same file finds the app already listening.
   if (!h.built.app.getHttpServer().listening) await h.built.app.listen(0, '127.0.0.1');
   const api = `http://127.0.0.1:${(h.built.app.getHttpServer().address() as AddressInfo).port}`;
@@ -46,7 +48,7 @@ export async function startScreens(h: Harness, o: { camera?: string; at?: { lati
   const outDir = mkdtempSync(join(tmpdir(), 'newwin-web-'));
   const server = { proxy: { '/api': api } };
   await vite.build({ root: WEB, logLevel: 'error', build: { outDir, emptyOutDir: true, minify: false } });
-  const web = await vite.preview({ root: WEB, logLevel: 'error', server, build: { outDir }, preview: { host: '127.0.0.1', port: 0, proxy: { '/api': api } } });
+  const web = await vite.preview({ root: WEB, logLevel: 'error', server, build: { outDir }, preview: { host: '127.0.0.1', port: 0, proxy: { '/api': api }, headers: { 'Content-Security-Policy': RULES } } });
   const base = `http://127.0.0.1:${(web.httpServer.address() as AddressInfo).port}`;
   type Engine = { launch: (o?: object) => Promise<Browser> };
   const play = createRequire(join(__dirname, '..', '..', 'pdf', 'package.json'))('playwright-core') as { chromium: Engine; webkit: Engine; devices: Record<string, object> };
@@ -56,7 +58,7 @@ export async function startScreens(h: Harness, o: { camera?: string; at?: { lati
   const signedIn = new Map<string, Awaited<ReturnType<Awaited<ReturnType<Browser['newContext']>>['storageState']>>>();
   return {
     open: async (who, path = '/', width = 1280) => {
-      const context = await browser.newContext({ baseURL: base, viewport: { width, height: width < 500 ? 812 : 900 }, ...(phone ? play.devices[phone.device] : {}), timezoneId: 'Asia/Kolkata', locale: 'en-IN', storageState: signedIn.get(who), ...(o.at ? { geolocation: o.at } : {}), permissions: [...(o.camera ? ['camera'] : []), ...(o.at ? ['geolocation'] : [])] });
+      const context = await browser.newContext({ baseURL: base, serviceWorkers: o.helper ? 'allow' : 'block', viewport: { width, height: width < 500 ? 812 : 900 }, ...(phone ? play.devices[phone.device] : {}), timezoneId: 'Asia/Kolkata', locale: 'en-IN', storageState: signedIn.get(who), ...(o.at ? { geolocation: o.at } : {}), permissions: [...(o.camera ? ['camera'] : []), ...(o.at ? ['geolocation'] : [])] });
       const page = await context.newPage();
       page.setDefaultTimeout(8_000);
       if (who && !signedIn.has(who)) {

@@ -3,6 +3,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { afterScan, api, openDownload, openFile, uploadFile } from '../api';
 import { useSession } from '../session';
 import { istToday, rupees, useSensitive } from './loan-ui';
+import { openPlace, saveFile } from './phone-app';
 import { Button, cx, ErrorState, Field, FormError, Input, Select, Skeleton, StatusBadge, useLoad } from './ui';
 
 interface SavedForm { id: string; template_code: string; status: string; file_id: string | null; error_message: string | null; voided_at: string | null }
@@ -24,34 +25,22 @@ export async function readyForm(loanId: string, code: string): Promise<string> {
   throw new Error('The form is taking longer than usual. Try again in a minute.');
 }
 
-/** Saves a blob to the computer. No new tab, so the browser does not block it. */
-function save(url: string, name: string) {
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = name;
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
-}
-
 /**
  * Opens a PDF in a new tab and, for Print, starts the printing. The tab is opened on the click itself,
  * before any waiting, or the browser blocks it as a pop-up; when it is blocked anyway the file is saved instead.
  */
 async function show(url: string, name: string, print: boolean) {
-  const tab = window.open('about:blank', '_blank');
+  const place = openPlace();
   let file: string;
   try {
     file = await openDownload(url);
   } catch (e) {
-    tab?.close();
+    place.close();
     throw e;
   }
-  if (!tab) return save(file, name);
-  tab.location.href = file;
+  const tab = place.show(file, name);
   // The browser's own PDF page has the print button too, for a browser that ignores this.
-  if (print) setTimeout(() => { try { tab.focus(); tab.print(); } catch { /* a PDF page another program draws cannot be printed from here */ } }, 1200);
+  if (print && tab) setTimeout(() => { try { tab.focus(); tab.print(); } catch { /* a PDF page another program draws cannot be printed from here */ } }, 1200);
 }
 
 /** View, Print and, where asked, Download of one PDF. */
@@ -62,7 +51,7 @@ export function PdfButtons({ url, name, label, download = false }: { url: string
       <span className="flex flex-wrap gap-2">
         <Button aria-label={`View ${label}`} busy={act.busy} onClick={() => void act.run(() => show(url, name, false))}>View</Button>
         <Button aria-label={`Print ${label}`} busy={act.busy} onClick={() => void act.run(() => show(url, name, true))}>Print</Button>
-        {download && <Button aria-label={`Download ${label}`} busy={act.busy} onClick={() => void act.run(async () => save(await openDownload(url), name))}>Download</Button>}
+        {download && <Button aria-label={`Download ${label}`} busy={act.busy} onClick={() => void act.run(async () => saveFile(await openDownload(url), name))}>Download</Button>}
       </span>
       <FormError error={act.error} />
       {act.prompt}
@@ -124,7 +113,7 @@ function SignedCopy({ form, who, onChanged }: { form: KeptForm; who: string; onC
         {signed ? (
           <>
             <StatusBadge status="uploaded" tone="green" />
-            <Button variant="ghost" busy={act.busy} aria-label={`Open the signed ${form.name} of ${who}`} onClick={() => void act.run(async () => save(await openFile(signed.file_id, 'Open the signed copy'), `signed-${form.document_no}`))}>Open</Button>
+            <Button variant="ghost" busy={act.busy} aria-label={`Open the signed ${form.name} of ${who}`} onClick={() => void act.run(async () => saveFile(await openFile(signed.file_id, 'Open the signed copy'), `signed-${form.document_no}`))}>Open</Button>
           </>
         ) : <span className="text-warning">not uploaded</span>}
         {can('document.upload') && !open && <Button variant={signed ? 'ghost' : 'secondary'} aria-label={`Upload the signed ${form.name} of ${who}`} onClick={() => setOpen(true)}>{signed ? 'Upload another' : 'Upload'}</Button>}
@@ -216,7 +205,7 @@ export function ApplicationForms({ applicationId, customerId }: { applicationId:
       {!customerId && (
         <div className="mb-3 flex flex-wrap gap-2">
           <Button variant="primary" busy={act.busy} onClick={() => void act.run(() => show(url, name, true))}>Print all</Button>
-          <Button busy={act.busy} onClick={() => void act.run(async () => save(await openDownload(url), name))}>Download all</Button>
+          <Button busy={act.busy} onClick={() => void act.run(async () => saveFile(await openDownload(url), name))}>Download all</Button>
         </div>
       )}
       {missing && can('generated_document.create') && (

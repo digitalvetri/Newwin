@@ -4,6 +4,7 @@ import { useSearchParams } from 'react-router';
 import { api, openDownload, ApiError } from '../api';
 import { istToday } from '../components/loan-ui';
 import { Avatar, Button, Card, cx, DataTable, Dialog, EmptyState, ErrorState, Field, fieldErrors, fmtDate, fmtMonth, fmtTime, FormError, Input, numberOf, PageHeader, Select, Skeleton, StatusBadge, useLoad, useSubmit } from '../components/ui';
+import { saveFile } from '../components/phone-app';
 import { useSession } from '../session';
 
 type Place = { latitude: number; longitude: number } | null;
@@ -36,9 +37,7 @@ export function AttendancePage() {
     setBusy(true);
     setError(null);
     try {
-      const url = await openDownload(`/api/v1/attendance/export?month=${month}`);
-      Object.assign(document.createElement('a'), { href: url, download: `attendance-${month}.xlsx` }).click();
-      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      saveFile(await openDownload(`/api/v1/attendance/export?month=${month}`), `attendance-${month}.xlsx`);
     } catch (e) { setError(e as ApiError); } finally { setBusy(false); }
   };
   return (

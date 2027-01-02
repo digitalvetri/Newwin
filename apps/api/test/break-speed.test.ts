@@ -114,7 +114,7 @@ async function timed(p: Page, go: () => Promise<unknown>, words: string | RegExp
   const t = performance.now();
   await go();
   await p.locator('main').getByText(words).filter({ visible: true }).first().waitFor({ timeout: 20_000 });
-  await p.waitForFunction("!document.querySelector('main [aria-busy=true]')", undefined, { timeout: 20_000 });
+  await p.locator('main [aria-busy=true]').first().waitFor({ state: 'detached', timeout: 20_000 });
   return Math.round(performance.now() - t);
 }
 
@@ -207,7 +207,7 @@ describe('5,000 customers and 2,000 loans', () => {
       for (const code of codes) {
         const t = performance.now();
         await p.goto(`/reports/${code}${REPORTS[code].period ? `?from=${new Date(Date.now() - 60 * DAY).toISOString().slice(0, 10)}&to=${new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10)}` : ''}`);
-        const ok = await p.getByRole('list', { name: 'Main figures' }).waitFor({ timeout: 20_000 }).then(() => p.waitForFunction("!document.querySelector('main [aria-busy=true]')", undefined, { timeout: 20_000 })).then(() => true, () => false);
+        const ok = await p.getByRole('list', { name: 'Main figures' }).waitFor({ timeout: 20_000 }).then(() => p.locator('main [aria-busy=true]').first().waitFor({ state: 'detached', timeout: 20_000 })).then(() => true, () => false);
         const ms = Math.round(performance.now() - t);
         const rows = await p.locator('main tbody tr').count();
         say(`${who}, report ${code}: ${ms} ms, ${rows} rows on the page`);

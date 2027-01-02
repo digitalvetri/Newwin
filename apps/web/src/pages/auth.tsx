@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type InputHTMLAttributes, 
 import { Navigate, useNavigate, useSearchParams } from 'react-router';
 import { api, ApiError } from '../api';
 import type { GoldTree } from '../components/gold-tree';
+import { InstallLine } from '../components/phone-app';
 import { TreeScene } from '../components/tree-scene';
 import { Button, fieldErrors, FormError } from '../components/ui';
 import { useSession } from '../session';
@@ -127,6 +128,7 @@ export function LoginPage() {
           Forgot password?
         </a>
       </form>
+      <InstallLine />
     </AuthCard>
   );
 }

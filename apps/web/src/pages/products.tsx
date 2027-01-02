@@ -13,7 +13,7 @@ export function ProductsPage() {
   const list = useLoad(() => api<Products>('GET', '/products'), []);
   const [open, setOpen] = useState<Product | 'new' | null>(null);
   const [saved, setSaved] = useState('');
-  const done = async (words: string) => { setOpen(null); setSaved(words); await list.reload(); };
+  const done = async (words: string) => { setOpen(null); await list.reload(); setSaved(words); };
   if (list.loading && !list.data) return <Skeleton />;
   if (list.error) return <ErrorState error={list.error} onRetry={list.reload} />;
   const { data, meta } = list.data!;

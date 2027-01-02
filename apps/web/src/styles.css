@@ -74,6 +74,12 @@ h3 { font-size: clamp(0.95rem, 0.75rem + 0.3vw, 1.1rem); font-weight: 600; }
 .tabular { font-variant-numeric: tabular-nums; }
 :focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 
+/* As an app on the phone the page reaches the edges of the glass: nothing may lie under the line at the
+   bottom of an iPhone or beside its camera. Everywhere else these are 0. */
+:root { --safe-bottom: env(safe-area-inset-bottom, 0px); }
+body { padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px); }
+.nw-bottom-bar { padding-bottom: var(--safe-bottom); }
+
 /* ---------- Scrollbar polish ---------- */
 .nw-sidebar { scrollbar-width: none; -ms-overflow-style: none; }
 .nw-sidebar::-webkit-scrollbar { width: 0; height: 0; display: none; }

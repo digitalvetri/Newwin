@@ -100,7 +100,7 @@ export function ReportTable({ report, columns, rows, sort, onSort, busy, more }:
       </div>
       {more}
       {main && (
-        <details className="sticky bottom-16 z-10 mt-3 rounded-card border border-primary bg-primary-soft shadow-card md:hidden">
+        <details className="sticky bottom-[calc(4rem+var(--safe-bottom))] z-10 mt-3 rounded-card border border-primary bg-primary-soft shadow-card md:hidden">
           <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-3 px-4 text-sm font-semibold"><span>Total{summed.length > 1 && <span className="font-normal text-muted">, {main.label}</span>}</span><span className="tabular">{total(main, report)}</span></summary>
           {summed.length > 1 && (
             <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 border-t border-line px-4 py-3 text-sm">

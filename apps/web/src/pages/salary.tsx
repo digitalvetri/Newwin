@@ -4,6 +4,7 @@ import { Link, useSearchParams } from 'react-router';
 import { api, ApiError, openDownload } from '../api';
 import { istToday, rupees, Tabs } from '../components/loan-ui';
 import { Avatar, Button, Card, cx, DataTable, Dialog, EmptyState, ErrorState, Field, fieldErrors, fmtDate, fmtMonth, FormError, Input, numberOf, PageHeader, Select, Skeleton, StatusBadge, useKey, useLoad, useSubmit, type Column } from '../components/ui';
+import { openPlace } from '../components/phone-app';
 
 interface PersonRow { id: string; staff_code: string; full_name: string; role_name: string; has_photo: boolean; monthly_salary: string | null; from_month: string | null; advance_open: string }
 interface Rate { id: string; from_month: string; monthly_salary: string; allowances: string; deductions: string; pf: string | null; esi: string | null; professional_tax: string | null; leave_paid: boolean; by: string }
@@ -22,13 +23,11 @@ const amountOf = (v: string) => rupees(v).replace('₹', '');
 
 /** Opens a pay slip in a new tab. The tab is opened with the press, so the browser does not block it. */
 export async function openSlip(id: string) {
-  const w = window.open('', '_blank');
+  const place = openPlace();
   try {
     const url = await openDownload(`/api/v1/salary/slips/${id}/pdf`);
-    if (w) w.location.href = url;
-    else window.location.href = url;
-    setTimeout(() => URL.revokeObjectURL(url), 60_000);
-  } catch (e) { w?.close(); throw e; }
+    place.show(url, 'pay-slip.pdf');
+  } catch (e) { place.close(); throw e; }
 }
 
 /** Salaries, only for the Admin (C-31). */

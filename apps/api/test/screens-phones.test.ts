@@ -3,12 +3,15 @@
  * Android phone with Chrome, each with its own size, touch and keyboard. Until now a phone was a narrow Chrome.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { AppConfig } from '../src/config/config';
+import { DocumentsService } from '../src/modules/documents/documents.service';
 import { RateLimiter } from '../src/common/rate-limit';
-import { adminSession, agentSession, DEMO, DEMO_PASSWORD, officeSession, ownerQuery, startHarness, type Harness } from './harness';
+import { adminSession, agentSession, DEMO, DEMO_PASSWORD, officeSession, ownerQuery, startHarness, startPdfService, type Harness } from './harness';
 import { activeGroupLoans, type ActiveLoan } from './loan-fixtures';
 import { PHONES, shot, startScreens, type Page, type Screens } from './screens';
 
 let h: Harness;
+let pdf: Awaited<ReturnType<typeof startPdfService>>;
 let loans: ActiveLoan[];
 const weekAgo = () => `${new Date(Date.now() + 330 * 60_000 - 7 * 86_400_000).toISOString().slice(0, 10)}T10:00:00+05:30`;
 /** One payer for each phone. */
@@ -22,11 +25,22 @@ const PAGES: Record<'admin' | 'manager' | 'credit' | 'agentA', string[]> = {
 };
 
 beforeAll(async () => {
-  h = await startHarness('phones');
+  pdf = await startPdfService();
+  h = await startHarness('phones', { pdf: { url: pdf.url, timeoutMs: 30_000 } } as Partial<AppConfig>);
   const s = { admin: await adminSession(h), credit: await officeSession(h, 'credit'), agentA: await agentSession(h, 'agentA') };
   loans = (await activeGroupLoans(h, s, { names: [...Object.values(PAYERS), ...['Chitra', 'Devi', 'Ezhil'].map((n) => `DUMMY ${n}`)], amount: '10000.00', weeks: 10, disbursedAt: weekAgo(), groupName: 'DUMMY Lotus', prefix: 'PH' })).loans;
 }, 180_000);
-afterAll(() => h?.close());
+afterAll(async () => { await h?.close(); await pdf?.close(); });
+
+/** From now on the page believes it was opened from its icon, and the phone's list "send to" writes down what it gets. */
+const asInstalled = (p: Page) =>
+  p.addInitScript(`(() => {
+    const real = window.matchMedia.bind(window);
+    window.matchMedia = (q) => (q.includes('display-mode: standalone') ? { matches: true, media: q, addEventListener() {}, removeEventListener() {} } : real(q));
+    window.sent = [];
+    Object.defineProperty(navigator, 'canShare', { configurable: true, value: () => true });
+    Object.defineProperty(navigator, 'share', { configurable: true, value: async ({ files: [f] }) => { window.sent.push(f.name + ' ' + f.type + ' ' + (await f.slice(0, 4).text())); } });
+  })()`);
 
 /** What is wrong on the page for a thumb and an eye. */
 const faults = (p: Page) =>
@@ -109,6 +123,53 @@ describe.each(Object.keys(PHONES) as (keyof typeof PHONES)[])('%s', (phone) => {
     await p.getByText(`${who} paid ₹1,023`).waitFor();
     const paid = await ownerQuery(h, 'SELECT amount::text AS amount FROM payments WHERE loan_id = $1', [loan.id]);
     expect(paid).toEqual([{ amount: '1023.00' }]);
+    await p.context().close();
+  }, 60_000);
+
+  it('as an app: the receipt opens in a box over the page, and can be sent or saved', async () => {
+    const [r] = await ownerQuery<{ receipt_no: string }>(h, 'SELECT r.receipt_no FROM collection_receipts r JOIN payments p ON p.id = r.payment_id WHERE p.loan_id = $1', [loans.find((l) => l.name === PAYERS[phone])!.id]);
+    // The receipt paper itself: on the site it is made in the background.
+    await h.built.app.get(DocumentsService).drain();
+    const p = await ui.open(DEMO.credit.phone, '/profile');
+    await asInstalled(p);
+    await p.goto(`/collection/receipts/${r!.receipt_no}`);
+    let tabs = 0;
+    p.context().on('page', () => { tabs += 1; });
+    await p.getByRole('button', { name: 'Print receipt' }).tap();
+    const box = p.getByRole('dialog', { name: 'Your file is ready' });
+    await box.getByText(`${r!.receipt_no}.pdf`).waitFor({ timeout: 20_000 });
+    await box.getByRole('button', { name: 'Open, print or send' }).tap();
+    await expect.poll(() => p.evaluate('window.sent')).toEqual([`${r!.receipt_no}.pdf application/pdf %PDF`]);
+    await shot(p, `0032-${tag}-file`);
+    expect(await faults(p)).toEqual([]);
+    const [saved] = await Promise.all([p.waitForEvent('download'), box.getByRole('button', { name: 'Save' }).tap()]);
+    expect(saved.suggestedFilename()).toBe(`${r!.receipt_no}.pdf`);
+    await box.getByRole('button', { name: 'Close' }).tap();
+    await box.waitFor({ state: 'detached' });
+    expect(tabs).toBe(0);
+    // The button "Send" of the receipt itself, under the browser rules of the real site.
+    await p.getByRole('button', { name: 'Send', exact: true }).tap();
+    await expect.poll(() => p.evaluate('window.sent.length'), { timeout: 15_000 }).toBe(2);
+    await p.context().close();
+  }, 60_000);
+
+  it('says how to install the app, until it is opened as one', async () => {
+    const p = await ui.open(DEMO.agentA.phone, '/profile');
+    await p.getByRole('heading', { name: 'Use NEWWIN like an app' }).waitFor();
+    if (tag === 'iphone') await p.getByText('Add to Home Screen').waitFor();
+    else {
+      // Chrome asks the page first; the real question of Chrome cannot be shown by a test.
+      await p.evaluate(`(() => { const e = new Event('beforeinstallprompt', { cancelable: true }); e.prompt = async () => { window.asked = true; }; window.dispatchEvent(e); window.held = e.defaultPrevented; })()`);
+      await p.getByRole('button', { name: 'Install app' }).tap();
+      expect(await p.evaluate('[window.held, window.asked]')).toEqual([true, true]);
+      await p.evaluate(`window.dispatchEvent(new Event('appinstalled'))`);
+      await p.getByText('Open NEWWIN from its icon').waitFor();
+    }
+    await shot(p, `0032-${tag}-profile`);
+    await asInstalled(p);
+    await p.reload();
+    await p.getByRole('heading', { name: 'Where you are signed in' }).waitFor();
+    expect(await p.getByText('Use NEWWIN like an app').count()).toBe(0);
     await p.context().close();
   }, 60_000);
 });

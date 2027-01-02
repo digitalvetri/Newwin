@@ -6,6 +6,7 @@ import { createRoot } from 'react-dom/client';
 import { firstPage } from '@newwin/contracts';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
 import { AppShell } from './components/AppShell';
+import { PaperBox, startPhoneApp } from './components/phone-app';
 import { ErrorState, Skeleton } from './components/ui';
 import { CustomerMapPage } from './pages/customer-map';
 import { CustomerFormPage, CustomerProfilePage, CustomersPage, OldFormAddress } from './pages/customers';
@@ -122,6 +123,7 @@ function App() {
   );
 }
 
+startPhoneApp();
 const root = document.getElementById('root');
 if (!root) throw new Error('#root missing from index.html');
 createRoot(root).render(
@@ -129,6 +131,7 @@ createRoot(root).render(
     <BrowserRouter>
       <SessionProvider>
         <App />
+        <PaperBox />
       </SessionProvider>
     </BrowserRouter>
   </StrictMode>,

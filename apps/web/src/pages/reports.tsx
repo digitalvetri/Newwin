@@ -7,6 +7,7 @@ import { ReportChart } from '../components/report-chart';
 import { periodDates, ReportFilters } from '../components/report-filters';
 import { ReportTable, type Sort } from '../components/report-table';
 import { Button, Card, cx, EmptyState, ErrorState, Field, fmtDate, FormError, Input, PageHeader, Skeleton, useLoad } from '../components/ui';
+import { saveFile } from '../components/phone-app';
 import { useSession } from '../session';
 
 interface Job { id: string; status: 'queued' | 'ready' | 'failed'; download_url?: string; error?: string; final: boolean }
@@ -274,12 +275,9 @@ export function Exports({ report, filters }: { report: Pick<ReportResult, 'code'
       }
       if (job.status === 'failed') throw new ApiError({ code: 'export_failed', title: `The file could not be made: ${job.error}`, status: 0 });
       const url = await openDownload(job.download_url!);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${report.code}_${report.range.from}_${report.range.to}${final ? '' : '_DRAFT'}.${format}`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 60_000);
-      setStatus(`Downloaded ${a.download}.`);
+      const name = `${report.code}_${report.range.from}_${report.range.to}${final ? '' : '_DRAFT'}.${format}`;
+      saveFile(url, name);
+      setStatus(`Downloaded ${name}.`);
     } catch (e) {
       setError(toApiError(e));
       setStatus(null);
