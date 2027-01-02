@@ -23,7 +23,9 @@ export interface BuiltApp {
 export async function buildApp(config: AppConfig, givenDb?: Database): Promise<BuiltApp> {
   const db = givenDb ?? createDatabase(config.database);
   const app = await NestFactory.create<NestExpressApplication>(AppModule.forRoot(config, db), { logger: ['error', 'warn'], bodyParser: false });
-  app.set('trust proxy', config.trustProxy ? 1 : false);
+  // Coolify's proxy and ours stand in front, or the tunnel and ours: every address inside the server is
+  // skipped, and the first one outside is the visitor. Counting one proxy gave everybody the same address (decision 0031).
+  app.set('trust proxy', config.trustProxy ? 'loopback, linklocal, uniquelocal' : false);
   app.disable('x-powered-by');
   app.use(requestContext as unknown as (req: AppRequest, res: unknown, next: () => void) => void);
   app.use(

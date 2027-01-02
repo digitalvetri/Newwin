@@ -24,6 +24,12 @@ export class RateLimiter {
     }
   }
 
+  /** Takes one hit back: a right password is no guess, so an office behind one address is not stopped. */
+  giveBack(key: string): void {
+    const w = this.windows.get(key);
+    if (w && w.count > 0) w.count -= 1;
+  }
+
   reset(key: string): void {
     this.windows.delete(key);
   }

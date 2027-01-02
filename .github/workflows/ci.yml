@@ -84,7 +84,7 @@ jobs:
       - name: Poppler (pdftotext) and Chromium for the PDF service tests (the pdf image ships its own)
         run: |
           sudo apt-get install -y --no-install-recommends poppler-utils
-          pnpm --filter @newwin/pdf exec playwright-core install --with-deps chromium
+          pnpm --filter @newwin/pdf exec playwright-core install --with-deps chromium webkit
       - name: Build
         run: pnpm build
       - name: Tests (endpoint x role matrix, scope, auth, money, every form and screen)
