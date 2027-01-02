@@ -234,13 +234,13 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
           <div className="flex min-w-0 flex-1 items-center justify-end gap-3 md:gap-5"><HeaderSearch /><Bell pathname={pathname} /><UserMenu /></div>
         </header>
-        <main className="relative mx-auto w-full max-w-[1440px] flex-1 px-4 pb-24 pt-4 md:px-8 md:pb-8">
+        <main className="relative mx-auto w-full max-w-[1440px] flex-1 px-4 pb-[calc(6rem+var(--safe-bottom))] pt-4 md:px-8 md:pb-8">
           {pathname === firstPage(can) && <CheckInBar />}
           {children}
         </main>
       </div>
 
-      <nav aria-label="Most used pages" className="fixed inset-x-0 bottom-0 z-30 flex rounded-t-3xl border-t border-gold bg-surface shadow-[0_-6px_20px_rgb(74_20_30/0.1)] md:hidden">
+      <nav aria-label="Most used pages" className="nw-bottom-bar fixed inset-x-0 bottom-0 z-30 flex rounded-t-3xl border-t border-gold bg-surface shadow-[0_-6px_20px_rgb(74_20_30/0.1)] md:hidden">
         {bar.map((b) => {
           const here = within(pathname, b.path);
           return (

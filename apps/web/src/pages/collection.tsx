@@ -9,6 +9,7 @@ import { rupees, toApiError } from '../components/loan-ui';
 import { Mobile } from '../components/mobile';
 import { SavingsToReturn } from '../components/savings';
 import { Button, cx, EmptyState, ErrorState, Field, fmtDate, FormError, Input, intoRow, PageHeader, Select, Skeleton, StatusBadge, useLoad, useSubmit } from '../components/ui';
+import { saveFile } from '../components/phone-app';
 import { useSession } from '../session';
 import { loadOpenBranches } from './organization';
 import { HOW, ReceiptButtons } from './payment';
@@ -91,10 +92,7 @@ export function CollectionPage() {
     setExporting(true);
     setProblem(null);
     try {
-      const a = document.createElement('a');
-      a.href = await openDownload(`/api/v1/collections/desk/${tab}/export?${listQuery}`);
-      a.download = `collection-${tab.replace('_', '-')}.xlsx`;
-      a.click();
+      saveFile(await openDownload(`/api/v1/collections/desk/${tab}/export?${listQuery}`), `collection-${tab.replace('_', '-')}.xlsx`);
     } catch (e) {
       setProblem(toApiError(e));
     } finally {

@@ -378,7 +378,7 @@ export function Dialog({ title, onClose, children, wide }: { title: string; onCl
             <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden><path d="M6 6l12 12M18 6L6 18" /></svg>
           </button>
         </div>
-        <div className="overflow-y-auto p-5">{children}</div>
+        <div className="overflow-y-auto p-5 pb-[calc(1.25rem+var(--safe-bottom))]">{children}</div>
       </div>
     </div>,
     document.body,

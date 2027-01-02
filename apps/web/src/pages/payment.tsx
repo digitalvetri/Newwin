@@ -4,6 +4,7 @@ import { Link, useParams } from 'react-router';
 import { api, openReceipt } from '../api';
 import { rupees, toApiError, useSensitive } from '../components/loan-ui';
 import { Button, Card, ErrorState, Field, fmtDate, fmtDateTime, FormError, Input, PageHeader, Skeleton, StatusBadge, useLoad } from '../components/ui';
+import { openPlace } from '../components/phone-app';
 import { useSession } from '../session';
 
 export const HOW: Record<string, string> = { cash: 'Cash', upi: 'UPI', bank_transfer: 'Bank', other: 'Other' };
@@ -47,16 +48,15 @@ export function ReceiptButtons({ receiptNo, voided, name = true }: { receiptNo: 
   const { can } = useSession();
   const act = async (what: 'print' | 'copy' | 'send') => {
     // The tab opens on the press itself, before any waiting, or the browser blocks it.
-    const tab = what === 'send' ? null : window.open('about:blank', '_blank');
+    const place = what === 'send' ? null : openPlace();
     setErr(null);
     setBusy(what);
     try {
       const url = await openReceipt(receiptNo, what === 'copy');
       if (what === 'send') await navigator.share({ title: `Receipt ${receiptNo}`, files: [new File([await (await fetch(url)).blob()], `${receiptNo}.pdf`, { type: 'application/pdf' })] });
-      else if (tab) tab.location.href = url;
-      else window.location.assign(url);
+      else place?.show(url, `${receiptNo}.pdf`);
     } catch (e) {
-      tab?.close();
+      place?.close();
       if ((e as Error).name !== 'AbortError') { const x = toApiError(e); setErr(x.problem.detail ?? x.problem.title); }
     } finally {
       setBusy(null);

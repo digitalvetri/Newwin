@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
 import { afterScan, api, ApiError, openFile, uploadFile, type List } from '../api';
 import { Button, Card, cx, DataTable, Dialog, EmptyState, ErrorState, Field, fieldErrors, fmtDate, FormError, Input, PageHeader, Select, Skeleton, StatusBadge, useLoad, useSubmit } from '../components/ui';
+import { openPlace } from '../components/phone-app';
 import { WEEKDAYS } from '../components/center-box';
 import { NotFilled } from './users';
 
@@ -129,7 +130,7 @@ function StoredFile({ id, picture, label }: { id: string; picture: boolean; labe
     afterScan(() => openFile(id, 'Company details')).then((u) => { made = u; if (gone) URL.revokeObjectURL(u); else setUrl(u); }, (e: ApiError) => { if (!gone) setError(e); });
     return () => { gone = true; if (made) URL.revokeObjectURL(made); };
   }, [id, picture]);
-  const open = async () => { const w = window.open('', '_blank'); try { const u = await openFile(id, 'Company details'); if (w) w.location.href = u; } catch (e) { w?.close(); setError(e as ApiError); } };
+  const open = async () => { const place = openPlace(); try { place.show(await openFile(id, 'Company details'), label); } catch (e) { place.close(); setError(e as ApiError); } };
   if (error) return <span className="text-sm text-danger">{error.message}</span>;
   if (picture) return url ? <img src={url} alt={label} className="max-h-28 max-w-40 rounded border border-line bg-surface object-contain p-1" /> : <span className="text-sm text-muted">Opening…</span>;
   return <button type="button" onClick={() => void open()} className="min-h-11 font-medium text-primary underline">Open the file</button>;
@@ -206,7 +207,7 @@ function CompanyForm({ c, onCancel, onDone }: { c: Company; onCancel: () => void
           </div>
         </Card>
       ))}
-      <div className="sticky bottom-14 flex gap-2 border-t border-line bg-bg py-3 md:bottom-0"><Button variant="primary" type="submit" busy={s.busy}>Save</Button><Button onClick={onCancel}>Cancel</Button></div>
+      <div className="sticky bottom-[calc(3.5rem+var(--safe-bottom))] flex gap-2 border-t border-line bg-bg py-3 md:bottom-0"><Button variant="primary" type="submit" busy={s.busy}>Save</Button><Button onClick={onCancel}>Cancel</Button></div>
     </form>
   );
 }

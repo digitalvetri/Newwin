@@ -4,6 +4,7 @@ import { Link, useParams, useSearchParams } from 'react-router';
 import { api, openFile, type List } from '../api';
 import { DummyLabel, istToday, rupees, Tabs, toApiError } from '../components/loan-ui';
 import { Card, DataTable, EmptyState, ErrorState, fmtDate, fmtDateTime, Input, PageHeader, Select, Skeleton, StatusBadge, useLoad } from '../components/ui';
+import { openPlace } from '../components/phone-app';
 import { useSession } from '../session';
 import { ApplicationForms, LoanCard } from '../components/customer-forms';
 import { WAYS } from './payouts';
@@ -16,7 +17,7 @@ export function EvidenceLink({ fileId, label = 'Open evidence', purpose = 'Disbu
   const [err, setErr] = useState<string | null>(null);
   return (
     <p>
-      <button className="text-primary underline" onClick={async () => { try { window.open(await openFile(fileId, purpose), '_blank'); } catch (e) { setErr(toApiError(e).problem.title); } }}>{label}</button>
+      <button className="text-primary underline" onClick={async () => { const place = openPlace(); try { place.show(await openFile(fileId, purpose), label); } catch (e) { place.close(); setErr(toApiError(e).problem.title); } }}>{label}</button>
       {err && <span className="ml-2 text-danger">{err}</span>}
     </p>
   );

@@ -8,6 +8,7 @@ import { ApplicationForms, readyForm } from '../components/customer-forms';
 import { rupees, Tabs, toApiError } from '../components/loan-ui';
 import { PhotoField } from '../components/photo-field';
 import { Button, Card, DataTable, Dialog, EmptyState, ErrorState, Field, fieldErrors, fmtDate, FormError, Input, PageHeader, Select, Skeleton, StatusBadge, useLoad, useSubmit } from '../components/ui';
+import { openPlace } from '../components/phone-app';
 import { useSession } from '../session';
 import { loadOpenBranches } from './organization';
 
@@ -208,15 +209,14 @@ export function Receipt({ loanId, who }: { loanId: string; who: string }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const open = async () => {
-    const tab = window.open('about:blank', '_blank');
+    const place = openPlace();
     setBusy(true);
     setErr(null);
     try {
       const url = await openFile(await readyForm(loanId, 'PAYOUT_RECEIPT'), 'Payout receipt');
-      if (tab) tab.location.href = url;
-      else window.location.assign(url);
+      place.show(url, `payout-receipt-${who}.pdf`);
     } catch (e) {
-      tab?.close();
+      place.close();
       setErr(toApiError(e).message);
     } finally {
       setBusy(false);
