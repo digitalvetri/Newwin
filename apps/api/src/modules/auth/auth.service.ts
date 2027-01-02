@@ -63,6 +63,7 @@ export class AuthService {
       throw new AppError(401, 'invalid_credentials');
     }
 
+    this.limiter.giveBack(`login:ip:${ctx.ip}`);
     await this.db.updateTable('users').set({ failed_login_count: 0, locked_until: null }).where('id', '=', user.id).execute();
 
     const access = await this.sessions.access(user.id);
@@ -104,13 +105,8 @@ export class AuthService {
    * failure is audited.
    */
   async reauth(ctx: RequestContext, p: Principal, b: { password: string }) {
-    this.limiter.hit(`reauth:${p.userId}`, LIMITS.loginPerAccount.limit, LIMITS.loginPerAccount.windowMs);
     const user = await this.db.selectFrom('users').select(['password_hash']).where('id', '=', p.userId).executeTakeFirstOrThrow();
-    const ok = await this.passwords.verify(user.password_hash, b.password);
-    if (!ok) {
-      await this.audit.write(ctx, { action: 'auth.reauth_failed', entityType: 'user', entityId: p.userId, after: { method: 'password' } });
-      throw new AppError(401, 'invalid_credentials');
-    }
+    await this.assertPassword(ctx, p, user.password_hash, b.password);
     const at = new Date();
     await this.db.transaction().execute(async (trx) => {
       await trx.updateTable('user_sessions').set({ reauth_at: at }).where('id', '=', p.sessionId).execute();
@@ -119,9 +115,17 @@ export class AuthService {
     return { reauth_at: at.toISOString(), valid_seconds: 300 };
   }
 
+  /** The password of a person who is signed in. Every box that asks for it shares one limit, so an open phone cannot be used to guess it. */
+  private async assertPassword(ctx: RequestContext, p: Principal, hash: string | null, password: string): Promise<void> {
+    this.limiter.hit(`reauth:${p.userId}`, LIMITS.loginPerAccount.limit, LIMITS.loginPerAccount.windowMs);
+    if (await this.passwords.verify(hash, password)) return;
+    await this.audit.write(ctx, { action: 'auth.reauth_failed', entityType: 'user', entityId: p.userId, after: { method: 'password' } });
+    throw new AppError(401, 'invalid_credentials');
+  }
+
   async changePassword(ctx: RequestContext, p: Principal, current: string, next: string): Promise<void> {
     const user = await this.db.selectFrom('users').select(['password_hash', 'phone', 'email', 'full_name']).where('id', '=', p.userId).executeTakeFirstOrThrow();
-    if (!(await this.passwords.verify(user.password_hash, current))) throw new AppError(401, 'invalid_credentials');
+    await this.assertPassword(ctx, p, user.password_hash, current);
     if (current === next) throw new AppError(422, 'weak_password', { errors: [{ field: 'new_password', message: 'Choose a password different from the current one' }] });
     this.passwords.assertStrong(next, { phone: user.phone, email: user.email, fullName: user.full_name });
     const hash = await this.passwords.hash(next);

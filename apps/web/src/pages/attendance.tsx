@@ -77,7 +77,7 @@ function Grid({ m, onDay }: { m: Month; onDay: (p: MonthRow, d: Day) => void }) 
     <div className="overflow-x-auto rounded-card border border-line bg-surface shadow-card">
       <table className="text-sm">
         <thead className="text-xs text-muted">
-          <tr className="border-b border-line"><th scope="col" className="sticky left-0 z-10 min-w-44 bg-surface px-3 py-2 text-left font-medium">Name</th>{m.days.map((d) => <th key={d} scope="col" className={cx('w-9 min-w-9 font-medium', d === m.today && 'text-primary')}>{Number(d.slice(8))}</th>)}{TOTALS.map(([k, l]) => <th key={k} scope="col" className="px-2 text-right font-medium">{l}</th>)}</tr>
+          <tr className="border-b border-line"><th scope="col" className="sticky left-0 z-10 min-w-44 bg-surface px-3 py-2 text-left font-medium">Name</th>{m.days.map((d) => <th key={d} scope="col" className={cx('w-11 min-w-11 font-medium md:w-9 md:min-w-9', d === m.today && 'text-primary')}>{Number(d.slice(8))}</th>)}{TOTALS.map(([k, l]) => <th key={k} scope="col" className="px-2 text-right font-medium">{l}</th>)}</tr>
         </thead>
         <tbody>
           {m.people.map((p) => (
@@ -86,7 +86,7 @@ function Grid({ m, onDay }: { m: Month; onDay: (p: MonthRow, d: Day) => void }) 
               {p.days.map((d) => (
                 <td key={d.date} className="p-0.5 text-center">
                   {d.date > m.today && !DAY_STATUS[d.status].short ? null : (
-                    <button type="button" onClick={() => onDay(p, d)} aria-label={`${p.full_name}, ${fmtDate(d.date)}: ${DAY_STATUS[d.status].label || 'nothing'}${d.late ? ', late' : ''}`} className={cx('size-8 rounded text-xs font-semibold', TONE[d.status], d.late && 'underline decoration-warning decoration-2 underline-offset-2')}>{DAY_STATUS[d.status].short || '·'}</button>
+                    <button type="button" onClick={() => onDay(p, d)} aria-label={`${p.full_name}, ${fmtDate(d.date)}: ${DAY_STATUS[d.status].label || 'nothing'}${d.late ? ', late' : ''}`} className={cx('h-11 w-10 rounded text-xs font-semibold md:size-8', TONE[d.status], d.late && 'underline decoration-warning decoration-2 underline-offset-2')}>{DAY_STATUS[d.status].short || '·'}</button>
                   )}
                 </td>
               ))}

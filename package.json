@@ -21,6 +21,12 @@
       "argon2",
       "esbuild",
       "@swc/core"
-    ]
+    ],
+    "overrides": {
+      "exceljs>uuid": "^11.1.1",
+      "exceljs>unzipper": "^0.12.5",
+      "kysely-codegen>zod": "^4.6.6",
+      "tsup>esbuild": "^0.28.1"
+    }
   }
 }

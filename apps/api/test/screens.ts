@@ -28,14 +28,18 @@ interface Vite {
 const WEB = join(__dirname, '..', '..', 'web');
 
 export interface Screens {
-  /** A signed-in page. `width` 375 is a phone; the default is a desktop. */
+  /** A signed-in page. `width` 375 is a phone; the default is a desktop. With `phone` of startScreens it is that phone. */
   open: (phoneOrEmail: string, path?: string, width?: number) => Promise<Page>;
   close: () => Promise<void>;
 }
 
+/** Phones as Playwright knows them: size, touch, name of the browser; the iPhone runs on the engine of Safari. */
+export const PHONES = { 'iPhone with Safari': { engine: 'webkit', device: 'iPhone 13' }, 'Android with Chrome': { engine: 'chromium', device: 'Pixel 7' } } as const;
+
 /** `camera`: a .y4m film shown to the page as the phone's camera. `at`: where the phone says it is. */
-export async function startScreens(h: Harness, o: { camera?: string; at?: { latitude: number; longitude: number; accuracy: number } } = {}): Promise<Screens> {
-  await h.built.app.listen(0, '127.0.0.1');
+export async function startScreens(h: Harness, o: { camera?: string; at?: { latitude: number; longitude: number; accuracy: number }; phone?: keyof typeof PHONES } = {}): Promise<Screens> {
+  // A second kind of phone in the same file finds the app already listening.
+  if (!h.built.app.getHttpServer().listening) await h.built.app.listen(0, '127.0.0.1');
   const api = `http://127.0.0.1:${(h.built.app.getHttpServer().address() as AddressInfo).port}`;
   const need = createRequire(join(WEB, 'package.json'));
   const vite = (await import(pathToFileURL(need.resolve('vite')).href)) as Vite;
@@ -44,13 +48,15 @@ export async function startScreens(h: Harness, o: { camera?: string; at?: { lati
   await vite.build({ root: WEB, logLevel: 'error', build: { outDir, emptyOutDir: true, minify: false } });
   const web = await vite.preview({ root: WEB, logLevel: 'error', server, build: { outDir }, preview: { host: '127.0.0.1', port: 0, proxy: { '/api': api } } });
   const base = `http://127.0.0.1:${(web.httpServer.address() as AddressInfo).port}`;
-  const { chromium } = createRequire(join(__dirname, '..', '..', 'pdf', 'package.json'))('playwright-core') as { chromium: { launch: (o?: object) => Promise<Browser> } };
-  const browser = await chromium.launch({ chromiumSandbox: false, args: o.camera ? ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', `--use-file-for-fake-video-capture=${o.camera}`] : [] });
+  type Engine = { launch: (o?: object) => Promise<Browser> };
+  const play = createRequire(join(__dirname, '..', '..', 'pdf', 'package.json'))('playwright-core') as { chromium: Engine; webkit: Engine; devices: Record<string, object> };
+  const phone = o.phone && PHONES[o.phone];
+  const browser = phone?.engine === 'webkit' ? await play.webkit.launch() : await play.chromium.launch({ chromiumSandbox: false, args: o.camera ? ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', `--use-file-for-fake-video-capture=${o.camera}`] : [] });
   // One sign-in per person: sign-ins are rate limited, as they should be.
   const signedIn = new Map<string, Awaited<ReturnType<Awaited<ReturnType<Browser['newContext']>>['storageState']>>>();
   return {
     open: async (who, path = '/', width = 1280) => {
-      const context = await browser.newContext({ baseURL: base, viewport: { width, height: width < 500 ? 812 : 900 }, timezoneId: 'Asia/Kolkata', locale: 'en-IN', storageState: signedIn.get(who), ...(o.at ? { geolocation: o.at } : {}), permissions: [...(o.camera ? ['camera'] : []), ...(o.at ? ['geolocation'] : [])] });
+      const context = await browser.newContext({ baseURL: base, viewport: { width, height: width < 500 ? 812 : 900 }, ...(phone ? play.devices[phone.device] : {}), timezoneId: 'Asia/Kolkata', locale: 'en-IN', storageState: signedIn.get(who), ...(o.at ? { geolocation: o.at } : {}), permissions: [...(o.camera ? ['camera'] : []), ...(o.at ? ['geolocation'] : [])] });
       const page = await context.newPage();
       page.setDefaultTimeout(8_000);
       if (who && !signedIn.has(who)) {
