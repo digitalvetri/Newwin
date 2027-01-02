@@ -43,7 +43,7 @@ services:
     restart: unless-stopped
   migrate:
     build: { context: ., dockerfile: infra/docker/Dockerfile, target: migrate }
-    entrypoint: ["sh", "-c", "node_modules/.bin/tsx src/cli.ts migrate && node_modules/.bin/tsx src/cli.ts demo && node_modules/.bin/tsx src/cli.ts templates"]
+    entrypoint: ["sh", "-c", "node_modules/.bin/tsx src/cli.ts migrate && node_modules/.bin/tsx src/cli.ts demo-admins && node_modules/.bin/tsx src/cli.ts templates"]
     environment:
       APP_ENV: staging
       PGHOST: db

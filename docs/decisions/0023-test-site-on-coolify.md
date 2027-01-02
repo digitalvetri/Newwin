@@ -8,7 +8,7 @@ deploy it in"; the domain is attached later). Decision 0025 adds a live site in 
 - Coolify builds from GitHub and provides HTTPS. Only the web proxy gets a domain; no port is
   published, so the database, the API and the PDF service are not reachable from outside.
 - The sample password is public in the repository. Staging refuses it: Coolify makes a password
-  (`SERVICE_PASSWORD_LOGIN`) and the DUMMY users get that one when the data is first loaded. Changing
+  (`SERVICE_PASSWORD_LOGIN`) and the DUMMY users get that one when the data is first loaded (since decision 0033 only two DUMMY Admins). Changing
   the variable later does not change the users; they change it on their Profile.
 - Database passwords and encryption keys are made once on the server in a private volume and are
   never printed. Deleting the volumes deletes the site's data and keys together.

@@ -1,6 +1,6 @@
 import { parseArgs } from 'node:util';
 import pg from 'pg';
-import { addDemo } from '../demo/demo.js';
+import { addAdmins, addDemo } from '../demo/demo.js';
 import { seed } from '../seeds/seed.js';
 import { appEnv, ownerConfig, readSecret } from './connection.js';
 import { createAdmin } from './create-admin.js';
@@ -39,6 +39,9 @@ async function main(): Promise<void> {
       case 'demo':
         await addDemo(client, appEnv());
         break;
+      case 'demo-admins':
+        await addAdmins(client, appEnv());
+        break;
       case 'templates':
         await loadTemplates(client, appEnv());
         break;
@@ -73,7 +76,7 @@ async function main(): Promise<void> {
         break;
       }
       default:
-        throw new Error(`Unknown command ${JSON.stringify(command)}. Use migrate, seed, demo, templates, setting or create-admin.`);
+        throw new Error(`Unknown command ${JSON.stringify(command)}. Use migrate, seed, demo, demo-admins, templates, setting or create-admin.`);
     }
   } finally {
     await client.end();
