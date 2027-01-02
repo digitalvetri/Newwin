@@ -174,7 +174,6 @@ h3 { font-size: clamp(0.95rem, 0.75rem + 0.3vw, 1.1rem); font-weight: 600; }
 .nw-gold:disabled { opacity: 1; cursor: default; }
 .nw-gold::after { content: ''; position: absolute; top: 0; bottom: 0; left: -45%; width: 28%; transform: skewX(-20deg); background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.65), transparent); animation: nw-shine 5s ease-in-out 1.5s infinite; }
 .nw-tick path { stroke-dasharray: 24; animation: nw-tick 0.35s ease-out both; }
-.nw-name { background: linear-gradient(180deg, #ffeebf, #e2b75c 55%, #b98a35); background-clip: text; color: transparent; }
 /* The still tree is only seen when the gold one takes longer to come. */
 .nw-late { animation: nw-fade-in 0.5s ease-out 1.2s both; }
 @keyframes nw-rise { from { opacity: 0; translate: 0 26px; } }

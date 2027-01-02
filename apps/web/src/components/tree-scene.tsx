@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { GoldTree } from './gold-tree';
+import { Wordmark } from './wordmark';
 
 const Still = ({ className = '' }: { className?: string }) => <img src="/logo-gold.svg" alt="" className={`absolute inset-0 size-full object-contain ${className}`} />;
 /** The flat swaying tree, for a device that cannot draw the gold one. Should its file not arrive, the logo stands still. */
@@ -75,8 +76,8 @@ export function TreeScene({ children, tree }: { children: ReactNode; tree?: RefO
           {look === 'flat' && <Suspense fallback={<Still />}><SwayTree className="absolute inset-0 size-full md:p-6" /></Suspense>}
         </div>
         <p className="text-center">
-          <span className="nw-name block text-2xl font-bold tracking-[0.16em] md:text-3xl">NEWWIN</span>
-          <span className="block text-sm text-cream md:mt-1 md:text-base">Create your own path</span>
+          <Wordmark className="mx-auto w-40 md:w-60" />
+          <span className="mt-1 block text-sm text-cream md:mt-1 md:text-base">Create your own path</span>
         </p>
       </div>
       {children}
