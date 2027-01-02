@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import { TREE_BODY, TREE_LEAVES } from './logo-shapes';
 
 /*
@@ -39,7 +39,8 @@ const breeze = (t: number, x: number) => {
 
 export default function SwayTree({ className }: { className?: string }) {
   const box = useRef<SVGSVGElement>(null);
-  useEffect(() => {
+  // Before the first picture is shown, so the tree appears in its lean and does not jump into it.
+  useLayoutEffect(() => {
     const svg = box.current!;
     const still = window.matchMedia('(prefers-reduced-motion: reduce)');
     const boughs = [...svg.querySelectorAll<SVGGElement>('[data-bough]')];
@@ -51,7 +52,7 @@ export default function SwayTree({ className }: { className?: string }) {
     let last = 0;
     const draw = (now: number) => {
       // After the tab was hidden the sway goes on from where it stopped.
-      t += last ? Math.min((now - last) / 1000, 0.05) : 0;
+      t += last ? Math.max(0, Math.min((now - last) / 1000, 0.05)) : 0;
       last = now;
       const lean = (x: number) => wave(t, x) * 1.1 + breeze(t, x) * 2.2;
       boughs.forEach((g, i) => { const b = BOUGHS[i]!; g.setAttribute('transform', `rotate(${lean(i * 110 + 40).toFixed(3)} ${b.x} ${b.y})`); });
@@ -79,7 +80,7 @@ export default function SwayTree({ className }: { className?: string }) {
       cancelAnimationFrame(frame);
       last = 0;
       if (still.matches) [...boughs, ...arms, ...hands.map((x) => x.el)].forEach((e) => e.removeAttribute('transform'));
-      else frame = requestAnimationFrame(draw);
+      else draw(performance.now());
     };
     start();
     still.addEventListener('change', start);
