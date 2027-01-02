@@ -219,7 +219,16 @@ export class WalkInsService {
       .$if(!!q.branch_id, (qb) => qb.where('w.branch_id', '=', q.branch_id!))
       .groupBy('w.status')
       .execute();
-    return { data: rows.map(({ reviewed_by, ...r }) => ({ ...r, primary_mobile: mobileFor(principal, r.primary_mobile), shown: shownAs({ status: r.status, reviewed_by, is_mock: r.is_mock }), aadhaar_masked: r.aadhaar_last4 ? maskedLast4(r.aadhaar_last4) : null })), counts: Object.fromEntries(counts.map((c) => [c.status, Number(c.n)])) };
+    // What a person who was not sent for checking still needs.
+    const sides = new Map<string, Map<string, { qr_status: string | null }>>();
+    const unsent = rows.filter((r) => r.status === 'new').map((r) => r.id);
+    const docs = unsent.length ? await this.db.selectFrom('walk_in_documents').select(['walk_in_id', 'document_type', 'qr_status']).where('walk_in_id', 'in', unsent).orderBy('uploaded_at', 'desc').execute() : [];
+    for (const d of docs) {
+      const of = sides.get(d.walk_in_id) ?? new Map<string, { qr_status: string | null }>();
+      if (!of.has(d.document_type)) of.set(d.document_type, d);
+      sides.set(d.walk_in_id, of);
+    }
+    return { data: rows.map(({ reviewed_by, ...r }) => ({ ...r, missing: r.status === 'new' ? this.missing(sides.get(r.id) ?? new Map()) : null, primary_mobile: mobileFor(principal, r.primary_mobile), shown: shownAs({ status: r.status, reviewed_by, is_mock: r.is_mock }), aadhaar_masked: r.aadhaar_last4 ? maskedLast4(r.aadhaar_last4) : null })), counts: Object.fromEntries(counts.map((c) => [c.status, Number(c.n)])) };
   }
 
   async tryLoan(ctx: RequestContext, id: string, q: z.infer<typeof tryLoanQuery>) {
@@ -237,7 +246,7 @@ export class WalkInsService {
       .leftJoin('customers as cu', 'cu.id', 'w.customer_id')
       .select([
         'w.id', 'w.walk_in_code', 'w.full_name', 'w.date_of_birth', 'w.gender', 'w.primary_mobile', 'w.status', 'w.aadhaar_last4', 'w.address', 'w.father_name', 'w.spouse_name', 'w.aadhaar_fields', 'w.mobile_matches_aadhaar',
-        'w.branch_id', 'w.customer_id', 'w.version', 'w.created_at', 'b.name as branch_name',
+        'w.branch_id', 'w.customer_id', 'w.version', 'w.created_at', 'w.created_by', 'b.name as branch_name',
         'u.full_name as created_by_name', 'cu.customer_code',
       ])
       .where('w.id', '=', id)
@@ -269,8 +278,9 @@ export class WalkInsService {
     const latest = new Map<string, (typeof documents)[number]>();
     for (const d of documents) if (!latest.has(d.document_type)) latest.set(d.document_type, d);
     const subject = { kind: 'walk_in' as const, id };
+    const { created_by: addedBy, ...rest } = w;
     return {
-      ...w,
+      ...rest,
       primary_mobile: mobileFor(principal, w.primary_mobile),
       shown: shownAs({ status: w.status, reviewed_by: verification?.reviewed_by ?? null, is_mock: attempts.at(-1)?.is_mock ?? false }),
       aadhaar_masked: w.aadhaar_last4 ? maskedLast4(w.aadhaar_last4) : null,
@@ -283,7 +293,10 @@ export class WalkInsService {
       repayment: await this.repayment.of(subject),
       verification: verification ?? null,
       attempts,
-      cannot_review: w.status === 'in_review' ? await this.whyNotReview(this.db, id, principal.userId) : null,
+      // Also before the card is sent: an Admin should know then that somebody else must accept it.
+      cannot_review: w.status === 'verified' || w.status === 'converted' ? null : await this.whyNotReview(this.db, id, principal.userId),
+      added_by_me: addedBy === principal.userId,
+      missing: w.status === 'new' ? this.missing(latest) : null,
       ready_to_submit: this.hasEvidence(latest),
     };
   }
@@ -291,6 +304,12 @@ export class WalkInsService {
   /** One side is enough when its QR is genuine; without that, both sides or the e-Aadhaar page. */
   private hasEvidence(latest: Map<string, { qr_status: string | null }>): boolean {
     return latest.has('aadhaar_pdf_page') || (latest.has('aadhaar_front') && latest.has('aadhaar_back')) || [...latest.values()].some((d) => d.qr_status === 'genuine');
+  }
+
+  /** What must still be uploaded before the card can be sent for checking; null when nothing is. */
+  private missing(latest: Map<string, { qr_status: string | null }>): 'card' | 'front' | 'back' | null {
+    if (this.hasEvidence(latest)) return null;
+    return latest.has('aadhaar_front') ? 'back' : latest.has('aadhaar_back') ? 'front' : 'card';
   }
 
   // ---------- Aadhaar upload ----------

@@ -19,24 +19,32 @@ import { loadOpenBranches } from './organization';
  * else goes to the Admin and never shows as verified.
  */
 
-interface Row { id: string; walk_in_code: string; full_name: string; primary_mobile: string; status: string; shown: string; aadhaar_masked: string | null; customer_id: string | null; customer_code: string | null; created_at: string; branch_name: string; created_by_name: string }
+type Missing = 'card' | 'front' | 'back' | null;
+interface Row { missing: Missing; id: string; walk_in_code: string; full_name: string; primary_mobile: string; status: string; shown: string; aadhaar_masked: string | null; customer_id: string | null; customer_code: string | null; created_at: string; branch_name: string; created_by_name: string }
 interface Doc { id: string; document_type: string; file_id: string | null; qr_found: boolean; qr_status: string | null; qr_is_test: boolean; qr_made_on: string | null; photo_file_id: string | null; uploaded_at: string; scan_status: string | null }
 interface Detail extends Checks {
   id: string; walk_in_code: string; full_name: string; date_of_birth: string; gender: string | null; primary_mobile: string; status: string; shown: string;
-  aadhaar_masked: string | null; branch_name: string; created_by_name: string; cannot_review: string | null; created_at: string; id_types: SecondIdType[]; aadhaar_fields: string[]; mobile_matches_aadhaar: boolean | null;
+  aadhaar_masked: string | null; branch_name: string; created_by_name: string; cannot_review: string | null; added_by_me: boolean; missing: Missing; created_at: string; id_types: SecondIdType[]; aadhaar_fields: string[]; mobile_matches_aadhaar: boolean | null;
   customer_id: string | null; customer_code: string | null; ready_to_submit: boolean; documents: Doc[]; consents: string[];
   address: Address | null; father_name: string | null; spouse_name: string | null;
   verification: { id: string; status: string; method: string | null; review_remarks: string | null; reviewed_at: string | null; reviewed_by_name: string | null } | null;
   attempts: { attempt_no: number; provider: string; is_mock: boolean; outcome: string; result_summary: Record<string, unknown>; completed_at: string }[];
 }
 
-const TONE: Record<string, 'grey' | 'blue' | 'green' | 'amber' | 'red'> = { new: 'blue', in_review: 'amber', verified: 'green', checked_by_hand: 'blue', not_checked: 'red', rejected: 'red', converted: 'grey' };
-const LABEL: Record<string, string> = { new: 'Waiting', in_review: 'For the Admin', verified: 'Aadhaar verified', checked_by_hand: 'Checked by hand', not_checked: 'Not checked (DUMMY card)', rejected: 'Refused', converted: 'Customer' };
+const TONE: Record<string, 'grey' | 'blue' | 'green' | 'amber' | 'red'> = { new: 'amber', in_review: 'blue', verified: 'green', checked_by_hand: 'green', not_checked: 'red', rejected: 'red', converted: 'grey' };
+const LABEL: Record<string, string> = { in_review: 'Admin must check', verified: 'Aadhaar verified – ready', checked_by_hand: 'Checked by hand – ready', not_checked: 'Not checked (DUMMY card)', rejected: 'Refused', converted: 'Customer' };
 /** `shown` comes from the server: "Checked by hand" when the Admin looked at the card, never "verified" (R-01). */
-const WalkInStatus = ({ shown }: { shown: string }) => <StatusBadge status={LABEL[shown] ?? shown} tone={TONE[shown]} />;
+const WalkInStatus = ({ shown, missing }: { shown: string; missing: Missing }) => <StatusBadge status={shown === 'new' ? MISSING[missing ?? 'nothing'].label : LABEL[shown] ?? shown} tone={TONE[shown]} />;
+/** A card that was not sent for checking: what is missing, and what to do. */
+const MISSING: Record<'card' | 'front' | 'back' | 'nothing', { label: string; button: string; todo: string }> = {
+  card: { label: 'Aadhaar not uploaded', button: 'Upload Aadhaar', todo: 'Upload the front and back photos or the e-Aadhaar PDF, then press “Check the Aadhaar”.' },
+  front: { label: 'Front photo missing', button: 'Upload front', todo: 'Upload the front photo, then press “Check the Aadhaar”.' },
+  back: { label: 'Back photo missing', button: 'Upload back', todo: 'Upload the back photo, then press “Check the Aadhaar”.' },
+  nothing: { label: 'Not sent for checking', button: 'Check now', todo: 'The card is uploaded. Press “Check the Aadhaar” below.' },
+};
 const TABS: { key: string; label: string }[] = [
   { key: 'all', label: 'All open' },
-  { key: 'new', label: 'Waiting' },
+  { key: 'new', label: 'Not finished' },
   { key: 'in_review', label: 'For the Admin' },
   { key: 'verified', label: 'Ready to register' },
   { key: 'rejected', label: 'Refused' },
@@ -73,6 +81,9 @@ export function WalkInsPage() {
   const list = useLoad(() => api<{ data: Row[]; counts: Record<string, number> }>('GET', `/walk-ins?${query}`), [query]);
   const here: Record<string, string> = branch ? { branch_id: branch } : {};
   const counts = list.data?.counts ?? {};
+  const upload = can('verification.initiate') && can('document.upload');
+  /** The one button of a row: the next thing to do. */
+  const next = (r: Row): [string, string] => r.status === 'new' && upload ? [MISSING[r.missing ?? 'nothing'].button, '#upload'] : r.status === 'rejected' && upload ? ['Upload again', '#upload'] : r.status === 'verified' && can('customer.write') ? ['Register', '?step=register'] : ['Open', ''];
   const open = Object.entries(counts).reduce((a, [k, n]) => (k === 'converted' ? a : a + n), 0);
   return (
     <>
@@ -102,9 +113,14 @@ export function WalkInsPage() {
             { key: 'mobile', label: 'Mobile', render: (r) => <Mobile n={r.primary_mobile} /> },
             { key: 'aadhaar', label: 'Aadhaar', render: (r) => <span className="whitespace-nowrap font-mono text-xs">{r.aadhaar_masked ?? '—'}</span> },
             { key: 'branch', label: 'Branch', render: (r) => r.branch_name },
-            ...(ownOnly ? [] : [{ key: 'by', label: 'Recorded by', render: (r: Row) => r.created_by_name }]),
-            { key: 'created', label: 'Recorded', render: (r) => fmtDateTime(r.created_at) },
-            { key: 'status', label: 'Status', render: (r) => (r.customer_id ? <Link className="font-mono text-sm text-primary underline" to={`/customers/${r.customer_id}`}>{r.customer_code}</Link> : <WalkInStatus shown={r.shown} />) },
+            ...(ownOnly ? [] : [{ key: 'by', label: 'Added by', render: (r: Row) => r.created_by_name }]),
+            { key: 'created', label: 'Added', render: (r) => fmtDateTime(r.created_at) },
+            { key: 'status', label: 'Status', render: (r) => (r.customer_id ? <Link className="font-mono text-sm text-primary underline" to={`/customers/${r.customer_id}`}>{r.customer_code}</Link> : (
+              <div className="flex flex-col items-start gap-1">
+                <WalkInStatus shown={r.shown} missing={r.missing} />
+                <Link aria-label={`${next(r)[0]}: ${r.full_name}, ${r.walk_in_code}`} className="inline-flex min-h-[44px] items-center whitespace-nowrap px-2.5 text-sm font-semibold text-primary underline" to={`/verification/${r.id}${next(r)[1]}`}>{next(r)[0]}</Link>
+              </div>
+            )) },
           ]}
         />
       )}
@@ -387,7 +403,7 @@ export function WalkInNewPage() {
 const SIDE_NAME: Record<string, string> = { aadhaar_pdf_page: 'e-Aadhaar', aadhaar_front: 'Front of the card', aadhaar_back: 'Back of the card' };
 
 /** For a walk-in saved without its pictures, or refused by the Admin. */
-function AadhaarUpload({ id, hasPhoto, ready, onDone }: { id: string; hasPhoto: boolean; ready: boolean; onDone: () => Promise<void> }) {
+function AadhaarUpload({ id, hasPhoto, ready, saved, onDone }: { id: string; hasPhoto: boolean; ready: boolean; saved: string[]; onDone: () => Promise<void> }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const [locked, setLocked] = useState<File | null>(null);
@@ -422,7 +438,7 @@ function AadhaarUpload({ id, hasPhoto, ready, onDone }: { id: string; hasPhoto: 
         {([['front', 'Front photo', 'image/jpeg,image/png'], ['back', 'Back photo', 'image/jpeg,image/png'], ['pdf', 'e-Aadhaar PDF', 'application/pdf']] as const).map(([part, label, accept]) => (
           <label key={part} className="flex min-h-14 cursor-pointer items-center justify-center rounded-card border-2 border-dashed border-primary px-3 text-center text-sm font-semibold text-primary focus-within:ring-2 focus-within:ring-primary">
             <input type="file" accept={accept} className="sr-only" aria-label={label} disabled={busy !== null} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void send(part, f); }} />
-            {busy === part ? 'Reading the card…' : label}
+            {busy === part ? 'Reading the card…' : saved.includes(part) ? `✓ ${label} saved. Press to change` : label}
           </label>
         ))}
       </div>
@@ -520,8 +536,13 @@ function RegisterStep({ w, waiting, onChecks }: { w: Detail; waiting: string | n
   );
 }
 
+const PART_OF: Record<string, string> = { aadhaar_front: 'front', aadhaar_back: 'back', aadhaar_pdf_page: 'pdf' };
+/** Once, when the page opens from a button of the list. */
+const intoView = (el: HTMLElement | null) => el?.scrollIntoView({ block: 'start' });
+
 export function WalkInDetailPage() {
-  const { failed } = (useLocation().state as { failed?: string } | null) ?? {};
+  const location = useLocation();
+  const { failed } = (location.state as { failed?: string } | null) ?? {};
   const { id } = useParams();
   const { can } = useSession();
   const [params, setParams] = useSearchParams();
@@ -537,17 +558,26 @@ export function WalkInDetailPage() {
   const mock = genuine?.qr_is_test ?? w.attempts.some((a) => a.is_mock);
   const mismatch = (w.attempts.find((a) => Array.isArray(a.result_summary.mismatch))?.result_summary.mismatch as string[] | undefined) ?? [];
   const reason = w.attempts.find((a) => typeof a.result_summary.reason === 'string')?.result_summary.reason as string | undefined;
-  const waiting = w.status === 'verified' ? null : w.status === 'in_review' ? 'The Admin must look at the Aadhaar first. The other checks can be done meanwhile.' : w.status === 'rejected' ? 'The Aadhaar was refused. Upload it again under step 1.' : 'The Aadhaar is not checked yet. Finish step 1.';
+  const waiting = w.status === 'verified' ? null : w.status === 'in_review' ? 'The Admin must look at the Aadhaar first. The other checks can be done meanwhile.' : w.status === 'rejected' ? 'The Aadhaar was refused. Upload it again under step 1.' : `${MISSING[w.missing ?? 'nothing'].label}. Finish step 1 first.`;
   const pictures = w.documents.filter((x) => x.file_id);
+  const canUpload = can('verification.initiate') && can('document.upload');
   return (
     <>
-      <PageHeader title={w.full_name} crumbs={['Verification', w.walk_in_code]}><WalkInStatus shown={w.shown} /> {mock && w.shown !== 'not_checked' && <DummyQr />}</PageHeader>
+      <PageHeader title={w.full_name} crumbs={['Verification', w.walk_in_code]}><WalkInStatus shown={w.shown} missing={w.missing} /> {mock && w.shown !== 'not_checked' && <DummyQr />}</PageHeader>
       {w.status !== 'converted' && <FlowSteps at={at} onGo={go} />}
       {failed && at === 1 && <p role="alert" className="mb-4 rounded-card border border-danger/40 bg-danger/10 p-3 text-sm">The person is saved, but the Aadhaar was not: {failed} Upload it again below.</p>}
       {w.status === 'converted' && w.customer_id && <p className="mb-4 rounded-card border border-success/40 bg-success/10 p-3 text-sm">Registered as <Link className="font-mono text-primary underline" to={`/customers/${w.customer_id}`}>{w.customer_code}</Link>.</p>}
 
       {at === 1 && (
         <>
+          {w.status === 'new' && (
+            <div role="status" className="mb-4 rounded-card border border-warning/40 bg-warning/10 p-4 text-sm"><p className="font-semibold">{MISSING[w.missing ?? 'nothing'].label}</p><p>{canUpload ? MISSING[w.missing ?? 'nothing'].todo : 'The Branch Manager must finish this.'}</p></div>
+          )}
+          {['new', 'rejected'].includes(w.status) && canUpload && can('verification.review') && (
+            <p role="note" className="mb-4 rounded-card border border-line bg-surface p-4 text-sm">{w.cannot_review
+              ? `${w.cannot_review}, unless its QR proves it. ${w.added_by_me ? 'Another Admin can accept it.' : 'Another Admin can accept it, or somebody else uploads the card again and you accept it.'}`
+              : 'If you upload or send this card yourself, somebody else must accept it, unless its QR proves it.'}</p>
+          )}
           {w.status === 'verified' && (
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-card border border-line bg-surface p-4 shadow-card">
               <p role="status" className="text-sm font-medium">
@@ -569,7 +599,7 @@ export function WalkInDetailPage() {
             {pictures.length > 0 && <ul className="mt-3 divide-y divide-line border-y border-line text-sm">{pictures.map((x) => <li key={x.id} className="flex items-center justify-between gap-3 py-1"><span>{SIDE_NAME[x.document_type] ?? x.document_type} <span className="text-muted">· number covered · {fmtDate(x.uploaded_at)}</span></span>{can('document.view') && <ViewFile fileId={x.file_id!} label={SIDE_NAME[x.document_type] ?? 'Aadhaar'} purpose="Walk-in Aadhaar check" />}</li>)}</ul>}
             <p className="mt-3 text-sm text-muted">Mobile <Mobile n={w.primary_mobile} />{w.mobile_matches_aadhaar !== null && ` (${w.mobile_matches_aadhaar ? 'matches Aadhaar' : 'does not match Aadhaar'})`} · {w.branch_name} · recorded by {w.created_by_name}, {fmtDateTime(w.created_at)}{addressLine(w.address) ? '' : ' · no address yet'}</p>
           </Card>
-          {['new', 'rejected'].includes(w.status) && can('verification.initiate') && can('document.upload') && <Card className="mt-4"><h2 className="mb-3 font-semibold">{w.status === 'rejected' ? 'Upload the Aadhaar again' : 'Upload the Aadhaar'}</h2><AadhaarUpload id={w.id} hasPhoto={Boolean(photoFile)} ready={w.ready_to_submit} onDone={d.reload} /></Card>}
+          {['new', 'rejected'].includes(w.status) && canUpload && <div id="upload" ref={location.hash === '#upload' ? intoView : undefined} className="scroll-mt-24"><Card className="mt-4"><h2 className="mb-3 font-semibold">{w.status === 'rejected' ? 'Upload the Aadhaar again' : 'Upload the Aadhaar'}</h2><AadhaarUpload id={w.id} hasPhoto={Boolean(photoFile)} ready={w.ready_to_submit} saved={w.status === 'new' ? w.documents.map((x) => PART_OF[x.document_type] ?? '') : []} onDone={d.reload} /></Card></div>}
           {w.status === 'in_review' && can('verification.review') && w.cannot_review && <div role="status" className="mt-4 rounded-card border border-warning/40 bg-warning/10 p-4 text-sm">{w.cannot_review}. The other checks can be done meanwhile.</div>}
           {w.status === 'in_review' && can('verification.review') && !w.cannot_review && <HandCheck w={w} genuine={Boolean(genuine)} onDone={d.reload} />}
         </>

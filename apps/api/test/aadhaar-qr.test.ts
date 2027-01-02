@@ -262,7 +262,8 @@ describe('PAN and credit score before registration', () => {
     const forAgent = await agentA.agent.get(`/api/v1/walk-ins/${id}`);
     expect(forAgent.body.data.credit).toMatchObject({ available: true, consent: true, report: { restricted: true } });
     expect(forAgent.body.data.credit.report).not.toHaveProperty('score');
-    expect(withoutIds(forAgent.body)).not.toContain('712');
+    // A clock time may end in .712 seconds; that is not the score.
+    expect(withoutIds(forAgent.body).replace(/T\d\d:\d\d:\d\d\.\d{3}Z/g, '')).not.toContain('712');
     await mayOpenReports(agentA, true);
     for (const who of [admin, manager]) expect((await who.agent.get(`/api/v1/walk-ins/${id}`)).body.data.credit.report).toMatchObject({ score: 712, active_loan_count: 2, restricted: false });
     expect((await ownerQuery(h, "SELECT provider, outcome FROM integration_logs WHERE operation='credit_report_cibil'"))).toHaveLength(1);
