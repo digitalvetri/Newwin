@@ -7,7 +7,7 @@ let h: Harness;
 let ui: Screens;
 beforeAll(async () => {
   h = await startHarness('app');
-  ui = await startScreens(h, { phone: 'Android with Chrome' });
+  ui = await startScreens(h, { phone: 'Android with Chrome', helper: true });
 }, 120_000);
 afterAll(async () => { await ui?.close(); await h?.close(); });
 

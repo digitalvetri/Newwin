@@ -39,7 +39,7 @@ export interface Screens {
 export const PHONES = { 'iPhone with Safari': { engine: 'webkit', device: 'iPhone 13' }, 'Android with Chrome': { engine: 'chromium', device: 'Pixel 7' } } as const;
 
 /** `camera`: a .y4m film shown to the page as the phone's camera. `at`: where the phone says it is. */
-export async function startScreens(h: Harness, o: { camera?: string; at?: { latitude: number; longitude: number; accuracy: number }; phone?: keyof typeof PHONES } = {}): Promise<Screens> {
+export async function startScreens(h: Harness, o: { camera?: string; at?: { latitude: number; longitude: number; accuracy: number }; phone?: keyof typeof PHONES; /** With the helper of the "No internet" page. The test tool can miss a request that passes by it, so a test that cuts the line would not cut it. */ helper?: boolean } = {}): Promise<Screens> {
   // A second kind of phone in the same file finds the app already listening.
   if (!h.built.app.getHttpServer().listening) await h.built.app.listen(0, '127.0.0.1');
   const api = `http://127.0.0.1:${(h.built.app.getHttpServer().address() as AddressInfo).port}`;
@@ -58,7 +58,7 @@ export async function startScreens(h: Harness, o: { camera?: string; at?: { lati
   const signedIn = new Map<string, Awaited<ReturnType<Awaited<ReturnType<Browser['newContext']>>['storageState']>>>();
   return {
     open: async (who, path = '/', width = 1280) => {
-      const context = await browser.newContext({ baseURL: base, viewport: { width, height: width < 500 ? 812 : 900 }, ...(phone ? play.devices[phone.device] : {}), timezoneId: 'Asia/Kolkata', locale: 'en-IN', storageState: signedIn.get(who), ...(o.at ? { geolocation: o.at } : {}), permissions: [...(o.camera ? ['camera'] : []), ...(o.at ? ['geolocation'] : [])] });
+      const context = await browser.newContext({ baseURL: base, serviceWorkers: o.helper ? 'allow' : 'block', viewport: { width, height: width < 500 ? 812 : 900 }, ...(phone ? play.devices[phone.device] : {}), timezoneId: 'Asia/Kolkata', locale: 'en-IN', storageState: signedIn.get(who), ...(o.at ? { geolocation: o.at } : {}), permissions: [...(o.camera ? ['camera'] : []), ...(o.at ? ['geolocation'] : [])] });
       const page = await context.newPage();
       page.setDefaultTimeout(8_000);
       if (who && !signedIn.has(who)) {
