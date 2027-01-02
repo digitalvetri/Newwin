@@ -10,7 +10,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { RateLimiter } from '../src/common/rate-limit';
 import { FileStorage } from '../src/modules/files/file-storage';
 import { adminSession, agentSession, DEMO, DEMO_PASSWORD, officeSession, ownerQuery, startHarness, type Harness, type Session } from './harness';
-import { csrf } from './loan-fixtures';
+import { activeIndividualLoan, completeCustomer, csrf, give, makeSale, panChecks, startReview } from './loan-fixtures';
 
 let h: Harness;
 let admin: Session;
@@ -219,4 +219,55 @@ describe('words that try to be commands', () => {
       expect(r.text).not.toMatch(/node_modules|at \w+ \(|SELECT |root:/);
     }
   });
+});
+
+describe('skipping a step on the way to the money', () => {
+  const now = () => new Date().toISOString();
+  const collect = (s: Session, loan: string, amount: unknown) =>
+    s.agent.post('/api/v1/collections').set(csrf(s)).set('Idempotency-Key', randomUUID()).send({ client_uuid: randomUUID(), loan_id: loan, amount, payment_mode: 'cash', collected_at: now() });
+  let credit: Session;
+  let agentA: Session;
+  const count = async (loan: string) => (await ownerQuery(h, 'SELECT count(*)::int AS n FROM payments WHERE loan_id = $1', [loan]))[0].n as number;
+  beforeAll(async () => {
+    forget();
+    credit = await officeSession(h, 'credit');
+    agentA = await agentSession(h, 'agentA');
+  });
+
+  it('no approval before the review was started, and no approval by the one who applied', async () => {
+    const who = await completeCustomer(h, 'DUMMY Skip Review', 'AT');
+    await panChecks(h, agentA, [who]);
+    const product = (await ownerQuery(h, "SELECT id FROM loan_products WHERE loan_type = 'individual' AND is_active"))[0].id;
+    const { appId, memberIds } = await makeSale(h, agentA, { kind: 'individual', productId: product, members: [{ id: who.id, amount: '10000.00', times: 10 }] });
+    const approve = async (s: Session) => {
+      const [a] = await ownerQuery(h, 'SELECT version FROM loan_applications WHERE id = $1', [appId]);
+      return s.agent.post(`/api/v1/applications/${appId}/approve`).set(csrf(s)).send({ members: [{ application_member_id: memberIds[0], decision: 'approved', tenure_weeks: 10, sanctioned_amount: '10000.00' }], remarks: 'DUMMY', version: a.version });
+    };
+    const early = await approve(admin);
+    expect(early.status, early.text).toBe(409);
+    await startReview(h, admin, appId);
+    expect((await approve(agentA)).status).toBe(403);
+    expect((await ownerQuery(h, 'SELECT count(*)::int AS n FROM loans WHERE application_id = $1', [appId]))[0].n).toBe(0);
+  }, 60_000);
+
+  it('a loan that is approved but not paid out takes no payment, and is not paid out without the signed papers', async () => {
+    const { loan } = await activeIndividualLoan(h, { admin, agentA }, { name: 'DUMMY Skip Payout', amount: '10000.00', weeks: 10, disbursedAt: now(), prefix: 'AU', payLater: true });
+    const r = await collect(credit, loan.id, '100.00');
+    expect([409, 422], r.text).toContain(r.status);
+    expect(await count(loan.id)).toBe(0);
+    await ownerQuery(h, `UPDATE settings SET value = '["LOAN_APPLICATION"]'::jsonb WHERE key = 'disbursement_required_signed_documents'`);
+    const g = await give(credit, { loan_id: loan.id, payment_method: 'cash', given_at: now() });
+    expect([g.status, g.body.code], g.text).toEqual([409, 'documents_unsigned']);
+    expect((await ownerQuery(h, 'SELECT status FROM loans WHERE id = $1', [loan.id]))[0].status).toBe('sanctioned');
+  }, 60_000);
+
+  it("no payment of nothing, of less than nothing or of no number, and none on another person's loan", async () => {
+    const { loan } = await activeIndividualLoan(h, { admin, agentA }, { name: 'DUMMY Skip Amount', amount: '10000.00', weeks: 10, disbursedAt: new Date(Date.now() - 7 * 86_400_000).toISOString(), prefix: 'AV' });
+    for (const amount of ['0', '0.00', '-100.00', '0.001', 'NaN', 'Infinity', '1e5', '', null, -100]) expect([amount, (await collect(credit, loan.id, amount)).status]).toEqual([amount, 422]);
+    expect((await collect(agentB, loan.id, '100.00')).status).toBe(404);
+    expect(await count(loan.id)).toBe(0);
+    const good = await collect(agentA, loan.id, '100.00');
+    expect(good.status, good.text).toBeLessThan(300);
+    expect(await count(loan.id)).toBe(1);
+  }, 60_000);
 });
