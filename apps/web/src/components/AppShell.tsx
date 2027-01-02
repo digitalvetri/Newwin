@@ -6,6 +6,7 @@ import { CheckInBar } from './check-in-bar';
 import { GoldPaint, Icon, SolidIcon } from './icons';
 import { Avatar, cx, fmtDate } from './ui';
 import { useWaiting } from './waiting';
+import { Wordmark } from './wordmark';
 
 export function useNav(): NavItem[] {
   const { can } = useSession();
@@ -20,8 +21,8 @@ function Brand({ folded }: { folded?: boolean }) {
     <span className="flex items-center gap-3">
       <img src="/logo-gold.svg" alt="" width={44} height={44} className="size-11 shrink-0" />
       <span className={cx('leading-tight', folded && 'hidden')}>
-        <span className="block text-xl font-semibold tracking-[0.06em] text-gold">NEWWIN</span>
-        <span className="block text-sm text-cream">Microfinance</span>
+        <Wordmark className="w-32" />
+        <span className="mt-0.5 block text-sm text-cream">Microfinance</span>
       </span>
     </span>
   );

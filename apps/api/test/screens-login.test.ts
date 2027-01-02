@@ -31,7 +31,7 @@ describe('C-32: the login page, without 3D', () => {
       await p.getByRole('heading', { name: 'Welcome' }).waitFor();
       if (height > 460) {
         await p.getByTestId('sway-tree').waitFor();
-        const [tree, name] = [(await p.getByTestId('sway-tree').boundingBox())!, (await p.getByText('NEWWIN', { exact: true }).boundingBox())!];
+        const [tree, name] = [(await p.getByTestId('sway-tree').boundingBox())!, (await p.getByRole('img', { name: 'NEWWIN', exact: true }).boundingBox())!];
         expect(tree.y + tree.height, `the tree stands above the name at ${w}x${height}`).toBeLessThanOrEqual(name.y + 1);
       }
       const button = (await p.getByRole('button', { name: 'Sign in' }).boundingBox())!;
@@ -131,6 +131,36 @@ describe('C-32: the login page, without 3D', () => {
  * The gold tree in 3D. A test computer has no graphics chip, so the page would rightly choose the flat
  * tree: here it is told that a slow chip is fine, and a clock moved by hand makes each picture come on time.
  */
+describe('the company name in its own lettering (decision 0030)', () => {
+  it('stands whole on the sign-in and reset pages and in the menu, on a computer and a phone', async () => {
+    const whole = async (p: Page, where: string) => {
+      const b = (await p.getByTestId('wordmark').locator('visible=true').first().boundingBox())!;
+      const v = p.viewportSize()!;
+      expect(b.width, where).toBeGreaterThan(110);
+      expect(b.x >= 0 && b.y >= 0 && b.x + b.width <= v.width && b.y + b.height <= v.height, where).toBe(true);
+    };
+    const p = await ui.open('', '/login');
+    const inside = await ui.open(DEMO.admin.phone, '/');
+    for (const [width, height] of [[1440, 900], [768, 1024], [375, 812], [360, 640]] as const) {
+      await p.setViewportSize({ width, height });
+      for (const path of ['/login', '/reset-password']) {
+        await p.goto(path);
+        await p.getByTestId('wordmark').waitFor();
+        await whole(p, `${path} ${width}`);
+        if (path === '/login') await shot(p, `0030-login-${width}`);
+      }
+      await inside.setViewportSize({ width, height });
+      if (!(await inside.getByTestId('wordmark').locator('visible=true').count())) await inside.getByRole('button', { name: /menu/i }).first().click();
+      await inside.getByTestId('wordmark').locator('visible=true').first().waitFor();
+      await inside.waitForTimeout(400);
+      await whole(inside, `menu ${width}`);
+      await shot(inside, `0030-menu-${width}`);
+    }
+    await p.context().close();
+    await inside.context().close();
+  }, 60_000);
+});
+
 describe('C-32: the gold tree', () => {
   let g: Page;
   const faults: string[] = [];
