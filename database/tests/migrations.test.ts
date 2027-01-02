@@ -5,7 +5,7 @@ import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { MIGRATIONS_DIR, migrate } from '../src/migrate.js';
 import { seed } from '../seeds/seed.js';
-import { DEMO_PASSWORD, addDemo, demoPassword, loadDemo } from '../demo/demo.js';
+import { DEMO_PASSWORD, addAdmins, addDemo, demoPassword, loadDemo } from '../demo/demo.js';
 import { freshDatabase } from './helpers.js';
 
 let db: { url: string; drop: () => Promise<void> };
@@ -92,6 +92,30 @@ describe('demo data', () => {
     const r = await c.query(`SELECT count(*)::int n FROM customers WHERE full_name = 'DUMMY Customer Of Agent B'`);
     expect(r.rows[0].n).toBe(1);
   });
+});
+
+describe('the test site without sample data (decision 0033)', () => {
+  it('has two Admins and nothing else, and a later deploy adds nothing', async () => {
+    const empty = await freshDatabase('nw_admins');
+    const x = new pg.Client({ connectionString: empty.url });
+    await x.connect();
+    try {
+      await expect(addAdmins(x, 'production', () => undefined)).rejects.toThrow(/cannot be loaded in production/);
+      await addAdmins(x, 'test', () => undefined);
+      const people = () => x.query(`SELECT u.full_name, u.status, r.code FROM users u JOIN user_roles ur ON ur.user_id = u.id JOIN roles r ON r.id = ur.role_id ORDER BY u.full_name`).then((r) => r.rows);
+      expect(await people()).toEqual([{ full_name: 'DUMMY Admin', status: 'active', code: 'ADMIN' }, { full_name: 'DUMMY Admin Two', status: 'active', code: 'ADMIN' }]);
+      for (const t of ['branches', 'centers', 'customers', 'walk_ins', 'groups', 'loan_applications', 'loans', 'payments', 'files']) expect((await x.query(`SELECT count(*)::int n FROM ${t}`)).rows[0].n, t).toBe(0);
+      expect((await x.query(`SELECT count(*)::int n FROM loan_products WHERE is_active OR code LIKE 'DUMMY%'`)).rows[0].n).toBe(0);
+      // The Admin makes the branch BR-01 and renames the second Admin: nothing comes back.
+      await x.query(`INSERT INTO branches (organization_id, code, name, city) SELECT id, 'BR-01', 'Main', 'Coimbatore' FROM organizations`);
+      await x.query(`UPDATE users SET full_name = 'Renamed' WHERE full_name = 'DUMMY Admin Two'`);
+      await addAdmins(x, 'test', () => undefined);
+      expect((await people()).map((p) => p.full_name)).toEqual(['DUMMY Admin', 'Renamed']);
+    } finally {
+      await x.end();
+      await empty.drop();
+    }
+  }, 60_000);
 });
 
 describe('sample logins on a site reached from the internet (decision 0023)', () => {

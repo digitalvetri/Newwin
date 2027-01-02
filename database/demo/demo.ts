@@ -71,6 +71,34 @@ async function loadOffice(client: pg.ClientBase, hash: string): Promise<number> 
   return added;
 }
 
+/**
+ * The test site (decision 0033): only the two DUMMY Admins, in a database without any user. Once somebody
+ * can sign in it never adds anything again, so what the Admin removed does not come back with a deploy.
+ */
+export async function addAdmins(client: pg.ClientBase, env: string, log: (m: string) => void = console.log): Promise<void> {
+  if (env === 'production') throw new Error('Demo data cannot be loaded in production');
+  if ((await client.query('SELECT 1 FROM users LIMIT 1')).rowCount) { log('users are there already; no DUMMY Admin added'); return; }
+  const hash = await hashOf(demoPassword(env));
+  await client.query('BEGIN');
+  try {
+    for (const who of [DEMO.admin, DEMO.admin2]) {
+      const r = await client.query(
+        `WITH u AS (
+           INSERT INTO users (organization_id, full_name, phone, email, password_hash, status)
+           SELECT o.id, $1, $2, $3, $4, 'active' FROM organizations o ORDER BY o.created_at LIMIT 1 RETURNING id)
+         INSERT INTO user_roles (user_id, role_id) SELECT u.id, r.id FROM u, roles r WHERE r.code = 'ADMIN'`,
+        [who.name, who.phone, who.email, hash],
+      );
+      if (r.rowCount !== 1) throw new Error('demo-admins: no organization or no Admin role. Run "migrate" (which seeds) first.');
+    }
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  }
+  log('two DUMMY Admins added; there is no other sample data');
+}
+
 /** Loads the demo data and returns the IDs the tests use. */
 export async function loadDemo(client: pg.ClientBase, env: string, log: (m: string) => void = console.log): Promise<DemoIds> {
   await addDemo(client, env, log);
